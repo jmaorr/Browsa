@@ -583,7 +583,17 @@ extension SnapshotUpdate {
     @MainActor @discardableResult
     public func apply(to spaces: inout [Space], archive: inout [BrowserTab], favorites: inout [Favorite],
                       saved: inout [SavedSite], settings: inout BrowserSettings) -> SnapshotMerge.Result {
+        apply(to: &spaces, archive: &archive, favorites: &favorites, saved: &saved, settings: &settings, livePages: [])
+    }
+
+    /// The same, for an app that knows which tabs have a live page (`livePages`): their remote addresses wait in
+    /// `SnapshotMerge.Result.deferredPages` until the app loads them, so the address bar never shows an address
+    /// above another page.
+    @MainActor @discardableResult
+    public func apply(to spaces: inout [Space], archive: inout [BrowserTab], favorites: inout [Favorite],
+                      saved: inout [SavedSite], settings: inout BrowserSettings,
+                      livePages: Set<UUID>) -> SnapshotMerge.Result {
         SnapshotMerge.apply(snapshot, to: &spaces, archive: &archive, favorites: &favorites, saved: &saved,
-                            settings: &settings, remotePages: Set(report.remotePages.keys))
+                            settings: &settings, remotePages: Set(report.remotePages.keys), livePages: livePages)
     }
 }

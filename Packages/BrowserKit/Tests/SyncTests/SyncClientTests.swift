@@ -19,6 +19,8 @@ final class TestHost: SyncHost {
     var saves: Recorder<String>?
     /// Makes `syncSnapshot` return nil, as an app whose state can't be read.
     var unreadable = false
+    /// Makes the save in `syncApplyAndSave` fail.
+    var saveFails = false
 
     init(_ snapshot: BrowserSnapshot?, exclusions: SyncExclusions = SyncExclusions()) {
         self.snapshot = snapshot
@@ -35,6 +37,16 @@ final class TestHost: SyncHost {
         durable = snapshot
         saves?.add("state")
         afterSave?(self)
+    }
+
+    func syncApplyAndSave(_ update: SnapshotUpdate) async -> Bool {
+        guard saveFails else {
+            await syncApply(update)
+            return true
+        }
+        updates.append(update)
+        snapshot = update.snapshot   // applied in memory, but the disk write failed
+        return false
     }
 
     /// What this device holds that syncs.
@@ -179,6 +191,27 @@ func eventually(_ devices: [Device], _ what: String = "", _ condition: @MainActo
         #expect(mac.host.updates.contains { $0.report.remotePages[Fx.id(20)] == URL(string: "https://next.example/") })
         // The phone's own page coming back in its ack isn't a remote page for it.
         #expect(!iphone.host.updates.contains { $0.report.remotePages[Fx.id(20)] != nil && !$0.isFirstJoin })
+    }
+
+    @Test func aFailedSaveStopsSyncAndKeepsNothingOfTheChange() async {
+        let persisted = Recorder<SyncState>()
+        let mac = Device("mac", user: "u1", snapshot: Fx.rich(), server: server, exclusions: ex)
+        await mac.client.start()
+        await eventually([mac], "seeded") { server.liveRecords("u1").count == mac.host.records.count && mac.host.records.count > 0 }
+        let iphone = Device("iphone", user: "u1", snapshot: phone(), server: server, persisted: persisted)
+        iphone.host.saveFails = true
+        await iphone.client.start()
+        var status = await iphone.client.status
+        for _ in 0..<400 where status != .stopped(.saveFailed) {
+            await iphone.client.settled()
+            try? await Task.sleep(for: .milliseconds(5))
+            status = await iphone.client.status
+        }
+        #expect(status == .stopped(.saveFailed))
+        #expect(!iphone.host.updates.isEmpty)
+        // Nothing of the join was kept: no shadow was ever saved.
+        #expect(persisted.all.allSatisfy { $0.shadow == nil })
+        #expect(await iphone.client.state.shadow == nil)
     }
 
     @Test func reconnectsAtOnceAfterTheSocketsMaximumLifeAndSendsWhatWaited() async {
