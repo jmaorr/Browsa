@@ -229,8 +229,10 @@ final class Library {
             spaces = [personal, Space(name: "Work", symbol: "briefcase.fill", colorIndex: 1)]
             launchSpaceID = personal.id
             favorites = Self.starterFavorites
-            // A file that's there but didn't load is not a new install: note it, for Sync only.
+            // A file that's there but didn't load is not a new install: keep a copy of it before the next save
+            // writes over it, and note it (Sync reads the note; see StateFileRecovery).
             stateLoadFailed = snapshotURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            if stateLoadFailed, let snapshotURL { StateFileRecovery.recordFailedLoad(of: snapshotURL) }
         }
         // A saved state with no ordinary Space would crash every window; start a fresh one instead.
         if let made = SpaceRules.ensureRegularSpace(in: &spaces) { launchSpaceID = made.id }

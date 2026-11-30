@@ -100,7 +100,9 @@ public protocol SyncClientDriving: Actor {
     func stop()
     func signOut()
     /// The app saved its state. `intendedBulkDelete` says the user just removed a lot on purpose.
-    func noteLocalChange(intendedBulkDelete: Bool)
+    func localChanged(intendedBulkDelete: Bool)
+    /// The account was deleted (or its deletion is pending): stop, and keep nothing of it.
+    func forgetAccount()
     func notePendingPage(tabID: UUID, url: URL, title: String)
     func sendPage(tabID: UUID, url: URL, title: String)
     func uploadHistory()
@@ -109,10 +111,4 @@ public protocol SyncClientDriving: Actor {
     func settled() async
 }
 
-extension SyncClient: SyncClientDriving {
-    /// The one place the "the user meant this mass delete" flag reaches the client. `claude/sync-client` is adding
-    /// `localChanged(intendedBulkDelete:)`; once it's merged, pass the flag through here.
-    public func noteLocalChange(intendedBulkDelete: Bool) {
-        localChanged()
-    }
-}
+extension SyncClient: SyncClientDriving {}

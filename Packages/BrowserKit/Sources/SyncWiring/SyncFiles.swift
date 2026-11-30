@@ -1,5 +1,6 @@
 import Foundation
 import Sync
+import BrowserCore
 
 /// Where sync keeps its files: everything in the app's `Browser` folder, beside `state.json`.
 ///
@@ -43,6 +44,12 @@ public struct SyncFiles: Sendable {
         copy(stateFile, to: "state-before-large-delete-\(Self.stamp(date)).json")
     }
 
+    /// `state.json` failed to load in an earlier run and no join has completed since (`StateFileRecovery`).
+    var stateNeedsJoin: Bool { StateFileRecovery.hasFailedLoadMarker(for: stateFile) }
+
+    /// A join has completed: the state is trusted again.
+    func stateJoined() { StateFileRecovery.clearFailedLoadMarker(for: stateFile) }
+
     /// Whether a first-join copy is there (for the footnote in Settings › Sync).
     var hasFirstJoinBackup: Bool {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: backupFolder.path)) ?? []
@@ -77,11 +84,12 @@ public struct SyncFiles: Sendable {
         }
     }
 
-    /// Forgets the sync state of `accountID` (the account was deleted, or its deletion is finishing). Another
-    /// account's file is left alone. `SyncClient` is gaining its own call for this; until then it lives here.
+    /// Removes the sync state of `accountID` (the account was deleted, or its deletion is finishing), or the empty
+    /// state `SyncClient.forgetAccount()` leaves. Another account's file is left alone.
     func forgetState(of accountID: String) {
-        guard case .loaded(let state) = SyncState.read(from: syncFile), state.accountID == accountID else { return }
-        try? FileManager.default.removeItem(at: syncFile)
+        guard case .loaded(let state) = SyncState.read(from: syncFile),
+              state.accountID == accountID || state.accountID == nil else { return }
+        try? SyncState.forget(at: syncFile)
     }
 }
 

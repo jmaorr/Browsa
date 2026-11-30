@@ -39,6 +39,9 @@ public final class SyncCoordinator {
     public private(set) var status: SyncClient.Status = .idle
     /// A client is running for the signed-in account (started, not stopped or backgrounded).
     public private(set) var isRunning = false
+    /// Told when a client starts running (true) and when it stops (false): the Mac sets up its wake and network
+    /// watchers here and takes them down again, so they exist only while sync runs.
+    @ObservationIgnored public var onRunningChanged: (@MainActor (Bool) -> Void)?
     /// Changes waiting to be sent, as the client last said.
     public private(set) var pendingChanges = 0
     /// Where the copies made before the first join are, once there are some.
@@ -71,6 +74,8 @@ public final class SyncCoordinator {
     @ObservationIgnored private var nextChangeIsBulk = false
     @ObservationIgnored private var lastAccountID: String?
     @ObservationIgnored private var signingOut = false
+    /// This client started afresh because `state.json` once failed to load; the marker goes once it has joined.
+    @ObservationIgnored private var joinAfterFailedLoad = false
 
     // Navigation sends.
     @ObservationIgnored private var pageSender = PageSender()
@@ -145,22 +150,31 @@ public final class SyncCoordinator {
             dropClient(stopping: false)
             setStatus(.stopped(.signedOut))
         case .deletionPending(let id):
-            dropClient(stopping: true)
-            forgetSyncState(of: id)
+            forgetAccount(id)
             lastAccountID = id
         case .none:
             // From an account to none: it was deleted (or a finishing deletion was signed out of).
-            dropClient(stopping: true)
-            if let id = lastAccountID { forgetSyncState(of: id) }
+            if let id = lastAccountID { forgetAccount(id) } else { dropClient(stopping: true) }
             lastAccountID = nil
         case .unavailable:
             break
         }
     }
 
+    private func setRunning(_ running: Bool) {
+        guard running != isRunning else { return }
+        isRunning = running
+        onRunningChanged?(running)
+    }
+
     @discardableResult
     private func createClient(for id: String) -> Bool {
-        let state = files.loadState(for: id)
+        var state = files.loadState(for: id)
+        // `state.json` failed to load in an earlier run and the fallback may have been saved over it since: what
+        // sync last knew doesn't describe it. Join the account afresh (a first join keeps everything on both sides
+        // and deletes nothing) rather than compare it with the shadow, which would read as everything deleted.
+        joinAfterFailedLoad = files.stateNeedsJoin
+        if joinAfterFailedLoad { state = SyncState(accountID: id) }
         let gate = PersistGate()
         let file = files.syncFile, folder = files.folder
         let persist: @Sendable (SyncState) -> Void = { state in
@@ -187,7 +201,7 @@ public final class SyncCoordinator {
 
     private func startClient() {
         guard let client, !isRunning else { return }
-        isRunning = true
+        setRunning(true)
         caughtUp = false
         // Replaces the account's "not connected in this build" line until the client reports.
         if status == .idle || status == .stopped(.stopped) { account.syncStatus = SyncStatusWording.text(for: .connecting) }
@@ -200,7 +214,7 @@ public final class SyncCoordinator {
     private func stopClient(tellingClient: Bool = true) {
         guard let client else { return }
         let wasRunning = isRunning
-        isRunning = false
+        setRunning(false)
         historyTask?.cancel()
         historyTask = nil
         host.syncAttach(nil)
@@ -212,7 +226,7 @@ public final class SyncCoordinator {
     private func dropClient(stopping: Bool) {
         guard client != nil else { return releaseWaiting() }
         if stopping, let client, isRunning { Task { await client.stop() } }
-        isRunning = false
+        setRunning(false)
         historyTask?.cancel()
         historyTask = nil
         statusTask?.cancel()
@@ -228,12 +242,23 @@ public final class SyncCoordinator {
         releaseWaiting()
     }
 
-    /// The account is gone or going: its sync state goes too, and a save still waiting can't bring it back. The one
-    /// place this happens, ready for the client's own call when it lands.
-    private func forgetSyncState(of id: String) {
-        gate?.close()
-        gate = nil
-        files.forgetState(of: id)
+    /// The account is gone or going (deleted, or its deletion is pending): the client forgets it (it stops and
+    /// saves an empty state), then the file goes, and no save still waiting can bring it back. Nothing kept for
+    /// that account is used again. The one place this happens.
+    private func forgetAccount(_ id: String) {
+        let client = clientAccountID == id ? self.client : nil
+        let gate = self.gate
+        self.gate = nil
+        dropClient(stopping: false)
+        let files = self.files
+        Task {
+            if let client {
+                await client.forgetAccount()
+                await client.settled()
+            }
+            gate?.close()
+            files.forgetState(of: id)
+        }
     }
 
     private func statusChanged(_ status: SyncClient.Status) {
@@ -242,17 +267,21 @@ public final class SyncCoordinator {
         account.syncStatus = SyncStatusWording.text(for: status)
         if SyncStatusWording.isCaughtUp(status) {
             caughtUp = true
+            if joinAfterFailedLoad {
+                // Caught up after starting afresh: the join has completed and the state is trusted again.
+                joinAfterFailedLoad = false
+                files.stateJoined()
+            }
             releaseWaiting()
         }
         switch status {
         case .stopped(.accountDeleted):
             // Deleted from another device: forget its sync state and sign out here. Everything else stays.
-            if let id = clientAccountID { forgetSyncState(of: id) }
-            dropClient(stopping: false)
+            if let id = clientAccountID { forgetAccount(id) }
             self.status = status
             Task { await account.signOutOfAccount() }
         case .stopped(let reason) where reason != .stopped:
-            isRunning = false
+            setRunning(false)
             historyTask?.cancel()
             releaseWaiting()
         default:
@@ -298,10 +327,18 @@ public final class SyncCoordinator {
         reconcile()
     }
 
-    /// The Mac is quitting: the same as going to the background, so nothing waiting is lost. The app bounds the
-    /// wait.
+    /// A client exists for the signed-in account (running or not): quitting must stop it so its saves land.
+    public var hasClient: Bool { client != nil }
+
+    /// The Mac is quitting: the same as going to the background, so nothing waiting is lost. A client that isn't
+    /// running is still stopped and waited for: sync's own saves are gathered up for half a second, and stopping
+    /// saves at once. The app bounds the wait.
     public func prepareToQuit() async {
-        await enterBackground()
+        if isRunning { return await enterBackground() }
+        inBackground = true
+        guard let client else { return }
+        await client.stop()
+        await client.settled()
     }
 
     /// After sleep or a network change: try to connect now rather than at the end of a backoff wait. Does nothing
@@ -316,7 +353,7 @@ public final class SyncCoordinator {
         guard let client, isRunning else { return }
         Task {
             await client.start()
-            await client.noteLocalChange(intendedBulkDelete: false)
+            await client.localChanged(intendedBulkDelete: false)
             await client.uploadHistory()
         }
     }
@@ -344,7 +381,7 @@ public final class SyncCoordinator {
         guard let client, isRunning else { return }
         let bulk = nextChangeIsBulk
         nextChangeIsBulk = false
-        Task { await client.noteLocalChange(intendedBulkDelete: bulk) }
+        Task { await client.localChanged(intendedBulkDelete: bulk) }
     }
 
     /// The user is deliberately removing a lot at once (Clear Archive, Clear History on the Mac, Clear Tabs,
@@ -379,7 +416,7 @@ public final class SyncCoordinator {
         if sendingFirst, let client, isRunning {
             isSendingBeforeSignOut = true
             await flushPages()
-            await client.noteLocalChange(intendedBulkDelete: false)
+            await client.localChanged(intendedBulkDelete: false)
             let step = Duration.milliseconds(200)
             var waited = Duration.zero
             while waited < options.signOutWait {

@@ -83,7 +83,7 @@ import BrowserCore
         await h.settle()
         let client = h.client
         h.account.syncAccountState = .deletionPending(userID: "user_a")
-        #expect(await h.calls(client) == ["start", "stop"])
+        #expect(await h.calls(client) == ["start", "forgetAccount"])
         #expect(!FileManager.default.fileExists(atPath: h.files.syncFile.path))
         // A save the old client still had waiting can't bring it back.
         await client?.persist(SyncState(accountID: "user_a"))
@@ -105,8 +105,10 @@ import BrowserCore
         try SyncState(accountID: "user_a").save(to: h.files.syncFile)
         h.coordinator.launch()
         await h.settle()
+        let client = h.client
         await h.client?.push(.stopped(.accountDeleted))
         await h.settle()
+        #expect(await h.calls(client).last == "forgetAccount")
         #expect(h.account.signOuts == 1)
         #expect(!FileManager.default.fileExists(atPath: h.files.syncFile.path))
         #expect(!h.coordinator.isRunning)
@@ -143,6 +145,40 @@ import BrowserCore
         #expect(kept.count == 1)
         let data = try Data(contentsOf: h.folder.appending(path: kept[0]))
         #expect(String(decoding: data, as: UTF8.self) == "not json")
+    }
+
+    @Test func aFailedLoadMarkerMeansJoiningAfreshUntilAJoinCompletes() async throws {
+        let h = Harness(.signedIn(userID: "user_a"))
+        var old = SyncState(accountID: "user_a")
+        old.lastSeq = 42
+        try old.save(to: h.files.syncFile)
+        try Data("{ broken".utf8).write(to: h.files.stateFile)
+        StateFileRecovery.recordFailedLoad(of: h.files.stateFile)
+        h.coordinator.launch()
+        await h.settle()
+        // What sync last knew is not used: a first join against the account.
+        #expect(await h.client?.state == SyncState(accountID: "user_a"))
+        await h.client?.push(.catchingUp)
+        await h.settle()
+        #expect(StateFileRecovery.hasFailedLoadMarker(for: h.files.stateFile))
+        await h.client?.push(.upToDate(pending: 0))
+        await h.settle()
+        #expect(!StateFileRecovery.hasFailedLoadMarker(for: h.files.stateFile))
+    }
+
+    @Test func runningChangesAreReported() async {
+        let h = Harness(.signedIn(userID: "user_a"))
+        var seen: [Bool] = []
+        h.coordinator.onRunningChanged = { seen.append($0) }
+        h.coordinator.launch()
+        await h.settle()
+        h.account.syncAccountState = .sessionLost(userID: "user_a")
+        await h.settle()
+        h.account.syncAccountState = .signedIn(userID: "user_a")
+        await h.settle()
+        h.account.syncAccountState = .choseSignOut
+        await h.settle()
+        #expect(seen == [true, false, true, false])
     }
 
     // MARK: Status

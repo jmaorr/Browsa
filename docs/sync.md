@@ -19,7 +19,10 @@ Sync is off unless this device is signed in. The guards, in order:
    (`syncAttach`). `pendingRemoteLoads` stays empty. Each hook is one nil or empty check.
 4. **Archiving at launch** only waits on the Mac when it was signed in at launch (`syncAtLaunch`); on iOS,
    `whenCaughtUp` runs the archive at once when sync isn't running.
-5. **The state-load flag** (`stateLoadFailed`) is only read by sync; the fallback state is made exactly as before.
+5. **A `state.json` that fails to load** still gives the same fresh fallback state as before. The one addition,
+   for everyone: a dated copy of the unreadable file (`state-unreadable-<date>.json`) and a small marker
+   (`state-load-failed.json`) are written beside it before any save can overwrite it (`StateFileRecovery`). Only
+   sync reads the marker and the in-memory flag (`stateLoadFailed`).
 
 ## How it fits together
 
@@ -43,6 +46,8 @@ Sync is off unless this device is signed in. The guards, in order:
     another device.
   - `sync-unreadable-<date>.json`: a `sync.json` that couldn't be read, kept before starting afresh (a first join
     against the account, which matches by id before name and keeps the account's deletes).
+  - `state-unreadable-<date>.json` and `state-load-failed.json`: a `state.json` that couldn't be read, and the
+    marker that sync must join afresh (below). Written with or without an account.
 
 ## What each app does with an account
 
@@ -75,7 +80,14 @@ Sync is off unless this device is signed in. The guards, in order:
 - **iOS**: going to the background saves, sends settled pages, uploads history and disconnects (the client sends
   last-active times first), with a background task for time. Coming back reconnects and catches up.
 - **Mac**: stays connected; waking from sleep or a network change reconnects at once (otherwise the client's own
-  backoff, at most a minute). Quitting sends what's waiting first (bounded at four seconds with clearing on quit).
+  backoff, at most a minute). Those two watchers are set up whenever a client starts and taken down when it stops.
+  Quitting stops the client and waits for it (it saves at once), after sending what's waiting if it's running;
+  bounded at four seconds together with clearing on quit.
+- **A `state.json` that failed to load**: in that run the host gives sync no snapshot, so sync stops with "Can't
+  sync: this device's tabs couldn't be read" and changes nothing. While the marker is there (later runs too, after
+  the fallback has been saved over the bad file), a signed-in device starts sync from an empty sync state: a first
+  join, which keeps everything on both sides, deletes nothing and makes the `before-sync` copies. The marker goes
+  once that join has completed (the client is caught up).
 - **Settings › Sync**: the status line in plain words ("Up to date", "Syncing…", "Offline, 3 changes waiting",
   storage full, can't sync and why), Sync Now, a footnote about `before-sync` after a first join, and on Sign Out,
   when changes are waiting and the client is connected, "Send Changes, Then Sign Out" or "Sign Out Now".
@@ -122,10 +134,20 @@ sign out first if needed, and copy `state-before-first-join-….json` over `stat
 **Turning it off**: Settings › Sync › Sign Out. Sync stops at once and nothing more is sent; everything on the
 device stays. To remove all trace, also delete `sync.json` and `before-sync` by hand.
 
+## Decisions for Josh
+
+- **Clearing history when the Mac quits is not sent to other devices.** The Settings button "Clear History" is:
+  every device clears its history up to that moment. The "clear history and website data when Browsa quits"
+  preference is this Mac's own habit; sending it would wipe every device's history at each quit. The archive it
+  empties is still a deliberate bulk delete, so it syncs as one. Say if you want quit-clearing to reach the other
+  devices.
+- **After a failed load, a first join rather than a rejoin.** A rejoin compares the state with what sync last
+  knew, which for a fallback state reads as "everything deleted". A first join deletes nothing on either side;
+  the cost is that the device's Spaces are matched by name again and its tabs added, which may duplicate. The
+  marker keeps this up until a join completes, across launches.
+
 ## Known limits
 
-- A `state.json` that fails to load is noted for that run only. If the app then saves the fallback over it, the
-  next launch sees an ordinary state; the client's mass-delete refusal is then the guard.
-- The Mac's wake and network handlers are set up only when it was signed in at launch; after signing in later,
-  reconnecting relies on the client's backoff (at most a minute) until the next launch.
 - Removing one history entry has no command in either app yet.
+- The Mac's "clear on quit" runs before sync's last send at quit, so history visited in that session was already
+  uploaded on the five-minute timer and stays in the account.

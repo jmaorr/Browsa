@@ -254,13 +254,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Starts watching the account for Sync. With an account at launch, archiving (skipped when the library was
-    /// made) runs once sync has caught up, and waking from sleep or a network change reconnects at once instead of
-    /// after the client's backoff. With no account none of this is set up.
+    /// made) runs once sync has caught up. While a client runs, waking from sleep or a network change reconnects at
+    /// once instead of after the client's backoff; the watchers exist only then. With no account none of this is set up.
     private func startSync() {
         guard let sync else { return }
+        sync.onRunningChanged = { [weak self] running in
+            if running { self?.watchForReconnects() } else { self?.stopWatchingForReconnects() }
+        }
         sync.launch()
-        guard syncAtLaunch else { return }
-        archiveStaleTabs()
+        if syncAtLaunch { archiveStaleTabs() }
+    }
+
+    private func watchForReconnects() {
+        guard let sync, wakeObserver == nil else { return }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
                                                                          queue: .main) { [weak sync] _ in
             MainActor.assumeIsolated { sync?.nudge() }
@@ -272,6 +278,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         monitor.start(queue: .global(qos: .utility))
         pathMonitor = monitor
+    }
+
+    private func stopWatchingForReconnects() {
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
     }
 
     /// Stale Today tabs go to the archive. With Sync on, only once caught up (from the account's last-active
@@ -396,7 +409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         library.isTerminating = true
         let clearing = library.clearDataOnQuit
         // With Sync running, what's waiting (settled pages, last-active times, history) is sent before quitting.
-        let syncing = sync?.isRunning == true
+        let syncing = sync?.hasClient == true
         guard clearing || syncing, !isClearingForQuit else { return .terminateNow }
         // Clearing and sending are asynchronous; quit once they're done (or after a few seconds regardless).
         isClearingForQuit = true

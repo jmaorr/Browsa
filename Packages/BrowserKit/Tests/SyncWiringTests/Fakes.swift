@@ -82,7 +82,8 @@ actor FakeClient: SyncClientDriving {
     func start() { calls.append("start") }
     func stop() { calls.append("stop") }
     func signOut() { calls.append("signOut") }
-    func noteLocalChange(intendedBulkDelete: Bool) { calls.append(intendedBulkDelete ? "localChanged(bulk)" : "localChanged") }
+    func localChanged(intendedBulkDelete: Bool) { calls.append(intendedBulkDelete ? "localChanged(bulk)" : "localChanged") }
+    func forgetAccount() { calls.append("forgetAccount") }
     func notePendingPage(tabID: UUID, url: URL, title: String) { calls.append("notePending \(url.absoluteString)") }
     func sendPage(tabID: UUID, url: URL, title: String) { calls.append("sendPage \(url.absoluteString)") }
     func uploadHistory() { calls.append("uploadHistory") }
