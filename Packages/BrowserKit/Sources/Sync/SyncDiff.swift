@@ -64,10 +64,9 @@ public enum SyncDiff {
         // Deletes: what the base has that the snapshot doesn't, unless it's frozen here. When a Space goes, the
         // server deletes its tabs and folders itself, so they aren't sent one by one (and if the Space delete
         // is refused as the last Space, they are still there).
-        let deletedSpaces = Set(base.keys.filter { $0.kind == .space && current.records[$0] == nil && !current.frozen.contains($0) }.map(\.id))
         for key in base.keys where current.records[key] == nil && !current.frozen.contains(key) {
-            if key.kind == .tab || key.kind == .folder,
-               let place = Place(json: base[key]?["place"]), deletedSpaces.contains(place.spaceId) { continue }
+            if key.kind == .tab || key.kind == .folder, let place = Place(json: base[key]?["place"]),
+               place.spaceId != SyncIDs.archiveSpace, current.records[RecordKey(.space, place.spaceId)] == nil { continue }
             deletes.append(key)
         }
 

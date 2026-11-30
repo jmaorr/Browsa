@@ -36,7 +36,7 @@ public enum SnapshotBuilder {
     ///   by explicit calls when a navigation settles.
     public static func build(from records: [RecordKey: RecordBody], onto old: BrowserSnapshot,
                              exclusions: SyncExclusions = SyncExclusions(),
-                             remotePages: Set<UUID> = []) -> (BrowserSnapshot, BuildReport) {
+                             remotePages: Set<UUID> = [], ensuringASpace: Bool = true) -> (BrowserSnapshot, BuildReport) {
         var report = BuildReport()
         let local = LocalOnly(old, exclusions)
 
@@ -246,7 +246,7 @@ public enum SnapshotBuilder {
 
         // There must always be an ordinary Space.
         var live = newSpaces.filter { !local.spaces.contains($0.id) }.map(Space.init)
-        if let made = SpaceRules.ensureRegularSpace(in: &live) {
+        if ensuringASpace, let made = SpaceRules.ensureRegularSpace(in: &live) {
             newSpaces.insert(made.record, at: 0)
             report.createdSpaceID = made.id
         }

@@ -115,6 +115,77 @@ public actor HistoryStore: HistoryIndex {
         scheduleSave()
     }
 
+    // MARK: Sync
+    //
+    // Browsa Sync (the `Sync` target) uploads what changed since its last upload and merges in what other devices
+    // added. It needs to read the rows as they are and to write totals back. Frecency and the bookmark flag stay
+    // local: each device works them out.
+
+    /// One history row as sync sees it, keyed by `URLNormalizer.key`.
+    public struct SyncRow: Equatable, Sendable {
+        public var key: String
+        public var url: URL
+        public var title: String
+        public var visitCount: Int
+        public var lastVisit: Date
+        public init(key: String, url: URL, title: String, visitCount: Int, lastVisit: Date) {
+            self.key = key
+            self.url = url
+            self.title = title
+            self.visitCount = visitCount
+            self.lastVisit = lastVisit
+        }
+    }
+
+    /// Every visited row (rows only bookmarked, never visited, are left out).
+    public func syncRows() -> [SyncRow] {
+        records.compactMap { key, r in
+            r.visitCount > 0 ? SyncRow(key: key, url: r.url, title: r.title, visitCount: r.visitCount, lastVisit: r.lastUpdate) : nil
+        }
+    }
+
+    /// Writes rows merged with other devices' visits. A row new here starts with a damped score from its visit
+    /// count, as an imported page does; a known row gains score only for the visits it gained.
+    public func applySyncRows(_ rows: [SyncRow]) {
+        for row in rows {
+            if var r = records[row.key] {
+                let gained = max(row.visitCount - r.visitCount, 0)
+                if gained > 0 {
+                    r.frecency += frecency.decayed(min(Double(gained), 30) * 0.6, from: row.lastVisit, to: max(r.lastUpdate, row.lastVisit))
+                }
+                if row.lastVisit > r.lastUpdate {
+                    r.frecency = frecency.decayed(r.frecency, from: r.lastUpdate, to: row.lastVisit)
+                    r.lastUpdate = row.lastVisit
+                    r.url = row.url
+                    if !row.title.isEmpty { r.title = row.title }
+                }
+                r.visitCount = row.visitCount
+                records[row.key] = r
+            } else {
+                records[row.key] = Record(url: row.url, title: row.title, frecency: min(Double(row.visitCount), 30) * 0.6,
+                                          lastUpdate: row.lastVisit, visitCount: row.visitCount, isBookmark: false)
+            }
+        }
+        scheduleSave()
+    }
+
+    /// Forgets rows last visited at or before `before`: every row, or only the one with `key`. Rows that are also
+    /// bookmarks keep their bookmark flag with no visits. Returns the keys removed.
+    @discardableResult
+    public func removeSyncRows(before: Date, key: String? = nil) -> [String] {
+        let victims = records.filter { k, r in (key == nil || k == key) && r.lastUpdate <= before && r.visitCount > 0 }.map(\.key)
+        for k in victims {
+            if records[k]?.isBookmark == true {
+                records[k]?.visitCount = 0
+                records[k]?.frecency = 0
+            } else {
+                records[k] = nil
+            }
+        }
+        if !victims.isEmpty { scheduleSave() }
+        return victims
+    }
+
     // MARK: HistoryIndex
 
     public func candidates(matching query: String, limit: Int) async -> [HistoryEntry] {
