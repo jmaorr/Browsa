@@ -222,7 +222,7 @@ describe("placement", () => {
       ]);
       await b.changes();
 
-      const moveFolder = () => a.push([add("folder", folder, { place: place(s2, "a0", "archive") })]);
+      const moveFolder = () => a.push([add("folder", folder, { place: place(s2, "a0", "pinned") })]);
       const moveTab = () => b.push([add("tab", tab, { place: place(s1, "a0", "pinned", folder) })]);
       if (order === "folder-first") {
         await moveFolder();
@@ -236,7 +236,7 @@ describe("placement", () => {
       const c = await connect("C", a.user);
       await c.sync();
       for (const d of [a, b, c]) {
-        expect(d.get("tab", tab)!.body.place, `${order} on ${d.name}`).toEqual(place(s2, "a0", "archive", folder));
+        expect(d.get("tab", tab)!.body.place, `${order} on ${d.name}`).toEqual(place(s2, "a0", "pinned", folder));
       }
       expect(a.snapshot()).toEqual(c.snapshot());
       expect(b.snapshot()).toEqual(c.snapshot());

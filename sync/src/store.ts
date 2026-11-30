@@ -5,7 +5,8 @@
  * order they arrive. Each accepted change (and each repair it causes) gets the next `seq`.
  *
  * Tables:
- *   meta             key/value: seq, horizon (highest seq ever pruned), epoch, nextPrune
+ *   meta             key/value: seq, horizon (highest seq ever pruned), epoch, nextPrune, and kept counts
+ *                    (`count:<kind>`, `count:history`, `count:markers`) so quota checks never count a table
  *   records          spaces, tabs, folders, favourites, saved sites, settings, and their tombstones.
  *                    `field_seqs` holds, per body field, the seq of the change that last wrote it.
  *                    `space_id`, `parent_id`, `section`, `position` and `favourite_id` copy references out of the
@@ -392,16 +393,38 @@ export class Store {
   }
 
   // -------------------------------------------------------------------------------------------------------
-  // Quotas
+  // Kept counts and quotas
+
+  /**
+   * Rows of one kind (live and deleted), or of history, or of markers. Kept in meta and adjusted as rows are
+   * added and removed; counted from the table once if missing (a store written before counts were kept).
+   */
+  count(key: string): number {
+    const stored = this.getMeta(`count:${key}`);
+    if (stored !== null) return Number(stored);
+    const n =
+      key === "history"
+        ? this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM history`).one().n
+        : key === "markers"
+          ? this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM markers`).one().n
+          : this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM records WHERE kind = ?`, key).one().n;
+    this.setMeta(`count:${key}`, n);
+    return n;
+  }
+
+  /** Adjusts a kept count. Runs inside the same transaction as the rows it counts, so both roll back together. */
+  private bump(key: string, delta: number) {
+    if (delta !== 0) this.setMeta(`count:${key}`, this.count(key) + delta);
+  }
 
   private checkDatabaseSize() {
     if (this.sql.databaseSize > this.quotas.databaseBytes) throw new Rejection("quota");
   }
 
-  private checkRecordQuota(kind: string) {
-    const cap = this.quotas.records[kind] ?? 0;
-    const count = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM records WHERE kind = ?`, kind).one().n;
-    if (count >= cap) throw new Rejection("quota");
+  /** Checks the cap for one more row of `kind`, and counts it. */
+  private addRecordRow(kind: string) {
+    if (this.count(kind) >= (this.quotas.records[kind] ?? 0)) throw new Rejection("quota");
+    this.bump(kind, 1);
   }
 
   /** Keeps applied_changes at its cap, dropping the oldest first. Rows are only ever appended, so rowid is age. */
@@ -514,8 +537,8 @@ export class Store {
    */
   private resolvePlace(kind: string, id: string, requested: Place): Place | "delete" {
     const place = { ...requested };
-    // Today has no folders: a Today tab with a parent left over from Pinned simply loses the parent.
-    if (place.section === "today") place.parentId = null;
+    // Folders exist only in Pinned: anything placed in another section with a parent left over simply loses it.
+    if (place.section !== "pinned") place.parentId = null;
 
     const seen = new Set<string>();
     while (place.parentId !== null) {
@@ -596,11 +619,11 @@ export class Store {
     if (kind === "setting" && Object.keys(fields).some((k) => k !== "value")) {
       throw new Rejection("invalid", "a setting has only a value");
     }
-    if (kind === "folder" && "place" in fields && parsePlace(fields.place).section === "today") {
-      throw new Rejection("invalid", "Today has no folders");
+    if (kind === "folder" && "place" in fields && parsePlace(fields.place).section !== "pinned") {
+      throw new Rejection("invalid", "Folders exist only in Pinned");
     }
     this.checkDatabaseSize();
-    if (!existing) this.checkRecordQuota(kind);
+    if (!existing) this.addRecordRow(kind);
 
     // Times from a device's clock are trusted only up to a few minutes ahead of the server's.
     if (kind === "tab" && typeof fields.lastActive === "number") {
@@ -701,7 +724,7 @@ export class Store {
         throw new Rejection("last_space");
       }
     }
-    if (!existing) this.checkRecordQuota(kind); // A delete of an unseen id leaves a tombstone.
+    if (!existing) this.addRecordRow(kind); // A delete of an unseen id leaves a tombstone.
 
     const next = kind === "folder" && existing ? this.nextSibling(existing) : null;
     const row = this.tombstone(kind, id, existing, now, out);
@@ -761,8 +784,8 @@ export class Store {
     }
     if (current === null) {
       this.checkDatabaseSize();
-      const count = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM markers`).one().n;
-      if (count >= this.quotas.markers) throw new Rejection("quota");
+      if (this.count("markers") >= this.quotas.markers) throw new Rejection("quota");
+      this.bump("markers", 1);
     }
     const seq = this.nextSeq();
     this.sql.exec(
@@ -774,11 +797,13 @@ export class Store {
       now,
     );
     // Rows covered by the marker are removed outright; every device applies the marker to its own copy.
-    if (change.id === "clear-history") {
-      this.sql.exec(`DELETE FROM history WHERE last_visited_at <= ?`, before);
-    } else {
-      this.sql.exec(`DELETE FROM history WHERE id = ? AND last_visited_at <= ?`, change.id.slice("remove-history:".length), before);
-    }
+    const removed =
+      change.id === "clear-history"
+        ? this.sql.exec(`DELETE FROM history WHERE last_visited_at <= ? RETURNING id`, before).toArray().length
+        : this.sql
+            .exec(`DELETE FROM history WHERE id = ? AND last_visited_at <= ? RETURNING id`, change.id.slice("remove-history:".length), before)
+            .toArray().length;
+    this.bump("history", -removed);
     out.note(this.getRecord("marker", change.id)!, true);
     return { changeId: change.changeId, status: "applied", seq };
   }
@@ -786,7 +811,6 @@ export class Store {
   private applyHistory(change: Change, now: number, out: Collector): ChangeResult {
     this.checkDatabaseSize();
     const clearBefore = this.markerBefore("clear-history") ?? -Infinity;
-    let rowCount = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM history`).one().n;
     let lastSeq = 0;
     let cleared = 0;
     for (const raw of change.entries as HistoryEntry[]) {
@@ -800,8 +824,8 @@ export class Store {
       const row = rows[0];
       let next: HistoryRow;
       if (!row) {
-        if (rowCount >= this.quotas.historyRows) throw new Rejection("quota");
-        rowCount++;
+        if (this.count("history") >= this.quotas.historyRows) throw new Rejection("quota");
+        this.bump("history", 1);
         next = { id: entry.id, url: entry.url, title: entry.title, visit_count: entry.visits, last_visited_at: entry.lastVisitedAt, seq: 0 };
       } else {
         const later = entry.lastVisitedAt > row.last_visited_at;
@@ -998,8 +1022,16 @@ export class Store {
           cutoff,
         )
         .one();
-      this.sql.exec(`DELETE FROM records WHERE deleted = 1 AND deleted_at < ?`, cutoff);
-      this.sql.exec(`DELETE FROM markers WHERE id LIKE 'remove-history:%' AND updated_at < ?`, cutoff);
+      const kinds = this.sql
+        .exec<{ kind: string }>(`DELETE FROM records WHERE deleted = 1 AND deleted_at < ? RETURNING kind`, cutoff)
+        .toArray();
+      const byKind = new Map<string, number>();
+      for (const { kind } of kinds) byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+      for (const [kind, n] of byKind) this.bump(kind, -n);
+      const markersGone = this.sql
+        .exec(`DELETE FROM markers WHERE id LIKE 'remove-history:%' AND updated_at < ? RETURNING id`, cutoff)
+        .toArray().length;
+      this.bump("markers", -markersGone);
       this.sql.exec(`DELETE FROM applied_changes WHERE applied_at < ?`, cutoff);
       const horizon = Math.max(this.horizon, tombstones.top ?? 0, markers.top ?? 0);
       this.setMeta("horizon", horizon);
