@@ -95,6 +95,31 @@ BrowserSnapshot ──RecordMapper──▶ local records ──SyncDiff(base)�
   suggested server change, to reserve the id in the protocol, is in the client report.
 - `Sources/Sync/README.md` explains how an app wires all this.
 
+## After the second review (co-review 6)
+
+- The host's `syncApply` is async and saves `state.json` before returning. Only then does the client keep and
+  save its shadow and `lastSeq`, so a crash can never leave the shadow ahead of the app's state.
+- `SnapshotMerge.apply` (in `BrowserCore`) applies an update onto the live objects in place, by id. It is the one
+  call each app makes.
+- A mass delete is refused and the client rejoins: more than 20 deletes and more than half of everything, or
+  every Space at once. A Space delete counts once, so deleting one large Space is still an edit.
+- The seed claims only Spaces, favourites and settings. An unacknowledged seed is resumed at the next welcome.
+- First join matches by id before name and honours the account's tombstones. `SyncState.read` tells a missing
+  file from an unreadable one.
+- No readable state: nothing is applied, `lastSeq` stays where it was, and sync stops with `stateUnreadable`.
+- Also from the review:
+  - settings from a newer app are kept;
+  - the epoch is saved after the join;
+  - a quick 4001 backs off;
+  - pending pages are persisted;
+  - saves are gathered up;
+  - a plain own ack doesn't rebuild;
+  - `lastActive` goes at most once a minute;
+  - a clear marker skipped at first join stays skipped;
+  - redirects are refused;
+  - handshake statuses are probed with plain HTTP;
+  - the position fallback is bounded.
+
 ## Steps (each test-first, each its own commit)
 
 1. Package target and test target; `JSONValue`, `RecordKey`, `Position` (fractional keys) with tests against

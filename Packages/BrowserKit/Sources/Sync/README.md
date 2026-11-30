@@ -15,42 +15,80 @@ the Mac. It works on the main actor:
 
 ```swift
 extension Library: SyncHost {
-    func syncSnapshot() -> BrowserSnapshot? { /* the same snapshot you save as state.json, or nil if unreadable */ }
-    func syncApply(_ update: SnapshotUpdate) { /* see below */ }
+    func syncSnapshot() -> BrowserSnapshot? { /* the snapshot you save as state.json; nil if it couldn't be read */ }
+
+    func syncApply(_ update: SnapshotUpdate) async {
+        // 1. Apply at once, before any await, so no user edit can slip in between.
+        let result = update.apply(to: &spaces, archive: &archive, favorites: &favorites, saved: &saved, settings: &settings)
+        // 2. Then deal with what changed: close removed tabs on screen, load remote pages... (below).
+        // 3. Save state.json durably, and only then return.
+        await saveNow()
+    }
+
     var syncExclusions: SyncExclusions { SyncExclusions(spaceIDs: [agentSpaceID], tabIDs: chromiumTabIDs) }
 }
 ```
 
-- `syncSnapshot()` returns the state as it is now. Return nil only if the state can't be read. Never return a
-  fresh "Personal" fallback: sync would read that as "the user deleted everything".
-- `syncApply(_:)` is how remote changes arrive. Do the following, in this order:
-  1. If `update.isFirstJoin`, copy `state.json` and `history.json` into `Browser/before-sync/` first.
-  2. If `update.isLargeDelete`, save a dated copy of `state.json` first.
-  3. Replace your Spaces, favourites, archive, saved sites and settings with `update.snapshot`, then save as you
-     normally do. Sync itself never writes `state.json`.
-  4. For each id in `update.report.removedOpenTabIDs` that is on screen, close it and pick the successor with
+**Save before returning.** The client saves its own state (the shadow and `lastSeq`) only after `syncApply` has
+returned, so the order on disk is always the app's state first and sync's second.
+- In that order, a crash between the two saves is harmless: at the next start sync finds changes that the server
+  answers "unchanged".
+- The other order would make this device delete, for everyone, what another device had just made.
+
+Don't use the usual one-second delayed save here.
+
+**`syncSnapshot()`** returns the state as it is now. Return nil if the state can't be read. Never return a fresh
+"Personal" fallback state. Sync refuses a mass delete anyway: more than 20 deletes and more than half of
+everything, or every Space at once. In that case it sends nothing, shows `.cannotSync(.tooManyDeletes)` and fetches
+the account again to put the state right. But don't rely on that.
+
+**`syncApply(_:)`**, step by step:
+1. If `update.isFirstJoin`, first copy `state.json` and `history.json` into `Browser/before-sync/`. If
+   `update.isLargeDelete`, first save a dated copy of `state.json`.
+2. Call `update.apply(to:archive:favorites:saved:settings:)`. This is `SnapshotMerge.apply` in `BrowserCore`. It
+   updates the live `Space` and `BrowserTab` objects in place, by id. Every object that still exists keeps its
+   identity, so web views, Mac tab controllers, per-window selection and splits stay attached. It writes only
+   synced fields:
+   - It never touches `windowKey`, `openerID`, selection, the sidebar, profiles, loading, call or media state.
+   - It never copies `interactionState` back from the snapshot. The only thing it does to `interactionState` is
+     clear it for a tab whose address came from another device.
+   - It never touches the Private Space.
+   - It copies only the synced settings.
+3. Act on the result:
+   - For each tab in `result.removedOpenTabIDs` that is on screen, close it and pick the successor with
      `CloseRules`.
-  5. For each tab in `update.report.remotePages`: if it's on screen, load the address; otherwise load it the next
-     time the tab is shown. Call `PageSender.noteRemotePage(tabID:)` first, so that load isn't sent back.
-  6. Repoint what you keep outside the snapshot by `update.remap.spaces`: Space Routing rules, Live Folder owners,
+   - For each tab in `result.remotePageTabIDs` (or `update.report.remotePages`): if it's on screen, load the
+     address; otherwise load it the next time the tab is shown. Call `PageSender.noteRemotePage(tabID:)` first,
+     so that load isn't sent back.
+   - Repoint what you keep outside the snapshot by `update.remap.spaces`: Space Routing rules, Live Folder owners,
      the Agent Space id.
-  7. Show `update.rejections` if you like. For example, `last_space` has a message ready to show.
-- `syncExclusions` says what stays on this device:
-  - the Agent Space;
-  - tabs on the Chromium engine;
-  - optionally a wider device-only rule through `isDeviceOnly`.
-  
-  By default, every address that isn't http(s) or that is on a local host stays here, and so do blank tabs. Live
-  Folders, private tabs and per-device fields (selection, open folders, `interactionState`, `windowKey`, local
-  certificate errors, profiles) are always left out. You don't list them.
+   - Show `update.rejections` if you like.
+4. Save `state.json`, then return.
+
+**`syncExclusions`** says what stays on this device:
+- the Agent Space;
+- tabs on the Chromium engine;
+- optionally a wider device-only rule through `isDeviceOnly`.
+
+By default, every address that isn't http(s) or that is on a local host stays here, and so do blank tabs. Live
+Folders, private tabs and per-device fields are always left out. You don't list them.
 
 ## 2. Making the client
 
 ```swift
+let state: SyncState
+switch SyncState.read(from: syncFile) {
+case .loaded(let s) where s.accountID == clerkUserID: state = s
+case .loaded: state = SyncState(accountID: clerkUserID)            // another account: start afresh
+case .missing: state = SyncState(accountID: clerkUserID)
+case .unreadable(let data):
+    try? data.write(to: syncFile.appendingPathExtension("unreadable-\(Date.now.timeIntervalSince1970)"))
+    state = SyncState(accountID: clerkUserID)
+}
 let client = SyncClient(
     configuration: .init(url: URL(string: "wss://sync.browsa.app/v1/sync")!),
     transport: URLSessionSyncTransport(),
-    state: SyncState.load(from: syncFile) ?? SyncState(accountID: clerkUserID),
+    state: state,
     host: library,
     history: historyStore,                       // HistoryStore conforms to SyncHistoryHost
     tokenProvider: { try await clerkSessionToken() },
@@ -58,24 +96,34 @@ let client = SyncClient(
     log: { Logger.sync.info("\($0)") })
 ```
 
-- **Tokens.** `tokenProvider` is called for every connection. Ask Clerk for a fresh token each time. Throw
-  `SyncClient.SessionLost()` when there is no session any more; sync then stops and keeps the outbox. The token
-  only ever travels in the `Authorization` header, and nothing here logs it.
-- **The sync state** (`SyncState`) is one JSON file beside `state.json`, for example `Browser/sync.json`. It holds
-  the shadow, the outbox, `lastSeq`, the epoch and the history baseline. `persist` is called whenever it changes.
-- **Changing account.** If the signed-in user isn't `state.accountID`, call `state.switchAccount(to:)` before
-  making the client. That device then first-joins the new account.
+- **Starting afresh** (no `sync.json`, or an unreadable one) means a first join. It is careful:
+  - records with the same id as the account's are the same records, even if renamed elsewhere;
+  - anything the account holds as deleted is dropped here, not uploaded again;
+  - only then are Spaces matched by name.
+- **Tokens.** `tokenProvider` is called for every connection. Throw `SyncClient.SessionLost()` when the session is
+  gone; sync then stops and keeps the outbox. The token only travels in the `Authorization` header, redirects are
+  refused, and nothing logs it.
+- **Saving the sync state.** `persist` gets the state to save. Saves are gathered up (`Configuration.saveDelay`)
+  because the shadow can be large. They always come after the app's own save of what they reflect.
 - **Status.** Read `client.status`, or iterate `client.statusUpdates`, for Settings › Sync:
-  - `.upToDate(pending:)`
-  - `.offline(pending:)`
-  - `.storageFull(pending:)`: the account hit a storage limit; refused changes stay on this device.
-  - `.stopped(reason)`: the reason is `.accountDeleted` (sign out locally), `.unsupportedVersion` (ask the user to
-    update), `.sessionLost`, `.forbidden`, `.signedOut` or `.stopped`.
+
+  | Status | Meaning |
+  |---|---|
+  | `.upToDate(pending:)` | Connected and caught up. |
+  | `.offline(pending:)` | Not connected; retrying. |
+  | `.storageFull(pending:)` | The account hit a storage limit; refused changes stay on this device. |
+  | `.cannotSync(.tooManyDeletes(n))` | A mass delete was refused and is being put right. |
+  | `.cannotSync(.seedTooLarge)` | The server refused the seed; not resent until it changes. |
+  | `.stopped(.accountDeleted)` | Sign out locally. |
+  | `.stopped(.unsupportedVersion)` | Ask the user to update. |
+  | `.stopped(.stateUnreadable)` | The app's state couldn't be read when changes arrived; nothing was applied. Call `start()` again when it can be read. |
+  | `.stopped(.sessionLost)`, `.stopped(.forbidden)`, `.stopped(.signedOut)`, `.stopped(.stopped)` | As named. |
 
 ## 3. Running it
 
 - Call `client.start()` when sync is on and the app is active. Call `client.stop()` when iOS goes to the
-  background (the outbox is kept). The Mac stays connected.
+  background: it sends tabs' last-active times first (otherwise they go at most once a minute per tab), and keeps
+  the outbox. The Mac stays connected.
 - After every save of local state, call `client.localChanged()`. Sync compares the snapshot with its shadow and
   sends what changed, so edits don't need to announce themselves.
 - Archiving: with sync on, archive stale tabs only once the status is `.upToDate`. The archive move is an ordinary
@@ -91,15 +139,20 @@ var pageSender = PageSender()
 let settle = Debouncer<UUID>(delay: .milliseconds(1500))
 
 // When the main frame commits:
-if userStartedIt { pageSender.userNavigated(tabID: tab.id) }
+if userStartedIt {
+    pageSender.userNavigated(tabID: tab.id)
+    Task { await client.notePendingPage(tabID: tab.id, url: url, title: tab.title) }   // saved, in case the app quits
+}
 settle.call(tab.id) {
     guard pageSender.shouldSend(tabID: tab.id, userInitiated: userStartedIt), let url = tab.url else { return }
     Task { await client.sendPage(tabID: tab.id, url: url, title: tab.title) }
 }
 ```
 
-Any new commit restarts the wait. A redirect caused by loading a remote page isn't sent, because
-`noteRemotePage` came first.
+- Any new commit restarts the wait.
+- A redirect caused by loading a remote page isn't sent, because `noteRemotePage` came first.
+- A page noted but never sent (the app quit within the wait) is sent at the next start, if the tab is still at
+  that address.
 
 ## 5. History
 
@@ -110,8 +163,20 @@ Any new commit restarts the wait. A redirect caused by loading a remote page isn
 - History from other devices is merged into the `HistoryStore` by itself. Frecency and the bookmark flag stay
   local.
 
+Known limit: after `sync.json` is lost, or after switching account and back, the device doesn't know what it
+uploaded before. Its local visit counts, which already include the server's, are then added once more. Only
+suggestion ranking is skewed.
+
+## Still to check against staging
+
+- That a real 403 or 410 at the handshake shows up as a status through `URLSessionWebSocketTask` on iOS and macOS.
+  When it doesn't, the transport repeats the request as plain HTTP to read the status (tested against the local
+  server, whose statuses come through anyway).
+- The `azp` of the clerk-ios SDK's tokens, for the server's authorised parties (see `sync/README.md`).
+
 ## Testing
 
 - `swift test --filter SyncTests` runs everything against an in-memory server (`Tests/SyncTests/FakeSyncServer.swift`).
-- `Packages/BrowserKit/Tests/SyncE2E/run.sh` runs two real clients against the real server under `wrangler dev`.
-  It uses a throwaway signing key and needs `npm ci` in `sync/` first. Nothing is deployed.
+- `Packages/BrowserKit/Tests/SyncE2E/run.sh` runs real clients against the real server under `wrangler dev`, plus
+  a second server with lowered limits (`TEST_LIMITS`). It uses a throwaway signing key and needs `npm ci` in
+  `sync/` first. Nothing is deployed.
