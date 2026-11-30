@@ -149,3 +149,10 @@ favourites differently, would look broken. So iOS is brought into line first.
 - Both apps recreate a default Space instead of crashing if a saved state ever has no ordinary Space.
 - Shared rules take the Mac's per-window facts (which tabs a window lists, which are on screen anywhere) as
   arguments, so the Mac's results are unchanged; iOS, with one window, leaves them out.
+- Gallery opening, after review of stage 2: the zoom flies only once the current card's frame has settled on
+  screen, checked once per display frame (`GalleryLanding`), and fades as a last resort. A card in the first or
+  last rows can't be centred, because a scroll view can't go past its ends; landing on it where it sits is the
+  intended behaviour.
+- A favourite tile's menu has Move to Pinned and Move to Today (`FavoriteRules.moveOut`): the tile goes and its
+  tab in the current Space becomes a pinned tab (end of the pinned) or a Today tab (top of Today), opened first
+  if the tile had none there.

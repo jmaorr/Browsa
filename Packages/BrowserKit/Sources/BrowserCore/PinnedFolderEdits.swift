@@ -98,6 +98,12 @@ extension Space {
         showingLive || id.map { !isLivePinned($0) } ?? true
     }
 
+    /// The tabs a device shows, in sidebar order (pinned, then Today), for next/previous tab and
+    /// ⌘1…⌘9. With `showingLive` false, tabs in Live Folders are left out, as their rows are.
+    public func shownTabs(showingLive: Bool) -> [BrowserTab] {
+        (showingLive ? pinned : pinned.filter { !isLivePinned($0.id) }) + today
+    }
+
     /// The pinned section's lines. With `showingLive` false (iOS, for now), Live Folders and the
     /// tabs in them are left out; they're still saved as they were.
     public func pinnedRows(selected: UUID?, hiding: UUID? = nil, showingLive: Bool) -> [PinnedRow] {

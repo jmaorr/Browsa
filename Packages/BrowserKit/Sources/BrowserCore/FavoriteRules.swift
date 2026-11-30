@@ -133,6 +133,30 @@ public enum FavoriteRules {
         return made
     }
 
+    /// The tab a tile owns in this Space, if it has one open here.
+    public static func ownedTab(of fav: Favorite, in space: Space) -> BrowserTab? {
+        space.today.first { $0.favoriteID == fav.id }
+    }
+
+    /// "Move to Pinned" and "Move to Today" on a tile: it stops being a favourite and its own tab in
+    /// `space` becomes an ordinary pinned tab (at the end of the pinned, as pinning does) or Today tab
+    /// (at the top of Today, as unpinning does). Tabs it owned in other Spaces become Today tabs where
+    /// they are, as when a tile is removed. Returns the tab, or nil when the tile owns no tab in `space`
+    /// (the caller opens one first) or the move isn't allowed (pinning in the Private Space).
+    @discardableResult
+    public static func moveOut(_ fav: Favorite, toPinned: Bool, in space: Space, favorites: inout [Favorite],
+                               tabs: [BrowserTab]) -> BrowserTab? {
+        guard let tab = ownedTab(of: fav, in: space), !(toPinned && (space.isPrivate || tab.isPrivate)) else { return nil }
+        remove(fav, from: &favorites, tabs: tabs)
+        if toPinned {
+            TabRules.move(tab, before: nil, pinned: true, from: space, to: space)
+        } else {
+            space.today.removeAll { $0.id == tab.id }
+            space.today.insert(tab, at: 0)
+        }
+        return tab
+    }
+
     /// A tile is lit while the tab it owns is the one on screen.
     public static func isLit(_ fav: Favorite, current: BrowserTab?) -> Bool {
         current?.favoriteID == fav.id

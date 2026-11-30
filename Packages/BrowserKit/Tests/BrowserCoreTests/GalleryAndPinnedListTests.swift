@@ -1,6 +1,8 @@
 import Foundation
+import CoreGraphics
 import Testing
 @testable import BrowserCore
+import Suggest
 
 @MainActor @Suite struct GalleryRulesTests {
     @Test func centresOnACurrentTodayTab() {
@@ -104,5 +106,116 @@ import Testing
         // The symbols new Spaces get on both apps are offered.
         #expect(SpaceSymbols.all.contains("house.fill"))
         #expect(SpaceSymbols.all.contains("briefcase.fill"))
+    }
+
+    @Test func everyIconHasASpokenName() {
+        for symbol in SpaceSymbols.all { #expect(SpaceSymbols.spokenNames[symbol] != nil, "\(symbol)") }
+        #expect(SpaceSymbols.spokenName("chevron.left.forwardslash.chevron.right") == "Code")
+        #expect(SpaceSymbols.spokenName("star.circle.fill") == "star circle")
+    }
+}
+
+@Suite struct GalleryLandingTests {
+    let visible = CGRect(x: 0, y: 0, width: 390, height: 844)
+    let card = CGRect(x: 16, y: 400, width: 170, height: 300)
+
+    @Test func fliesOnlyToASettledFrameOnScreen() {
+        #expect(GalleryLanding.next(frame: card, previous: card, visible: visible, elapsed: 0.02, rescrolled: false) == .fly(card))
+        // Half a point of jitter still counts as settled.
+        let jitter = card.offsetBy(dx: 0, dy: 0.3)
+        #expect(GalleryLanding.next(frame: jitter, previous: card, visible: visible, elapsed: 0.02, rescrolled: false) == .fly(jitter))
+    }
+
+    @Test func waitsWhileTheFrameIsNewOrMoving() {
+        // First sighting: nothing to compare with yet.
+        #expect(GalleryLanding.next(frame: card, previous: nil, visible: visible, elapsed: 0.02, rescrolled: false) == .wait)
+        // The scroll moved it since last frame (the stale frame at offset 0 case).
+        let before = card.offsetBy(dx: 0, dy: 900)
+        #expect(GalleryLanding.next(frame: card, previous: before, visible: visible, elapsed: 0.03, rescrolled: false) == .wait)
+        // Not laid out yet, early on.
+        #expect(GalleryLanding.next(frame: nil, previous: nil, visible: visible, elapsed: 0.05, rescrolled: false) == .wait)
+    }
+
+    @Test func rescrollsOnceWhenSettledOffScreenOrMissing() {
+        let below = card.offsetBy(dx: 0, dy: 1200)
+        #expect(GalleryLanding.next(frame: below, previous: below, visible: visible, elapsed: 0.05, rescrolled: false) == .rescroll)
+        #expect(GalleryLanding.next(frame: below, previous: below, visible: visible, elapsed: 0.08, rescrolled: true) == .wait)
+        #expect(GalleryLanding.next(frame: nil, previous: nil, visible: visible, elapsed: 0.13, rescrolled: false) == .rescroll)
+    }
+
+    @Test func aCardThatCantBeCentredIsLandedOnWhereItIs() {
+        // First row: near the top, not centred, but on screen.
+        let top = CGRect(x: 16, y: 120, width: 170, height: 300)
+        #expect(GalleryLanding.next(frame: top, previous: top, visible: visible, elapsed: 0.02, rescrolled: false) == .fly(top))
+    }
+
+    @Test func givesUpAfterTheTimeLimit() {
+        let below = card.offsetBy(dx: 0, dy: 1200)
+        #expect(GalleryLanding.next(frame: below, previous: below, visible: visible, elapsed: 0.25, rescrolled: true) == .giveUp)
+        #expect(GalleryLanding.next(frame: nil, previous: nil, visible: visible, elapsed: 0.3, rescrolled: true) == .giveUp)
+        // A good frame at the last moment still flies.
+        #expect(GalleryLanding.next(frame: card, previous: card, visible: visible, elapsed: 0.3, rescrolled: true) == .fly(card))
+    }
+}
+
+@MainActor @Suite struct FavoriteMoveOutTests {
+    let url = URL(string: "https://example.com")!
+
+    private func setUp() -> (Space, Space, BrowserTab, BrowserTab, [Favorite]) {
+        var favs: [Favorite] = []
+        let fav = FavoriteRules.add(url: url, title: "Example", to: &favs)!
+        let owned = BrowserTab(url: url); owned.favoriteID = fav.id
+        let elsewhere = BrowserTab(url: url); elsewhere.favoriteID = fav.id
+        let a = BrowserTab(url: URL(string: "https://a.com")), p = BrowserTab(url: URL(string: "https://p.com"), isPinned: true)
+        let here = Space(name: "Here", pinned: [p], today: [a, owned])
+        let there = Space(name: "There", today: [elsewhere])
+        return (here, there, owned, elsewhere, favs)
+    }
+
+    @Test func toPinnedPutsTheOwnedTabAtTheEndOfThePinned() {
+        var (here, there, owned, elsewhere, favs) = setUp()
+        let tab = FavoriteRules.moveOut(favs[0], toPinned: true, in: here, favorites: &favs,
+                                        tabs: here.allTabs + there.allTabs)
+        #expect(tab?.id == owned.id)
+        #expect(favs.isEmpty)
+        #expect(here.pinned.last?.id == owned.id && owned.isPinned && owned.favoriteID == nil)
+        #expect(!here.today.contains { $0.id == owned.id })
+        // The other Space's tab is an ordinary Today tab now.
+        #expect(elsewhere.favoriteID == nil && there.listedToday.map(\.id) == [elsewhere.id])
+    }
+
+    @Test func toTodayPutsItAtTheTop() {
+        var (here, there, owned, _, favs) = setUp()
+        FavoriteRules.moveOut(favs[0], toPinned: false, in: here, favorites: &favs, tabs: here.allTabs + there.allTabs)
+        #expect(here.listedToday.first?.id == owned.id && !owned.isPinned)
+        #expect(favs.isEmpty)
+    }
+
+    @Test func needsAnOwnedTabInThisSpace() {
+        var (_, there, _, _, favs) = setUp()
+        let empty = Space(name: "Empty")
+        #expect(FavoriteRules.moveOut(favs[0], toPinned: true, in: empty, favorites: &favs, tabs: there.allTabs) == nil)
+        #expect(favs.count == 1)
+    }
+
+    @Test func neverPinsInPrivate() {
+        var favs: [Favorite] = []
+        let fav = FavoriteRules.add(url: url, title: "Example", to: &favs)!
+        let tab = BrowserTab(url: url, isPrivate: true); tab.favoriteID = fav.id
+        let priv = Space(name: "Private", today: [tab], isPrivate: true)
+        #expect(FavoriteRules.moveOut(fav, toPinned: true, in: priv, favorites: &favs, tabs: [tab]) == nil)
+        #expect(favs.count == 1)
+    }
+}
+
+@MainActor @Suite struct ShownTabsTests {
+    @Test func leavesOutLiveFolderTabsWhereThoseArentShown() {
+        let a = BrowserTab(url: nil, isPinned: true), inLive = BrowserTab(url: nil, isPinned: true)
+        let t = BrowserTab(url: nil)
+        let space = Space(name: "S", pinned: [a, inLive], today: [t])
+        space.setPinnedLayout([.tab(a.id), .folder(PinnedFolder(name: "Feed", children: [.tab(inLive.id)],
+                                                               live: LiveSource(kind: .githubPullRequests)))])
+        #expect(space.shownTabs(showingLive: false).map(\.id) == [a.id, t.id])
+        #expect(space.shownTabs(showingLive: true).map(\.id) == [a.id, inLive.id, t.id])
     }
 }

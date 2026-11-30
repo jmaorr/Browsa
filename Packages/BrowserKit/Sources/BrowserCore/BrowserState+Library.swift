@@ -178,6 +178,22 @@ extension BrowserState {
         }
     }
 
+    /// "Move to Pinned" / "Move to Today" on a tile: it stops being a favourite, and its tab in this
+    /// Space becomes a pinned or Today tab (`FavoriteRules.moveOut`). With no tab of its own here,
+    /// one is opened first. Not in the Private Space, where favourites open private tabs.
+    public func moveOut(_ fav: Favorite, toPinned: Bool) {
+        let space = currentSpace
+        guard !space.isPrivate else { return }
+        if FavoriteRules.ownedTab(of: fav, in: space) == nil {
+            let tab = newTab(url: fav.url, in: space, source: .bookmark)
+            tab.favoriteID = fav.id
+        }
+        guard FavoriteRules.moveOut(fav, toPinned: toPinned, in: space, favorites: &favorites,
+                                    tabs: spaces.flatMap(\.allTabs)) != nil else { return }
+        Task { await history.setBookmarked(fav.url, false) }
+        scheduleSave()
+    }
+
     /// Whether a tile should be lit: its own tab is the one on screen.
     public func isLit(_ favorite: Favorite) -> Bool { FavoriteRules.isLit(favorite, current: currentTab) }
 
