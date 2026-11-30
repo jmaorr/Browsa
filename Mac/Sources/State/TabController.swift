@@ -3,6 +3,7 @@ import Observation
 import BrowserCore
 import BrowserEngine
 import Suggest
+import SyncWiring
 
 /// Ties one tab to its live page: mirrors the page's state onto the tab, and answers the page's
 /// questions for the browser.
@@ -48,7 +49,11 @@ final class TabController: EnginePageDelegate {
 
     private func sync() {
         guard let s = page?.state else { return }
-        if let url = s.url, tab.url != url { tab.url = url }
+        if let url = s.url, tab.url != url {
+            tab.url = url
+            // Browsa Sync (nil when it's off): the address changed, by a commit or the page itself.
+            if !tab.isPrivate, let sync = library?.syncCoordinator { sync.pageAddressChanged(tab: tab) }
+        }
         if !s.title.isEmpty, tab.title != s.title { tab.title = s.title }
         // Only real changes, so views watching the tab don't redraw for nothing.
         if tab.estimatedProgress != s.progress { tab.estimatedProgress = s.progress }
@@ -74,10 +79,32 @@ final class TabController: EnginePageDelegate {
         }
         pendingSource = source
         tab.loadError = nil
+        library?.syncCoordinator?.userStartedNavigation(tabID: tab.id)
         page.load(url)
     }
 
+    /// Loads an address that came from another device (Browsa Sync). Not the user's own navigation, so it (and
+    /// any redirect it causes) isn't sent back.
+    func loadRemotePage(_ url: URL) {
+        if let library, library.needsEngineSwap(self, to: url) {
+            library.swapEngine(of: tab, to: url, source: .link)
+            return
+        }
+        tab.loadError = nil
+        page.load(url)
+    }
+
+    /// Whether the page has a text field, text area or editable element focused (someone may be typing).
+    func hasFocusedField() async -> Bool {
+        let script = "var e=document.activeElement;if(!e)return false;if(e.isContentEditable)return true;"
+            + "var t=e.tagName;return t==='INPUT'||t==='TEXTAREA'||t==='SELECT';"
+        return (try? await page.evaluate(script, inWorld: "browsa.sync")) as? Bool ?? false
+    }
+
     func freeze() {
+        // A page waiting to follow an address from another device keeps the cleared state, so a restore can't
+        // bring the old page back.
+        if library?.pendingRemoteLoads.contains(tab.id) == true { return }
         if let state = page?.sessionState() { tab.interactionState = state }
     }
 
@@ -121,6 +148,11 @@ final class TabController: EnginePageDelegate {
 
     func page(_ page: any EnginePage, decide request: NavigationRequest) async -> NavigationDecision {
         guard let library else { return .allow }
+        // Browsa Sync (nil when it's off): a click, form, back or forward, or reload is the user's own.
+        if request.isMainFrame, request.kind != .other, !request.wantsNewTab, !request.wantsGlance,
+           let sync = library.syncCoordinator {
+            sync.userStartedNavigation(tabID: tab.id)
+        }
         if request.wantsGlance {
             guard let window = library.window(showing: tab) ?? library.activeWindow else { return .allow }
             window.openGlance(request.url, isPrivate: tab.isPrivate)

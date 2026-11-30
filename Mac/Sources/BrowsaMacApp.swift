@@ -4,6 +4,8 @@ import WebKit
 import WebKitEngine
 import BrowserCore
 import Account
+import SyncWiring
+import Network
 
 @main
 struct BrowsaMacApp: App {
@@ -38,6 +40,8 @@ struct BrowsaMacApp: App {
                 .environment(appDelegate.updates)
                 // The optional account (Settings › Sync); its sheets get it passed again explicitly.
                 .environment(appDelegate.account)
+                // Browsa Sync; nil in a build that can't sign in.
+                .environment(appDelegate.sync)
         }
     }
 }
@@ -86,7 +90,7 @@ extension FocusedValues {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// WebKit is the only engine for now. Another one plugs in here (see docs/engines.md).
-    lazy var library = AppDelegate.makeLibrary()
+    lazy var library = AppDelegate.makeLibrary(archivesAtLaunch: !syncAtLaunch)
     /// Sparkle, in release builds only. Made with the delegate so it starts as the app launches.
     let updates = Updates()
     /// The optional Browsa account. Starts Clerk at launch only if this Mac has an account
@@ -99,11 +103,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AccountManager(allowsDevelopment: false)
         #endif
     }()
+    /// Browsa Sync (docs/sync.md): one for the app, however many windows. Made only in a build that can sign in,
+    /// and only for a library that saves its state; it does nothing until this Mac is signed in. Nil in Release
+    /// builds, which have no account configuration.
+    lazy var sync: SyncCoordinator? = {
+        guard account.isAvailable, library.savesState else { return nil }
+        let files = SyncFiles(folder: Library.defaultSnapshotURL().deletingLastPathComponent())
+        return SyncCoordinator(account: account, host: library, history: library.history, files: files)
+    }()
+    /// This Mac was signed in to Sync at launch: archiving waits until sync has caught up.
+    private lazy var syncAtLaunch = account.isAvailable && account.presence.hasAccount
+    private var wakeObserver: (any NSObjectProtocol)?
+    private var pathMonitor: NWPathMonitor?
+
     /// The window in use, for the debug tour.
     var browser: Browser? { library.activeWindow }
     private var isClearingForQuit = false
 
-    private static func makeLibrary() -> Library {
+    private static func makeLibrary(archivesAtLaunch: Bool) -> Library {
         #if SPIKE
         SpikeHarness.willMakeLibrary()
         #endif
@@ -124,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CallRecordings.applyAtLaunch()
         #endif
         let engine = WebKitEngine()
-        let library = Library(engine: engine)
+        let library = Library(engine: engine, archivesAtLaunch: archivesAtLaunch)
         // Calls (Meet, Zoom, Teams) run in ordinary WebKit tabs: on Browsa's WebKit where it's present, with its call
         // audio in the capture unit; elsewhere on Apple's WebKit. Closing one mid-call asks first.
         CallGuards.install(in: library)
@@ -179,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         BrowsaAppearance.apply()
         account.launch()
+        startSync()
         SiteNotifications.shared.start(library: library)
         // tools/audio-bench opens its page at launch (test builds only; see AudioBench).
         if let url = AudioBench.launchURL { openAudioBenchPage(url, attempt: 0) }
@@ -225,13 +243,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         archiveTimer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let library = self?.library else { return }
-                library.archiveStaleTabs()
+                guard let self else { return }
+                let library = self.library
+                self.archiveStaleTabs()
                 // Each extension is checked at most once every 20 hours.
                 Task { await library.updateExtensions() }
             }
         }
         Task { await library.updateExtensions() }
+    }
+
+    /// Starts watching the account for Sync. With an account at launch, archiving (skipped when the library was
+    /// made) runs once sync has caught up, and waking from sleep or a network change reconnects at once instead of
+    /// after the client's backoff. With no account none of this is set up.
+    private func startSync() {
+        guard let sync else { return }
+        sync.launch()
+        guard syncAtLaunch else { return }
+        archiveStaleTabs()
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                                         queue: .main) { [weak sync] _ in
+            MainActor.assumeIsolated { sync?.nudge() }
+        }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak sync] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in sync?.nudge() }
+        }
+        monitor.start(queue: .global(qos: .utility))
+        pathMonitor = monitor
+    }
+
+    /// Stale Today tabs go to the archive. With Sync on, only once caught up (from the account's last-active
+    /// times); otherwise at once, as before.
+    private func archiveStaleTabs() {
+        let library = self.library
+        if let sync { sync.whenCaughtUp { library.archiveStaleTabs() } } else { library.archiveStaleTabs() }
     }
 
     private func handle(_ event: NSEvent) -> Bool {
@@ -347,12 +394,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isClearingForQuit, !CallGuards.confirmLeaving(CallGuards.tabsInCall(in: library), quitting: true) { return .terminateCancel }
         // From here the app is going: windows that close keep their tabs for next launch.
         library.isTerminating = true
-        guard library.clearDataOnQuit, !isClearingForQuit else { return .terminateNow }
-        // Clearing is asynchronous; quit once it's done (or after a few seconds regardless).
+        let clearing = library.clearDataOnQuit
+        // With Sync running, what's waiting (settled pages, last-active times, history) is sent before quitting.
+        let syncing = sync?.isRunning == true
+        guard clearing || syncing, !isClearingForQuit else { return .terminateNow }
+        // Clearing and sending are asynchronous; quit once they're done (or after a few seconds regardless).
         isClearingForQuit = true
         Task { @MainActor in
-            await library.clearHistory()
-            await library.clearWebsiteData()
+            if clearing {
+                await library.clearHistory()
+                await library.clearWebsiteData()
+            }
+            if syncing, let sync {
+                library.saveNow()
+                await sync.prepareToQuit()
+            }
             replyToQuit()
         }
         Task { @MainActor in

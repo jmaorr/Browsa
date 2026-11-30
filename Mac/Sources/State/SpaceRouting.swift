@@ -288,6 +288,22 @@ final class SpaceRouter {
 
     func remove(_ id: UUID) { rules.removeAll { $0.id == id } }
 
+    /// Spaces that took new ids (Browsa Sync's first join, matching Spaces by name): sets and rules follow.
+    func repoint(_ remap: [UUID: UUID]) {
+        let newSets = sets.map { set in
+            var set = set
+            if let id = set.spaceID, let new = remap[id] { set.spaceID = new }
+            return set
+        }
+        if newSets != sets { sets = newSets }
+        let newRules = rules.map { rule in
+            var rule = rule
+            if let new = remap[rule.spaceID] { rule.spaceID = new }
+            return rule
+        }
+        if newRules != rules { rules = newRules }
+    }
+
     func setRuleSpace(_ id: UUID, to space: Space) {
         if let i = rules.firstIndex(where: { $0.id == id }) { rules[i].spaceID = space.id }
     }

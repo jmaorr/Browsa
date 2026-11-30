@@ -119,6 +119,11 @@ private struct GeneralSettings: View {
                     Text("48 hours").tag(48.0)
                     Text("7 days").tag(168.0)
                     Text("30 days").tag(720.0)
+                    // A value this list doesn't offer (6 hours or Never, chosen on an iPhone and synced) is shown
+                    // as it is, and left alone until another is picked.
+                    if let other = Self.unlistedArchivePeriod(browser.settings.archiveAfterHours) {
+                        Text(other).tag(browser.settings.archiveAfterHours)
+                    }
                 }
                 Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
                     Text("At the top").tag(false)
@@ -609,7 +614,7 @@ private struct PrivacySettings: View {
             Section {
                 Toggle("Clear history and website data when Browsa quits", isOn: $browser.clearDataOnQuit)
                 Button("Clear History", role: .destructive) {
-                    Task { await browser.clearHistory(); browser.activeWindow?.showToast("History cleared") }
+                    Task { await browser.clearHistory(bySettings: true); browser.activeWindow?.showToast("History cleared") }
                 }
                 Button(clearing ? "Clearing…" : "Clear Cookies and Website Data", role: .destructive) {
                     clearing = true
@@ -1171,5 +1176,18 @@ private struct SystemNotificationsRow: View {
         case true?: .on
         case false?: .off
         }
+    }
+}
+
+extension GeneralSettings {
+    /// The Mac's archive-after choices.
+    static let listedArchiveHours: [Double] = [12, 24, 48, 168, 720]
+
+    /// A name for a synced archive-after value the Mac's list doesn't offer, or nil if the list has it.
+    static func unlistedArchivePeriod(_ hours: Double) -> String? {
+        guard !listedArchiveHours.contains(hours) else { return nil }
+        if let period = ArchiveRules.periods.first(where: { $0.hours == hours }) { return period.title }
+        guard let whole = ArchiveRules.wholeHours(hours) else { return "Never" }
+        return whole % 24 == 0 && whole >= 48 ? "\(whole / 24) days" : (whole == 1 ? "1 hour" : "\(whole) hours")
     }
 }

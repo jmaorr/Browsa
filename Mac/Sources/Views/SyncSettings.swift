@@ -1,11 +1,14 @@
 import SwiftUI
 import Account
+import SyncWiring
 
 /// Settings › Sync: the optional Browsa account. Signed out, it explains what Sync does and what the server
 /// can read; signed in, it shows the account, the sync status, Sign Out and Delete Account.
 /// The account is never mentioned anywhere else (not in onboarding).
 struct SyncSettings: View {
     @Environment(AccountManager.self) private var account
+    /// Nil in a build that can't sign in.
+    @Environment(SyncCoordinator.self) private var sync: SyncCoordinator?
     @State private var signingIn = false
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
@@ -52,10 +55,20 @@ struct SyncSettings: View {
             case .signedIn(let email):
                 Section {
                     LabeledContent("Signed in as", value: email)
-                    Text(account.isOffline
-                         ? "Browsa can't reach the server right now. You're still signed in."
-                         : account.syncStatus)
-                        .font(.caption).foregroundStyle(.secondary)
+                    LabeledContent {
+                        if let sync, sync.isRunning {
+                            Button("Sync Now") { sync.syncNow() }
+                        }
+                    } label: {
+                        Text(account.isOffline
+                             ? "Browsa can't reach the server right now. You're still signed in."
+                             : account.syncStatus)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if sync?.backupFolder != nil {
+                        Text("Before the first sync, Browsa kept a copy of this Mac's tabs and history in the before-sync folder beside its state, in Application Support.")
+                            .font(.caption).foregroundStyle(.tertiary)
+                    }
                 }
                 accountActions
             }
@@ -76,15 +89,29 @@ struct SyncSettings: View {
                 .environment(account)
         }
         .confirmationDialog("Sign out of Sync?", isPresented: $confirmSignOut) {
-            Button("Sign Out") { Task { await account.signOut() } }
+            if let sync, sync.canSendBeforeSignOut {
+                Button("Send Changes, Then Sign Out") { Task { await sync.signOut(sendingFirst: true) } }
+                Button("Sign Out Now") { Task { await sync.signOut(sendingFirst: false) } }
+            } else {
+                Button("Sign Out") { Task { await signOut() } }
+            }
         } message: {
-            Text("Sync stops. Your Spaces, tabs, favourites, history and settings stay on this Mac.")
+            if let sync, sync.canSendBeforeSignOut {
+                Text("Sync stops. Your Spaces, tabs, favourites, history and settings stay on this Mac. \(sync.pendingChanges == 1 ? "1 change hasn't" : "\(sync.pendingChanges) changes haven't") been sent yet.")
+            } else {
+                Text("Sync stops. Your Spaces, tabs, favourites, history and settings stay on this Mac.")
+            }
         }
         .confirmationDialog("Delete your Browsa account?", isPresented: $confirmDelete) {
             Button("Continue", role: .destructive) { deleting = true }
         } message: {
             Text("This deletes your account and everything Browsa's server stores for it: the Spaces, tabs, favourites, history and settings it syncs. What's on this Mac stays. This can't be undone. Next, you'll confirm with a code sent to your email.")
         }
+    }
+
+    /// Through sync when there is a coordinator, so it stops first and drops what was waiting.
+    private func signOut() async {
+        if let sync { await sync.signOut(sendingFirst: false) } else { await account.signOut() }
     }
 
     private func retryDeletion() {
