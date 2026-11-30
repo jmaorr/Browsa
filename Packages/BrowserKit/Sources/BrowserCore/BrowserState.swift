@@ -97,6 +97,22 @@ public final class BrowserState {
     /// The space you were in before going into Private, to go back to when it closes.
     @ObservationIgnored var spaceBeforePrivate: UUID?
 
+    // MARK: Browsa Sync hooks. All inert while Sync is off (nil, empty or false).
+
+    /// True when `state.json` was there but couldn't be read, so this run started from the fresh fallback state.
+    /// Browsa Sync then refuses to treat what's on screen as the real state (`SyncWiring`). Nothing else changes.
+    @ObservationIgnored public private(set) var stateLoadFailed = false
+    /// Called after `state.json` has been written (Browsa Sync looks for changes then). Nil with Sync off.
+    @ObservationIgnored public var onSaved: (() -> Void)?
+    /// Called when the user deliberately removes a lot at once (Clear Archive, Clear Tabs, deleting a Space), so
+    /// Browsa Sync sends it rather than taking it for a damaged state. Nil with Sync off.
+    @ObservationIgnored public var onIntendedBulkRemoval: (() -> Void)?
+    /// Told when pages navigate, for Browsa Sync. Nil with Sync off.
+    @ObservationIgnored public weak var pageObserver: (any PageActivityObserver)?
+    /// Tabs whose address came from another device while their page was alive: the page loads it the next time
+    /// the tab is shown (`BrowserState+Sync.swift`). Their old page's state isn't saved over the cleared one.
+    @ObservationIgnored public internal(set) var pendingRemoteLoads: Set<UUID> = []
+
     public init(history: HistoryStore = HistoryStore(fileURL: HistoryStore.defaultFileURL()),
                 snapshotURL: URL? = BrowserState.defaultSnapshotURL(),
                 thumbnailStore: ThumbnailStore? = ThumbnailStore()) {
@@ -116,6 +132,8 @@ public final class BrowserState {
             spaces = [personal, Space(name: "Work", symbol: "briefcase.fill", colorIndex: 1)]
             selectedSpaceID = personal.id
             favorites = []
+            // A file that's there but didn't load is not a new install: note it, for Sync only.
+            stateLoadFailed = snapshotURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         }
         // A saved state with no ordinary Space would crash below; start a fresh one instead.
         SpaceRules.ensureRegularSpace(in: &spaces)
@@ -192,7 +210,8 @@ public final class BrowserState {
     }
 
     public func session(for tab: BrowserTab) -> TabSession {
-        pool.session(for: tab, browser: self)
+        if !pendingRemoteLoads.isEmpty, pendingRemoteLoads.contains(tab.id) { return sessionLoadingRemotePage(for: tab) }
+        return pool.session(for: tab, browser: self)
     }
 
     public func select(_ tab: BrowserTab) {
@@ -279,6 +298,8 @@ public final class BrowserState {
         if RecentlyClosed.shouldRemember(tab) { pool.existingSession(for: tab.id)?.freeze() }
         OneWindowRules.close(tab, in: spaces, selection: &selection, closed: &closedTabs)
         pool.remove(tab.id)
+        pendingRemoteLoads.remove(tab.id)
+        pageObserver?.tabClosed(tabID: tab.id)
         thumbnails[tab.id] = nil
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }
         if let thumbnailStore {
@@ -387,18 +408,40 @@ public final class BrowserState {
     }
 
     public func saveNow() {
-        guard let snapshotURL else { return }
-        pool.freezeAll()
+        write(notifying: true)
+    }
+
+    /// Saves `state.json` now, cancelling the delayed save, and returns once it is on disk (true if it was
+    /// written). For Browsa Sync, which must have the app's state saved before it saves its own. Doesn't call
+    /// `onSaved`: the change came from sync.
+    @discardableResult
+    public func saveImmediately() -> Bool {
+        saveTask?.cancel()
+        saveTask = nil
+        return write(notifying: false)
+    }
+
+    /// The state as it would be saved now, without saving it (and without asking pages for their back and
+    /// forward lists).
+    public func currentSnapshot() -> BrowserSnapshot {
         // Private is never saved. Next launch opens in the space you came to it from.
         let selected = currentSpace.isPrivate ? (spaceBeforePrivate ?? regularSpaces.first?.id) : selectedSpaceID
-        let snap = BrowserSnapshot(spaces: regularSpaces.map(\.record), selectedSpaceID: selected,
-                                   favorites: favorites, archive: archive.map(\.record), settings: settings,
-                                   saved: saved)
-        guard let data = try? JSONEncoder().encode(snap) else { return }
+        return BrowserSnapshot(spaces: regularSpaces.map(\.record), selectedSpaceID: selected,
+                               favorites: favorites, archive: archive.map(\.record), settings: settings,
+                               saved: saved)
+    }
+
+    @discardableResult
+    private func write(notifying: Bool) -> Bool {
+        guard let snapshotURL else { return false }
+        pool.freezeAll()
+        guard let data = try? JSONEncoder().encode(currentSnapshot()) else { return false }
         try? FileManager.default.createDirectory(at: snapshotURL.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
-        try? data.write(to: snapshotURL, options: .atomic)
+        let written = (try? data.write(to: snapshotURL, options: .atomic)) != nil
         Task { await history.saveNow() }
+        if written, notifying { onSaved?() }
+        return written
     }
 }
 #endif

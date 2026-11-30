@@ -66,8 +66,13 @@ public final class TabSession: NSObject {
     private func observe() {
         let tab = self.tab
         observations = [
-            webView.observe(\.url, options: [.new]) { wv, _ in
-                MainActor.assumeIsolated { if let u = wv.url { tab.url = u } }
+            webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
+                MainActor.assumeIsolated {
+                    guard let u = wv.url, tab.url != u else { return }
+                    tab.url = u
+                    // Browsa Sync (nil when it's off): the address changed, by a commit or the page itself.
+                    if !tab.isPrivate, let observer = self?.browser?.pageObserver { observer.pageAddressChanged(tab: tab) }
+                }
             },
             webView.observe(\.title, options: [.new]) { wv, _ in
                 MainActor.assumeIsolated { tab.title = wv.title ?? "" }
@@ -125,7 +130,22 @@ public final class TabSession: NSObject {
 
     public func load(_ url: URL, source: Frecency.VisitSource = .typed) {
         pendingVisitSource = source
+        browser?.pageObserver?.userStartedNavigation(tabID: tab.id)
         webView.load(URLRequest(url: url))
+    }
+
+    /// Loads an address that came from another device (Browsa Sync). Not a navigation the user started here, so
+    /// it (and any redirect it causes) isn't sent back.
+    func loadRemotePage(_ url: URL) {
+        tab.loadError = nil
+        webView.load(URLRequest(url: url))
+    }
+
+    /// Whether the page has a text field, text area or editable element focused (someone may be typing).
+    func hasFocusedField() async -> Bool {
+        let script = "(function(){var e=document.activeElement;if(!e)return false;if(e.isContentEditable)return true;"
+            + "var t=e.tagName;return t==='INPUT'||t==='TEXTAREA'||t==='SELECT';})()"
+        return (try? await webView.evaluateJavaScript(script)) as? Bool ?? false
     }
 
     /// Covers the blank web view with the tab's last picture while it loads. The time limit is for
@@ -170,6 +190,9 @@ public final class TabSession: NSObject {
 
     /// Captures state so the web view can be torn down and rebuilt later.
     func freeze() {
+        // A page waiting to follow an address from another device keeps the cleared state, so a restore can't
+        // bring the old page back.
+        if let browser, browser.pendingRemoteLoads.contains(tab.id) { return }
         tab.interactionState = webView.interactionState as? Data
     }
 }
@@ -254,6 +277,10 @@ extension TabSession: WKNavigationDelegate {
         guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else { return (.allow, preferences) }
         if ["http", "https", "about", "blob", "data", "file"].contains(scheme) {
             let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            // Browsa Sync (nil when it's off): a click, form, back or forward, or reload is the user's own.
+            if isMainFrame, navigationAction.navigationType != .other, let observer = browser?.pageObserver {
+                observer.userStartedNavigation(tabID: tab.id)
+            }
             // Tracking parameters come off before the page ever sees them. Only plain GET
             // navigations are rewritten, so form posts and redirects with bodies are untouched.
             if isMainFrame, let browser, browser.settings.cleanLinks,

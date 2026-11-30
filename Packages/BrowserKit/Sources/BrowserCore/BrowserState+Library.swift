@@ -32,6 +32,7 @@ extension BrowserState {
         let tabs = space.allTabs
         guard SpaceRules.delete(space, from: &spaces, settings: &settings, selected: &selectedSpaceID) else { return }
         tabs.forEach { pool.remove($0.id) }
+        onIntendedBulkRemoval?()
         scheduleSave()
     }
 
@@ -87,6 +88,7 @@ extension BrowserState {
 
     public func clearArchive() {
         archive.removeAll()
+        onIntendedBulkRemoval?()
         scheduleSave()
     }
 
@@ -214,6 +216,7 @@ extension BrowserState {
     /// "Clear Tabs": closes the other Today tabs in the current Space, keeping the one on screen.
     public func clearToday() {
         let keep = currentTab?.id
+        onIntendedBulkRemoval?()
         for t in currentSpace.listedToday where t.id != keep { close(t) }
     }
 
