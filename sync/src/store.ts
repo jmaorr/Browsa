@@ -5,15 +5,17 @@
  * order they arrive. Each accepted change (and each repair it causes) gets the next `seq`.
  *
  * Tables:
- *   meta             key/value: seq, horizon (highest seq ever pruned), epoch, nextPrune
+ *   meta             key/value: seq, horizon (highest seq ever pruned), epoch, nextPrune, and kept counts
+ *                    (`count:<kind>`, `count:history`, `count:markers`) so quota checks never count a table
  *   records          spaces, tabs, folders, favourites, saved sites, settings, and their tombstones.
  *                    `field_seqs` holds, per body field, the seq of the change that last wrote it.
- *                    `space_id`, `parent_id`, `section` and `favourite_id` copy references out of the body so
- *                    repairs can find children; a tombstone keeps its place so its children can be repaired.
+ *                    `space_id`, `parent_id`, `section`, `position` and `favourite_id` copy references out of the
+ *                    body so repairs can find children; a tombstone keeps its place so its children can be repaired.
  *   history          one row per normalised address, with totals
  *   markers          clear-history and remove-history:<id> markers
  *   applied_changes  every changeId (and history batch id) seen, with its result, for idempotent retries
- *   account_deleted  present only after account deletion; then every other table is gone
+ *   account_deleted  present only after account deletion (with what is needed to retry deleting the Clerk
+ *                    user); every other table is then gone
  */
 
 import {
@@ -24,8 +26,11 @@ import {
   type Json,
   type Kind,
   type Place,
+  type Quotas,
   type WireRecord,
+  CLOCK_ALLOWANCE_MS,
   LIMITS,
+  QUOTAS,
   REJECT_MESSAGES,
   RECORD_KINDS,
   RETENTION_MS,
@@ -33,6 +38,7 @@ import {
   parseChange,
   parsePlace,
 } from "./protocol";
+import { positionsBetween } from "./positions";
 
 type RecordRow = {
   kind: string;
@@ -45,6 +51,7 @@ type RecordRow = {
   space_id: string | null;
   parent_id: string | null;
   section: string | null;
+  position: string | null;
   favourite_id: string | null;
 };
 
@@ -58,6 +65,14 @@ type HistoryRow = {
 };
 
 type MarkerRow = { id: string; before: number; seq: number; updated_at: number };
+
+export type DeletionRow = {
+  deleted_at: number;
+  user_id: string;
+  clerk_deleted_at: number | null;
+  clerk_attempts: number;
+  clerk_next_attempt_at: number | null;
+};
 
 /** Records touched while applying a push: what to put in the ack, and which were written (to broadcast). */
 export class Collector {
@@ -94,6 +109,13 @@ export interface Page {
   more: boolean;
 }
 
+export interface PushOutcome {
+  results: ChangeResult[];
+  out: Collector;
+  /** Set when an unexpected fault stopped the push part-way. Changes after the failing one were not tried. */
+  failure?: unknown;
+}
+
 const encoder = new TextEncoder();
 const byteLength = (s: string) => encoder.encode(s).byteLength;
 
@@ -101,8 +123,36 @@ function jsonEqual(a: Json | undefined, b: Json | undefined): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Approximate wire size of a record, for splitting messages. */
+export function recordSize(record: WireRecord): number {
+  return JSON.stringify(record).length;
+}
+
+/** Splits records (already in seq order) into chunks of at most `pageRecords` and about `pageBytes`. */
+export function chunkRecords(records: WireRecord[]): WireRecord[][] {
+  const chunks: WireRecord[][] = [];
+  let current: WireRecord[] = [];
+  let bytes = 0;
+  for (const record of records) {
+    const size = recordSize(record);
+    if (current.length > 0 && (current.length >= LIMITS.pageRecords || bytes + size > LIMITS.pageBytes)) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(record);
+    bytes += size;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
 export class Store {
   private readonly sql: SqlStorage;
+  /** Caps for this user. Tests lower them on one object to exercise them. */
+  quotas: Quotas = structuredClone(QUOTAS);
+  /** True while a seed is being applied: its sets create records without `create: true`. */
+  private seeding = false;
 
   constructor(private readonly storage: DurableObjectStorage) {
     this.sql = storage.sql;
@@ -127,6 +177,7 @@ export class Store {
         space_id TEXT,
         parent_id TEXT,
         section TEXT,
+        position TEXT,
         favourite_id TEXT,
         PRIMARY KEY (kind, id)
       );
@@ -157,6 +208,7 @@ export class Store {
         result TEXT NOT NULL,
         applied_at INTEGER NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS applied_changes_time ON applied_changes (applied_at);
     `);
     if (this.getMeta("epoch") === null) this.setMeta("epoch", crypto.randomUUID());
   }
@@ -170,18 +222,46 @@ export class Store {
 
   /**
    * Marks the account deleted for good and removes everything else, in one transaction. Afterwards only the
-   * `account_deleted` row remains, which is what makes every later connection and write fail.
+   * `account_deleted` row remains (the user id, so the Clerk deletion can be retried; never a token), which is
+   * what makes every later connection and write fail.
    */
-  markDeletedAndWipe(now: number) {
+  markDeletedAndWipe(now: number, userId: string) {
     this.storage.transactionSync(() => {
-      this.sql.exec(`CREATE TABLE IF NOT EXISTS account_deleted (deleted_at INTEGER NOT NULL)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS account_deleted (
+        deleted_at INTEGER NOT NULL,
+        user_id TEXT NOT NULL,
+        clerk_deleted_at INTEGER,
+        clerk_attempts INTEGER NOT NULL DEFAULT 0,
+        clerk_next_attempt_at INTEGER
+      )`);
       if (this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM account_deleted`).one().n === 0) {
-        this.sql.exec(`INSERT INTO account_deleted (deleted_at) VALUES (?)`, now);
+        this.sql.exec(`INSERT INTO account_deleted (deleted_at, user_id) VALUES (?, ?)`, now, userId);
       }
       for (const table of ["records", "history", "markers", "applied_changes", "meta"]) {
         this.sql.exec(`DROP TABLE IF EXISTS ${table}`);
       }
     });
+  }
+
+  deletion(): DeletionRow | null {
+    if (!this.isDeleted()) return null;
+    const rows = this.sql.exec<DeletionRow>(`SELECT * FROM account_deleted LIMIT 1`).toArray();
+    return rows[0] ?? null;
+  }
+
+  /** Records one attempt to delete the Clerk user. Returns when to try again, or null once it succeeded. */
+  recordClerkAttempt(ok: boolean, now: number): number | null {
+    const row = this.deletion();
+    if (!row) return null;
+    if (ok) {
+      this.sql.exec(`UPDATE account_deleted SET clerk_deleted_at = ?, clerk_next_attempt_at = NULL`, now);
+      return null;
+    }
+    const attempts = row.clerk_attempts + 1;
+    // 1 minute, doubling, at most 6 hours between attempts, for as long as it takes.
+    const next = now + Math.min(60_000 * 2 ** (attempts - 1), 6 * 60 * 60_000);
+    this.sql.exec(`UPDATE account_deleted SET clerk_attempts = ?, clerk_next_attempt_at = ?`, attempts, next);
+    return next;
   }
 
   private getMeta(key: string): string | null {
@@ -274,48 +354,85 @@ export class Store {
 
   /** True when the account holds no ordinary records at all, live or deleted (history aside). */
   isEmpty(): boolean {
-    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM records`).one().n === 0;
+    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM records LIMIT 1)`).one().n === 0;
   }
 
-  /** Records with seq greater than `after`, oldest first, one page. */
+  /**
+   * Records with seq greater than `after`, oldest first, one page. Each table is read through its seq index
+   * with a limit, and the three short lists are merged here, so no query sorts everything above `after`.
+   */
   page(after: number): Page {
-    type Row = { kind: string; id: string; seq: number; deleted: number; body: string | null; field_seqs: string | null };
-    const rows = this.sql
-      .exec<Row>(
-        `SELECT kind, id, seq, deleted, body, field_seqs FROM records WHERE seq > ?1
-         UNION ALL
-         SELECT 'history', id, seq, 0,
-           json_object('url', url, 'title', title, 'visitCount', visit_count, 'lastVisitedAt', last_visited_at), NULL
-           FROM history WHERE seq > ?1
-         UNION ALL
-         SELECT 'marker', id, seq, 0, json_object('before', before), NULL FROM markers WHERE seq > ?1
-         ORDER BY seq
-         LIMIT ?2`,
-        after,
-        LIMITS.pageRecords + 1,
-      )
-      .toArray();
+    const limit = LIMITS.pageRecords + 1;
+    const records = this.sql
+      .exec<RecordRow>(`SELECT * FROM records WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
+      .toArray()
+      .map((row) => this.rowToWire(row));
+    const history = this.sql
+      .exec<HistoryRow>(`SELECT * FROM history WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
+      .toArray()
+      .map((row) => this.historyToWire(row));
+    const markers = this.sql
+      .exec<MarkerRow>(`SELECT * FROM markers WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
+      .toArray()
+      .map((row) => this.markerToWire(row));
+    const merged = [...records, ...history, ...markers].sort((a, b) => a.seq - b.seq).slice(0, limit);
 
-    const records: WireRecord[] = [];
+    const out: WireRecord[] = [];
     let bytes = 0;
     let more = false;
-    for (const row of rows) {
-      if (records.length >= LIMITS.pageRecords || (records.length > 0 && bytes >= LIMITS.pageBytes)) {
+    for (const record of merged) {
+      const size = recordSize(record);
+      if (out.length >= LIMITS.pageRecords || (out.length > 0 && bytes + size > LIMITS.pageBytes)) {
         more = true;
         break;
       }
-      const isRecord = row.kind !== "history" && row.kind !== "marker";
-      records.push({
-        kind: row.kind as Kind,
-        id: row.id,
-        seq: row.seq,
-        deleted: row.deleted === 1,
-        body: row.deleted ? null : (JSON.parse(row.body ?? "{}") as Body),
-        ...(isRecord ? { fieldSeqs: row.deleted ? null : (JSON.parse(row.field_seqs ?? "{}") as Record<string, number>) } : {}),
-      });
-      bytes += (row.body?.length ?? 0) + (row.field_seqs?.length ?? 0) + row.id.length + 64;
+      out.push(record);
+      bytes += size;
     }
-    return { records, through: more ? records[records.length - 1].seq : this.seq, more };
+    return { records: out, through: more ? out[out.length - 1].seq : this.seq, more };
+  }
+
+  // -------------------------------------------------------------------------------------------------------
+  // Kept counts and quotas
+
+  /**
+   * Rows of one kind (live and deleted), or of history, or of markers. Kept in meta and adjusted as rows are
+   * added and removed; counted from the table once if missing (a store written before counts were kept).
+   */
+  count(key: string): number {
+    const stored = this.getMeta(`count:${key}`);
+    if (stored !== null) return Number(stored);
+    const n =
+      key === "history"
+        ? this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM history`).one().n
+        : key === "markers"
+          ? this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM markers`).one().n
+          : this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM records WHERE kind = ?`, key).one().n;
+    this.setMeta(`count:${key}`, n);
+    return n;
+  }
+
+  /** Adjusts a kept count. Runs inside the same transaction as the rows it counts, so both roll back together. */
+  private bump(key: string, delta: number) {
+    if (delta !== 0) this.setMeta(`count:${key}`, this.count(key) + delta);
+  }
+
+  private checkDatabaseSize() {
+    if (this.sql.databaseSize > this.quotas.databaseBytes) throw new Rejection("quota");
+  }
+
+  /** Checks the cap for one more row of `kind`, and counts it. */
+  private addRecordRow(kind: string) {
+    if (this.count(kind) >= (this.quotas.records[kind] ?? 0)) throw new Rejection("quota");
+    this.bump(kind, 1);
+  }
+
+  /** Keeps applied_changes at its cap, dropping the oldest first. Rows are only ever appended, so rowid is age. */
+  private trimAppliedChanges() {
+    this.sql.exec(
+      `DELETE FROM applied_changes WHERE rowid <= (SELECT MAX(rowid) FROM applied_changes) - ?`,
+      this.quotas.appliedChanges,
+    );
   }
 
   // -------------------------------------------------------------------------------------------------------
@@ -323,12 +440,13 @@ export class Store {
 
   private writeRow(row: RecordRow, out: Collector) {
     this.sql.exec(
-      `INSERT INTO records (kind, id, body, field_seqs, deleted, deleted_at, seq, space_id, parent_id, section, favourite_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO records (kind, id, body, field_seqs, deleted, deleted_at, seq, space_id, parent_id, section, position, favourite_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (kind, id) DO UPDATE SET
          body = excluded.body, field_seqs = excluded.field_seqs, deleted = excluded.deleted,
          deleted_at = excluded.deleted_at, seq = excluded.seq, space_id = excluded.space_id,
-         parent_id = excluded.parent_id, section = excluded.section, favourite_id = excluded.favourite_id`,
+         parent_id = excluded.parent_id, section = excluded.section, position = excluded.position,
+         favourite_id = excluded.favourite_id`,
       row.kind,
       row.id,
       row.body,
@@ -339,6 +457,7 @@ export class Store {
       row.space_id,
       row.parent_id,
       row.section,
+      row.position,
       row.favourite_id,
     );
     out.note(this.rowToWire(row), true);
@@ -361,6 +480,7 @@ export class Store {
       space_id: place?.spaceId ?? null,
       parent_id: place?.parentId ?? null,
       section: place?.section ?? null,
+      position: place?.position ?? null,
       favourite_id: favouriteId,
     };
   }
@@ -378,6 +498,7 @@ export class Store {
       space_id: existing?.space_id ?? null,
       parent_id: existing?.parent_id ?? null,
       section: existing?.section ?? null,
+      position: existing?.position ?? null,
       favourite_id: null,
     };
     this.writeRow(row, out);
@@ -403,18 +524,28 @@ export class Store {
       .toArray();
   }
 
+  /** A favourite id is kept only if that favourite exists and is not deleted. */
+  private liveFavourite(id: Json | undefined): boolean {
+    if (typeof id !== "string") return false;
+    const row = this.getRow("favourite", id);
+    return row !== null && row.deleted === 0;
+  }
+
   /**
    * Repairs a place before it is stored. Returns the place to store, or "delete" when its Space is deleted.
    * Throws a "loop" rejection when a folder would end up inside itself.
    */
   private resolvePlace(kind: string, id: string, requested: Place): Place | "delete" {
     const place = { ...requested };
+    // Folders exist only in Pinned: anything placed in another section with a parent left over simply loses it.
+    if (place.section !== "pinned") place.parentId = null;
+
     const seen = new Set<string>();
     while (place.parentId !== null) {
       if (seen.has(place.parentId)) break;
       seen.add(place.parentId);
       const parent = this.getRow("folder", place.parentId);
-      if (!parent) break; // Not seen yet; it may arrive later.
+      if (!parent) break; // Not seen yet; when it is created its children are fixed up (cascadeFolderPlace).
       if (parent.deleted) {
         // Move up to the deleted folder's own parent, in its Space and section.
         place.parentId = parent.parent_id;
@@ -447,7 +578,7 @@ export class Store {
     return place;
   }
 
-  /** After a folder changes Space or section, everything inside it follows. */
+  /** Everything inside a folder takes the folder's Space and section (after a move, or when it is created). */
   private cascadeFolderPlace(folderId: string, spaceId: string, section: string, out: Collector) {
     const queue = [folderId];
     const visited = new Set<string>();
@@ -456,6 +587,7 @@ export class Store {
       if (visited.has(parentId)) continue;
       visited.add(parentId);
       for (const child of this.liveChildren(parentId)) {
+        if (child.kind === "folder" && child.id === folderId) continue;
         const body = JSON.parse(child.body ?? "{}") as Body;
         const place = body.place as unknown as Place | undefined;
         if (place && (place.spaceId !== spaceId || place.section !== section)) {
@@ -468,7 +600,7 @@ export class Store {
 
   private applySet(change: Change, now: number, out: Collector): ChangeResult {
     const { kind, id } = change;
-    const fields = change.fields ?? {};
+    const fields: Body = { ...(change.fields ?? {}) };
     const existing = this.getRow(kind, id);
     const reviving = existing?.deleted === 1;
 
@@ -476,12 +608,30 @@ export class Store {
       out.note(this.rowToWire(existing!), false);
       return { changeId: change.changeId, status: "ignored", reason: "deleted" };
     }
+    // A plain edit to a record the server has never seen (or has pruned) is refused, so a stale device cannot
+    // bring something back by accident. Creates say so.
+    if (!existing && !change.create && !this.seeding) throw new Rejection("unknown_record");
+
     const creating = !existing || reviving;
     if (creating && (kind === "tab" || kind === "folder") && !("place" in fields)) {
       throw new Rejection("invalid", "place is required when creating a tab or folder");
     }
     if (kind === "setting" && Object.keys(fields).some((k) => k !== "value")) {
       throw new Rejection("invalid", "a setting has only a value");
+    }
+    if (kind === "folder" && "place" in fields && parsePlace(fields.place).section !== "pinned") {
+      throw new Rejection("invalid", "Folders exist only in Pinned");
+    }
+    this.checkDatabaseSize();
+    if (!existing) this.addRecordRow(kind);
+
+    // Times from a device's clock are trusted only up to a few minutes ahead of the server's.
+    if (kind === "tab" && typeof fields.lastActive === "number") {
+      fields.lastActive = Math.min(fields.lastActive, now + CLOCK_ALLOWANCE_MS);
+    }
+    // A link to a favourite that does not exist (deleted, or never sent) is dropped.
+    if (kind === "tab" && fields.favouriteId !== undefined && fields.favouriteId !== null && !this.liveFavourite(fields.favouriteId)) {
+      fields.favouriteId = null;
     }
 
     const oldBody: Body = creating ? {} : (JSON.parse(existing!.body ?? "{}") as Body);
@@ -528,13 +678,35 @@ export class Store {
       result.overwrote = changed.filter((f) => (oldSeqs[f] ?? 0) > change.baseSeq!);
     }
 
-    if (kind === "folder" && !creating && oldPlace) {
+    if (kind === "folder") {
       const newPlace = body.place as unknown as Place;
-      if (oldPlace.spaceId !== newPlace.spaceId || oldPlace.section !== newPlace.section) {
-        this.cascadeFolderPlace(id, newPlace.spaceId, newPlace.section, out);
-      }
+      const moved = oldPlace !== null && (oldPlace.spaceId !== newPlace.spaceId || oldPlace.section !== newPlace.section);
+      // On create too: children that arrived before their folder take its Space and section now.
+      if (creating || moved) this.cascadeFolderPlace(id, newPlace.spaceId, newPlace.section, out);
     }
     return result;
+  }
+
+  /** The live sibling that sorts right after `folder` in its own list, if any. */
+  private nextSibling(folder: RecordRow): RecordRow | null {
+    if (folder.position === null || folder.space_id === null || folder.section === null) return null;
+    const rows = this.sql
+      .exec<RecordRow>(
+        `SELECT * FROM records
+         WHERE deleted = 0 AND kind IN ('tab', 'folder') AND space_id = ? AND section = ? AND parent_id IS ?
+           AND NOT (kind = 'folder' AND id = ?)
+           AND (position > ? OR (position = ? AND id > ?))
+         ORDER BY position, id LIMIT 1`,
+        folder.space_id,
+        folder.section,
+        folder.parent_id,
+        folder.id,
+        folder.position,
+        folder.position,
+        folder.id,
+      )
+      .toArray();
+    return rows[0] ?? null;
   }
 
   private applyDelete(change: Change, now: number, out: Collector): ChangeResult {
@@ -552,7 +724,9 @@ export class Store {
         throw new Rejection("last_space");
       }
     }
+    if (!existing) this.addRecordRow(kind); // A delete of an unseen id leaves a tombstone.
 
+    const next = kind === "folder" && existing ? this.nextSibling(existing) : null;
     const row = this.tombstone(kind, id, existing, now, out);
 
     if (kind === "space") {
@@ -561,21 +735,28 @@ export class Store {
         .toArray();
       for (const victim of victims) this.tombstone(victim.kind, victim.id, victim, now, out);
     } else if (kind === "folder") {
-      for (const child of this.liveChildren(id)) {
-        const place = (JSON.parse(child.body ?? "{}") as Body).place as unknown as Place | undefined;
-        if (!place) continue;
+      // The children take the folder's place in its parent, in their own order, before the next sibling.
+      const children = this.liveChildren(id)
+        .map((child) => ({ child, place: (JSON.parse(child.body ?? "{}") as Body).place as unknown as Place | undefined }))
+        .filter((c): c is { child: RecordRow; place: Place } => c.place !== undefined)
+        .sort((a, b) =>
+          a.place.position < b.place.position ? -1 : a.place.position > b.place.position ? 1 : a.child.id < b.child.id ? -1 : 1,
+        );
+      const positions =
+        row.position !== null ? positionsBetween(row.position, next?.position ?? null, children.length, LIMITS.maxPositionLength) : null;
+      children.forEach(({ child, place }, i) => {
         this.repairField(
           child,
           "place",
           {
-            ...place,
-            parentId: row.parent_id,
             spaceId: row.space_id ?? place.spaceId,
             section: (row.section as Place["section"]) ?? place.section,
+            parentId: row.parent_id,
+            position: positions ? positions[i] : place.position,
           } as unknown as Json,
           out,
         );
-      }
+      });
     } else if (kind === "favourite") {
       const owners = this.sql
         .exec<RecordRow>(`SELECT * FROM records WHERE kind = 'tab' AND favourite_id = ? AND deleted = 0 ORDER BY seq`, id)
@@ -594,11 +775,17 @@ export class Store {
   }
 
   private applyMarker(change: Change, now: number, out: Collector): ChangeResult {
-    const before = change.fields!.before as number;
+    // A device whose clock is ahead must not clear history that has not happened yet.
+    const before = Math.min(change.fields!.before as number, now + CLOCK_ALLOWANCE_MS);
     const current = this.markerBefore(change.id);
     if (current !== null && current >= before) {
       out.note(this.getRecord("marker", change.id)!, false);
       return { changeId: change.changeId, status: "ignored", reason: "unchanged" };
+    }
+    if (current === null) {
+      this.checkDatabaseSize();
+      if (this.count("markers") >= this.quotas.markers) throw new Rejection("quota");
+      this.bump("markers", 1);
     }
     const seq = this.nextSeq();
     this.sql.exec(
@@ -610,20 +797,24 @@ export class Store {
       now,
     );
     // Rows covered by the marker are removed outright; every device applies the marker to its own copy.
-    if (change.id === "clear-history") {
-      this.sql.exec(`DELETE FROM history WHERE last_visited_at <= ?`, before);
-    } else {
-      this.sql.exec(`DELETE FROM history WHERE id = ? AND last_visited_at <= ?`, change.id.slice("remove-history:".length), before);
-    }
+    const removed =
+      change.id === "clear-history"
+        ? this.sql.exec(`DELETE FROM history WHERE last_visited_at <= ? RETURNING id`, before).toArray().length
+        : this.sql
+            .exec(`DELETE FROM history WHERE id = ? AND last_visited_at <= ? RETURNING id`, change.id.slice("remove-history:".length), before)
+            .toArray().length;
+    this.bump("history", -removed);
     out.note(this.getRecord("marker", change.id)!, true);
     return { changeId: change.changeId, status: "applied", seq };
   }
 
-  private applyHistory(change: Change, out: Collector): ChangeResult {
+  private applyHistory(change: Change, now: number, out: Collector): ChangeResult {
+    this.checkDatabaseSize();
     const clearBefore = this.markerBefore("clear-history") ?? -Infinity;
     let lastSeq = 0;
     let cleared = 0;
-    for (const entry of change.entries as HistoryEntry[]) {
+    for (const raw of change.entries as HistoryEntry[]) {
+      const entry = { ...raw, lastVisitedAt: Math.min(raw.lastVisitedAt, now + CLOCK_ALLOWANCE_MS) };
       const removeBefore = this.markerBefore(`remove-history:${entry.id}`) ?? -Infinity;
       if (entry.lastVisitedAt <= Math.max(clearBefore, removeBefore)) {
         cleared++;
@@ -633,6 +824,8 @@ export class Store {
       const row = rows[0];
       let next: HistoryRow;
       if (!row) {
+        if (this.count("history") >= this.quotas.historyRows) throw new Rejection("quota");
+        this.bump("history", 1);
         next = { id: entry.id, url: entry.url, title: entry.title, visit_count: entry.visits, last_visited_at: entry.lastVisitedAt, seq: 0 };
       } else {
         const later = entry.lastVisitedAt > row.last_visited_at;
@@ -671,7 +864,7 @@ export class Store {
   // Pushes
 
   private applyOne(change: Change, now: number, out: Collector): ChangeResult {
-    if (change.kind === "history") return this.applyHistory(change, out);
+    if (change.kind === "history") return this.applyHistory(change, now, out);
     if (change.kind === "marker") return this.applyMarker(change, now, out);
     if (!RECORD_KINDS.includes(change.kind)) throw new Rejection("invalid", "unknown kind");
     if (change.op === "delete") return this.applyDelete(change, now, out);
@@ -709,32 +902,39 @@ export class Store {
   }
 
   /**
-   * Applies a push. Each change is applied in its own transaction, in order; one failing does not stop the
-   * others. Returns one result per change, and every record touched.
+   * Applies a push. Each change is applied in its own transaction, in order; one being rejected does not stop
+   * the others. An unexpected fault stops the push: the failing change is rolled back, the ones after it are not
+   * tried, and `failure` is set. Everything committed before it is still returned, so it can be delivered.
    */
-  applyPush(rawChanges: unknown[], now: number): { results: ChangeResult[]; out: Collector } {
+  applyPush(rawChanges: unknown[], now: number): PushOutcome {
     const out = new Collector();
     const results: ChangeResult[] = [];
-    for (const raw of rawChanges) {
-      const changeId = typeof (raw as { changeId?: unknown })?.changeId === "string" ? (raw as { changeId: string }).changeId : "";
-      const previous = changeId ? this.previousResult(changeId) : null;
-      if (previous) {
-        results.push(previous);
-        this.noteCurrent(raw, out);
-        continue;
+    try {
+      for (const raw of rawChanges) {
+        const changeId = typeof (raw as { changeId?: unknown })?.changeId === "string" ? (raw as { changeId: string }).changeId : "";
+        const previous = changeId ? this.previousResult(changeId) : null;
+        if (previous) {
+          results.push(previous);
+          this.noteCurrent(raw, out);
+          continue;
+        }
+        const local = new Collector();
+        let result: ChangeResult;
+        try {
+          const change = parseChange(raw);
+          result = this.storage.transactionSync(() => this.applyOne(change, now, local));
+          out.absorb(local);
+        } catch (error) {
+          result = this.rejected(changeId, error); // rethrows anything that is not a Rejection
+          this.noteCurrent(raw, out);
+        }
+        if (changeId) this.remember(result, now);
+        results.push(result);
       }
-      const local = new Collector();
-      let result: ChangeResult;
-      try {
-        const change = parseChange(raw);
-        result = this.storage.transactionSync(() => this.applyOne(change, now, local));
-        out.absorb(local);
-      } catch (error) {
-        result = this.rejected(changeId, error);
-        this.noteCurrent(raw, out);
-      }
-      if (changeId) this.remember(result, now);
-      results.push(result);
+    } catch (failure) {
+      return { results, out, failure };
+    } finally {
+      this.trimAppliedChanges();
     }
     return { results, out };
   }
@@ -769,6 +969,7 @@ export class Store {
       results = reject("not_empty", REJECT_MESSAGES.not_empty);
     } else {
       const local = new Collector();
+      this.seeding = true;
       try {
         results = this.storage.transactionSync(() => {
           const applied: ChangeResult[] = [];
@@ -793,9 +994,12 @@ export class Store {
       } catch (error) {
         if (!(error instanceof SeedFailure)) throw error;
         results = reject("invalid", `The seed was refused because change ${error.result.changeId} was refused.`, error.result);
+      } finally {
+        this.seeding = false;
       }
     }
     for (const result of results) if (result.changeId) this.remember(result, now);
+    this.trimAppliedChanges();
     return { results, out, accepted };
   }
 
@@ -818,8 +1022,16 @@ export class Store {
           cutoff,
         )
         .one();
-      this.sql.exec(`DELETE FROM records WHERE deleted = 1 AND deleted_at < ?`, cutoff);
-      this.sql.exec(`DELETE FROM markers WHERE id LIKE 'remove-history:%' AND updated_at < ?`, cutoff);
+      const kinds = this.sql
+        .exec<{ kind: string }>(`DELETE FROM records WHERE deleted = 1 AND deleted_at < ? RETURNING kind`, cutoff)
+        .toArray();
+      const byKind = new Map<string, number>();
+      for (const { kind } of kinds) byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+      for (const [kind, n] of byKind) this.bump(kind, -n);
+      const markersGone = this.sql
+        .exec(`DELETE FROM markers WHERE id LIKE 'remove-history:%' AND updated_at < ? RETURNING id`, cutoff)
+        .toArray().length;
+      this.bump("markers", -markersGone);
       this.sql.exec(`DELETE FROM applied_changes WHERE applied_at < ?`, cutoff);
       const horizon = Math.max(this.horizon, tombstones.top ?? 0, markers.top ?? 0);
       this.setMeta("horizon", horizon);

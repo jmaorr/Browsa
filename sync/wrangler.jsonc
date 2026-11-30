@@ -24,5 +24,28 @@
 
   // Intended host. Nothing is created until someone runs `wrangler deploy`, which needs Josh's go.
   "routes": [{ "pattern": "sync.browsa.app", "custom_domain": true }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  "env": {
+    // Staging: `npx wrangler deploy --env staging` (needs Josh's go). Its own Worker, `browsa-sync-staging`, and
+    // so its own Durable Object namespace and storage, against Clerk's development instance. No custom domain:
+    // it is reached only on workers.dev. Its secret is set separately:
+    //   npx wrangler secret put CLERK_SECRET_KEY --env staging   (the development instance's sk_test_... key)
+    "staging": {
+      "name": "browsa-sync-staging",
+      "workers_dev": true,
+      "routes": [],
+      "durable_objects": {
+        "bindings": [{ "name": "SYNC", "class_name": "UserSync" }]
+      },
+      // Would be inherited from the top level; written out so staging never depends on that.
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserSync"] }],
+      "vars": {
+        "CLERK_ISSUER": "https://accepted-longhorn-3762.clerk.accounts.dev",
+        "CLERK_JWKS_URL": "https://accepted-longhorn-3762.clerk.accounts.dev/.well-known/jwks.json",
+        "CLERK_AUTHORIZED_PARTIES": "",
+        "CLERK_API_URL": "https://api.clerk.com"
+      }
+    }
+  }
 }
