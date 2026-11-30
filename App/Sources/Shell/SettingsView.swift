@@ -121,12 +121,22 @@ struct SettingsView: View {
                     Text("Uses AdGuard's filter lists, refreshed every few days, and DuckDuckGo's cookie-banner engine, which picks \"reject\" for you. Removing tracking strips tags like utm_source and fbclid from links you open and copy. Switch everything off for one site from its page menu.")
                 }
 
-                Section("Spaces") {
+                Section {
                     ForEach(browser.regularSpaces) { space in
-                        SpaceEditorRow(space: space)
+                        NavigationLink { SpaceSettingsPage(space: space) } label: {
+                            Label {
+                                Text(space.name)
+                            } icon: {
+                                Image(systemName: space.symbol).foregroundStyle(SpacePalette.color(for: space))
+                            }
+                        }
                     }
                     .onMove { browser.moveSpaces(fromOffsets: $0, toOffset: $1) }
                     Button("Add Space", systemImage: "plus") { browser.addSpace() }
+                } header: {
+                    Text("Spaces")
+                } footer: {
+                    Text("Drag to reorder. Private always comes last.")
                 }
 
                 Section {
@@ -178,42 +188,85 @@ struct SettingsView: View {
     }
 }
 
-private struct SpaceEditorRow: View {
+/// One Space's settings: name, colour, icon, and deleting it. The colours are the Mac's eight hue
+/// presets and the icons the Mac's list (`SpaceSymbols`), so a Space looks the same on both. A hue or
+/// light/dark look picked on the Mac's free strip is kept until you pick a preset here.
+private struct SpaceSettingsPage: View {
     @Environment(BrowserState.self) private var browser
-    @Bindable var space: Space
-
-    private let symbols = ["house.fill", "briefcase.fill", "book.fill", "gamecontroller.fill",
-                           "cart.fill", "airplane", "paintpalette.fill", "hammer.fill"]
+    @Environment(\.dismiss) private var dismiss
+    let space: Space
+    @State private var name = ""
+    @State private var confirmDelete = false
+    @ScaledMetric(relativeTo: .body) private var cell: CGFloat = 44
 
     var body: some View {
-        HStack {
-            Menu {
-                ForEach(symbols, id: \.self) { sym in
-                    Button(sym, systemImage: sym) { space.symbol = sym; browser.scheduleSave() }
-                }
-            } label: {
-                Image(systemName: space.symbol)
-                    .foregroundStyle(SpacePalette.color(space.colorIndex))
-                    .frame(width: 28)
+        Form {
+            Section("Name") {
+                TextField("Name", text: $name)
+                    .onSubmit(commitName)
             }
-            TextField("Name", text: $space.name)
-                .onSubmit { browser.scheduleSave() }
-            Menu {
-                ForEach(SpacePalette.colors.indices, id: \.self) { i in
-                    Button { space.colorIndex = i; browser.scheduleSave() } label: {
-                        Label("Colour \(i + 1)", systemImage: "circle.fill")
+            Section("Colour") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: cell), spacing: 8)], spacing: 8) {
+                    ForEach(SpaceColors.presets, id: \.name) { preset in
+                        let selected = SpacePresets.selected(for: space) == preset.hue
+                        Button { browser.setHue(preset.hue, of: space) } label: {
+                            Circle().fill(SpacePresets.color(preset))
+                                .frame(width: cell * 0.64, height: cell * 0.64)
+                                .overlay { if selected { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }
+                                .frame(width: cell, height: cell)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(preset.name)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    .tint(SpacePalette.color(i))
                 }
-            } label: {
-                Circle().fill(SpacePalette.color(space.colorIndex)).frame(width: 18, height: 18)
+                .padding(.vertical, 4)
             }
-        }
-        .swipeActions {
+            Section("Icon") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: cell), spacing: 4)], spacing: 4) {
+                    ForEach(SpaceSymbols.all, id: \.self) { symbol in
+                        let selected = symbol == space.symbol
+                        Button { browser.setSymbol(symbol, of: space) } label: {
+                            Image(systemName: symbol)
+                                .frame(width: cell, height: cell)
+                                .foregroundStyle(selected ? SpacePalette.color(for: space) : .primary)
+                                .background(selected ? AnyShapeStyle(SpacePalette.color(for: space).opacity(0.18)) : AnyShapeStyle(.clear),
+                                            in: .rect(cornerRadius: 10, style: .continuous))
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(symbol.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " "))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
+            }
             if browser.regularSpaces.count > 1 {
-                Button("Delete", role: .destructive) { browser.deleteSpace(space) }
+                Section {
+                    Button("Delete Space", role: .destructive) { confirmDelete = true }
+                }
             }
         }
+        .navigationTitle(space.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { name = space.name }
+        .onDisappear(perform: commitName)
+        .confirmationDialog("Delete \(space.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Space", role: .destructive) {
+                browser.deleteSpace(space)
+                dismiss()
+            }
+        } message: {
+            let count = space.allTabs.count
+            Text(count == 0 ? "It has no tabs." : "Its \(count == 1 ? "tab" : "\(count) tabs") will close.")
+        }
+    }
+
+    /// A blank name is ignored and the old one stays.
+    private func commitName() {
+        guard browser.spaces.contains(where: { $0.id == space.id }) else { return }
+        browser.renameSpace(space, to: name)
     }
 }
 
