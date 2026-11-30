@@ -35,6 +35,10 @@ targets:
         product: Suggest
       - package: BrowserKit
         product: Account
+      - package: BrowserKit
+        product: Sync
+      - package: BrowserKit
+        product: SyncWiring
     info:
       path: App/Info.plist
       properties:
@@ -111,6 +115,10 @@ targets:
         product: Extensibility
       - package: BrowserKit
         product: Account
+      - package: BrowserKit
+        product: Sync
+      - package: BrowserKit
+        product: SyncWiring
       - package: Sparkle
     entitlements:
       path: Mac/Browsa.entitlements
@@ -230,6 +238,10 @@ targets:
       # Compiles the Mac sources, so it needs the package; it gets no account keys, so Sync is unavailable.
       - package: BrowserKit
         product: Account
+      - package: BrowserKit
+        product: Sync
+      - package: BrowserKit
+        product: SyncWiring
       - package: Sparkle
     entitlements:
       path: Spike/SpikeBrowsa.entitlements

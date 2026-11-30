@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import Suggest
 
 // What Browsa Sync needs from the iPhone's state owner, beyond its public state. `SyncWiring` makes
 // `BrowserState` a sync host with these; nothing here runs while Sync is off.
@@ -8,8 +9,9 @@ extension BrowserState {
     /// Applies a change from another device in place, by calling `merge` (`SnapshotUpdate.apply(to:)`) on the live
     /// state, then tidies up around it: a Space whose shown tab went away shows the next one by the usual close
     /// rule, pages of tabs that went away (or to the archive) are let go, and the current Space is repaired if it
-    /// was deleted. Synchronous: nothing can slip in between.
-    public func applyRemote(_ merge: (inout [Space], inout [BrowserTab], inout [Favorite], inout [SavedSite],
+    /// was deleted. `remap` (old Space id to new, from a first join) keeps the current Space and the one to go
+    /// back to from Private. Synchronous: nothing can slip in between.
+    public func applyRemote(remap: [UUID: UUID] = [:], _ merge: (inout [Space], inout [BrowserTab], inout [Favorite], inout [SavedSite],
                                       inout BrowserSettings) -> SnapshotMerge.Result) -> SnapshotMerge.Result {
         // What each Space shows now, and its Today list, to pick a successor from afterwards.
         var shown: [UUID: (tab: BrowserTab, today: [BrowserTab])] = [:]
@@ -27,6 +29,7 @@ extension BrowserState {
         if settings != self.settings { self.settings = settings }
 
         for (spaceID, entry) in shown {
+            let spaceID = remap[spaceID] ?? spaceID
             guard let space = self.spaces.first(where: { $0.id == spaceID }),
                   !space.allTabs.contains(where: { $0.id == entry.tab.id }) else { continue }
             let present = Set(space.allTabs.map(\.id))
@@ -48,6 +51,8 @@ extension BrowserState {
                 Task.detached(priority: .utility) { thumbnailStore.remove(id) }
             }
         }
+        if let new = remap[selectedSpaceID] { selectedSpaceID = new }
+        if let old = spaceBeforePrivate, let new = remap[old] { spaceBeforePrivate = new }
         if !self.spaces.contains(where: { $0.id == selectedSpaceID }), let first = regularSpaces.first {
             selectedSpaceID = first.id
         }

@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import BrowserCore
+import Suggest
 import Sync
 
 /// The iPhone's state owner as a sync host. The work is in `BrowserCore` (`BrowserState+Sync.swift`); this only
@@ -16,7 +17,7 @@ extension BrowserState: SyncWiringHost {
 
     public func syncApplyNow(_ update: SnapshotUpdate) -> SnapshotMerge.Result {
         // The iPhone keeps no Space ids outside the snapshot (outside links' Space is a synced setting).
-        applyRemote { spaces, archive, favorites, saved, settings in
+        applyRemote(remap: update.remap.spaces) { spaces, archive, favorites, saved, settings in
             update.apply(to: &spaces, archive: &archive, favorites: &favorites, saved: &saved, settings: &settings)
         }
     }

@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import BrowserCore
 import Account
+import SyncWiring
 
 @main
 struct BrowsaApp: App {
@@ -9,6 +10,9 @@ struct BrowsaApp: App {
     /// The optional Browsa account (Settings › Sync). Starts Clerk at launch only if this device has an
     /// account (docs/account.md); a signed-out Browsa makes no request.
     @State private var account = BrowsaApp.makeAccount()
+    /// Browsa Sync (docs/sync.md). Made only in a build that can sign in; it does nothing until this device is
+    /// signed in. Nil in Release builds, which have no account configuration.
+    @State private var sync: SyncCoordinator?
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -33,11 +37,47 @@ struct BrowsaApp: App {
         return BrowserState()
     }
 
+    /// Makes the sync coordinator once, if this build can sign in at all. With no account on the device it only
+    /// watches the account.
+    private func startSync() {
+        guard sync == nil, account.isAvailable else { return }
+        let files = SyncFiles(folder: BrowserState.defaultSnapshotURL().deletingLastPathComponent())
+        let coordinator = SyncCoordinator(account: account, host: browser, history: browser.history, files: files)
+        sync = coordinator
+        coordinator.launch()
+    }
+
+    /// Stale Today tabs go to the archive. With Sync on, only once caught up, so it works from the account's
+    /// last-active times; with Sync off, at once, as before.
+    private func archiveStaleTabs() {
+        if let sync { sync.whenCaughtUp { browser.archiveStaleTabs() } } else { browser.archiveStaleTabs() }
+    }
+
+    /// Asks iOS for a little time to finish `work` after going to the background.
+    private static func finishInBackground(_ work: @escaping @MainActor () async -> Void) {
+        let task = BackgroundTask()
+        task.id = UIApplication.shared.beginBackgroundTask(withName: "Browsa Sync") { MainActor.assumeIsolated { task.end() } }
+        Task { @MainActor in
+            await work()
+            task.end()
+        }
+    }
+
+    @MainActor private final class BackgroundTask {
+        var id = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(browser)
                 .environment(account)
+                .environment(sync)
                 .task {
                     account.launch()
                     #if DEBUG
@@ -48,16 +88,26 @@ struct BrowsaApp: App {
                     }
                     #endif
                 }
-                .onAppear { browser.archiveStaleTabs() }
+                .onAppear {
+                    startSync()
+                    archiveStaleTabs()
+                }
                 // Links opened from other apps once this is the default browser.
                 .onOpenURL { url in browser.openExternal(url) }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: browser.archiveStaleTabs()
+            case .active:
+                if let sync {
+                    sync.enterForeground()
+                    browser.loadPendingRemotePageOnScreen()
+                }
+                archiveStaleTabs()
             // Still on screen, so the picture isn't blank. It's what the tab shows after a relaunch.
             case .inactive: if let tab = browser.currentTab { browser.captureThumbnail(of: tab) }
-            case .background: browser.saveNow()
+            case .background:
+                browser.saveNow()
+                if let sync { Self.finishInBackground { await sync.enterBackground() } }
             default: break
             }
         }
