@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "browsa-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+
+  // One Durable Object per signed-in user, named by the Clerk user id (the token's `sub`).
+  // SQLite storage; WebSockets hibernate so an idle connection costs nothing.
+  "durable_objects": {
+    "bindings": [{ "name": "SYNC", "class_name": "UserSync" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserSync"] }],
+
+  // Not secret. CLERK_AUTHORIZED_PARTIES is a comma-separated list; a token that carries an `azp` claim must
+  // name one of them. Tokens without `azp` (Clerk's native SDKs may send none) are accepted, as Clerk's own
+  // verifier does. See README.md before deploying.
+  "vars": {
+    "CLERK_ISSUER": "https://clerk.browsa.app",
+    "CLERK_JWKS_URL": "https://clerk.browsa.app/.well-known/jwks.json",
+    "CLERK_AUTHORIZED_PARTIES": "",
+    "CLERK_API_URL": "https://api.clerk.com"
+  },
+  // Secret, never in this file: wrangler secret put CLERK_SECRET_KEY  (used only to delete the Clerk user).
+
+  // Intended host. Nothing is created until someone runs `wrangler deploy`, which needs Josh's go.
+  "routes": [{ "pattern": "sync.browsa.app", "custom_domain": true }],
+  "observability": { "enabled": true }
+}
