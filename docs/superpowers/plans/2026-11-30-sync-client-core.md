@@ -63,6 +63,19 @@ BrowserSnapshot ──RecordMapper──▶ local records ──SyncDiff(base)�
 - Remote changes to a frozen tab (now at a device-only address here) are not applied to it.
 - A refused record (for example too large) is not sent again until its local copy changes.
 
+## Changes from review during the build (these override the revisions file)
+
+- Reopened closed tabs keep their id. Any record not in the base (new, or deleted by the shadow or the server
+  and now back) is sent as a create: the whole body with `create: true`, which the server revives. Every new
+  record is sent this way, because the server is being changed to refuse a plain `set` for an id it has never
+  seen.
+- Every `resync` is a rejoin by id (drop what the shadow says was synced and the server no longer has, with its
+  outbox entries; upload what never synced). Only a device with no shadow at all runs first join by name.
+- Acks and broadcasts may arrive in several chunks, in order: each chunk is handled on its own.
+- A device joining for the first time doesn't apply the account's existing `clear-history` markers to local
+  history it has never uploaded.
+- A tab naming a favourite this device doesn't have is shown as an ordinary tab, and that isn't sent as an edit.
+
 ## Steps (each test-first, each its own commit)
 
 1. Package target and test target; `JSONValue`, `RecordKey`, `Position` (fractional keys) with tests against
