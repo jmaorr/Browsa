@@ -4,7 +4,8 @@
 # Nothing is deployed and no Cloudflare resources are made: wrangler runs the Worker locally, with its Durable
 # Object storage in this worktree's .build/. Clerk is replaced by a throwaway key: keys.mjs serves its public half
 # as the JWKS on a local port, the Worker is pointed at it with --var (its production code is unchanged), and the
-# Swift test signs tokens with the private half. Needs `npm ci` to have been run in sync/.
+# Swift test signs tokens with the private half. The same local server stands in for Clerk's Backend API, so
+# account deletion can run (it answers every request with 200). Needs `npm ci` to have been run in sync/.
 #
 # Usage, from anywhere: Packages/BrowserKit/Tests/SyncE2E/run.sh
 set -u
@@ -20,6 +21,7 @@ node "$here/keys.mjs" "$work" "$jwks_port" > "$work/keys.log" 2>&1 &
 keys_pid=$!
 (cd "$root/sync" && exec npx wrangler dev --ip 127.0.0.1 --port "$port" --persist-to "$work/state" \
     --var "CLERK_ISSUER:$issuer" --var "CLERK_JWKS_URL:http://127.0.0.1:$jwks_port/jwks.json" \
+    --var "CLERK_API_URL:http://127.0.0.1:$jwks_port" --var "CLERK_SECRET_KEY:sk_test_e2e_not_a_real_key" \
     --log-level warn > "$work/wrangler.log" 2>&1) &
 wrangler_pid=$!
 
@@ -42,5 +44,5 @@ if ! curl -sf "http://127.0.0.1:$port/v1/health" > /dev/null; then
 fi
 
 cd "$root/Packages/BrowserKit"
-SYNC_E2E_URL="ws://127.0.0.1:$port/v1/sync" SYNC_E2E_KEY="$work/key.pem" SYNC_E2E_ISSUER="$issuer" \
+SYNC_E2E_HTTP="http://127.0.0.1:$port" SYNC_E2E_URL="ws://127.0.0.1:$port/v1/sync" SYNC_E2E_KEY="$work/key.pem" SYNC_E2E_ISSUER="$issuer" \
   swift test --filter SyncE2ETests

@@ -39,11 +39,29 @@ struct SyncE2ETests {
         return "\(header).\(claims).\(b64(signature as Data))"
     }
 
-    func device(_ snapshot: BrowserSnapshot, exclusions: SyncExclusions = SyncExclusions(), state: SyncState? = nil) throws -> Device {
+    func device(_ snapshot: BrowserSnapshot, exclusions: SyncExclusions = SyncExclusions(), state: SyncState? = nil,
+                logs: Recorder<String> = Recorder()) throws -> Device {
         let signed = try token(sub: user)
+        let name = snapshot.spaces.first?.name ?? ""
         return Device("e2e", user: user, snapshot: snapshot, server: FakeSyncServer(), state: state, exclusions: exclusions,
                       transport: URLSessionSyncTransport(), url: URL(string: env["SYNC_E2E_URL"]!)!,
-                      token: { signed }, log: { print("[\(snapshot.spaces.first?.name ?? "")] \($0)") })
+                      token: { signed }, log: { logs.add($0); print("[\(name)] \($0)") })
+    }
+
+    /// Waits until the client reports this status.
+    func waitForStatus(_ device: Device, _ status: SyncClient.Status, seconds: Double = 10) async {
+        await waitFor([device], "status \(status)", seconds: seconds) { await device.client.status == status }
+    }
+
+    /// A Mac that has seeded `Fx.rich()` for this test's user.
+    func seededMac(logs: Recorder<String> = Recorder()) async throws -> Device {
+        let mac = try device(Fx.rich(), exclusions: ex, logs: logs)
+        await mac.client.start()
+        await waitFor([mac], "mac seeded") {
+            let state = await mac.client.state
+            return await mac.client.status == .upToDate(pending: 0) && state.shadow != nil && !state.seeding
+        }
+        return mac
     }
 
     func waitFor(_ devices: [Device], _ what: String, seconds: Double = 10, _ condition: @MainActor () async -> Bool) async {
@@ -134,5 +152,126 @@ struct SyncE2ETests {
 
         await phone.client.stop()
         await mac.client.stop()
+    }
+
+    // MARK: The final protocol against the real server
+
+    @Test func bigChangesAreRateLimitedAndAcksAndChangesComeInParts() async throws {
+        let logs = Recorder<String>()
+        let mac = try await seededMac(logs: logs)
+        let phone = try device(Fx.snapshot(spaces: [Fx.space(300, "Phone")]))
+        await phone.client.start()
+        await waitFor([mac, phone], "joined") { mac.host.records == phone.host.records }
+
+        // 2,101 creates: four pushes of 500 empty the 2,000-change bucket, so the fifth waits as the server asks.
+        let big = Fx.space(900, "Big", today: (10_000..<12_100).map { Fx.tab($0) })
+        await mac.edit { $0.spaces.append(big) }
+        await waitFor([mac, phone], "2,100 tabs", seconds: 60) {
+            phone.host.snapshot!.spaces.first { $0.id == Fx.id(900) }?.today.count == 2_100 && mac.host.records == phone.host.records
+        }
+        #expect(logs.all.contains { $0.contains("rate limited") })
+
+        // Deleting the Space deletes 2,100 tabs: the ack and the phone's changes arrive in parts.
+        await mac.edit { s in s.spaces.removeAll { $0.id == Fx.id(900) } }
+        await waitFor([mac, phone], "big space gone", seconds: 60) {
+            !phone.host.snapshot!.spaces.contains { $0.id == Fx.id(900) } && mac.host.records == phone.host.records
+        }
+        #expect(phone.host.updates.contains { $0.isLargeDelete })
+        await waitForStatus(mac, .upToDate(pending: 0))
+        await mac.client.stop()
+        await phone.client.stop()
+    }
+
+    @Test func aPlainSetForSomethingTheServerNeverHadIsDropped() async throws {
+        let mac = try await seededMac()
+        await mac.client.stop()
+        await waitForStatus(mac, .stopped(.stopped))
+        // A device with a stale idea: a plain edit to a tab the server has never seen.
+        var state = await mac.client.state
+        state.outbox.append(OutboxEntry(payload: .record(.set(Fx.key(.tab, 4242), ["customTitle": .string("Ghost")])), baseSeq: 3))
+        let stale = try device(mac.host.snapshot!, exclusions: ex, state: state)
+        await stale.client.start()
+        await waitFor([stale], "refused") {
+            stale.host.updates.contains { $0.rejections.contains { $0.reason == "unknown_record" } }
+        }
+        await waitForStatus(stale, .upToDate(pending: 0))
+        await stale.client.stop()
+    }
+
+    @Test func theOldestOfTooManySocketsIsReplacedAndReconnects() async throws {
+        let logs = Recorder<String>()
+        let mac = try await seededMac(logs: logs)
+        // 32 more sockets for the same user: the Mac's, the oldest, is closed with 4004.
+        let transport = URLSessionSyncTransport()
+        var extra: [any SyncSocket] = []
+        for _ in 0..<32 {
+            let socket = try await transport.connect(url: URL(string: env["SYNC_E2E_URL"]!)!,
+                                                     headers: ["Authorization": "Bearer \(try token(sub: user))"])
+            try await socket.send(#"{"type":"hello","protocol":1,"lastSeq":0,"epoch":null}"#)
+            _ = try await socket.receive()   // welcome: the socket is open
+            extra.append(socket)
+        }
+        await waitFor([mac], "replaced", seconds: 20) { logs.all.contains { $0.contains("replaced by a newer connection") } }
+        for socket in extra { socket.close(code: 1000) }
+        await mac.edit { $0.spaces[0].name = "After 4004" }
+        await waitFor([mac], "back", seconds: 20) {
+            await mac.client.status == .upToDate(pending: 0) && mac.host.snapshot!.spaces[0].name == "After 4004"
+        }
+        await mac.client.stop()
+    }
+
+    @Test func handshakeAnswersAndAccountDeletion() async throws {
+        let transport = URLSessionSyncTransport()
+        let url = URL(string: env["SYNC_E2E_URL"]!)!
+        // A bad token: 401 at the handshake.
+        await #expect(throws: SyncConnectError.http(status: 401)) {
+            let socket = try await transport.connect(url: url, headers: ["Authorization": "Bearer not-a-token"])
+            _ = try await socket.receive()
+        }
+
+        // Deleting the account closes the open socket with 4003; the client stops for good.
+        let mac = try await seededMac()
+        var request = URLRequest(url: URL(string: env["SYNC_E2E_HTTP"]! + "/v1/account")!)
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(try token(sub: user))", forHTTPHeaderField: "Authorization")
+        let (body, response) = try await URLSession.shared.data(for: request)
+        #expect((response as? HTTPURLResponse)?.statusCode == 200, "\(String(decoding: body, as: UTF8.self))")
+        await waitForStatus(mac, .stopped(.accountDeleted))
+
+        // After that the handshake answers 410.
+        await #expect(throws: SyncConnectError.http(status: 410)) {
+            let socket = try await transport.connect(url: url, headers: ["Authorization": "Bearer \(try token(sub: user))"])
+            _ = try await socket.receive()
+        }
+        let again = try device(Fx.rich(), exclusions: ex)
+        await again.client.start()
+        await waitForStatus(again, .stopped(.accountDeleted))
+    }
+
+    @Test func resyncAfterAnEpochChangeOrBeingAheadRejoins() async throws {
+        let mac = try await seededMac()
+        let phone = try device(Fx.snapshot(spaces: [Fx.space(300, "Phone")]))
+        await phone.client.start()
+        await waitFor([mac, phone], "joined") { mac.host.records == phone.host.records }
+        await phone.client.stop()
+        await waitForStatus(phone, .stopped(.stopped))
+        await mac.edit { $0.spaces[0].today.removeAll { $0.id == Fx.id(21) } }
+        await waitForStatus(mac, .upToDate(pending: 0))
+
+        // The phone thinks the storage is another one (epoch_changed): it rejoins by id and drops the deleted tab.
+        var state = await phone.client.state
+        state.epoch = "another-epoch"
+        let epochPhone = try device(phone.host.snapshot!, state: state)
+        await epochPhone.client.start()
+        await waitFor([mac, epochPhone], "epoch_changed") { mac.host.records == epochPhone.host.records }
+        #expect(!epochPhone.host.snapshot!.spaces.flatMap(\.today).contains { $0.id == Fx.id(21) })
+
+        // A device ahead of the server (ahead_of_server) does the same.
+        var ahead = await phone.client.state
+        ahead.lastSeq = 1_000_000
+        let aheadPhone = try device(phone.host.snapshot!, state: ahead)
+        await aheadPhone.client.start()
+        await waitFor([mac, aheadPhone], "ahead_of_server") { mac.host.records == aheadPhone.host.records }
+        for d in [mac, epochPhone, aheadPhone] { await d.client.stop() }
     }
 }
