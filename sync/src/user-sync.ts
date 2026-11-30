@@ -9,7 +9,7 @@
  *   expiresAt   when the socket must be closed (60 minutes after it opened)
  *   hello       whether `hello` has been received
  *   live        whether catch-up has finished; only live connections push and get `changes` broadcasts
- *   tokens, at  the push rate limiter (a token bucket)
+ *   tokens, at  the change rate limiter (a token bucket, one token per change)
  *
  * One alarm serves three jobs: closing sockets at their maximum life, the daily prune of old tombstones, and,
  * after account deletion, retrying the deletion of the Clerk user until it succeeds.
@@ -54,12 +54,20 @@ export class UserSync extends Server<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
-  /** Refuse at the handshake, before PartyServer accepts a socket: deleted accounts and too many sockets. */
+  /**
+   * Refuse deleted accounts at the handshake, before PartyServer accepts a socket. At the per-user socket cap,
+   * close the oldest socket (it is most likely dead: a phone that lost its network) and accept the new one.
+   */
   async fetch(request: Request): Promise<Response> {
     if (this.store.isDeleted()) return new Response("Account deleted", { status: 410 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Not found", { status: 404 });
-    if ([...this.ctx.getWebSockets()].length >= this.store.quotas.sockets) {
-      return new Response("Too many connections", { status: 429 });
+    const open = [...this.getConnections<ConnState>()].sort((a, b) => (a.state?.expiresAt ?? 0) - (b.state?.expiresAt ?? 0));
+    for (let i = 0; i <= open.length - this.store.quotas.sockets; i++) {
+      try {
+        open[i].close(CLOSE.replaced, "Replaced by a newer connection");
+      } catch {
+        // Already closing.
+      }
     }
     return super.fetch(request);
   }
@@ -193,15 +201,19 @@ export class UserSync extends Server<Env> {
     if (state.live !== !page.more) connection.setState({ ...state, live: !page.more });
   }
 
-  /** Takes one token from the socket's push bucket. Returns the wait in ms if it is empty. */
-  private takeToken(connection: Connection<ConnState>, state: ConnState, now: number): number {
+  /**
+   * Takes `cost` tokens (capped at the bucket size) from the socket's bucket. Returns 0, or the wait in ms
+   * before the push could be covered.
+   */
+  private takeTokens(connection: Connection<ConnState>, state: ConnState, cost: number, now: number): number {
     const { capacity, refillPerSecond } = this.pushRate;
+    const needed = Math.min(cost, capacity);
     const tokens = Math.min(capacity, state.tokens + ((now - state.at) / 1000) * refillPerSecond);
-    if (tokens < 1) {
+    if (tokens < needed) {
       connection.setState({ ...state, tokens, at: now });
-      return Math.ceil(((1 - tokens) / refillPerSecond) * 1000);
+      return Math.ceil(((needed - tokens) / refillPerSecond) * 1000);
     }
-    connection.setState({ ...state, tokens: tokens - 1, at: now });
+    connection.setState({ ...state, tokens: tokens - needed, at: now });
     return 0;
   }
 
@@ -213,8 +225,17 @@ export class UserSync extends Server<Env> {
       return this.error(connection, "too_large", "Too many changes in one push.");
     }
     const now = Date.now();
-    const wait = this.takeToken(connection, state, now);
-    if (wait > 0) return this.error(connection, "rate_limited", "Too many pushes; wait and send again.", { retryAfterMs: wait });
+    // One token per change, one per entry for a history batch. The seed that fills an empty account is free;
+    // after it the account is not empty, so that can happen only once.
+    const cost =
+      seed && this.store.isEmpty()
+        ? 0
+        : changes.reduce((sum: number, c: unknown) => {
+            const entries = (c as { entries?: unknown })?.entries;
+            return sum + (Array.isArray(entries) ? Math.max(1, entries.length) : 1);
+          }, 0);
+    const wait = this.takeTokens(connection, state, cost, now);
+    if (wait > 0) return this.error(connection, "rate_limited", "Too many changes; wait and send again.", { retryAfterMs: wait });
 
     let results: ChangeResult[] = [];
     let out: Collector | null = null;

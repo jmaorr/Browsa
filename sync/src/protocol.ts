@@ -34,13 +34,17 @@ export const QUOTAS = {
   databaseBytes: 1024 * 1024 * 1024,
   /** Remembered change ids, newest kept; older ones are dropped first (they are also dropped after 90 days). */
   appliedChanges: 500_000,
-  /** Open sockets per user. A further connection is refused with HTTP 429. */
+  /** Open sockets per user. A further connection closes the oldest one (code 4004) and is accepted. */
   sockets: 32,
 };
 export type Quotas = typeof QUOTAS;
 
-/** Pushes per socket: a token bucket. A push when empty gets error "rate_limited" and is not applied. */
-export const PUSH_RATE = { capacity: 120, refillPerSecond: 2 };
+/**
+ * Changes per socket: a token bucket charged one token per change (one per entry for a history batch). A push
+ * costs at most the whole bucket, so any allowed push can eventually go through. The seed that fills an empty
+ * account is free. A push the bucket cannot cover gets error "rate_limited" and is not applied.
+ */
+export const PUSH_RATE = { capacity: 2_000, refillPerSecond: 20 };
 export type PushRate = typeof PUSH_RATE;
 
 /** Times from a device (lastActive, lastVisitedAt, a clear marker's before) are clamped to server time plus this. */
@@ -55,6 +59,7 @@ export const MAX_SOCKET_MS = 60 * 60 * 1000;
 export const CLOSE = {
   maxLife: 4001,
   accountDeleted: 4003,
+  replaced: 4004,
   unsupportedProtocol: 4400,
   internal: 1011,
 } as const;

@@ -174,32 +174,61 @@ describe("limits", () => {
     expect((await a.push([add("space", uid("space"), { name: "No room" })])).results[0].reason).toBe("quota");
   });
 
-  it("refuses a socket over the per-user cap with 429", async () => {
+  it("closes the oldest socket when the per-user cap is reached, and accepts the new one", async () => {
     const user = uniqueUser();
-    await connect("first", user);
+    const first = await connect("first", user);
     await inObject(user, (instance) => {
       instance.store.quotas.sockets = 2;
     });
-    await connect("second", user);
-    const third = await openSocket({ Authorization: `Bearer ${await token({ sub: user })}` });
-    expect(third.status).toBe(429);
-    expect(third.webSocket).toBeNull();
+    const second = await connect("second", user);
+    const third = await connect("third", user);
+    expect((await first.waitClosed()).code).toBe(4004);
+    expect(second.closed).toBeNull();
+    await third.sync(); // the new socket works
+    await second.sync();
+    expect(third.closed).toBeNull();
   });
 
-  it("rate-limits pushes per socket", async () => {
+  it("rate-limits by the number of changes, not the number of pushes", async () => {
     const user = uniqueUser();
     await connect("warm-up", user); // creates the object so the rate can be set before the next socket opens
     await inObject(user, (instance) => {
-      instance.pushRate = { capacity: 2, refillPerSecond: 0.01 };
+      instance.pushRate = { capacity: 5, refillPerSecond: 0.01 };
     });
     const d = await connect("busy", user);
     await d.sync();
-    await d.push([add("space", uid("space"), { name: "1" })]);
-    await d.push([add("space", uid("space"), { name: "2" })]);
-    d.send({ type: "push", changes: [add("space", uid("space"), { name: "3" })] });
+    const ack = await d.push([1, 2, 3].map((n) => add("space", uid("space"), { name: `${n}` })));
+    expect(ack.results.every((r: any) => r.status === "applied")).toBe(true);
+    // Two tokens left: a push of three changes is refused, though it is only the second push.
+    d.send({ type: "push", changes: [4, 5, 6].map((n) => add("space", uid("space"), { name: `${n}` })) });
     const error = await d.next("error");
     expect(error.code).toBe("rate_limited");
-    expect(error.retryAfterMs).toBeGreaterThan(0);
+    expect(error.retryAfterMs).toBeGreaterThan(50_000); // one token short at 0.01 a second
+    // A history batch costs one token per entry.
+    const entries = [1, 2, 3].map((n) => ({ id: `h/${n}`, url: `https://h/${n}`, title: "h", visits: 1, lastVisitedAt: 1000 }));
+    d.send({ type: "push", changes: [{ changeId: uid("batch"), kind: "history", op: "merge", entries }] });
+    expect((await d.next("error")).code).toBe("rate_limited");
+    const small = await d.push([add("space", uid("space"), { name: "fits" })]);
+    expect(small.results[0].status).toBe("applied");
+  });
+
+  it("does not charge the seed that fills an empty account, and caps any push's cost at the bucket", async () => {
+    const user = uniqueUser();
+    await connect("warm-up", user);
+    await inObject(user, (instance) => {
+      instance.pushRate = { capacity: 5, refillPerSecond: 0.01 };
+    });
+    const d = await connect("seeder", user);
+    await d.sync();
+    const seed = Array.from({ length: 20 }, (_, i) => add("space", uid("space"), { name: `S${i}` }));
+    const seeded = await d.push(seed, { seed: true });
+    expect(seeded.results.every((r: any) => r.status === "applied")).toBe(true);
+    // The bucket is still full: a second seed (20 changes, charged as 5, the whole bucket) is let through and refused.
+    const again = await d.push(Array.from({ length: 20 }, () => add("space", uid("space"), { name: "x" })), { seed: true });
+    expect(again.results[0].reason).toBe("not_empty");
+    await d.next("page"); // the reset catch-up after a refused seed
+    d.send({ type: "push", changes: [add("space", uid("space"), { name: "y" })] });
+    expect((await d.next("error")).code).toBe("rate_limited");
   });
 
   it("keeps the remembered change ids at their cap, oldest dropped first", async () => {
@@ -270,14 +299,107 @@ describe("references are repaired on accept", () => {
     expect(b.get("tab", tab)!.body.place.spaceId).toBe(s2);
   });
 
-  it("clears a stale parent on a tab moved to Today, and refuses folders in Today", async () => {
+  it("keeps folders in Pinned only: other sections drop a tab's parent, and folders elsewhere are refused", async () => {
     const { a, spaceId } = await twoDevices();
-    const [folder, tab] = [uid("folder"), uid("tab")];
-    await a.push([add("folder", folder, { place: place(spaceId, "a0") }), add("tab", tab, { place: place(spaceId, "a0", "pinned", folder) })]);
-    const ack = await a.push([set("tab", tab, { place: place(spaceId, "b0", "today", folder) })]);
-    expect(ack.records[0].body.place).toEqual(place(spaceId, "b0", "today", null));
-    const refused = await a.push([set("folder", folder, { place: place(spaceId, "a0", "today") })]);
-    expect(refused.results[0]).toMatchObject({ status: "rejected", reason: "invalid" });
+    const [folder, t1, t2] = [uid("folder"), uid("tab"), uid("tab")];
+    await a.push([
+      add("folder", folder, { place: place(spaceId, "a0") }),
+      add("tab", t1, { place: place(spaceId, "a0", "pinned", folder) }),
+      add("tab", t2, { place: place(spaceId, "a1", "pinned", folder) }),
+    ]);
+    const today = await a.push([set("tab", t1, { place: place(spaceId, "b0", "today", folder) })]);
+    expect(today.records[0].body.place).toEqual(place(spaceId, "b0", "today", null));
+    const archive = await a.push([set("tab", t2, { place: place(spaceId, "b1", "archive", folder) })]);
+    expect(archive.records[0].body.place).toEqual(place(spaceId, "b1", "archive", null));
+
+    for (const section of ["today", "archive"]) {
+      const moved = await a.push([set("folder", folder, { place: place(spaceId, "a0", section) })]);
+      expect(moved.results[0]).toMatchObject({ status: "rejected", reason: "invalid" });
+      const created = await a.push([add("folder", uid("folder"), { place: place(spaceId, "a0", section) })]);
+      expect(created.results[0]).toMatchObject({ status: "rejected", reason: "invalid" });
+    }
+  });
+});
+
+describe("kept counts", () => {
+  const actual = (state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    const byKind = Object.fromEntries(
+      sql.exec<{ kind: string; n: number }>(`SELECT kind, COUNT(*) AS n FROM records GROUP BY kind`).toArray().map((r) => [r.kind, r.n]),
+    );
+    return {
+      ...byKind,
+      history: sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM history`).one().n,
+      markers: sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM markers`).one().n,
+    };
+  };
+  const kept = (instance: UserSync) => {
+    const counts: Record<string, number> = {};
+    for (const key of ["space", "tab", "folder", "favourite", "saved", "setting", "history", "markers"]) {
+      const n = instance.store.count(key);
+      if (n > 0 || key === "history" || key === "markers") counts[key] = n;
+    }
+    return counts;
+  };
+  const check = (user: string) =>
+    inObject(user, (instance, state) => {
+      expect(kept(instance)).toEqual(actual(state));
+    });
+
+  it("stay right through create, delete, prune, revive, history and markers", async () => {
+    const { user, a, spaceId } = await twoDevices();
+    await check(user);
+    const tabs = [uid("tab"), uid("tab"), uid("tab")];
+    await a.push(tabs.map((id, i) => add("tab", id, { place: place(spaceId, `a${i}`, "today") })));
+    await a.push([del("tab", tabs[0]), del("tab", uid("never-seen")), add("favourite", uid("fav"), { url: "https://f/" })]);
+    await check(user);
+    await a.push([add("tab", tabs[0], { place: place(spaceId, "a9", "today") }, { create: true })]); // revive
+    await check(user);
+    await a.push([del("tab", tabs[1])]);
+    await inObject(user, (instance) => instance.store.prune(Date.now() + 91 * DAY_MS));
+    await check(user);
+    await a.push([add("tab", tabs[1], { place: place(spaceId, "a8", "today") })]); // created again after pruning
+    const entries = ["h/1", "h/2", "h/3"].map((id) => ({ id, url: `https://${id}`, title: id, visits: 1, lastVisitedAt: 1000 }));
+    await a.push([{ changeId: uid("batch"), kind: "history", op: "merge", entries }]);
+    await a.push([add("marker", "remove-history:h/1", { before: 1000 })]);
+    await check(user);
+    await a.push([add("marker", "clear-history", { before: 2000 })]);
+    await check(user);
+    await inObject(user, (instance) => instance.store.prune(Date.now() + 200 * DAY_MS));
+    await check(user);
+  });
+
+  it("are built from the table when missing, so an existing store keeps working", async () => {
+    const { user, a, spaceId } = await twoDevices();
+    await a.push([add("tab", uid("tab"), { place: place(spaceId, "a0", "today") })]);
+    await inObject(user, (_, state) => {
+      state.storage.sql.exec(`DELETE FROM meta WHERE key LIKE 'count:%'`);
+    });
+    await check(user);
+    await a.push([add("tab", uid("tab"), { place: place(spaceId, "a1", "today") })]);
+    await check(user);
+  });
+
+  it("stay right through a seed and an account wipe", async () => {
+    const user = uniqueUser();
+    const d = await connect("seeder", user);
+    await d.sync();
+    const space = uid("space");
+    await d.push([add("space", space, { name: "Home" }), add("tab", uid("tab"), { place: place(space, "a0", "today") })], { seed: true });
+    await check(user);
+    // A refused seed (all or nothing) leaves the counts alone.
+    const other = uniqueUser();
+    const e = await connect("bad seed", other);
+    await e.sync();
+    await e.push([add("space", uid("space"), { name: "x" }), add("tab", uid("tab"), { page: {} })], { seed: true });
+    await check(other);
+    expect(await inObject(other, (instance) => instance.store.count("space"))).toBe(0);
+
+    await inObject(user, (instance) => instance.store.markDeletedAndWipe(Date.now(), user));
+    const meta = await inObject(user, (_, state) =>
+      state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'meta'`).one().n,
+    );
+    expect(meta).toBe(0); // the counts went with everything else
   });
 });
 
