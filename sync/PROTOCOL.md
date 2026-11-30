@@ -1,0 +1,414 @@
+# Browsa Sync wire protocol, version 1
+
+This is what a Browsa client (the Swift code in `BrowserKit`) must do to talk to the sync server in this folder.
+It follows the design in `docs/superpowers/specs/2026-11-30-sync-design.md`, including its "Revisions after
+co-review" section, which wins where the two differ.
+
+Words used below: a **record** is one synced thing (a Space, a tab, a setting...). A **change** is one edit a
+device sends. **`seq`** is the number the server gives every change it accepts for a user, one higher each
+time; it puts all of a user's changes in one order.
+
+## 1. Endpoints
+
+Host: `sync.browsa.app` (production). All paths start with `/v1`.
+
+| Method and path | Auth | Purpose |
+|---|---|---|
+| `GET /v1/health` | none | `200 {"ok":true}`. For monitoring only. |
+| `GET /v1/sync` with `Upgrade: websocket` | required | The sync socket (sections 3 onwards). |
+| `DELETE /v1/account` | required | Delete everything stored for the user, then the Clerk user (section 10). |
+
+Anything else is `404`; a known path with the wrong method is `405`. `GET /v1/sync` without
+`Upgrade: websocket` is `426`.
+
+### Authentication
+
+- Send `Authorization: Bearer <Clerk session token>` on every request and every socket upgrade. Never put the
+  token in the URL; a token in the query string is ignored (the request fails as unauthenticated).
+- Ask Clerk for a fresh token for each request and each connection. Tokens live about a minute.
+- The server checks the token **before** the request reaches the user's storage: the signature against
+  Clerk's published keys, the issuer (pinned per environment), the expiry and not-before times with 5 minutes
+  of clock tolerance, and the authorised party (`azp`) only when the token carries one.
+- The user is the token's `sub`. Nothing in the URL chooses whose data is used. There is no way to reach
+  another user's data.
+
+A failed check fails the HTTP request or the WebSocket handshake itself; the socket is never opened and then
+closed. Status codes (the body is a short plain-text reason, for logs only):
+
+| Status | Meaning | Client should |
+|---|---|---|
+| `401` | No token, bad signature, wrong issuer, expired, malformed | Get a fresh token and retry with backoff. If Clerk says the session is gone, treat as "session lost". |
+| `403` | Token's `azp` is not an authorised party | Not retry automatically; it is a configuration fault. |
+| `410` | The account was deleted (section 10) | Stop syncing; sign out locally. |
+| `503` | The server could not fetch Clerk's keys | Retry with backoff. This does not mean signed out. |
+
+## 2. Records
+
+Every record on the wire has this shape:
+
+```json
+{
+  "kind": "tab",
+  "id": "5C1E…",
+  "seq": 1042,
+  "deleted": false,
+  "body": { "...": "..." },
+  "fieldSeqs": { "page": 1042, "place": 977 }
+}
+```
+
+- `kind`: one of `space`, `tab`, `folder`, `favourite`, `saved`, `setting`, `history`, `marker`.
+- `id`: chosen by the client (a UUID string for most kinds; see the table). 1 to 200 characters, no control
+  characters. Ids are unique per kind.
+- `seq`: the `seq` of the last change that touched this record.
+- `deleted`: `true` for a tombstone. A tombstone's `body` and `fieldSeqs` are `null`.
+- `body`: a JSON object. The server only reads the fields named in the table below; **any other field is kept
+  exactly as sent**, so fields added by a newer app survive edits from an older one.
+- `fieldSeqs`: for each field in `body`, the `seq` of the change that last wrote it (section 7). Absent for
+  `history` and `marker`.
+
+### Kinds and the fields the server understands
+
+| kind | id | fields the server reads (all others are opaque) |
+|---|---|---|
+| `space` | UUID | none (name, icon, colour, theme, `appearance`, `position`... are opaque) |
+| `tab` | UUID | `place` (required on create), `page`, `lastActive`, `favouriteId` |
+| `folder` | UUID | `place` (required on create) |
+| `favourite` | UUID | none (`url`, `name`, `position`... are opaque) |
+| `saved` | UUID | none (`url`, `title`, `savedAt`) |
+| `setting` | the setting's key, e.g. `searchEngine` | none (`value`) |
+| `history` | the normalised address | server-managed: `url`, `title`, `visitCount`, `lastVisitedAt` (section 8) |
+| `marker` | `clear-history` or `remove-history:<history id>` | `before` (section 8) |
+
+**`place`** (tabs and folders) is one value, written and merged as a whole, never field by field:
+
+```json
+{ "spaceId": "…", "section": "pinned", "parentId": null, "position": "a0V" }
+```
+
+- `spaceId`: string. `section`: `"pinned"`, `"today"` or `"archive"`. `parentId`: a folder id or `null`.
+- `position`: the sort key within (`spaceId`, `section`, `parentId`). A string of `0-9`, `A-Z`, `a-z`, 1 to 128
+  characters, compared byte by byte (ASCII order: digits, then upper case, then lower case). Use the
+  "fractional indexing" scheme (`generateKeyBetween(a, b)`, as in the `fractional-indexing` package): moving
+  one item changes only that item's `place`. Two items can end up with the same position (two devices
+  inserting at the same spot); sort ties by `id`, and a device that notices a tie may give one of them a new
+  position.
+
+**`page`** (tabs) is one value: `{ "url": "https://…", "title": "…" }`.
+
+**`lastActive`** (tabs) is a number, milliseconds since 1970. It merges as "the later time wins", whatever
+order the changes arrive in.
+
+**`favouriteId`** (tabs) is a favourite's id or `null`.
+
+### What is never sent
+
+Never send: private tabs or the Private Space; the Mac's Agent Space; Live Folders and the tabs they create;
+tabs at device-only addresses (`browsa://`, `file://`, `localhost` and other local hosts, extension pages, tabs
+on the Mac's Chromium engine); a tab's `interactionState` or `windowKey`; whether a folder is open; whether the
+sidebar is open; the selected tab or Space; allowing certificate errors on local hosts; per-device settings
+(see the design). Frecency and the history bookmark flag are not synced; each device works them out.
+
+## 3. The socket
+
+Messages are JSON objects in WebSocket **text** frames, one message per frame, at most **4 MiB** per frame.
+Every message has a `type`. Unknown `type`s from the server must be ignored (forward compatibility).
+
+Keep-alive: send the text frame `ping` (not JSON) whenever the socket has been quiet for 30 seconds; the server
+answers `pong` without waking up.
+
+A socket lives at most **60 minutes**. The server then closes it with code `4001`; reconnect at once with a
+fresh token. This is normal, not an error, and must not count towards backoff.
+
+Close codes from the server:
+
+| Code | Meaning | Client should |
+|---|---|---|
+| `4001` | Maximum socket life reached | Reconnect now with a fresh token, no backoff. |
+| `4003` | The account was deleted | Stop syncing, sign out locally. Do not reconnect. |
+| `4400` | Protocol version not supported | Stop syncing and tell the user to update Browsa. |
+| `1011` | Server fault | Reconnect with backoff. |
+
+Backoff: exponential with jitter. Reset it only after the server's first message (`welcome`) on a new
+connection, not when the socket merely opens.
+
+## 4. Connecting and catching up
+
+1. Open the socket.
+2. Send `hello`:
+
+   ```json
+   { "type": "hello", "protocol": 1, "lastSeq": 1042, "epoch": "3f0c…" }
+   ```
+
+   `lastSeq` is the last `seq` this device has applied (0 if it never synced with this account). `epoch` is
+   the value from the last `welcome` it saw, or `null`. Nothing else may be sent before `hello` except `ping`.
+
+3. The server answers `welcome`:
+
+   ```json
+   { "type": "welcome", "protocol": 1, "epoch": "3f0c…", "seq": 1100, "resync": null,
+     "maxSocketSeconds": 3600, "limits": { "maxFrameBytes": 4194304, "maxChanges": 500,
+     "maxSeedChanges": 10000, "maxHistoryEntries": 1000, "maxBodyBytes": 65536 } }
+   ```
+
+   - `seq`: the newest `seq` on the server.
+   - `resync`: `null`, or a reason the device must start again from nothing (section 9):
+     `"too_far_behind"`, `"epoch_changed"` or `"ahead_of_server"`. When it is not `null`, the pages that
+     follow start from 0 whatever `lastSeq` said.
+   - Save `epoch`. If it ever changes, the account's storage was replaced.
+
+4. The server then sends the first `page`:
+
+   ```json
+   { "type": "page", "records": [ … ], "through": 1060, "more": true }
+   ```
+
+   Records are in `seq` order, at most 500 per page (fewer if they are large). Apply them (section 6), then set
+   `lastSeq = through` and save it. While `more` is `true`, ask for the next page:
+
+   ```json
+   { "type": "pull", "after": 1060 }
+   ```
+
+   The last page has `"more": false` and `through` equal to the newest `seq` on the server. From then on the
+   connection is **live**.
+
+5. Once live, send the outbox (section 5).
+
+A record that changed again while you were catching up simply appears in a later page with its new `seq`. A
+page holds each record's current state, not every change it went through.
+
+**Live updates.** Once live, changes accepted from the user's other connections arrive as:
+
+```json
+{ "type": "changes", "records": [ … ] }
+```
+
+**The `lastSeq` rule.** On a live connection every accepted change reaches you exactly once, in order: your
+own changes (and the server's repairs caused by them) in `ack.records`, everyone else's in `changes`. After
+applying either, set `lastSeq` to the highest `seq` among its records (if higher). Before the connection is
+live, only `page.through` moves `lastSeq`.
+
+## 5. Sending changes
+
+```json
+{ "type": "push", "changes": [
+  { "changeId": "9A1…", "kind": "tab", "id": "5C1…", "op": "set", "baseSeq": 1042,
+    "fields": { "page": { "url": "https://example.com/", "title": "Example" } } },
+  { "changeId": "9A2…", "kind": "tab", "id": "77B…", "op": "delete", "baseSeq": 1001 }
+] }
+```
+
+- `changeId`: made by the client (a UUID), 1 to 100 characters, unique for ever. Keep a change in the outbox,
+  with the same `changeId`, until an `ack` names it. Sending it again is safe: the server applies each
+  `changeId` at most once and answers a repeat with the original result.
+- `op`:
+  - `"set"`: write the named `fields` into the record; fields not named are left alone. A field set to `null`
+    is stored as `null`. Creates the record if it does not exist (then a tab or folder must include `place`).
+  - `"set"` with `"create": true`: as `set`, but if the record is deleted, bring it back. `fields` must then be
+    the **whole** record; it replaces the body. Use this only when the user really re-creates the thing (for
+    example, undoing a close).
+  - `"delete"`: delete the record (it becomes a tombstone). Deleting a record the server has never seen leaves
+    a tombstone, so other devices learn of it if they have it.
+  - `"merge"`: history batches only (section 8).
+- `baseSeq`: the `seq` of this record this device had last applied (0 if it has never seen the record). See
+  section 7.
+- At most 500 changes per `push` (10,000 for a seed), and each record's body at most 64 KiB once merged.
+- Changes in one `push` are applied in the order given, one at a time; one change failing does not stop the
+  others (except a seed, which is all or nothing).
+
+The server answers every `push` with one `ack`, in order:
+
+```json
+{ "type": "ack",
+  "results": [
+    { "changeId": "9A1…", "status": "applied", "seq": 1101, "overwrote": [] },
+    { "changeId": "9A2…", "status": "ignored", "reason": "deleted" }
+  ],
+  "records": [ … ] }
+```
+
+`status` is one of:
+
+| status | Meaning | Client should |
+|---|---|---|
+| `applied` | Accepted; `seq` is its `seq`. | Remove from outbox. |
+| `ignored` | Nothing to do. `reason`: `deleted` (an edit to a deleted record), `unchanged` (it changed nothing), `cleared` (history older than a clear marker). | Remove from outbox; apply `records`. |
+| `rejected` | Refused. `reason` and `message` say why (table below). | Remove from outbox; undo locally using `records`. |
+
+A repeated `changeId` returns the original result with `"duplicate": true` added.
+
+Rejection reasons:
+
+| reason | message | When |
+|---|---|---|
+| `invalid` | (describes the problem) | Unknown kind, bad id, bad `place`, wrong `op` for the kind, missing `place` on create. |
+| `too_large` | "This item is too large to sync." | The merged body is over 64 KiB. |
+| `loop` | "A folder can't be moved inside itself." | A folder's new `place` would put it under itself or one of its descendants. |
+| `last_space` | "The last Space can't be deleted." | Deleting this Space would leave the user with none. The client keeps the Space. |
+| `not_empty` | "This account already has data." | A seed sent to an account that is not empty (section 9). |
+
+`ack.records` holds the current state of every record the push touched or tried to touch: what was written,
+any repairs the server made because of it (section 6), and, for ignored and rejected changes, the record as
+the server has it (if it has it). Apply them like any other records.
+
+## 6. Applying records, and what the server repairs
+
+**Applying.** For each record received: if you already have it with a `seq` greater than or equal to this one,
+skip it. Otherwise replace your copy with it (a tombstone means delete it locally). Then re-apply on top any
+changes still in your outbox for that record, so a pending local edit is not lost from the screen while it is
+in flight. Applying remote records must not itself create outbox entries.
+
+**Conflicts.** The server applies changes in the order they arrive, field by field: for each field a change
+names, the later arrival wins. `place` and `page` are single fields, so they are never mixed from two
+changes. `lastActive` keeps the later time. An edit to a deleted record is dropped (`ignored`, `deleted`)
+unless it is a `create` (section 5).
+
+**Repairs.** The server never stores a dangling reference. When it accepts a change it may change other
+records too; each such repair is a change of its own with its own `seq`, and is sent to every device.
+
+| Event | Repair |
+|---|---|
+| A Space is deleted | Every tab and folder whose `place.spaceId` is that Space is deleted. |
+| A folder is deleted | Its direct children (tabs and folders) move to the folder's own parent, in the folder's Space and section, keeping their positions. |
+| A folder moves to another Space or section | Every tab and folder inside it, at any depth, moves to the same Space and section (their `parentId` and `position` stay). |
+| A favourite is deleted | Every tab whose `favouriteId` named it gets `favouriteId: null`. |
+| A tab or folder is placed in a deleted folder | It is placed in that folder's parent instead (repeating while that is deleted too). |
+| A tab or folder is placed in a live folder | Its `spaceId` and `section` are set to the folder's. |
+| A tab or folder is placed in a deleted Space | It is deleted. |
+
+A `place` naming a Space or folder the server has not seen yet is accepted as it is (the parent may arrive in a
+later change). Send parents before children when you can.
+
+## 7. Stale offline edits (a known limit)
+
+Last-writer-wins is by **arrival**. A device that was offline for a day and then sends an old edit wins over
+newer edits from other devices to the same field. The protocol does not prevent this; it makes it visible:
+
+- Every record carries `fieldSeqs`, the `seq` that last wrote each field.
+- Each change carries `baseSeq`. In an `applied` result, `overwrote` lists the fields this change replaced that
+  had been written after `baseSeq`, that is, edits this device had never seen. A client may show or log this.
+- A client can tell that its own change lost: a later record arrives in which a field's `fieldSeqs` value is
+  greater than the `seq` its `ack` gave.
+
+## 8. History
+
+History is not live. A device uploads, every few minutes and on going to the background, what changed since its
+last upload, as **additions**, not totals:
+
+```json
+{ "type": "push", "changes": [
+  { "changeId": "<batch id>", "kind": "history", "op": "merge", "entries": [
+    { "id": "example.com/path", "url": "https://example.com/path", "title": "Example",
+      "visits": 3, "lastVisitedAt": 1764460800000 }
+  ] }
+] }
+```
+
+- `changeId` is the batch id; the server applies a batch at most once. Resend an unacknowledged batch with the
+  same id and the same entries.
+- `id` is the normalised address (the same rule on every device); at most 1,000 entries per batch.
+- `visits`: visits added since the last upload (0 or more). `lastVisitedAt`: the latest visit, ms since 1970.
+- The server keeps one row per `id`: `visitCount` is the sum of all `visits`; `lastVisitedAt` is the latest;
+  `title` and `url` come from the entry with the latest visit.
+- Each changed row is sent back as a `history` record with its own `seq`. The batch's result `seq` is the
+  highest of them.
+
+**Clearing.** Clearing history and removing one entry are `marker` records sent with `op: "set"`:
+
+- `{ "kind": "marker", "id": "clear-history", "fields": { "before": <ms> } }`: forget every history row whose
+  `lastVisitedAt` is at or before `before`.
+- `{ "kind": "marker", "id": "remove-history:<history id>", "fields": { "before": <ms> } }`: forget that one
+  row if its `lastVisitedAt` is at or before `before`.
+
+The server keeps the later `before` if two arrive. It deletes the matching rows outright (they get no
+tombstones); every device, on receiving a marker, deletes its own matching rows. Later uploads of a visit at or
+before a marker's time are ignored (`reason: "cleared"`), so an offline device cannot bring cleared rows back.
+An entry whose `lastVisitedAt` is after the marker starts a new row; its `visits` may include a few visits from
+before the clear (a known inaccuracy). The `clear-history` marker is kept for ever; `remove-history:` markers
+for 90 days.
+
+## 9. Retention, resync and first join
+
+- Tombstones and `remove-history:` markers are kept for **90 days**, then removed.
+- The server tracks the highest `seq` it has removed. A device whose `lastSeq` is below that is **too far
+  behind**: it may have missed a delete. Its `welcome` says `resync: "too_far_behind"`.
+- `resync: "epoch_changed"`: the device's `epoch` differs from the server's (its storage was replaced).
+  `resync: "ahead_of_server"`: the device's `lastSeq` is higher than the server's `seq`.
+- On any `resync`, the pages from 0 are the account's full state. The device runs **first join** against it,
+  exactly as when signing in on a device that already has data (design, "first join"), then pushes the result
+  of the merge as ordinary changes.
+
+**Seeding an empty account** (two devices joining at once). A device whose first catch-up showed an empty
+account (no records of kinds `space`, `tab`, `folder`, `favourite`, `saved` or `setting`, live or deleted)
+sends its whole state as one push flagged `seed`:
+
+```json
+{ "type": "push", "seed": true, "changes": [ … every Space, tab, folder, favourite, saved site, setting … ] }
+```
+
+- If the account is still empty, the server applies the whole batch at once (all or nothing).
+- If not, it applies none of it: every result is `rejected` with `reason: "not_empty"`, and the server
+  immediately restarts catch-up on that connection with a `page` from 0 holding the current state
+  (`"reset": true` on that page). The connection is not live again until that catch-up ends. The device then
+  runs first join against that state and pushes the merge as ordinary changes.
+- Send history after seeding, as ordinary batches.
+
+## 10. Deleting the account
+
+`DELETE /v1/account` with the token. The server:
+
+1. Marks the user's storage as deleted for good, removes everything else in it, and closes every open socket
+   for the user with code `4003`.
+2. Deletes the Clerk user through Clerk's Backend API.
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `{"deleted":true}` | Both steps done. |
+| `502` | `{"deleted":false,"step":"clerk","dataDeleted":true}` | Data gone, Clerk user not deleted. Retry; it is safe. |
+| `500` | `{"deleted":false,"step":"data","dataDeleted":false}` | Nothing changed. Retry. |
+| `503` | `{"deleted":false,"step":"config","dataDeleted":false}` | The server is not configured to delete users. |
+| `401` / `403` | text | As in section 1. |
+
+Report success to the user only on `200`. After deletion every connection for that user id gets `410` and any
+write that reaches it is refused, so another device's open socket or outbox cannot fill the account again.
+Data on the devices stays.
+
+## 11. Errors on the socket
+
+```json
+{ "type": "error", "code": "hello_required", "message": "Send hello first." }
+```
+
+| code | When | Connection |
+|---|---|---|
+| `bad_message` | Not JSON, no `type`, unknown `type`, or a malformed field | stays open |
+| `hello_required` | Anything but `hello` before `hello` | stays open |
+| `already_live` | `pull` on a live connection | stays open |
+| `too_large` | Frame over 4 MiB, or too many changes or entries | stays open; nothing in it was applied |
+| `unsupported_protocol` | `hello.protocol` is not 1 | closed with `4400` |
+| `account_deleted` | The account was deleted while connected | closed with `4003` |
+| `internal` | A fault on the server | closed with `1011` |
+
+## 12. Limits
+
+| Limit | Value |
+|---|---|
+| Frame | 4 MiB |
+| Changes per push | 500 (seed: 10,000) |
+| History entries per batch | 1,000 |
+| Record body (merged) | 64 KiB |
+| `id` | 200 characters |
+| `changeId` | 100 characters |
+| `position` | 128 characters of `0-9A-Za-z` |
+| Records per page | 500 (fewer for large records, about 1 MiB per page) |
+| Socket life | 60 minutes |
+| Tombstones and `remove-history:` markers | 90 days |
+| Clock tolerance on token times | 5 minutes |
+
+## 13. Versions
+
+`hello.protocol` is 1. A server that cannot speak a client's version closes with `4400`. Additive changes
+(new fields in records, new message types the client may ignore, new record kinds an old client does not
+send) do not change the version; anything an old client would misread does.

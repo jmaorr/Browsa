@@ -1,0 +1,23 @@
+{
+  "name": "browsa-sync",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browsa Sync: one Durable Object per user, behind a Worker that checks Clerk session tokens",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "vitest run --max-workers=1 --no-isolate"
+  },
+  "dependencies": {
+    "jose": "^6.2.18",
+    "partyserver": "^0.5.10"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.1",
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.169.1"
+  }
+}
