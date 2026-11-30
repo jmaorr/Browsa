@@ -2,13 +2,12 @@ import SwiftUI
 import BrowserCore
 import Suggest
 
-/// The sheet behind every plus button. Keyboard is up immediately. Before typing: favourites grid,
-/// top sites and recent tabs. While typing: favourites shrink to one row and suggestions take over.
+/// The sheet behind every plus button. Keyboard is up immediately. Before typing: favourites, the
+/// current Space's pinned tabs and folders, recent tabs, then frequently visited sites. While typing:
+/// favourites shrink to one row and suggestions take over.
 struct NewTabSheet: View {
     @Environment(BrowserState.self) private var browser
     @State private var model: NewTabModel
-    @State private var editingFavorite: Favorite?
-    @State private var renameText = ""
     private let initialText: String
     /// When editing the current page: the URL whose short host label (as shown in the pill)
     /// slides over into the field and becomes the full, selected address.
@@ -37,11 +36,11 @@ struct NewTabSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        FavoritesGrid(favorites: browser.favorites.sorted { $0.order < $1.order },
-                                      compact: model.isTyping,
-                                      onOpen: { browser.open($0) },
-                                      onRename: { renameText = $0.displayName; editingFavorite = $0 },
-                                      onRemove: { browser.removeFavorite($0) })
+                        FavoriteTiles(title: "Favourites", compact: model.isTyping,
+                                      onOpened: { browser.isNewTabSheetPresented = false })
+                        if !model.isTyping {
+                            pinnedSection
+                        }
                         if model.isTyping {
                             SuggestionList(results: model.results, highlightedID: model.highlightedSuggestion?.id) {
                                 browser.perform($0)
@@ -73,11 +72,22 @@ struct NewTabSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .alert("Rename favourite", isPresented: .init(get: { editingFavorite != nil },
-                                                    set: { if !$0 { editingFavorite = nil } })) {
-            TextField("Name", text: $renameText)
-            Button("Save") { if let f = editingFavorite { browser.renameFavorite(f, to: renameText) } }
-            Button("Cancel", role: .cancel) {}
+    }
+
+    /// "Pinned in <Space>": the rows and folders the sidebar has. A tab goes to it and closes the sheet.
+    @ViewBuilder private var pinnedSection: some View {
+        let space = browser.currentSpace
+        if !space.isPrivate, !browser.pinnedRows(in: space).isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pinned in \(space.name)").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                PinnedList(space: space) { tab in
+                    browser.isNewTabSheetPresented = false
+                    browser.select(tab)
+                }
+                // The rows have their own inset; line their icons up with the headings.
+                .padding(.horizontal, -10)
+            }
+            .transition(.opacity)
         }
     }
 
@@ -159,65 +169,6 @@ struct NewTabSheet: View {
     }
 }
 
-// MARK: - Favourites
-
-struct FavoritesGrid: View {
-    let favorites: [Favorite]
-    /// One horizontal row while the user is typing; full grid otherwise.
-    let compact: Bool
-    var onOpen: (Favorite) -> Void
-    var onRename: (Favorite) -> Void
-    var onRemove: (Favorite) -> Void
-
-    private let columns = [GridItem(.adaptive(minimum: 64, maximum: 88), spacing: 12)]
-    /// Tiles pop in one after another the first time the sheet opens.
-    @State private var appeared = false
-
-    var body: some View {
-        if favorites.isEmpty {
-            EmptyView()
-        } else if compact {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) { ForEach(favorites) { tile($0, size: 36) } }
-            }
-            .transition(.opacity)
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Favourites").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(Array(favorites.prefix(12).enumerated()), id: \.element.id) { i, fav in
-                        tile(fav, size: 52)
-                            .scaleEffect(appeared || Motion.reduced ? 1 : 0.82)
-                            .opacity(appeared ? 1 : 0)
-                            // ~25 ms apart: reads as a ripple, done before the keyboard lands.
-                            .animation(Motion.bouncy.delay(Double(i) * 0.025), value: appeared)
-                    }
-                }
-            }
-            .transition(.opacity)
-            .onAppear { appeared = true }
-        }
-    }
-
-    private func tile(_ fav: Favorite, size: CGFloat) -> some View {
-        Button { onOpen(fav) } label: {
-            VStack(spacing: 6) {
-                FaviconView(url: fav.url, size: size)
-                if !compact {
-                    Text(fav.displayName).font(.caption2).lineLimit(1).foregroundStyle(.primary)
-                }
-            }
-            .frame(minWidth: size)
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Rename", systemImage: "pencil") { onRename(fav) }
-            Button("Remove", systemImage: "star.slash", role: .destructive) { onRemove(fav) }
-        }
-        .accessibilityLabel(fav.displayName)
-    }
-}
-
 // MARK: - Zero state
 
 struct ZeroStateSections: View {
@@ -226,16 +177,16 @@ struct ZeroStateSections: View {
     var onAction: (SuggestionAction) -> Void
 
     var body: some View {
-        if !zero.topSites.isEmpty {
-            section("Frequently visited") {
-                ForEach(zero.topSites) { s in
+        if !zero.recentTabs.isEmpty {
+            section("Recent tabs") {
+                ForEach(zero.recentTabs.map(NewTabModel.row(for:))) { s in
                     SuggestionRow(suggestion: s, highlighted: s.id == highlightedID) { onAction(s.action) }
                 }
             }
         }
-        if !zero.recentTabs.isEmpty {
-            section("Recent tabs") {
-                ForEach(zero.recentTabs.map(NewTabModel.row(for:))) { s in
+        if !zero.topSites.isEmpty {
+            section("Frequently visited") {
+                ForEach(zero.topSites) { s in
                     SuggestionRow(suggestion: s, highlighted: s.id == highlightedID) { onAction(s.action) }
                 }
             }
