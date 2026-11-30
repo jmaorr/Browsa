@@ -126,6 +126,11 @@ import BrowserCore
         #expect(await h.clients[0].calls == ["start", "stop"])
         #expect(await h.clients[1].state == SyncState(accountID: "user_b"))
         #expect(await h.calls() == ["start"])
+        // The old client's late save can't land on the new account's file.
+        await h.clients[1].persist(SyncState(accountID: "user_b"))
+        await h.clients[0].persist(old)
+        guard case .loaded(let onDisk) = SyncState.read(from: h.files.syncFile) else { Issue.record("no file"); return }
+        #expect(onDisk.accountID == "user_b")
     }
 
     @Test func unreadableSyncFileIsKeptAndNotTakenAsEmpty() async throws {

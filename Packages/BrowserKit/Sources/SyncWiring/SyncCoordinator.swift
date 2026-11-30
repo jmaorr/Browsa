@@ -127,7 +127,11 @@ public final class SyncCoordinator {
         switch state {
         case .signedIn(let id):
             lastAccountID = id
-            if clientAccountID != id { dropClient(stopping: true) }
+            if client != nil, clientAccountID != id {
+                // Another account: the old client's last saves mustn't land on top of the new account's file.
+                gate?.close()
+                dropClient(stopping: true)
+            }
             if client == nil, !createClient(for: id) { return }
             if !inBackground { startClient() }
         case .sessionLost:
