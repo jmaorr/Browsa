@@ -89,13 +89,13 @@ final class Library {
     /// "Visit Anyway" answers given in private tabs, like `settings.certificateExceptions`. Dropped with the private space.
     @ObservationIgnored var privateCertificateExceptions: [String: String] = [:]
     var filterStatus = FilterStatus()
-    /// Tabs closed this session, newest last, for Shift-Cmd-T. Never private tabs.
-    private(set) var recentlyClosed: [BrowserTab] = []
-    /// Where each recently closed tab sat, so Shift-Cmd-T can put it back there.
-    @ObservationIgnored private var closedPlaces: [UUID: ClosedPlace] = [:]
-    /// The tab a run of links last opened from `opener`, so the next one goes after it and a run of
-    /// Cmd-clicks keeps its order. Forgotten once you move to another tab, as in Chrome and Firefox.
-    @ObservationIgnored private var linkRun: (opener: UUID, last: UUID)?
+    /// Tabs closed this session, newest last, with where each sat, for Shift-Cmd-T (`RecentlyClosed`,
+    /// shared with iOS). Never private tabs.
+    private(set) var closedTabs = RecentlyClosed()
+    var recentlyClosed: [BrowserTab] { closedTabs.tabs }
+    /// Where tabs opened from links go, and the run of links being opened (`TabPlacement`, shared
+    /// with iOS). A run is forgotten once you move to another tab, as in Chrome and Firefox.
+    @ObservationIgnored private var placement = TabPlacement()
     /// Sign-in and other sized popups, each in a small window of its own.
     @ObservationIgnored private var popupWindows: [PopupWindow] = []
     /// The open windows, most recently active first.
@@ -208,6 +208,8 @@ final class Library {
             launchSpaceID = personal.id
             favorites = Self.starterFavorites
         }
+        // A saved state with no ordinary Space would crash every window; start a fresh one instead.
+        if let made = SpaceRules.ensureRegularSpace(in: &spaces) { launchSpaceID = made.id }
         suggest = makeSuggestEngine()
         engine.developerToolsEnabled = developerTools
         if let calls = engine as? CallAudioConfigurable {
@@ -525,27 +527,17 @@ final class Library {
     }
 
     private func place(_ tab: BrowserTab, in space: Space, at index: Int, opener: BrowserTab?) {
-        space.today.insert(tab, at: min(index, space.today.count))
-        if let opener {
-            tab.openerID = opener.id
-            linkRun = (opener.id, tab.id)
-        }
+        placement.place(tab, in: space, at: index, opener: opener)
     }
 
-    /// Where a tab opened from `opener` goes in Today: just after the opener, or after the last tab
-    /// it opened while you stayed on it, so links keep the order you opened them in. Pinned tabs and
-    /// favourite tiles aren't in the Today list, so their links start at the top of it.
+    /// Where a tab opened from `opener` goes in Today (`TabPlacement.indexForChild`).
     func indexForChild(of opener: BrowserTab, in space: Space) -> Int {
-        if let run = linkRun, run.opener == opener.id,
-           let i = space.today.firstIndex(where: { $0.id == run.last }) { return i + 1 }
-        if !opener.isPinned, opener.favoriteID == nil,
-           let i = space.today.firstIndex(where: { $0.id == opener.id }) { return i + 1 }
-        return 0
+        placement.indexForChild(of: opener, in: space)
     }
 
     /// A window moved to another tab: a run of links from the old one is over.
     func selectionChanged(to tab: BrowserTab?) {
-        if let run = linkRun, run.opener != tab?.id { linkRun = nil }
+        placement.selectionChanged(to: tab?.id)
         if let tab { markLiveItemRead(tab) }
     }
 
@@ -610,16 +602,8 @@ final class Library {
         if let closeGuard, !closeGuard(tab) { return }
         for w in windows { w.cancelPrompts(for: tab.id) }
         let space = space(containing: tab)
-        let index = space?.today.firstIndex { $0.id == tab.id }
-        if !tab.isPrivate, !tab.isPinned, tab.url != nil {
-            controllers[tab.id]?.freeze()
-            recentlyClosed.append(tab)
-            if let space, let index {
-                closedPlaces[tab.id] = ClosedPlace(spaceID: space.id, index: index,
-                                                   after: index > 0 ? space.today[index - 1].id : nil)
-            }
-            if recentlyClosed.count > 30 { closedPlaces[recentlyClosed.removeFirst().id] = nil }
-        }
+        if RecentlyClosed.shouldRemember(tab) { controllers[tab.id]?.freeze() }
+        closedTabs.remember(tab, in: space)
         guard let space else { return }
         // Windows showing it move on first, while it's still in the list to measure from.
         closingTabID = tab.id
@@ -627,9 +611,7 @@ final class Library {
         closingTabID = nil
         space.today.removeAll { $0.id == tab.id }
         if space.selectedTabID == tab.id { space.selectedTabID = nil }
-        if index == nil, tab.isPinned {
-            // Closing a pinned tab only unloads it, like Arc.
-        }
+        // Closing a pinned tab only unloads it, like Arc.
         unload(tab.id)
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }
         scheduleSave()
@@ -637,110 +619,74 @@ final class Library {
 
     /// The last closed tab, and where it sat in Today.
     func popRecentlyClosed() -> (tab: BrowserTab, place: ClosedPlace?)? {
-        guard let tab = recentlyClosed.popLast() else { return nil }
-        return (tab, closedPlaces.removeValue(forKey: tab.id))
-    }
-
-    /// Where a closed tab goes back to in `space`: after the tab that was above it, or its old position.
-    func reopenIndex(for place: ClosedPlace?, in space: Space) -> Int {
-        guard let place, place.spaceID == space.id else { return 0 }
-        if let after = place.after, let i = space.today.firstIndex(where: { $0.id == after }) { return i + 1 }
-        return place.after == nil ? 0 : min(place.index, space.today.count)
+        closedTabs.pop()
     }
 
     // MARK: Organising
 
     func togglePinned(_ tab: BrowserTab) {
         guard !tab.isPrivate, let space = space(containing: tab) else { return }
-        if tab.isPinned {
-            space.pinned.removeAll { $0.id == tab.id }
-            space.today.insert(tab, at: 0)
-            tab.windowKey = (window(showing: tab) ?? activeWindow)?.windowKey
-        } else {
-            space.today.removeAll { $0.id == tab.id }
-            space.pinned.append(tab)
-        }
-        tab.isPinned.toggle()
+        // Unpinned, it joins the Today list of the window showing it. Worked out while it's still pinned,
+        // so every window still lists it.
+        let key = tab.isPinned ? (window(showing: tab) ?? activeWindow)?.windowKey : nil
+        let unpinning = tab.isPinned
+        TabRules.togglePinned(tab, in: space)
+        if unpinning { tab.windowKey = key }
         scheduleSave()
     }
 
     /// Drag and drop in the sidebar: `tab` lands just before `target`, or at the end of the section in `fallback`.
     func move(_ tab: BrowserTab, before target: BrowserTab?, pinned: Bool, fallback: Space) {
-        guard let from = space(containing: tab), !(tab.isPrivate && pinned) else { return }
+        guard let from = space(containing: tab) else { return }
         let to = target.flatMap(space(containing:)) ?? fallback
-        guard from.isPrivate == to.isPrivate else { return }
-        from.pinned.removeAll { $0.id == tab.id }
-        from.today.removeAll { $0.id == tab.id }
-        tab.isPinned = pinned
-        if pinned {
-            let i = target.flatMap { t in to.pinned.firstIndex { $0.id == t.id } } ?? to.pinned.endIndex
-            to.pinned.insert(tab, at: i)
-        } else {
-            let i = target.flatMap { t in to.today.firstIndex { $0.id == t.id } } ?? to.today.endIndex
-            to.today.insert(tab, at: i)
-            // Dropped in Today: it joins the window it was dropped in.
-            tab.windowKey = activeWindow?.windowKey ?? target?.windowKey
-        }
+        guard TabRules.move(tab, before: target, pinned: pinned, from: from, to: to) else { return }
+        // Dropped in Today: it joins the window it was dropped in.
+        if !pinned { tab.windowKey = activeWindow?.windowKey ?? target?.windowKey }
         if from.id != to.id { for w in windows { w.tabLeft(tab, space: from) } }
         reloadIfProfileChanged(tab)
         scheduleSave()
     }
 
     func move(_ tab: BrowserTab, to space: Space) {
-        guard let from = self.space(containing: tab), from.id != space.id, !space.isPrivate, !tab.isPrivate else { return }
+        guard let from = self.space(containing: tab), TabRules.canMove(tab, from: from, to: space) else { return }
         for w in windows where w.currentTab?.id == tab.id { w.moveOff(tab, in: from) }
-        from.pinned.removeAll { $0.id == tab.id }
-        from.today.removeAll { $0.id == tab.id }
-        if from.selectedTabID == tab.id { from.selectedTabID = nil }
         if tab.isPinned { tab.windowKey = activeWindow?.windowKey }
-        tab.isPinned = false
-        space.today.insert(tab, at: 0)
+        TabRules.move(tab, from: from, to: space)
         reloadIfProfileChanged(tab)
         scheduleSave()
     }
 
     // MARK: Favourites
 
-    func isFavorite(_ url: URL) -> Bool {
-        let key = URLNormalizer.key(for: url)
-        return favorites.contains { URLNormalizer.key(for: $0.url) == key }
-    }
+    // The rules are `FavoriteRules`, shared with iOS. History's bookmark flag is kept in step here.
+
+    func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: favorites) }
 
     func addFavorite(url: URL, title: String) {
-        guard !isFavorite(url) else { return }
-        favorites.append(Favorite(url: url, title: title, order: (favorites.map(\.order).max() ?? -1) + 1))
+        guard FavoriteRules.add(url: url, title: title, to: &favorites) != nil else { return }
         Task { await history.setBookmarked(url, true) }
         scheduleSave()
     }
 
+    /// Its tabs go back to being ordinary Today tabs.
     func removeFavorite(_ fav: Favorite) {
-        favorites.removeAll { $0.id == fav.id }
-        // Its tabs go back to being ordinary Today tabs.
-        for tab in allTabs where tab.favoriteID == fav.id { tab.favoriteID = nil }
+        FavoriteRules.remove(fav, from: &favorites, tabs: allTabs)
         Task { await history.setBookmarked(fav.url, false) }
         scheduleSave()
     }
 
     func moveFavorite(_ fav: Favorite, before target: Favorite?) {
-        var sorted = sortedFavorites
-        sorted.removeAll { $0.id == fav.id }
-        let i = target.flatMap { t in sorted.firstIndex { $0.id == t.id } } ?? sorted.endIndex
-        sorted.insert(fav, at: i)
-        for j in sorted.indices { sorted[j].order = j }
-        favorites = sorted
+        FavoriteRules.move(fav, before: target, in: &favorites)
         scheduleSave()
     }
 
-    var sortedFavorites: [Favorite] { favorites.sorted { $0.order < $1.order } }
+    var sortedFavorites: [Favorite] { FavoriteRules.sorted(favorites) }
 
     // MARK: Spaces
 
     @discardableResult
     func addSpace() -> Space {
-        let used = Set(spaces.map(\.colorIndex))
-        let color = (0..<SpacePalette.colors.count).first { !used.contains($0) } ?? spaces.count
-        let space = Space(name: "Space \(regularSpaces.count + 1)", symbol: "circle.fill", colorIndex: color)
-        spaces.insert(space, at: spaces.firstIndex { $0.isPrivate } ?? spaces.endIndex)
+        let space = SpaceRules.add(to: &spaces)
         scheduleSave()
         return space
     }
@@ -748,29 +694,22 @@ final class Library {
     /// Moves a space to where another one is, for dragging spaces into order in Settings. The Private space
     /// stays last.
     func moveSpace(_ id: UUID, to target: UUID) {
-        guard id != target, let from = spaces.firstIndex(where: { $0.id == id }), !spaces[from].isPrivate,
-              let to = spaces.firstIndex(where: { $0.id == target }), !spaces[to].isPrivate else { return }
-        let space = spaces.remove(at: from)
-        spaces.insert(space, at: to)
+        guard SpaceRules.move(id, to: target, in: &spaces) else { return }
         scheduleSave()
     }
 
     /// Reorders the regular spaces (as listed in Settings), leaving the Private space where it is.
     func moveSpaces(fromOffsets source: IndexSet, toOffset destination: Int) {
-        var regular = regularSpaces
-        regular.move(fromOffsets: source, toOffset: destination)
-        var next = regular.makeIterator()
-        spaces = spaces.map { $0.isPrivate ? $0 : next.next()! }
+        SpaceRules.move(fromOffsets: source, toOffset: destination, in: &spaces)
         scheduleSave()
     }
 
     func deleteSpace(_ space: Space) {
         if space.isPrivate { closePrivateSpace(); return }
-        guard regularSpaces.count > 1, let i = spaces.firstIndex(where: { $0.id == space.id }) else { return }
+        guard regularSpaces.count > 1, spaces.contains(where: { $0.id == space.id }) else { return }
         space.allTabs.forEach { unload($0.id) }
-        spaces.remove(at: i)
+        SpaceRules.delete(space, from: &spaces, settings: &settings)
         for w in windows where w.selectedSpaceID == space.id { w.leaveSpace() }
-        if settings.externalLinksSpaceID == space.id { settings.externalLinksSpaceID = nil }
         scheduleSave()
     }
 
@@ -894,18 +833,11 @@ final class Library {
 
     /// Today tabs left alone for longer than the setting go to the archive, like Arc.
     func archiveStaleTabs(now: Date = .now) {
+        // `ArchiveRules`, shared with iOS. Tabs on screen in any window stay.
         let onScreen = Set(windows.flatMap { $0.shownTabIDs })
-        for space in spaces where !space.isPrivate {
-            let stale = space.today.filter {
-                !onScreen.contains($0.id) && $0.id != space.selectedTabID
-                    && now.timeIntervalSince($0.lastActive) > settings.archiveAfterHours * 3600
-            }
-            guard !stale.isEmpty else { continue }
-            space.today.removeAll { t in stale.contains { $0.id == t.id } }
-            for t in stale { unload(t.id) }
-            archive.insert(contentsOf: stale, at: 0)
-        }
-        archive = Array(archive.prefix(500))
+        let moved = ArchiveRules.archiveStale(in: spaces, archive: &archive, now: now,
+                                              afterHours: settings.archiveAfterHours, keeping: onScreen)
+        for t in moved { unload(t.id) }
         scheduleSave()
     }
 
@@ -975,8 +907,7 @@ final class Library {
     func clearHistory() async {
         await history.clearAll()
         archive.removeAll()
-        recentlyClosed.removeAll()
-        closedPlaces.removeAll()
+        closedTabs.removeAll()
         scheduleSave()
     }
 
@@ -1116,12 +1047,4 @@ extension Library: EngineExtensionHost {
     private func tab(showing page: any EnginePage) -> BrowserTab? {
         controllers.values.first { $0.page === page }?.tab
     }
-}
-
-/// Where a closed tab sat in its space's Today list.
-struct ClosedPlace {
-    let spaceID: UUID
-    let index: Int
-    /// The tab just above it, if any.
-    let after: UUID?
 }

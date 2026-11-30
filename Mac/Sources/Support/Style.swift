@@ -3,34 +3,32 @@ import AppKit
 import BrowserCore
 import Suggest
 
-/// Space colours, the same six as the iPhone app.
+/// Space colours, the same six as the iPhone app. The numbers and the rule for which colour a space
+/// has are shared with iOS in BrowserCore (`SpaceColors`); this turns them into AppKit and SwiftUI colours.
 enum SpacePalette {
     static let colors: [Color] = [.indigo, .orange, .teal, .pink, .green, .purple]
     /// The theme's suggested colours, one for each colour of the rainbow and magenta to close the strip,
     /// in the strip's order.
-    static let presets: [(name: String, hue: Double)] = [
-        ("Red", 0), ("Orange", 24), ("Yellow", 46), ("Green", 135),
-        ("Blue", 208), ("Indigo", 236), ("Violet", 276), ("Magenta", 318),
-    ]
-    static func color(_ i: Int) -> Color { colors[((i % colors.count) + colors.count) % colors.count] }
+    static let presets: [(name: String, hue: Double)] = SpaceColors.presets.map { ($0.name, $0.hue) }
+    static func color(_ i: Int) -> Color { colors[SpaceColors.paletteIndex(i)] }
     /// The hue a space has before you pick one, from its palette colour (the iPhone's six, in its order).
-    static let paletteHues: [Double] = [236, 24, 180, 340, 135, 276]
+    static let paletteHues: [Double] = SpaceColors.paletteHues
     /// How saturated a space's colour is: kept soft, so no hue on the strip turns loud.
-    static let saturation = 0.55
-    static let defaultShade = 0.3
+    static let saturation = SpaceColors.saturation
+    static let defaultShade = SpaceColors.defaultShade
     /// How much of the colour lies over the sidebar's glass. Fixed, so the material stays the Mac's own.
     static let tintOpacity = 0.5
 
-    @MainActor static func hue(of space: Space) -> Double {
-        space.themeHue ?? paletteHues[((space.colorIndex % paletteHues.count) + paletteHues.count) % paletteHues.count]
-    }
+    @MainActor static func hue(of space: Space) -> Double { SpaceColors.hue(of: space) }
 
-    /// A space's colour at full strength, for small accents (and the theme swatch). Private is a neutral grey.
+    /// A space's colour at full strength, for small accents (and the theme swatch). Private is a neutral
+    /// grey; untouched (the classic look), the palette colour itself.
     @MainActor static func color(for space: Space) -> Color {
-        guard !space.isPrivate else { return .gray }
-        // Untouched (the classic look): the palette colour itself.
-        guard space.themeHue != nil || space.themeShade != nil else { return color(space.colorIndex) }
-        return Color(nsColor: hsl(hue(of: space), saturation, 0.55))
+        switch SpaceColors.accent(for: space) {
+        case .gray: .gray
+        case .palette(let i): color(i)
+        case .rgb(let c): Color(nsColor: NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1))
+        }
     }
 
     /// What a space lays over the sidebar's glass: its colour at its shade, and how opaque that layer is.
@@ -62,13 +60,8 @@ enum SpacePalette {
     }
 
     static func hsl(_ hue: Double, _ saturation: Double, _ lightness: Double) -> NSColor {
-        let s = max(0, min(1, saturation)), l = max(0, min(1, lightness))
-        let a = s * min(l, 1 - l)
-        func f(_ n: Double) -> Double {
-            let k = (n + hue / 30).truncatingRemainder(dividingBy: 12)
-            return l - a * max(-1, min(k - 3, 9 - k, 1))
-        }
-        return NSColor(srgbRed: f(0), green: f(8), blue: f(4), alpha: 1)
+        let c = SpaceColors.hsl(hue, saturation, lightness)
+        return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
 
     static func luminance(_ c: NSColor) -> Double {

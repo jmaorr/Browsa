@@ -817,7 +817,7 @@ private struct MoveToMenu: View {
             if !tab.isPrivate, let space = browser.space(containing: tab), !space.isPrivate {
                 let tree = space.pinnedTree
                 // Live folders fill themselves, so they're not places to put a tab.
-                let folders = PinnedOutline.folders(tree).filter { $0.folder.live == nil }
+                let folders = space.ordinaryPinnedFolders
                 let path = tab.isPinned ? PinnedOutline.path(of: tab.id, in: tree) ?? [] : []
                 Button("New Folder", systemImage: "folder.badge.plus") {
                     withAnimation(Motion.snappy) { browser.newPinnedFolder(holding: tab) }
@@ -830,12 +830,13 @@ private struct MoveToMenu: View {
                     }
                     .disabled(path.last == entry.folder.id)
                 }
-                if let outer = path.first {
+                if !path.isEmpty {
                     Button("Out of Folder", systemImage: "folder.badge.minus") {
-                        // Out to the top level, just under the folder it was in.
-                        let at = PinnedOutline.place(of: outer, in: PinnedOutline.removing(tab.id, from: tree).0)
+                        // Out to the top level, just under the outermost folder it was in.
                         withAnimation(Motion.snappy) {
-                            browser.pin(tab, in: space, at: PinnedPlace(parent: nil, index: (at?.index ?? -1) + 1))
+                            if let place = space.pinnedPlace(moving: tab.id, toFolder: nil) {
+                                browser.pin(tab, in: space, at: place)
+                            }
                         }
                     }
                 }

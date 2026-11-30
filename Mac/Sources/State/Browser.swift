@@ -372,22 +372,13 @@ final class Browser {
                 return
             }
         }
-        let list = today(in: space)
-        guard !tab.isPinned, let i = list.firstIndex(where: { $0.id == tab.id }) else {
-            // Leaving a pinned tab only unloads it, like Arc.
-            setSelection(nil, in: space)
-            return
-        }
+        // The rule is `CloseRules.successor`, shared with iOS, given what this window knows: its own
+        // Today list, the tab it showed before, and the tabs other windows are showing.
+        // Leaving a pinned tab only unloads it, like Arc (the rule gives nil).
         let elsewhere = Set(library.windows.filter { $0 !== self }.flatMap { $0.shownTabIDs })
-        let free = { (t: BrowserTab) in !elsewhere.contains(t.id) && t.id != tab.id }
-        if let openerID = tab.openerID, previousSelection[space.id] == openerID,
-           let opener = space.allTabs.first(where: { $0.id == openerID }), free(opener), lists(opener) {
-            setSelection(opener, in: space)
-            return
-        }
-        let next = list[(i + 1)...].first(where: free)
-            ?? list[..<i].reversed().first(where: free)
-            ?? space.pinned.last(where: free)
+        let next = CloseRules.successor(of: tab, today: today(in: space), in: space,
+                                        previousSelection: previousSelection[space.id],
+                                        isAvailable: { !elsewhere.contains($0.id) }, isListed: lists)
         setSelection(next, in: space)
     }
 
@@ -570,15 +561,12 @@ final class Browser {
     /// Favourites behave like Arc's: the tile holds its own tab, kept out of the Today list. One
     /// click goes back to that tab, or to a tab already showing the site, or opens one.
     /// Favourites belong to every Space, so they open where you are: Space Routing never moves them.
+    /// The rule is `FavoriteRules.opening`, shared with iOS.
     func open(_ favorite: Favorite) {
-        if let owned = currentSpace.today.first(where: { $0.favoriteID == favorite.id }) {
-            select(owned)
-            return
-        }
-        let key = URLNormalizer.key(for: favorite.url)
-        if let existing = currentSpace.allTabs.first(where: { lists($0) && $0.url.map(URLNormalizer.key(for:)) == key }) {
-            select(existing)
-        } else {
+        switch FavoriteRules.opening(favorite, in: currentSpace, isListed: lists) {
+        case .select(let tab):
+            select(tab)
+        case .openNew:
             let tab = newTab(url: favorite.url, in: currentSpace, source: .bookmark)
             tab.favoriteID = favorite.id
             scheduleSave()
@@ -609,13 +597,13 @@ final class Browser {
 
     func reopenClosedTab() {
         guard let closed = library.popRecentlyClosed() else { return }
-        let tab = closed.tab
+        // A new tab (new id) with the closed one's page and history, so sync never sees a closed tab revive.
+        let tab = RecentlyClosed.revived(closed.tab)
         tab.lastActive = .now
-        tab.openerID = nil
         let target = currentSpace.isPrivate ? regularSpaces[0] : currentSpace
         tab.windowKey = windowKey
         // Back where it was, like Chrome and Firefox, when it closed in this space.
-        target.today.insert(tab, at: library.reopenIndex(for: closed.place, in: target))
+        target.today.insert(tab, at: RecentlyClosed.reopenIndex(for: closed.place, in: target))
         select(tab)
     }
 
