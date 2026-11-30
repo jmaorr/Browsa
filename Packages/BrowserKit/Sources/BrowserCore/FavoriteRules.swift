@@ -1,0 +1,100 @@
+import Foundation
+import Suggest
+
+// Favourites, as the Mac has them (like Arc's): one list shared by every Space, shown as tiles.
+// A tile can own a tab (`BrowserTab.favoriteID`), which stays out of the Today list and comes back
+// when the tile is clicked. Keeping history's bookmark flag in step is left to callers, since it
+// needs the history store.
+
+@MainActor
+public enum FavoriteRules {
+    public static func favorite(for url: URL, in favorites: [Favorite]) -> Favorite? {
+        let key = URLNormalizer.key(for: url)
+        return favorites.first { URLNormalizer.key(for: $0.url) == key }
+    }
+
+    public static func isFavorite(_ url: URL, in favorites: [Favorite]) -> Bool {
+        favorite(for: url, in: favorites) != nil
+    }
+
+    /// The tiles in the order they show.
+    public static func sorted(_ favorites: [Favorite]) -> [Favorite] {
+        favorites.sorted { $0.order < $1.order }
+    }
+
+    /// Adds a tile at the end, unless that address is already a favourite. Returns the new one.
+    @discardableResult
+    public static func add(url: URL, title: String, to favorites: inout [Favorite]) -> Favorite? {
+        guard !isFavorite(url, in: favorites) else { return nil }
+        let fav = Favorite(url: url, title: title, order: (favorites.map(\.order).max() ?? -1) + 1)
+        favorites.append(fav)
+        return fav
+    }
+
+    /// Removes a tile. The tabs it owned go back to being ordinary Today tabs.
+    public static func remove(_ fav: Favorite, from favorites: inout [Favorite], tabs: [BrowserTab]) {
+        favorites.removeAll { $0.id == fav.id }
+        for tab in tabs where tab.favoriteID == fav.id { tab.favoriteID = nil }
+    }
+
+    /// Gives a tile its own name; an empty one goes back to the site's.
+    public static func rename(_ id: UUID, to name: String, in favorites: inout [Favorite]) {
+        guard let i = favorites.firstIndex(where: { $0.id == id }) else { return }
+        favorites[i].customName = name.isEmpty ? nil : name
+    }
+
+    /// Drag a tile to just before another one, or to the end. The list comes back in order, numbered 0, 1, 2…
+    public static func move(_ fav: Favorite, before target: Favorite?, in favorites: inout [Favorite]) {
+        var list = sorted(favorites)
+        list.removeAll { $0.id == fav.id }
+        let i = target.flatMap { t in list.firstIndex { $0.id == t.id } } ?? list.endIndex
+        list.insert(fav, at: i)
+        renumber(&list)
+        favorites = list
+    }
+
+    /// The same, by offsets into the sorted list (a SwiftUI list's onMove).
+    public static func move(fromOffsets source: IndexSet, toOffset destination: Int, in favorites: inout [Favorite]) {
+        var list = sorted(favorites).movingElements(fromOffsets: source, toOffset: destination)
+        renumber(&list)
+        favorites = list
+    }
+
+    private static func renumber(_ list: inout [Favorite]) {
+        for i in list.indices { list[i].order = i }
+    }
+
+    /// What clicking a tile does.
+    public enum Opening: Equatable {
+        /// Go to this tab.
+        case select(BrowserTab)
+        /// Open the favourite in a new tab, marked as the tile's own (`favoriteID`).
+        case openNew
+
+        public static func == (a: Opening, b: Opening) -> Bool {
+            switch (a, b) {
+            case (.select(let x), .select(let y)): x.id == y.id
+            case (.openNew, .openNew): true
+            default: false
+            }
+        }
+    }
+
+    /// The tab the tile owns in this Space; else a tab already on that address that the window lists
+    /// (`isListed`: the Mac lists other windows' Today tabs only in those windows); else a new tab.
+    /// Favourites belong to every Space, so they always open in the one you're in.
+    public static func opening(_ fav: Favorite, in space: Space,
+                               isListed: (BrowserTab) -> Bool = { _ in true }) -> Opening {
+        if let owned = space.today.first(where: { $0.favoriteID == fav.id }) { return .select(owned) }
+        let key = URLNormalizer.key(for: fav.url)
+        if let existing = space.allTabs.first(where: { isListed($0) && $0.url.map(URLNormalizer.key(for:)) == key }) {
+            return .select(existing)
+        }
+        return .openNew
+    }
+
+    /// A tile is lit while the tab it owns is the one on screen.
+    public static func isLit(_ fav: Favorite, current: BrowserTab?) -> Bool {
+        current?.favoriteID == fav.id
+    }
+}
