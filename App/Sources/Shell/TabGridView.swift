@@ -40,8 +40,6 @@ struct TabGridOverlay: View {
     @State private var pageRect: CGRect = .zero
     /// The overlay's own size, for the cards' shape until the page has been measured.
     @State private var overlaySize = CGSize(width: 390, height: 844)
-    /// The overlay on screen, in the cards' (global) coordinates: where a card must be to fly to.
-    @State private var overlayFrame: CGRect = .zero
     @State private var flight = ZoomFlight()
     @State private var cardFrames = CardFrames()
     @State private var isScrolling = false
@@ -63,9 +61,14 @@ struct TabGridOverlay: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { overlaySize = $0 }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { overlayFrame = $0 }
         // Unfolding with the grid up: the sidebar takes over, so just get out of the way.
-        .onDisappear { flight.land(); if shown { finish() } }
+        .onDisappear {
+            flight.land()
+            if shown { finish() }
+            // Whatever state it left in (a fade cut short by a fold or a sheet never calls back), the
+            // gallery is gone, so the phone's own bar must come back.
+            browser.tabGridIsOnScreen = false
+        }
         // Any plus button: the new-tab sheet is the next thing to animate, so leave without the zoom.
         .onChange(of: browser.isNewTabSheetPresented) { _, presented in if presented && shown { flight.land(); finish() } }
         .onChange(of: browser.isTabSwitcherPresented) { _, wanted in
@@ -132,7 +135,7 @@ struct TabGridOverlay: View {
                 guard heroID == tab.id, shown else { return }
                 let frame = cardFrames.byTab[tab.id]
                 let elapsed = (ContinuousClock.now - start) / .seconds(1)
-                switch GalleryLanding.next(frame: frame, previous: previous, visible: overlayFrame,
+                switch GalleryLanding.next(frame: frame, previous: previous, scroll: cardFrames.scroll,
                                            elapsed: elapsed, rescrolled: rescrolled) {
                 case .fly(let r): card = r
                 case .wait: break
@@ -233,6 +236,8 @@ struct TabGridOverlay: View {
             // Cards report their frames again when the grid next appears. Old ones could send a
             // picture to where a tab that has since been pinned used to be.
             cardFrames.byTab = [:]
+            cardFrames.scrollNumbers = nil
+            cardFrames.scrollFrame = .zero
             browser.tabGridCoversPage = false
             browser.tabGridLandingTab = nil
             if !keepingAddressBarHidden { browser.tabGridHidesAddressBar = false }
@@ -263,7 +268,8 @@ struct TabGridOverlay: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(space)
-                FavoriteTiles(onOpened: { close(into: browser.currentTab) }, onSelect: openFavorite)
+                // Three rows at most until asked, so many favourites don't push the cards off screen.
+                FavoriteTiles(maxRows: 3, onOpened: { close(into: browser.currentTab) }, onSelect: openFavorite)
                 // Changes with the space, and leaves with the cards when it does.
                 VStack(alignment: .leading, spacing: 14) {
                     PinnedList(space: space, mode: .stack(reorderable: true)) { tab in
@@ -291,6 +297,11 @@ struct TabGridOverlay: View {
             .padding(.bottom, 100)
         }
         .scrollPosition($position)
+        // Read on take-off only, so kept off the view's state: scrolling doesn't redraw the gallery.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrames.scrollFrame = $0 }
+        .onScrollGeometryChange(for: CardFrames.ScrollNumbers.self) { CardFrames.ScrollNumbers($0) } action: { _, numbers in
+            cardFrames.scrollNumbers = numbers
+        }
         .onScrollPhaseChange { _, phase in
             if isScrolling && !phase.isScrolling { scrollStoppedAt = .now }
             isScrolling = phase.isScrolling
