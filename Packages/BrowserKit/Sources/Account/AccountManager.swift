@@ -130,6 +130,8 @@ public final class AccountManager {
     public func connect() async {
         guard presence.hasAccount || presence.isDeletionPending, let backend = startedBackend() else { return }
         guard await refresh(backend) else { return }
+        // Only after a successful refresh from Clerk's server: the copy Clerk reads at start may load late,
+        // and must never end a pending deletion early.
         if case .deletionPending(let id, _) = presence {
             if backend.currentUser?.id != id { await finishDeletion(backend) }
             return

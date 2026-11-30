@@ -228,3 +228,49 @@ import Sync
         #expect(!deletion.needsNewCode)
     }
 }
+
+/// A pending deletion ends only on an answer from Clerk's server, never on the copy Clerk reads at start.
+@MainActor
+@Suite struct DeletionPendingRefreshTests {
+    private let pending = SignInPresence.deletionPending(userID: "user_alice", email: "alice@example.com")
+
+    @Test func noUserInTheDeviceCopyButTheServerHasItStaysPending() async {
+        let h = Harness(presence: pending)
+        h.backend.userAtStart = nil // A slow load: Clerk's copy has no user yet.
+        h.backend.userAfterRefresh = .some(Harness.alice)
+        let manager = h.manager()
+        await manager.connect()
+        #expect(manager.status == .deletionFinishing(email: "alice@example.com"))
+        #expect(h.store.load() == pending)
+        #expect(!h.backend.calls.contains("signOut"))
+    }
+
+    @Test func theServerHasNoUserSoTheAccountIsForgotten() async {
+        let h = Harness(presence: pending)
+        h.backend.userAtStart = nil
+        h.backend.userAfterRefresh = .some(nil)
+        let manager = h.manager()
+        await manager.connect()
+        #expect(manager.status == .signedOut)
+        #expect(h.store.load() == SignInPresence.none)
+    }
+
+    @Test func offlineWithNoUserInTheDeviceCopyStaysPending() async {
+        let h = Harness(presence: pending)
+        h.backend.userAtStart = nil
+        h.backend.refreshError = .unreachable
+        let manager = h.manager()
+        await manager.connect()
+        #expect(manager.status == .deletionFinishing(email: "alice@example.com"))
+        #expect(h.store.load() == pending)
+        #expect(manager.isOffline)
+    }
+
+    @Test func aFailedRefreshThatIsNotOfflineAlsoStaysPending() async {
+        let h = Harness(presence: pending)
+        h.backend.refreshError = .api(code: "internal_clerk_error", message: nil)
+        let manager = h.manager()
+        await manager.connect()
+        #expect(manager.status == .deletionFinishing(email: "alice@example.com"))
+    }
+}
