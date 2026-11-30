@@ -176,3 +176,54 @@ If the account is empty (first device), the device's data simply becomes the acc
 - A Live Folder's set-up syncs; its unread state does not.
 - The `before-sync` copy on first join.
 - Hosting at `sync.browsa.app`.
+
+## Revisions after co-review (30 Nov)
+
+An independent review of this design led to the changes below. Where they differ from the sections above,
+these win. The server (`sync/`) and its wire protocol (`sync/PROTOCOL.md`) are built to match them.
+
+1. **A tab's or folder's place is one value.** `place` holds the Space id, the section (pinned, today or
+   archive), the parent folder id (or none) and the position string. It is written and merged as a whole,
+   never piece by piece, so two devices moving the same tab cannot leave it half in one place and half in
+   another. When the server accepts a place it refuses a folder move that would put a folder inside itself or
+   one of its own descendants, and repairs a place whose Space or parent folder no longer exists: a missing
+   parent folder is replaced by that folder's own parent, and a missing Space deletes the tab or folder.
+2. **A tab's page is one value.** `page` holds the address and the title together. `lastActive` is merged as
+   "the later time wins", not "the later arrival wins".
+3. **Reviving a deleted record.** A change marked as a create, carrying the whole record, for an id that is
+   deleted brings the record back with a new `seq`. An ordinary field edit to a deleted record is still
+   dropped.
+4. **The last Space cannot be deleted.** The server refuses a Space delete that would leave the user with no
+   Spaces. That one change is rejected with a reason the client can show; other changes sent with it still
+   apply, and the client keeps its Space.
+5. **Deleting a favourite** clears the favourite link on every tab that named it, so those tabs become
+   ordinary Today tabs. The server makes this repair as changes of its own, each with its own `seq`, so every
+   device learns of it.
+6. **Sockets.** The Durable Object is chosen only from the verified token's user id, never from anything in the
+   URL. The token travels in the `Authorization` header, never in the URL. The issuer is pinned per
+   environment, and the authorised party is checked only when the token carries one. A socket lives at most
+   60 minutes: the server then closes it with a specific code and the client reconnects with a fresh token.
+7. **Account deletion** first marks the user's object as deleted for good, then removes everything else in
+   it, closes every open socket with a specific code, and from then on refuses every connection and write for
+   that user id with a clear error, so a second device's open socket or queued changes cannot fill it again.
+8. **History is sent as additions, not totals.** For each address a device sends the visits added since its
+   last upload, its latest visit time and title, inside a batch with an id the device makes up. The server
+   applies a batch at most once and keeps the totals. Frecency is not synced (each device works it out from
+   the count and date), and neither is the bookmark flag (each device works it out from favourites).
+9. **Saved Sites** (iOS) sync as their own kind of record: id, address, title, time saved.
+10. **Stale offline edits.** Each change says which `seq` of the record the device had last seen. The server
+    still lets the later arrival win, but records which change last wrote each field and returns that, so a
+    device can tell when its change has been overwritten, or when it overwrote one it had not seen. This is a
+    known limit, written down in the protocol.
+11. **Two devices joining an empty account at once.** Matching Spaces by name happens on the device, so the
+    server offers a single "claim or fetch" step: a device that wants to fill an empty account sends its whole
+    state as one batch marked as a seed. The server applies it only if the account is still empty; otherwise
+    it rejects the whole batch and sends the account's current state, and the device runs first join against
+    that instead.
+12. **Old and new app versions together.** Devices send only the fields they changed, and the server keeps any
+    field it does not know about untouched, so a newer app's fields survive edits from an older one.
+
+**Per device, never sent:** whether a folder is open, whether the sidebar is open, the selected tab and Space, a
+tab's `interactionState` and `windowKey`, and allowing certificate errors on local hosts. A Space's
+`appearance` syncs with its theme. Live Folders, and the tabs they create, stay on their device in this
+release and are never sent (this replaces "a Live Folder's set-up syncs" above).
