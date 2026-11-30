@@ -1,10 +1,14 @@
 import SwiftUI
 import AVFoundation
 import BrowserCore
+import Account
 
 @main
 struct BrowsaApp: App {
     @State private var browser = BrowsaApp.makeBrowser()
+    /// The optional Browsa account (Settings › Sync). Starts Clerk at launch only if this device has an
+    /// account (docs/account.md); a signed-out Browsa makes no request.
+    @State private var account = AccountManager()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -24,6 +28,17 @@ struct BrowsaApp: App {
         WindowGroup {
             RootView()
                 .environment(browser)
+                .environment(account)
+                .task {
+                    account.launch()
+                    #if DEBUG
+                    // The account self-check (docs/account.md): launch with -BrowsaAccountCheck and read the
+                    // console. It never prints the token, the user id or the email address.
+                    if ProcessInfo.processInfo.arguments.contains("-BrowsaAccountCheck") {
+                        print(await AccountSelfCheck.run(account))
+                    }
+                    #endif
+                }
                 .onAppear { browser.archiveStaleTabs() }
                 // Links opened from other apps once this is the default browser.
                 .onOpenURL { url in browser.openExternal(url) }

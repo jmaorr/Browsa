@@ -23,6 +23,7 @@ struct SettingsView: View {
         Pane(id: "privacy", title: "Privacy", symbol: "hand.raised"),
         Pane(id: "audio", title: "Audio", symbol: "waveform"),
         Pane(id: "agents", title: "Agents", symbol: AgentIdentity.symbol),
+        Pane(id: "sync", title: "Sync", symbol: "arrow.triangle.2.circlepath"),
         Pane(id: "engine", title: "Advanced", symbol: "gearshape.2"),
     ]
 
@@ -47,6 +48,7 @@ struct SettingsView: View {
         case "privacy": PrivacySettings()
         case "audio": AudioSettings()
         case "agents": AgentSettings()
+        case "sync": SyncSettings()
         case "engine": EngineSettings()
         default: GeneralSettings()
         }

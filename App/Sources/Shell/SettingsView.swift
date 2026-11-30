@@ -1,9 +1,11 @@
 import SwiftUI
 import BrowserCore
 import Suggest
+import Account
 
 struct SettingsView: View {
     @Environment(BrowserState.self) private var browser
+    @Environment(AccountManager.self) private var account
     @Environment(\.dismiss) private var dismiss
     @State private var braveKey = ""
     @State private var confirmClearHistory = false
@@ -144,6 +146,14 @@ struct SettingsView: View {
                     Button("Clear Cookies and Site Data", role: .destructive) { confirmClearWebsiteData = true }
                 } footer: {
                     Text("Clearing cookies and site data signs you out of websites.")
+                }
+
+                Section {
+                    NavigationLink {
+                        SyncSettingsView().environment(account)
+                    } label: {
+                        LabeledContent("Sync", value: SyncSettingsView.summary(account.status))
+                    }
                 }
 
                 Section("About") {

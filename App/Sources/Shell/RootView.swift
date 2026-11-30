@@ -1,9 +1,11 @@
 import SwiftUI
 import BrowserCore
 import Suggest
+import Account
 
 struct RootView: View {
     @Environment(BrowserState.self) private var browser
+    @Environment(AccountManager.self) private var account
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
     @AppStorage(ReaderView.fullScreenKey) private var readerFullScreen = false
     /// Reader is between its sheet and its full-screen cover.
@@ -34,6 +36,8 @@ struct RootView: View {
         .sheet(isPresented: $browser.isSettingsPresented) {
             // Settings keeps the system's control colours.
             SettingsView().tint(Color?.none)
+                // Settings › Sync hosts the sign-in views; pass the account in explicitly.
+                .environment(account)
         }
         .sheet(isPresented: $browser.isArchivePresented) {
             ArchiveView()
