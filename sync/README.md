@@ -8,6 +8,8 @@ Spaces, tabs, folders, favourites, saved sites, settings and history, and passes
 - Wire protocol for the Swift client: [`PROTOCOL.md`](PROTOCOL.md).
 - Intended host: `https://sync.browsa.app` (`wss://sync.browsa.app/v1/sync`). **Not deployed.** Deploying needs
   Josh's go, a Clerk production instance on `clerk.browsa.app`, and the secret below.
+- Staging: the Worker `browsa-sync-staging` (`env.staging` in `wrangler.jsonc`), on workers.dev only, against
+  Clerk's development instance. **Not deployed either.**
 
 ## How it fits together
 
@@ -17,7 +19,8 @@ Spaces, tabs, folders, favourites, saved sites, settings and history, and passes
 | `src/auth.ts` | Token verification with `jose`: signature from `CLERK_JWKS_URL`, pinned issuer, 5 minutes of clock tolerance, `azp` checked when present. Never logs tokens. |
 | `src/user-sync.ts` | `UserSync`, the Durable Object (PartyServer, hibernating WebSockets). Messages, catch-up pages, broadcasts, socket life, the alarm, account wipe. |
 | `src/store.ts` | The SQLite schema and every merge and repair rule, as synchronous code. |
-| `src/protocol.ts` | Message shapes, limits, close codes, input validation. |
+| `src/protocol.ts` | Message shapes, limits, quotas, close codes, input validation. |
+| `src/positions.ts` | Makes position strings when the server repairs an order (a deleted folder's children). |
 | `test/` | Vitest tests that run inside workerd and drive fake devices over real WebSockets. |
 
 ## Running the tests
@@ -61,6 +64,23 @@ CLERK_SECRET_KEY=sk_test_...   # only needed to try account deletion
 
 There is deliberately no "skip auth on localhost" setting.
 
+## Staging
+
+`wrangler.jsonc` has an `env.staging` block: its own Worker name (`browsa-sync-staging`), so its own Durable
+Object namespace and storage; the development Clerk instance
+(`https://accepted-longhorn-3762.clerk.accounts.dev` and its `/.well-known/jwks.json`); no custom domain
+(workers.dev only). Production settings stay pointed at `clerk.browsa.app`.
+
+When Josh says go (not before), from `sync/`:
+
+```sh
+npx wrangler secret put CLERK_SECRET_KEY --env staging   # the development instance's sk_test_... key
+npx wrangler deploy --env staging
+```
+
+Always pass `--env staging` or `--env=""` explicitly: a bare `wrangler deploy` targets production.
+`npx wrangler deploy --dry-run --env staging` checks the configuration without uploading anything.
+
 ## Configuration
 
 Non-secret values are `vars` in `wrangler.jsonc`:
@@ -78,10 +98,25 @@ Secret, set with `wrangler secret put` and never written into the repository:
 |---|---|
 | `CLERK_SECRET_KEY` | Clerk secret key (`sk_live_...`) of the production instance. Used only for `DELETE /v1/users/{id}` during account deletion. Without it, account deletion answers `503` and changes nothing. |
 
+## Limits
+
+Per user, generous for one person's browser (the full table is in `PROTOCOL.md`, section 12): 32 open sockets
+(more get HTTP 429); pushes at 2 a second per socket with bursts of 120 (more get `rate_limited`); records by
+kind (Spaces 1,000, tabs 100,000, folders 20,000, favourites 10,000, saved sites 50,000, settings 1,000, live and
+deleted); 500,000 history rows; 100,000 remove-history markers; 1 GiB of stored data; remembered change ids for
+90 days and at most 500,000. Going over a storage limit rejects the change with reason `quota`. The numbers are
+in `src/protocol.ts` (`QUOTAS`, `PUSH_RATE`).
+
 ## What the server stores
 
 Per user, in the Durable Object's SQLite: every synced record in full (page addresses and titles included),
 history rows (address, title, visit count, last visit time), clear-history markers, the ids of changes already
 applied (90 days), and tombstones for deleted records (their place only, 90 days). Nothing is encrypted end to
-end; the privacy page has to say so. Account deletion removes all of it and leaves only a "deleted" mark so the
-user id can never be filled again.
+end; the privacy page has to say so.
+
+Account deletion drops every one of those tables. What remains in the object afterwards is exactly: one
+`account_deleted` row (the time of deletion, the Clerk user id, and the state of the Clerk deletion: when it
+succeeded, how many attempts, when the next one is due), PartyServer's own record of the object's name, and,
+until the Clerk user is deleted, an alarm for the next retry. That row is what refuses every later connection
+and write for the user id; it holds no token and no browsing data. The Clerk secret key is read from the
+Worker's configuration at each attempt and is never stored in the object.
