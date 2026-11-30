@@ -310,7 +310,7 @@ import Suggest
         engine.queueHistory([.init(key: "k", url: URL(string: "https://k.example")!, title: "K", visitCount: 1, lastVisit: .now)])
         let data = try JSONEncoder().encode(engine.state)
         #expect(try JSONDecoder().decode(SyncState.self, from: data) == engine.state)
-        #expect(SyncState.load(from: URL(fileURLWithPath: "/nonexistent/sync.json")) == nil)
+        #expect(SyncState.read(from: URL(fileURLWithPath: "/nonexistent/sync.json")) == .missing)
     }
 }
 

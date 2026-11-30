@@ -402,7 +402,11 @@ func eventually(_ devices: [Device], _ what: String = "", _ condition: @MainActo
         await mac.client.stop()
         await iphone.client.stop()
         // The iPad replaces every Space with a new one, then renames it, so a catch-up sees the deletes first.
-        await third.edit { s in s.spaces = [Fx.space(801, "Fresh")] }
+        // (As a person would: add the new Space first, then delete the others; deleting every Space at once
+        // would trip the mass-delete guard.)
+        await third.edit { s in s.spaces.append(Fx.space(801, "Fresh")) }
+        await third.client.settled()
+        await third.edit { s in s.spaces = s.spaces.filter { $0.id == Fx.id(801) } }
         await eventually([third], "replaced") { server.liveRecords("u2").keys.filter { $0.kind == .space }.count == 1 }
         await third.edit { s in s.spaces[0].name = "Fresh, renamed" }
         await eventually([third], "renamed") { server.liveRecords("u2")[Fx.key(.space, 801)]?["name"] == .string("Fresh, renamed") }

@@ -44,8 +44,10 @@ public enum SyncedSettings {
         }
     }
 
-    /// Writes one synced value into the settings. A value this version can't read leaves the setting as it is.
-    public static func apply(_ key: String, _ value: JSONValue, to s: inout BrowserSettings) {
+    /// Writes one synced value into the settings. Returns false when this version can't read the value (a newer
+    /// app's); the setting is then left as it is.
+    @discardableResult
+    public static func apply(_ key: String, _ value: JSONValue, to s: inout BrowserSettings) -> Bool {
         switch key {
         case "searchEngine":
             switch value.stringValue {
@@ -54,25 +56,36 @@ public enum SyncedSettings {
             case "brave":
                 // Keep this device's own key, if it has one.
                 if case .brave = s.searchEngine {} else { s.searchEngine = .brave(apiKey: "") }
-            default: break
+            default: return false
             }
-        case "remoteSuggestions": if let v = value.boolValue { s.remoteSuggestions = v }
+        case "remoteSuggestions": guard let v = value.boolValue else { return false }; s.remoteSuggestions = v
         case "archiveAfterHours":
             // Any number of hours is kept and honoured, even one this device's picker doesn't list.
             if value.stringValue == never { s.archiveAfterHours = ArchiveRules.never }
             else if let v = value.numberValue, v > 0 { s.archiveAfterHours = min(v, ArchiveRules.never) }
-        case "blockContent": if let v = value.boolValue { s.blockContent = v }
+            else { return false }
+        case "blockContent": guard let v = value.boolValue else { return false }; s.blockContent = v
         case "filterGroups":
-            if let v = value.decoded(as: [String].self) { s.filterGroups = Set(v.compactMap(FilterGroup.init(rawValue:))) }
-        case "declineCookieBanners": if let v = value.boolValue { s.declineCookieBanners = v }
-        case "cleanLinks": if let v = value.boolValue { s.cleanLinks = v }
-        case "blockingDisabledHosts": if let v = value.decoded(as: [String].self) { s.blockingDisabledHosts = Set(v) }
+            guard let v = value.decoded(as: [String].self) else { return false }
+            let known = v.compactMap(FilterGroup.init(rawValue:))
+            guard known.count == v.count else { return false }   // a group this version doesn't know
+            s.filterGroups = Set(known)
+        case "declineCookieBanners": guard let v = value.boolValue else { return false }; s.declineCookieBanners = v
+        case "cleanLinks": guard let v = value.boolValue else { return false }; s.cleanLinks = v
+        case "blockingDisabledHosts":
+            guard let v = value.decoded(as: [String].self) else { return false }
+            s.blockingDisabledHosts = Set(v)
         case "externalLinksSpaceID":
             if value.isNull { s.externalLinksSpaceID = nil }
             else if let v = value.stringValue.flatMap(UUID.init(uuidString:)) { s.externalLinksSpaceID = v }
-        case "newTabsBelowCurrent": if let v = value.boolValue { s.newTabsBelowCurrent = v }
-        case "siteDesktopOverrides": if let v = value.decoded(as: [String: Bool].self) { s.siteDesktopOverrides = v }
-        default: break
+            else { return false }
+        case "newTabsBelowCurrent": guard let v = value.boolValue else { return false }; s.newTabsBelowCurrent = v
+        case "siteDesktopOverrides":
+            guard let v = value.decoded(as: [String: Bool].self) else { return false }
+            s.siteDesktopOverrides = v
+        default:
+            return false
         }
+        return true
     }
 }
