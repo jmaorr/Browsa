@@ -116,45 +116,78 @@ import Suggest
 }
 
 @Suite struct GalleryLandingTests {
-    let visible = CGRect(x: 0, y: 0, width: 390, height: 844)
-    let card = CGRect(x: 16, y: 400, width: 170, height: 300)
+    /// A phone-sized viewport whose centre is at y = 422, scrolled to the middle of a long grid.
+    let viewport = CGRect(x: 0, y: 0, width: 390, height: 844)
+    var middle: GalleryLanding.Scroll { .init(viewport: viewport, offset: 900, minOffset: 0, maxOffset: 3000) }
+    var atTop: GalleryLanding.Scroll { .init(viewport: viewport, offset: 0, minOffset: 0, maxOffset: 3000) }
+    var atBottom: GalleryLanding.Scroll { .init(viewport: viewport, offset: 3000, minOffset: 0, maxOffset: 3000) }
+    /// Centred: 272 + 300 / 2 = 422.
+    let centred = CGRect(x: 16, y: 272, width: 170, height: 300)
 
-    @Test func fliesOnlyToASettledFrameOnScreen() {
-        #expect(GalleryLanding.next(frame: card, previous: card, visible: visible, elapsed: 0.02, rescrolled: false) == .fly(card))
-        // Half a point of jitter still counts as settled.
-        let jitter = card.offsetBy(dx: 0, dy: 0.3)
-        #expect(GalleryLanding.next(frame: jitter, previous: card, visible: visible, elapsed: 0.02, rescrolled: false) == .fly(jitter))
+    private func step(_ frame: CGRect?, _ previous: CGRect?, _ scroll: GalleryLanding.Scroll?,
+                      at elapsed: TimeInterval = 0.02, rescrolled: Bool = false) -> GalleryLanding.Step {
+        GalleryLanding.next(frame: frame, previous: previous, scroll: scroll, elapsed: elapsed, rescrolled: rescrolled)
     }
 
-    @Test func waitsWhileTheFrameIsNewOrMoving() {
-        // First sighting: nothing to compare with yet.
-        #expect(GalleryLanding.next(frame: card, previous: nil, visible: visible, elapsed: 0.02, rescrolled: false) == .wait)
-        // The scroll moved it since last frame (the stale frame at offset 0 case).
-        let before = card.offsetBy(dx: 0, dy: 900)
-        #expect(GalleryLanding.next(frame: card, previous: before, visible: visible, elapsed: 0.03, rescrolled: false) == .wait)
-        // Not laid out yet, early on.
-        #expect(GalleryLanding.next(frame: nil, previous: nil, visible: visible, elapsed: 0.05, rescrolled: false) == .wait)
+    @Test func fliesToASettledCentredCard() {
+        #expect(step(centred, centred, middle) == .fly(centred))
+        // Within a few points of the centre, and half a point of jitter, still counts.
+        let near = centred.offsetBy(dx: 0, dy: 3)
+        #expect(step(near, near.offsetBy(dx: 0, dy: 0.3), middle) == .fly(near))
     }
 
-    @Test func rescrollsOnceWhenSettledOffScreenOrMissing() {
-        let below = card.offsetBy(dx: 0, dy: 1200)
-        #expect(GalleryLanding.next(frame: below, previous: below, visible: visible, elapsed: 0.05, rescrolled: false) == .rescroll)
-        #expect(GalleryLanding.next(frame: below, previous: below, visible: visible, elapsed: 0.08, rescrolled: true) == .wait)
-        #expect(GalleryLanding.next(frame: nil, previous: nil, visible: visible, elapsed: 0.13, rescrolled: false) == .rescroll)
+    @Test func waitsWhileTheFrameIsNewMovingOrUnmeasured() {
+        #expect(step(centred, nil, middle) == .wait)
+        #expect(step(centred, centred.offsetBy(dx: 0, dy: 900), middle) == .wait)
+        #expect(step(nil, nil, middle, at: 0.05) == .wait)
+        #expect(step(centred, centred, nil) == .wait)
+    }
+
+    @Test func onScreenButTheScrollIsStillPending() {
+        // The current card is in the third row: built at offset 0, it sits on screen below the centre
+        // while the scroll view, which could still move down, hasn't applied the scroll yet.
+        let third = CGRect(x: 16, y: 560, width: 170, height: 200)
+        #expect(step(third, third, atTop) == .wait)
+        // Still pending a little later: asked again, once.
+        #expect(step(third, third, atTop, at: 0.08) == .rescroll)
+        #expect(step(third, third, atTop, at: 0.1, rescrolled: true) == .wait)
+        // The scroll arrives and centres it.
+        #expect(step(centred, centred, middle, at: 0.12, rescrolled: true) == .fly(centred))
     }
 
     @Test func aCardThatCantBeCentredIsLandedOnWhereItIs() {
-        // First row: near the top, not centred, but on screen.
-        let top = CGRect(x: 16, y: 120, width: 170, height: 300)
-        #expect(GalleryLanding.next(frame: top, previous: top, visible: visible, elapsed: 0.02, rescrolled: false) == .fly(top))
+        // First row: above the centre with the scroll view at its top.
+        let first = CGRect(x: 16, y: 120, width: 170, height: 200)
+        #expect(step(first, first, atTop) == .fly(first))
+        // Last row: below the centre with the scroll view at its bottom.
+        let last = CGRect(x: 16, y: 600, width: 170, height: 200)
+        #expect(step(last, last, atBottom) == .fly(last))
+        // The same last-row position with room left to scroll is the scroll not arriving yet.
+        #expect(step(last, last, middle) == .wait)
+        // Above the centre but the view could still scroll up: not yet.
+        #expect(step(first, first, middle) == .wait)
+    }
+
+    @Test func rescrollsOnceWhenSettledOffScreenOrMissing() {
+        let below = centred.offsetBy(dx: 0, dy: 1200)
+        #expect(step(below, below, middle, at: 0.07) == .rescroll)
+        #expect(step(below, below, middle, at: 0.09, rescrolled: true) == .wait)
+        #expect(step(nil, nil, middle, at: 0.13) == .rescroll)
     }
 
     @Test func givesUpAfterTheTimeLimit() {
-        let below = card.offsetBy(dx: 0, dy: 1200)
-        #expect(GalleryLanding.next(frame: below, previous: below, visible: visible, elapsed: 0.25, rescrolled: true) == .giveUp)
-        #expect(GalleryLanding.next(frame: nil, previous: nil, visible: visible, elapsed: 0.3, rescrolled: true) == .giveUp)
+        let below = centred.offsetBy(dx: 0, dy: 1200)
+        #expect(step(below, below, middle, at: 0.25, rescrolled: true) == .giveUp)
+        #expect(step(nil, nil, middle, at: 0.3, rescrolled: true) == .giveUp)
         // A good frame at the last moment still flies.
-        #expect(GalleryLanding.next(frame: card, previous: card, visible: visible, elapsed: 0.3, rescrolled: true) == .fly(card))
+        #expect(step(centred, centred, middle, at: 0.3, rescrolled: true) == .fly(centred))
+    }
+
+    @Test func aShortGridIsAtBothEnds() {
+        // Content shorter than the viewport: no scrolling at all, so any card on screen is right.
+        let still = GalleryLanding.Scroll(viewport: viewport, offset: 0, minOffset: 0, maxOffset: -200)
+        let card = CGRect(x: 16, y: 600, width: 170, height: 200)
+        #expect(step(card, card, still) == .fly(card))
     }
 }
 
