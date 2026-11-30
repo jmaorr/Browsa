@@ -97,6 +97,8 @@ extension Library: SyncWiringHost {
         guard let page = pendingRemoteLoads.removeValue(forKey: id), let tab = tab(id: id),
               let controller = existingController(for: tab) else { return }
         tab.takePage(page)
+        remoteLoads.started(id)
+        syncCoordinator?.remoteLoadStarted(tabID: id)
         controller.loadRemotePage(page.url)
     }
 

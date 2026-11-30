@@ -292,7 +292,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let sync, let window = event.window, let browser = library.window(for: window) else { return }
         let target: NSView? = event.type == .keyDown
             ? window.firstResponder as? NSView
-            : window.contentView?.hitTest(window.contentView?.convert(event.locationInWindow, from: nil) ?? .zero)
+            : window.contentView.flatMap { content in
+                // hitTest takes a point in the view's superview's coordinates.
+                content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+            }
         guard let target else { return }
         for tab in browser.shownTabs {
             guard let view = library.existingController(for: tab)?.page.view else { continue }

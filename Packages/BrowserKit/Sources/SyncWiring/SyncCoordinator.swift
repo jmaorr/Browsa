@@ -91,6 +91,8 @@ public final class SyncCoordinator {
     /// Tabs showing an address from another device whose load has finished: the user's next touch on the page
     /// makes it theirs again, so sites that move with the history API are sent once the user takes over.
     @ObservationIgnored private var remoteLoadsFinished: Set<UUID> = []
+    /// Tabs whose remote address waits for their live page to load it: their old page finishing doesn't count.
+    @ObservationIgnored private var awaitingRemoteLoad: Set<UUID> = []
     @ObservationIgnored private let settle: Debouncer<UUID>
     @ObservationIgnored private var settling: [UUID: WeakTab] = [:]
 
@@ -186,8 +188,10 @@ public final class SyncCoordinator {
         // sync last knew doesn't describe it. Join the account afresh (a first join keeps everything on both sides
         // and deletes nothing) rather than compare it with the shadow, which would read as everything deleted.
         joinAfterFailedLoad = files.stateNeedsJoin
-        startedFresh = joinAfterFailedLoad
-        if joinAfterFailedLoad { state = SyncState(accountID: id) }
+        // Every client made in a run whose state failed to load starts afresh too (another account signing in
+        // after the first join had already cleared the marker, say): the fallback is never compared with a shadow.
+        startedFresh = joinAfterFailedLoad || host.syncStateLoadFailed
+        if startedFresh { state = SyncState(accountID: id) }
         let gate = PersistGate()
         let file = files.syncFile, folder = files.folder
         let persist: @Sendable (SyncState) -> Void = { state in
@@ -250,6 +254,7 @@ public final class SyncCoordinator {
         adapter = nil
         pageSender = PageSender()
         remoteLoadsFinished = []
+        awaitingRemoteLoad = []
         for task in gapWaits.values { task.cancel() }
         gapWaits = [:]
         lastSent = [:]
@@ -465,6 +470,7 @@ public final class SyncCoordinator {
         if update.isLargeDelete { files.saveBeforeLargeDelete() }
         let result = host.syncApplyNow(update)
         // Loads caused by these addresses aren't sent back.
+        awaitingRemoteLoad.formUnion(result.deferredPages.keys)
         for id in result.remotePageTabIDs {
             pageSender.noteRemotePage(tabID: id)
             remoteLoadsFinished.remove(id)
@@ -541,10 +547,16 @@ public final class SyncCoordinator {
 extension SyncCoordinator: PageActivityObserver {
     public func userStartedNavigation(tabID: UUID) {
         pageSender.userNavigated(tabID: tabID)
+        awaitingRemoteLoad.remove(tabID)
+    }
+
+    public func remoteLoadStarted(tabID: UUID) {
+        awaitingRemoteLoad.remove(tabID)
     }
 
     public func pageFinishedLoading(tabID: UUID) {
-        guard isRunning, pageSender.isShowingRemotePage(tabID: tabID) else { return }
+        // Only the remote load finishing counts, not the old page finishing while the new address waits.
+        guard isRunning, pageSender.isShowingRemotePage(tabID: tabID), !awaitingRemoteLoad.contains(tabID) else { return }
         remoteLoadsFinished.insert(tabID)
     }
 
@@ -572,6 +584,7 @@ extension SyncCoordinator: PageActivityObserver {
         gapWaits.removeValue(forKey: tabID)?.cancel()
         lastSent[tabID] = nil
         remoteLoadsFinished.remove(tabID)
+        awaitingRemoteLoad.remove(tabID)
     }
 }
 

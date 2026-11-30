@@ -15,6 +15,10 @@ public protocol PageActivityObserver: AnyObject {
     /// history API). Called often; the observer waits for the address to settle.
     func pageAddressChanged(tab: BrowserTab)
 
+    /// The app started loading an address that came from another device into the tab's live page (it had been
+    /// waiting while the old page was on screen).
+    func remoteLoadStarted(tabID: UUID)
+
     /// The tab's page finished loading.
     func pageFinishedLoading(tabID: UUID)
 

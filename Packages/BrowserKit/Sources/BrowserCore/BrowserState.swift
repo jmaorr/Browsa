@@ -118,6 +118,8 @@ public final class BrowserState {
     /// Tabs whose address came from another device while their page was alive: the page loads it the next time
     /// the tab is shown (`BrowserState+Sync.swift`). Their old page's state isn't saved over the cleared one.
     @ObservationIgnored public internal(set) var pendingRemoteLoads: [UUID: SnapshotMerge.Page] = [:]
+    /// Those loads once started, until they commit: the old page's back and forward list isn't saved meanwhile.
+    @ObservationIgnored var remoteLoads = RemoteLoadsInFlight()
 
     public init(history: HistoryStore = HistoryStore(fileURL: HistoryStore.defaultFileURL()),
                 snapshotURL: URL? = BrowserState.defaultSnapshotURL(),

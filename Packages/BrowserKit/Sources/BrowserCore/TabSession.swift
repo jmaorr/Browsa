@@ -219,6 +219,8 @@ public final class TabSession: NSObject {
 
     /// Captures state so the web view can be torn down and rebuilt later.
     func freeze() {
+        // Not while an address from another device is loading: this would be the old page's list.
+        guard browser?.remoteLoads.mayKeepPageState(of: tab.id) ?? true else { return }
         tab.interactionState = webView.interactionState as? Data
     }
 }
@@ -229,6 +231,7 @@ extension TabSession: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        browser?.remoteLoads.ended(tab.id)
         expandChrome()   // new page: show the full bar
         tab.loadError = nil
         browser?.cancelPrompts(for: tab.id)   // dialogs from the previous page are moot

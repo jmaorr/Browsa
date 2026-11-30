@@ -103,6 +103,8 @@ final class TabController: EnginePageDelegate {
     }
 
     func freeze() {
+        // Not while an address from another device is loading: this would be the old page's list.
+        guard library?.remoteLoads.mayKeepPageState(of: tab.id) ?? true else { return }
         if let state = page?.sessionState() { tab.interactionState = state }
     }
 
@@ -294,6 +296,7 @@ final class TabController: EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, didCommit url: URL?) {
+        library?.remoteLoads.ended(tab.id)
         tab.loadError = nil
         if library?.pageFeeds[tab.id] != nil { library?.pageFeeds[tab.id] = nil }
         library?.windows.forEach { $0.cancelPrompts(for: tab.id) }

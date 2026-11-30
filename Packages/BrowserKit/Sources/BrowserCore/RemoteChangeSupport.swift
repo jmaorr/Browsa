@@ -78,3 +78,22 @@ public enum CallTabKeeper {
         return kept
     }
 }
+
+/// Addresses from other devices whose load has started in a live page but not yet committed. Until it commits the
+/// page still holds the old page's back and forward list, which mustn't be saved as the state of a tab whose
+/// address is already the new one (a restart would bring the old page back).
+public struct RemoteLoadsInFlight: Sendable {
+    private var ids: Set<UUID> = []
+    public init() {}
+
+    /// The app started loading the tab's remote address into its live page.
+    public mutating func started(_ id: UUID) { ids.insert(id) }
+
+    /// The tab's page committed a navigation (the remote load, or the user went elsewhere), or the page went.
+    public mutating func ended(_ id: UUID) {
+        if !ids.isEmpty { ids.remove(id) }
+    }
+
+    /// Whether the page's back and forward list may be saved as the tab's.
+    public func mayKeepPageState(of id: UUID) -> Bool { ids.isEmpty || !ids.contains(id) }
+}

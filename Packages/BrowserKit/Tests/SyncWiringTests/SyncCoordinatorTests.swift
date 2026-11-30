@@ -248,13 +248,17 @@ import BrowserCore
         #expect(h.host.events.suffix(2) == ["apply", "save"])
     }
 
-    @Test func snapshotIsNilAfterAFailedLoadUnlessSyncStartedAfresh() async throws {
-        // A failed load without the marker (it was removed by hand, say): sync sees nothing.
+    @Test func afterAFailedLoadSyncAlwaysStartsAfreshAndIsShownTheState() async throws {
+        // A failed load without the marker (it was removed by hand, say): still a fresh start in this run.
+        var old = SyncState(accountID: "user_a")
+        old.lastSeq = 42
         let h = Harness(.signedIn(userID: "user_a"))
+        try old.save(to: h.files.syncFile)
         h.host.stateLoadFailed = true
         h.coordinator.launch()
         await h.settle()
-        #expect(h.client!.host.syncSnapshot() == nil)
+        #expect(await h.client?.state == SyncState(accountID: "user_a"))
+        #expect(h.client!.host.syncSnapshot() != nil)
         // With the marker (the usual case, written as the app loaded): a first join in the same run.
         let h2 = Harness(.signedIn(userID: "user_a"))
         h2.host.stateLoadFailed = true
@@ -314,6 +318,55 @@ import BrowserCore
         h.coordinator.pageAddressChanged(tab: tab)
         try await Task.sleep(for: .milliseconds(100))
         #expect(await h.calls().contains("sendPage https://app.example/message/1"))
+    }
+
+    @Test func theOldPageFinishingDoesntFreeAWaitingTab() async throws {
+        let h = Harness(.signedIn(userID: "user_a"))
+        h.coordinator.launch()
+        await h.settle()
+        let tab = BrowserTab(url: URL(string: "https://old.example/")!)
+        h.host.result.remotePageTabIDs = [tab.id]
+        h.host.result.deferredPages = [tab.id: .init(url: URL(string: "https://bank.example/")!, title: "Bank")]
+        await h.client!.host.syncApply(update())
+        // The old page finishes and is clicked while the new address waits: the tab stays remote.
+        h.coordinator.pageFinishedLoading(tabID: tab.id)
+        h.coordinator.userInteracted(tabID: tab.id)
+        // The remote load starts, redirects, and isn't sent back.
+        h.coordinator.remoteLoadStarted(tabID: tab.id)
+        tab.url = URL(string: "https://m.bank.example/")
+        h.coordinator.pageAddressChanged(tab: tab)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await h.calls().filter { $0.hasPrefix("sendPage") }.isEmpty)
+        // Once that load has finished, the user's touch makes it theirs.
+        h.coordinator.pageFinishedLoading(tabID: tab.id)
+        h.coordinator.userInteracted(tabID: tab.id)
+        tab.url = URL(string: "https://m.bank.example/accounts")
+        h.coordinator.pageAddressChanged(tab: tab)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await h.calls().contains("sendPage https://m.bank.example/accounts"))
+    }
+
+    @Test func everyClientInARunWithAFailedLoadStartsAfresh() async throws {
+        let h = Harness(.signedIn(userID: "user_a"))
+        h.host.stateLoadFailed = true
+        try Data("{ broken".utf8).write(to: h.files.stateFile)
+        StateFileRecovery.recordFailedLoad(of: h.files.stateFile)
+        h.coordinator.launch()
+        await h.settle()
+        // The first account's join completes and clears the marker.
+        await h.client?.push(.upToDate(pending: 0))
+        await h.settle()
+        #expect(!StateFileRecovery.hasFailedLoadMarker(for: h.files.stateFile))
+        // Another account signs in, in the same run, over a sync file that has a shadow: it starts afresh too,
+        // and is shown the state.
+        var other = SyncState(accountID: "user_b")
+        other.lastSeq = 7
+        try other.save(to: h.files.syncFile)
+        h.account.syncAccountState = .signedIn(userID: "user_b")
+        await h.settle()
+        #expect(h.clients.count == 2)
+        #expect(await h.clients[1].state == SyncState(accountID: "user_b"))
+        #expect(h.clients[1].host.syncSnapshot() != nil)
     }
 
     @Test func oneTabIsSentAtMostOncePerGap() async throws {

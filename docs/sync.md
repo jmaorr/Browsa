@@ -73,14 +73,17 @@ Sync is off unless this device is signed in. The guards, in order:
   1.5 seconds, it is sent; redirects and history churn inside that wait collapse to the last address. A tab
   showing an address that came from another device sends nothing until the user takes it over: a navigation they
   start (a click on a link, a form, back or forward, reload, a typed or picked address), or, once the remote
-  page has finished loading, any click, tap or key press on the page (so sites that move with the history API are
+  page has finished loading (that load, not the old page finishing while the new address waits), any click, tap
+  or key press on the page (so sites that move with the history API are
   sent again). One tab's address is sent at most once every five seconds (its latest address).
 - **Addresses from other devices**: a tab with no live page takes the new address at once and its page loads it
   when it is next shown. A tab with a live page keeps describing the page in front of the user (address bar and
   title): the new address waits in `pendingRemoteLoads` (and is what `state.json` saves for it) until the page
   loads it, and the tab takes it as that load starts. The page follows at once if it is on screen and nobody is
   typing (Browsa's own field, or a focused field on the page, checked in Browsa's own content world); otherwise
-  when the tab is next shown (on iOS also on coming back to the foreground).
+  when the tab is next shown (on iOS also on coming back to the foreground). While that load is starting, the old
+  page's back and forward list isn't saved for the tab (`RemoteLoadsInFlight`), so a restart can't bring the old
+  page back.
 - **Archiving** waits, with an account, until sync is caught up, and then works from the synced last-active
   times. Each later run of the archive (the Mac's half-hourly one, iOS coming to the foreground) waits again
   until sync is caught up at that moment. So a device that stays offline archives nothing until it next connects
@@ -101,8 +104,8 @@ Sync is off unless this device is signed in. The guards, in order:
   marker is there (that run, and later runs after the fallback has been saved over the bad file), a signed-in
   device starts sync from an empty sync state: a first join, in the same run, which keeps everything on both
   sides, deletes nothing and makes the `before-sync` copies. The marker goes once that join has completed (the
-  client is caught up). Without the marker (removed by hand), sync is shown no state after a failed load and
-  stops with "Can't sync: this device's tabs couldn't be read".
+  client is caught up). In the run where the load failed, every client started (another account signing in
+  later in that run, say) starts afresh the same way, marker or not.
 - **Settings › Sync**: the status line in plain words ("Up to date", "Syncing…", "Offline, 3 changes waiting",
   storage full, can't sync and why), Sync Now, a footnote about `before-sync` after a first join, and on Sign Out,
   when changes are waiting and the client is connected, "Send Changes, Then Sign Out" or "Sign Out Now".
@@ -111,19 +114,17 @@ Sync is off unless this device is signed in. The guards, in order:
 
 ## Test script (Browsa Dev and a second device)
 
-**Before Josh signs in with his real tabs**, all of these must be true (from the wiring's review):
+**Before Josh signs in with his real tabs**, all of these must be true (from the wiring's re-check):
 
-- [ ] The two must-fix items are fixed: the address bar never shows one site's address over another site's page,
-      and clearing history on quit doesn't empty the archive on other devices. (Done on this branch; confirm in
-      steps 4 and 7 below.)
-- [ ] A copy of the whole `Browser` folder of Browsa Dev has been taken by hand first, and the automatic
-      `before-sync` copy has been shown to restore cleanly in a trial.
+- [ ] A copy of Browsa Dev's whole `Browser` folder has been taken by hand first.
 - [ ] This script has been run end to end with a throwaway account on a copy of his state (a second macOS user or
-      a copied profile), including sign-out, a second device and Delete Account.
-- [ ] He knows that Browsa Dev syncs to the staging server through Clerk's development instance, and that the
-      server can read page addresses, titles and history.
-- [ ] The Release configurations of both apps have compiled once (done on this branch, with the bundle id
-      overridden; see the final report).
+      a copied profile): a second device, sign-out, Delete Account, and one restore from the `before-sync` copy.
+- [ ] In that trial, on a real page: clicks, text selection, scrolling, double-tap zoom and long-press still work
+      on iOS with sync's tap watcher on, and typing in a page on the Mac is unaffected by sync's event monitor.
+- [ ] In that trial, with a page open on both devices: navigate on one and confirm the other's address bar never
+      shows the new address above the old page.
+- [ ] He knows Browsa Dev syncs to the staging server through Clerk's development instance, and that the server
+      can read addresses, titles and history.
 
 Nothing here can be checked without signing in for real. Use Browsa Dev on the Mac (`tools/dev.sh sync`) and the
 iOS app's Debug build on a simulator or phone, whichever Josh allows; both talk to the staging server.
@@ -179,6 +180,9 @@ device stays. To remove all trace, also delete `sync.json` and `before-sync` by 
   deletes captured). Without sync it does exactly what it did before. Note that history from other devices (and
   this Mac's earlier uploads) comes back into the local history at the next launch.
 - **A tab in a call that another device closes stays open here**, on this Mac only, rather than ending the call.
+  It is kept out of sync only for that run (`tabsKeptForCalls` is in memory). After a relaunch it is an ordinary
+  Today tab again and is uploaded as a new tab, so it reappears on the device that closed it; probably what the
+  user wants once the call is over, and nothing is lost either way.
 - **After a failed load, a first join rather than a rejoin.** A rejoin compares the state with what sync last
   knew, which for a fallback state reads as "everything deleted". A first join deletes nothing on either side;
   the cost is that the device's Spaces are matched by name again and its tabs added, which may duplicate. The

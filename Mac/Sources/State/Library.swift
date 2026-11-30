@@ -193,6 +193,8 @@ final class Library {
     @ObservationIgnored var pendingRemoteLoads: [UUID: SnapshotMerge.Page] = [:]
     /// Tabs in a call that another device closed: kept open here, on this Mac only, so the call goes on.
     @ObservationIgnored var tabsKeptForCalls: Set<UUID> = []
+    /// Remote loads started in live pages, until they commit: the old page's back and forward list isn't saved.
+    @ObservationIgnored var remoteLoads = RemoteLoadsInFlight()
     /// False for a library that keeps nothing (the debug tours): Sync is never set up for one.
     var savesState: Bool { snapshotURL != nil }
 
@@ -457,7 +459,10 @@ final class Library {
             touch(tab.id)
         }
         // A page made now loads the tab's address itself, once the tab has taken one waiting from another device.
-        if !pendingRemoteLoads.isEmpty, let page = pendingRemoteLoads.removeValue(forKey: tab.id) { tab.takePage(page) }
+        if !pendingRemoteLoads.isEmpty, let page = pendingRemoteLoads.removeValue(forKey: tab.id) {
+            tab.takePage(page)
+            syncCoordinator?.remoteLoadStarted(tabID: tab.id)
+        }
         let native = Welcome.isWelcome(tab.url) || LibraryPage.isLibrary(tab.url)
         let pageEngine = native ? engine : engine(for: tab, url: tab.url)
         let c = TabController(tab: tab, library: self, engineID: pageEngine.info.id) { delegate in
@@ -536,6 +541,7 @@ final class Library {
     func unload(_ id: UUID) {
         if let c = controllers[id] {
             c.freeze()
+            remoteLoads.ended(id)
             c.page.close()
             c.tab.call = nil
             c.tab.media = TabMedia()

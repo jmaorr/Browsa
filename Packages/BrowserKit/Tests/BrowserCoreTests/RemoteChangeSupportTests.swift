@@ -21,6 +21,15 @@ import Suggest
         #expect(tab.url == page.url && tab.title == "New" && tab.interactionState == nil)
     }
 
+    @Test func aPageLoadingARemoteAddressKeepsNoStateUntilItCommits() {
+        var loads = RemoteLoadsInFlight()
+        #expect(loads.mayKeepPageState(of: id(1)))
+        loads.started(id(1))
+        #expect(!loads.mayKeepPageState(of: id(1)) && loads.mayKeepPageState(of: id(2)))
+        loads.ended(id(1))
+        #expect(loads.mayKeepPageState(of: id(1)))
+    }
+
     @Test func aTabInACallThatAnotherDeviceRemovedIsPutBack() {
         let call = BrowserTab(id: id(1), url: URL(string: "https://meet.example/abc"), title: "Meet")
         call.call = TabCall(camera: true, microphone: true)

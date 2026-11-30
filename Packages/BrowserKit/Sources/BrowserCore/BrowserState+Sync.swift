@@ -89,6 +89,8 @@ extension BrowserState {
     private func loadPendingRemotePage(_ id: UUID) {
         guard let page = pendingRemoteLoads.removeValue(forKey: id), let session = pool.existingSession(for: id) else { return }
         session.tab.takePage(page)
+        remoteLoads.started(id)
+        pageObserver?.remoteLoadStarted(tabID: id)
         session.loadRemotePage(page.url)
     }
 
@@ -96,7 +98,10 @@ extension BrowserState {
     /// by itself, once the tab has taken it; a live one is told to (after the view update that asked for it).
     func sessionLoadingRemotePage(for tab: BrowserTab) -> TabSession {
         guard pool.existingSession(for: tab.id) != nil else {
-            if let page = pendingRemoteLoads.removeValue(forKey: tab.id) { tab.takePage(page) }
+            if let page = pendingRemoteLoads.removeValue(forKey: tab.id) {
+                tab.takePage(page)
+                pageObserver?.remoteLoadStarted(tabID: tab.id)
+            }
             return pool.session(for: tab, browser: self)
         }
         let session = pool.session(for: tab, browser: self)
