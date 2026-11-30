@@ -143,8 +143,9 @@ favourites differently, would look broken. So iOS is brought into line first.
   "Live Folders show their items and unread marks" line above.
 - The shared archive-after list (6 h, 12 h, 24 h, 48 h, 7 days, 30 days, Never) is used on iOS. The Mac's
   picker keeps its current options until Josh decides, since changing it is a change a Mac user would see.
-- A tab brought back from recently closed is a new tab with a new id carrying the old one's page, so a later
-  sync stage never sees a closed tab come back to life.
+- A tab brought back from recently closed keeps its own id on both apps, as the Mac always did (reversed on
+  1 Dec after review: a new id broke reopening two tabs in place and going back to a reopened opener; the sync
+  server revives a deleted id when it's created again).
 - Both apps recreate a default Space instead of crashing if a saved state ever has no ordinary Space.
 - Shared rules take the Mac's per-window facts (which tabs a window lists, which are on screen anywhere) as
   arguments, so the Mac's results are unchanged; iOS, with one window, leaves them out.
