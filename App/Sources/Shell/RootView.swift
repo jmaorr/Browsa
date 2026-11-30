@@ -157,7 +157,7 @@ struct StartPage: View {
         VStack(spacing: 24) {
             Spacer()
             FavoritesGrid(favorites: browser.favorites.sorted { $0.order < $1.order }, compact: false,
-                          onOpen: { browser.perform(.open($0.url), source: .bookmark) },
+                          onOpen: { browser.open($0) },
                           onRename: { _ in }, onRemove: { browser.removeFavorite($0) })
                 .frame(maxWidth: 420)
             Button { browser.presentNewTab() } label: {
@@ -178,7 +178,14 @@ enum SpacePalette {
     static let colors: [Color] = [.indigo, .orange, .teal, .pink, .green, .purple]
     static func color(_ i: Int) -> Color { colors[((i % colors.count) + colors.count) % colors.count] }
     /// The sidebar's tint for a space. Private is a neutral grey, like Safari's dark private bar.
-    @MainActor static func color(for space: Space) -> Color { space.isPrivate ? .gray : color(space.colorIndex) }
+    /// Comes from the Mac's theme (hue and shade) when it set one, else the palette colour (`SpaceColors`).
+    @MainActor static func color(for space: Space) -> Color {
+        switch SpaceColors.accent(for: space) {
+        case .gray: .gray
+        case .palette(let i): color(i)
+        case .rgb(let c): Color(red: c.red, green: c.green, blue: c.blue)
+        }
+    }
     /// How strongly that tint washes the sidebar and the background around the page. Just a hint.
     static let surfaceOpacity = 0.08
 }

@@ -27,7 +27,7 @@ extension BrowserState {
                 out.append(BrowserCommand(id: "copy-link", title: "Copy Link", subtitle: url.absoluteString, keywords: ["url", "share"]))
             }
         }
-        if currentSpace.today.count > 1 {
+        if currentSpace.listedToday.count > 1 {
             out.append(BrowserCommand(id: "close-others", title: "Close Other Tabs", keywords: ["tabs", "clean"]))
         }
         if let last = recentlyClosed.last {
@@ -65,9 +65,7 @@ extension BrowserState {
         case "favourite": if let t = currentTab, let url = t.url { addFavorite(url: url, title: t.displayTitle) }
         case "close": if let t = currentTab { close(t) }
         case "copy-link": if let url = currentTab?.url { copyToPasteboard(url) }
-        case "close-others":
-            let keep = currentTab?.id
-            for t in currentSpace.today where t.id != keep { close(t) }
+        case "close-others": clearToday()
         case "private":
             newTab(url: nil, isPrivate: true)
             presentAddressEditor()
@@ -98,14 +96,23 @@ extension BrowserState {
         if reuseCurrent, let tab = currentTab {
             session(for: tab).load(url, source: source)
         } else {
-            newTab(url: url, source: source)
+            newTab(url: url, source: source, asNewTab: true)
         }
+    }
+
+    /// Return on an empty field in the new tab sheet: a blank tab, as on the Mac. Editing the
+    /// current tab's address, it just closes the sheet.
+    public func submitEmptyField() {
+        let opensTab = !newTabSheetEditsCurrentTab
+        isNewTabSheetPresented = false
+        if opensTab { newTab(url: nil, asNewTab: true) }
     }
 
     func openPopup(url: URL, configuration: WKWebViewConfiguration, from opener: BrowserTab) -> WKWebView {
         let space = spaces.first { $0.allTabs.contains { $0.id == opener.id } } ?? currentSpace
         let tab = BrowserTab(url: url, isPrivate: opener.isPrivate)
-        space.today.insert(tab, at: 0)
+        // Right after its opener, as on the Mac.
+        placement.place(tab, in: space, at: placement.indexForChild(of: opener, in: space), opener: opener)
         let s = TabSession(tab: tab, configuration: configuration, browser: self, loadInitial: false)
         pool.adopt(s)
         select(tab)

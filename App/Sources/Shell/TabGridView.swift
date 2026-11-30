@@ -224,7 +224,7 @@ struct TabGridOverlay: View {
                         }
                     }
                     LazyVGrid(columns: columns, spacing: 18) {
-                        ForEach(Array(space.today.enumerated()), id: \.element.id) { i, tab in
+                        ForEach(Array(space.listedToday.enumerated()), id: \.element.id) { i, tab in
                             card(tab)
                                 .spaceCascade(index: i, distance: 360, spaceSwitch: browser.lastSpaceSwitch)
                                 .id(tab.id)
@@ -233,7 +233,7 @@ struct TabGridOverlay: View {
                     .padding(.horizontal, 16)
                     .id(space.id)
                     .transition(.spaceListChange(forward: browser.lastSpaceSwitch?.forward ?? true))
-                    if space.today.isEmpty && space.pinned.isEmpty {
+                    if space.listedToday.isEmpty && space.pinned.isEmpty {
                         ContentUnavailableView("No tabs", systemImage: "square.on.square",
                                                description: Text("Tap plus to open one."))
                     }
@@ -249,7 +249,7 @@ struct TabGridOverlay: View {
         }
         .overlay(alignment: .bottom) { bottomBar }
         .opacity(cardsVisible ? 1 : 0)   // stays laid out so the picture has a card to fly to
-        .animation(Motion.snappy, value: space.today.map(\.id))
+        .animation(Motion.snappy, value: space.listedToday.map(\.id))
         .onKeyPress(.escape) { close(into: browser.currentTab); return .handled }
     }
 

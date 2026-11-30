@@ -39,7 +39,7 @@ struct NewTabSheet: View {
                     VStack(alignment: .leading, spacing: 20) {
                         FavoritesGrid(favorites: browser.favorites.sorted { $0.order < $1.order },
                                       compact: model.isTyping,
-                                      onOpen: { browser.perform(.open($0.url), source: .bookmark) },
+                                      onOpen: { browser.open($0) },
                                       onRename: { renameText = $0.displayName; editingFavorite = $0 },
                                       onRemove: { browser.removeFavorite($0) })
                         if model.isTyping {
@@ -110,6 +110,7 @@ struct NewTabSheet: View {
                          },
                          onSubmit: { text in
                              if let action = model.submitAction(fieldText: text) { browser.perform(action) }
+                             else if text.isEmpty { browser.submitEmptyField() }
                          },
                          onMoveHighlight: { model.moveHighlight($0) },
                          onEscape: {

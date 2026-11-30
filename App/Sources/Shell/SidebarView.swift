@@ -53,9 +53,10 @@ struct SidebarView: View {
             .padding(.horizontal, 10)
 
             List {
-                ForEach(space.today) { tab in
+                // Today as listed: tabs a favourite tile owns show on the tile instead.
+                ForEach(space.listedToday) { tab in
                     TabRow(tab: tab, selected: tab.id == space.selectedTabID)
-                        .spaceCascade(index: (space.today.firstIndex { $0.id == tab.id } ?? 0) + space.pinned.count,
+                        .spaceCascade(index: (space.listedToday.firstIndex { $0.id == tab.id } ?? 0) + space.pinned.count,
                                       distance: Self.cascadeDistance, spaceSwitch: browser.lastSpaceSwitch)
                         .listRowInsets(.init(top: 1, leading: 0, bottom: 1, trailing: 0))
                         .listRowBackground(Color.clear)
@@ -63,7 +64,7 @@ struct SidebarView: View {
                         // Its own tint: the app-wide .primary is white in dark mode, under white text.
                         .swipeActions { Button("Close", systemImage: "xmark", role: .destructive) { browser.close(tab) }.tint(.red) }
                 }
-                .onMove { from, to in space.today.move(fromOffsets: from, toOffset: to); browser.scheduleSave() }
+                .onMove { from, to in browser.moveListedToday(in: space, fromOffsets: from, toOffset: to) }
             }
             .listStyle(.plain)
             // Pinned, so the selected tab's taller background never changes the spacing between tabs.

@@ -11,8 +11,8 @@ extension BrowserState {
     public func openInBackground(_ url: URL, from opener: BrowserTab?) {
         let space = opener.flatMap { o in spaces.first { $0.allTabs.contains { $0.id == o.id } } } ?? currentSpace
         let tab = BrowserTab(url: url, isPrivate: opener?.isPrivate ?? false)
-        let after = opener.flatMap { o in space.today.firstIndex { $0.id == o.id } }.map { $0 + 1 } ?? 0
-        space.today.insert(tab, at: after)
+        // Just after the opener, or after the last link opened from it, as on the Mac.
+        placement.place(tab, in: space, at: opener.map { placement.indexForChild(of: $0, in: space) } ?? 0, opener: opener)
         session(for: tab).load(url, source: .link)
         // Loading made it most-recently-used in the pool; the visible tab must stay ahead of it.
         if let current = currentTab { _ = session(for: current) }
@@ -73,29 +73,15 @@ extension BrowserState {
 
     public func togglePinned(_ tab: BrowserTab) {
         // Pinned tabs outlive closing; private ones shouldn't.
-        guard !tab.isPrivate else { return }
-        let space = spaces.first { $0.allTabs.contains { $0.id == tab.id } } ?? currentSpace
-        if tab.isPinned {
-            space.pinned.removeAll { $0.id == tab.id }
-            space.today.insert(tab, at: 0)
-        } else {
-            space.today.removeAll { $0.id == tab.id }
-            space.pinned.append(tab)
-        }
-        tab.isPinned.toggle()
+        guard let space = TabRules.space(containing: tab, in: spaces), TabRules.togglePinned(tab, in: space) else { return }
         scheduleSave()
     }
 
     /// Call on launch and when returning to the foreground.
     public func archiveStaleTabs(now: Date = .now) {
-        for space in spaces where !space.isPrivate {
-            let stale = space.today.filter { $0.id != space.selectedTabID && now.timeIntervalSince($0.lastActive) > settings.archiveAfterHours * 3600 }
-            guard !stale.isEmpty else { continue }
-            space.today.removeAll { t in stale.contains { $0.id == t.id } }
-            stale.forEach { pool.existingSession(for: $0.id)?.freeze(); pool.remove($0.id) }
-            archive.insert(contentsOf: stale.filter { !$0.isPrivate }, at: 0)
-        }
-        archive = Array(archive.prefix(500))
+        let moved = ArchiveRules.archiveStale(in: spaces, archive: &archive, now: now,
+                                              afterHours: settings.archiveAfterHours)
+        moved.forEach { pool.existingSession(for: $0.id)?.freeze(); pool.remove($0.id) }
         scheduleSave()
     }
 }

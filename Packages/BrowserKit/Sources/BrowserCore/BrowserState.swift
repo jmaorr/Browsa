@@ -35,8 +35,14 @@ public final class BrowserState {
     @ObservationIgnored var promptQueue: [(WebPrompt, CheckedContinuation<WebPromptResponse, Never>)] = []
     @ObservationIgnored var promptLog: [UUID: [Date]] = [:]
     @ObservationIgnored var toastTask: Task<Void, Never>?
-    /// Tabs closed this session, newest last, for Cmd-Shift-T. In memory only, never private tabs.
-    public private(set) var recentlyClosed: [BrowserTab] = []
+    /// Tabs closed this session, newest last, with where each sat, for Cmd-Shift-T (`RecentlyClosed`).
+    var closedTabs = RecentlyClosed()
+    /// Tabs closed this session, newest last. In memory only, never private tabs.
+    public var recentlyClosed: [BrowserTab] { closedTabs.tabs }
+    /// Where new tabs go, and the run of links being opened from one tab (`TabPlacement`).
+    @ObservationIgnored var placement = TabPlacement()
+    /// The tab each Space showed before the current one, so closing a link's tab can go back to its opener.
+    @ObservationIgnored var previousSelection: [UUID: UUID] = [:]
     /// Small pictures of each tab's page for the tab grid, taken as you leave a tab.
     /// Saved to disk except for private tabs; a tab without one shows its icon.
     public var thumbnails: [UUID: UIImage] = [:]
@@ -107,6 +113,11 @@ public final class BrowserState {
             spaces = [personal, Space(name: "Work", symbol: "briefcase.fill", colorIndex: 1)]
             selectedSpaceID = personal.id
             favorites = []
+        }
+        // A saved state with no ordinary Space would crash below; start a fresh one instead.
+        SpaceRules.ensureRegularSpace(in: &spaces)
+        if !spaces.contains(where: { $0.id == selectedSpaceID && !$0.isPrivate }) {
+            selectedSpaceID = spaces.first { !$0.isPrivate }!.id
         }
         suggest = makeSuggestEngine()
         applyContentBlocking()
@@ -186,8 +197,10 @@ public final class BrowserState {
         if let leaving = currentTab, leaving.id != tab.id { captureThumbnail(of: leaving) }
         if let space = spaces.first(where: { $0.allTabs.contains { $0.id == tab.id } }) {
             selectedSpaceID = space.id
+            if let old = space.selectedTabID, old != tab.id { previousSelection[space.id] = old }
             space.selectedTabID = tab.id
         }
+        placement.selectionChanged(to: tab.id)
         tab.lastActive = .now
         scheduleSave()
     }
@@ -216,16 +229,23 @@ public final class BrowserState {
         isNewTabSheetPresented = true
     }
 
+    /// A new Today tab, selected. `asNewTab` is for tabs you ask for yourself (the plus button, Return in
+    /// the new tab sheet): with "New tabs open below the current tab" they go just under the tab you're
+    /// on, as on the Mac. Everything else goes to the top of Today.
     @discardableResult
     public func newTab(url: URL?, in space: Space? = nil, isPrivate: Bool = false,
-                       source: Frecency.VisitSource = .typed) -> BrowserTab {
+                       source: Frecency.VisitSource = .typed, asNewTab: Bool = false) -> BrowserTab {
         // A tab opened while you're in Private is private too.
         let requested = space ?? currentSpace
         let wantsPrivate = isPrivate || requested.isPrivate
         if wantsPrivate, !currentSpace.isPrivate { spaceBeforePrivate = selectedSpaceID }
         let target = wantsPrivate ? openPrivateSpace() : requested
         let tab = BrowserTab(url: nil, isPrivate: wantsPrivate)
-        target.today.insert(tab, at: 0)
+        var spot: (index: Int, opener: BrowserTab?) = (0, nil)
+        if asNewTab, !isPrivate, target.id == currentSpace.id {
+            spot = placement.newTabSpot(in: target, current: currentTab, belowCurrent: settings.newTabsBelowCurrent)
+        }
+        placement.place(tab, in: target, at: spot.index, opener: spot.opener)
         select(tab)
         if let url { session(for: tab).load(url, source: source) }
         return tab
@@ -249,24 +269,23 @@ public final class BrowserState {
 
     // MARK: Tab management
 
+    /// Closes a Today tab, or unloads a pinned one (like Arc). If it was showing, the next tab follows
+    /// the Mac's rule (`CloseRules`): back to its opener if you came straight from it, else the tab
+    /// below, then above, then the last pinned tab.
     public func close(_ tab: BrowserTab) {
         cancelPrompts(for: tab.id)
-        if !tab.isPrivate, !tab.isPinned, tab.url != nil {
-            pool.existingSession(for: tab.id)?.freeze()
-            recentlyClosed.append(tab)
-            if recentlyClosed.count > 25 { recentlyClosed.removeFirst() }
-        }
-        for space in spaces {
-            if let i = space.today.firstIndex(where: { $0.id == tab.id }) {
-                space.today.remove(at: i)
-                if space.selectedTabID == tab.id {
-                    let next: BrowserTab? = space.today.indices.contains(i) ? space.today[i] : (space.today.last ?? space.pinned.last)
-                    space.selectedTabID = next?.id
-                }
-            } else if tab.isPinned, space.selectedTabID == tab.id {
-                // Closing a pinned tab just unloads it, like Arc.
-                space.selectedTabID = nil
+        let space = TabRules.space(containing: tab, in: spaces)
+        if RecentlyClosed.shouldRemember(tab) { pool.existingSession(for: tab.id)?.freeze() }
+        closedTabs.remember(tab, in: space)
+        if let space {
+            if space.selectedTabID == tab.id {
+                let next = CloseRules.successor(of: tab, today: space.today, in: space,
+                                                previousSelection: previousSelection[space.id])
+                previousSelection[space.id] = tab.id
+                space.selectedTabID = next?.id
+                placement.selectionChanged(to: next?.id)
             }
+            space.today.removeAll { $0.id == tab.id }
         }
         pool.remove(tab.id)
         thumbnails[tab.id] = nil
@@ -280,10 +299,13 @@ public final class BrowserState {
 
     /// Moves a tab within Today, for drag-to-reorder in the tab grid.
     public func moveTab(_ tab: BrowserTab, before target: BrowserTab) {
-        let space = currentSpace
-        guard tab.id != target.id, let from = space.today.firstIndex(where: { $0.id == tab.id }),
-              let to = space.today.firstIndex(where: { $0.id == target.id }) else { return }
-        space.today.move(fromOffsets: [from], toOffset: to > from ? to + 1 : to)
+        TabRules.moveToday(tab, before: target, in: currentSpace)
+        scheduleSave()
+    }
+
+    /// Reorders the Today list as shown (without favourite tabs), for a list's drag to reorder.
+    public func moveListedToday(in space: Space, fromOffsets source: IndexSet, toOffset destination: Int) {
+        TabRules.moveListedToday(in: space, fromOffsets: source, toOffset: destination)
         scheduleSave()
     }
 
@@ -298,10 +320,13 @@ public final class BrowserState {
     }
 
     /// Cmd-Shift-T: bring back the last closed tab, with its back/forward history.
+    /// It goes back where it was in Today, as a new tab carrying the old one's page and history.
     public func reopenClosedTab() {
-        guard let tab = recentlyClosed.popLast() else { return }
+        guard let closed = closedTabs.pop() else { return }
+        let tab = RecentlyClosed.revived(closed.tab)
         tab.lastActive = .now
-        regularTargetSpace.today.insert(tab, at: 0)
+        let target = regularTargetSpace
+        target.today.insert(tab, at: RecentlyClosed.reopenIndex(for: closed.place, in: target))
         select(tab)
     }
 

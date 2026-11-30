@@ -88,11 +88,11 @@ struct SettingsView: View {
 
                 Section("Tabs") {
                     Picker("Archive today tabs after", selection: $browser.settings.archiveAfterHours) {
-                        Text("6 hours").tag(6.0)
-                        Text("12 hours").tag(12.0)
-                        Text("1 day").tag(24.0)
-                        Text("7 days").tag(168.0)
-                        Text("Never").tag(Double.greatestFiniteMagnitude)
+                        ForEach(ArchiveRules.periods) { Text($0.title).tag($0.hours) }
+                    }
+                    Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
+                        Text("At the top").tag(false)
+                        Text("Below the current tab").tag(true)
                     }
                     Picker("Links from other apps open in", selection: $browser.settings.externalLinksSpaceID) {
                         Text("Current space").tag(UUID?.none)
@@ -125,6 +125,7 @@ struct SettingsView: View {
                     ForEach(browser.regularSpaces) { space in
                         SpaceEditorRow(space: space)
                     }
+                    .onMove { browser.moveSpaces(fromOffsets: $0, toOffset: $1) }
                     Button("Add Space", systemImage: "plus") { browser.addSpace() }
                 }
 

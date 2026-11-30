@@ -18,22 +18,41 @@ extension BrowserState {
 
     // MARK: Spaces
 
-    public func addSpace() {
-        let used = Set(spaces.map(\.colorIndex))
-        let color = (0..<6).first { !used.contains($0) } ?? spaces.count
-        let space = Space(name: "Space \(regularSpaces.count + 1)", symbol: "circle.fill", colorIndex: color)
-        // Private stays at the end.
-        spaces.insert(space, at: spaces.firstIndex { $0.isPrivate } ?? spaces.endIndex)
+    /// A new Space (`SpaceRules`), which becomes the current one, as on the Mac.
+    @discardableResult
+    public func addSpace() -> Space {
+        let space = SpaceRules.add(to: &spaces)
+        selectSpace(space)
         scheduleSave()
+        return space
     }
 
     public func deleteSpace(_ space: Space) {
         if space.isPrivate { closePrivateSpace(); return }
-        guard regularSpaces.count > 1, let i = spaces.firstIndex(where: { $0.id == space.id }) else { return }
-        space.allTabs.forEach { pool.remove($0.id) }
-        spaces.remove(at: i)
+        guard spaces.contains(where: { $0.id == space.id }) else { return }
+        let tabs = space.allTabs
+        guard SpaceRules.delete(space, from: &spaces, settings: &settings) else { return }
+        tabs.forEach { pool.remove($0.id) }
+        SpaceRules.ensureRegularSpace(in: &spaces)
         if selectedSpaceID == space.id { selectedSpaceID = regularSpaces[0].id }
-        if settings.externalLinksSpaceID == space.id { settings.externalLinksSpaceID = nil }
+        scheduleSave()
+    }
+
+    public func renameSpace(_ space: Space, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        space.name = name
+        scheduleSave()
+    }
+
+    /// Drags a Space to where another is (Private stays last).
+    public func moveSpace(_ id: UUID, to target: UUID) {
+        if SpaceRules.move(id, to: target, in: &spaces) { scheduleSave() }
+    }
+
+    /// Reorders Spaces by offsets into `regularSpaces`, for a list's drag to reorder in Settings.
+    public func moveSpaces(fromOffsets source: IndexSet, toOffset destination: Int) {
+        SpaceRules.move(fromOffsets: source, toOffset: destination, in: &spaces)
         scheduleSave()
     }
 
@@ -101,36 +120,169 @@ extension BrowserState {
 
     // MARK: Favourites
 
-    public func isFavorite(_ url: URL) -> Bool {
-        let key = URLNormalizer.key(for: url)
-        return favorites.contains { URLNormalizer.key(for: $0.url) == key }
-    }
+    public func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: favorites) }
+
+    public var sortedFavorites: [Favorite] { FavoriteRules.sorted(favorites) }
 
     public func addFavorite(url: URL, title: String) {
-        guard !isFavorite(url) else { return }
-        favorites.append(Favorite(url: url, title: title, order: (favorites.map(\.order).max() ?? -1) + 1))
+        guard FavoriteRules.add(url: url, title: title, to: &favorites) != nil else { return }
         Task { await history.setBookmarked(url, true) }
         scheduleSave()
     }
 
+    /// Removes the tile. Tabs it owned go back to being ordinary Today tabs.
     public func removeFavorite(_ fav: Favorite) {
-        favorites.removeAll { $0.id == fav.id }
+        FavoriteRules.remove(fav, from: &favorites, tabs: spaces.flatMap(\.allTabs))
         Task { await history.setBookmarked(fav.url, false) }
         scheduleSave()
     }
 
     public func renameFavorite(_ fav: Favorite, to name: String) {
-        guard let i = favorites.firstIndex(where: { $0.id == fav.id }) else { return }
-        favorites[i].customName = name.isEmpty ? nil : name
+        FavoriteRules.rename(fav.id, to: name, in: &favorites)
         scheduleSave()
     }
 
     public func moveFavorites(fromOffsets: IndexSet, toOffset: Int) {
-        var sorted = favorites.sorted { $0.order < $1.order }
-        sorted.move(fromOffsets: fromOffsets, toOffset: toOffset)
-        for i in sorted.indices { sorted[i].order = i }
-        favorites = sorted
+        FavoriteRules.move(fromOffsets: fromOffsets, toOffset: toOffset, in: &favorites)
         scheduleSave()
     }
+
+    public func moveFavorite(_ fav: Favorite, before target: Favorite?) {
+        FavoriteRules.move(fav, before: target, in: &favorites)
+        scheduleSave()
+    }
+
+    /// A tap on a favourite tile, by the Mac's rule: the tab the tile owns in this Space, else a tab
+    /// already on that address, else a new tab owned by the tile (kept out of the Today list).
+    public func open(_ favorite: Favorite) {
+        isNewTabSheetPresented = false
+        switch FavoriteRules.opening(favorite, in: currentSpace) {
+        case .select(let tab):
+            select(tab)
+        case .openNew:
+            let tab = newTab(url: favorite.url, in: currentSpace, source: .bookmark)
+            tab.favoriteID = favorite.id
+            scheduleSave()
+        }
+    }
+
+    /// Whether a tile should be lit: its own tab is the one on screen.
+    public func isLit(_ favorite: Favorite) -> Bool { FavoriteRules.isLit(favorite, current: currentTab) }
+
+    /// "Add to Favourites" from a tab's menu: the tab becomes the new tile's own tab.
+    public func makeFavorite(_ tab: BrowserTab) {
+        guard let url = tab.url, !tab.isPrivate else { return }
+        if FavoriteRules.isFavorite(url, in: favorites) { return }
+        addFavorite(url: url, title: tab.displayTitle)
+        guard let fav = FavoriteRules.favorite(for: url, in: favorites),
+              let space = TabRules.space(containing: tab, in: spaces) else { return }
+        if tab.isPinned { TabRules.togglePinned(tab, in: space) }
+        tab.favoriteID = fav.id
+        scheduleSave()
+    }
+
+    // MARK: Tabs
+
+    /// "Clear Tabs": closes the other Today tabs in the current Space, keeping the one on screen.
+    public func clearToday() {
+        let keep = currentTab?.id
+        for t in currentSpace.listedToday where t.id != keep { close(t) }
+    }
+
+    /// A name you give a tab; empty goes back to the page's title.
+    public func rename(_ tab: BrowserTab, to name: String) {
+        TabRules.rename(tab, to: name)
+        scheduleSave()
+    }
+
+    /// "Duplicate Tab": the same address in a new tab, as on the Mac.
+    public func duplicate(_ tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        newTab(url: url, in: TabRules.space(containing: tab, in: spaces), source: .link)
+    }
+
+    /// "Move to <Space>". The tab lands at the top of that Space's Today.
+    public func move(_ tab: BrowserTab, to space: Space) {
+        guard let from = TabRules.space(containing: tab, in: spaces), TabRules.canMove(tab, from: from, to: space) else { return }
+        let wasCurrent = currentTab?.id == tab.id
+        if from.selectedTabID == tab.id {
+            let next = CloseRules.successor(of: tab, today: from.today, in: from, previousSelection: previousSelection[from.id])
+            from.selectedTabID = next?.id
+        }
+        TabRules.move(tab, from: from, to: space)
+        if wasCurrent, let next = from.selectedTab { select(next) }
+        scheduleSave()
+    }
+
+    // MARK: Pinned folders
+    // Ordinary folders only: Live Folders are set up and filled on the Mac, and iOS leaves them as they are.
+
+    /// The pinned section's lines for the current window, without Live Folders.
+    public func pinnedRows(in space: Space, hiding: UUID? = nil) -> [PinnedRow] {
+        space.pinnedRows(selected: space.selectedTabID, hiding: hiding, showingLive: false)
+    }
+
+    /// Pins `tab` in `space` at `place`, from wherever it was: Today, a favourite's tile, another Space,
+    /// or elsewhere among the pinned.
+    public func pin(_ tab: BrowserTab, in space: Space, at place: PinnedPlace) {
+        guard !tab.isPrivate, !space.isPrivate, !isLiveTarget(place.parent, in: space),
+              let from = TabRules.space(containing: tab, in: spaces) else { return }
+        if !tab.isPinned || from.id != space.id {
+            tab.favoriteID = nil
+            guard TabRules.move(tab, before: nil, pinned: true, from: from, to: space) else { return }
+        }
+        space.movePinned(tab.id, to: place)
+        scheduleSave()
+    }
+
+    /// A new folder at the top of the pinned section, holding `tab` if given (pinning it first).
+    /// Returns its id so the view can start renaming it.
+    @discardableResult
+    public func newPinnedFolder(in space: Space, holding tab: BrowserTab? = nil) -> UUID? {
+        guard !space.isPrivate else { return nil }
+        if let tab {
+            guard !isLive(tab.id, in: space) else { return nil }
+            if !tab.isPinned || TabRules.space(containing: tab, in: spaces)?.id != space.id {
+                pin(tab, in: space, at: PinnedPlace(parent: nil, index: 0))
+            }
+        }
+        let id = space.newPinnedFolder(holding: tab?.id)
+        scheduleSave()
+        return id
+    }
+
+    public func renamePinnedFolder(_ id: UUID, to name: String, in space: Space) {
+        guard !isLive(id, in: space), space.renamePinnedFolder(id, to: name) else { return }
+        scheduleSave()
+    }
+
+    public func setPinnedFolder(_ id: UUID, open: Bool, in space: Space) {
+        guard !isLive(id, in: space) else { return }
+        space.setPinnedFolder(id, open: open)
+        scheduleSave()
+    }
+
+    /// Takes the folder away; what it held stays pinned where it was.
+    public func removePinnedFolder(_ id: UUID, in space: Space) {
+        guard !isLive(id, in: space) else { return }
+        space.removePinnedFolder(id)
+        scheduleSave()
+    }
+
+    /// Reorders within a level, or moves into another folder (nesting included).
+    public func movePinned(_ id: UUID, to place: PinnedPlace, in space: Space) {
+        guard !isLive(id, in: space), !isLiveTarget(place.parent, in: space) else { return }
+        space.movePinned(id, to: place)
+        scheduleSave()
+    }
+
+    /// "Move to" a folder, or with nil out of the one it's in.
+    public func movePinned(_ id: UUID, toFolder folder: UUID?, in space: Space) {
+        guard let place = space.pinnedPlace(moving: id, toFolder: folder) else { return }
+        movePinned(id, to: place, in: space)
+    }
+
+    private func isLive(_ id: UUID, in space: Space) -> Bool { space.isLivePinned(id) }
+    private func isLiveTarget(_ folder: UUID?, in space: Space) -> Bool { folder.map(space.isLivePinned) ?? false }
 }
 #endif
