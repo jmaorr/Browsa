@@ -6,12 +6,14 @@ import SyncWiring
 /// The Mac's state owner as a Browsa Sync host (docs/sync.md). Nothing here runs while this Mac isn't signed in:
 /// the coordinator calls in only while sync is running.
 extension Library: SyncWiringHost {
-    func syncSnapshot() -> BrowserSnapshot? {
-        // The fresh fallback after a failed load is never shown to sync as the real state.
-        stateLoadFailed ? nil : currentSnapshot()
-    }
+    /// The state as it would be saved. After a failed load the coordinator decides whether sync may see it
+    /// (`syncStateLoadFailed`).
+    func syncSnapshot() -> BrowserSnapshot? { currentSnapshot() }
 
-    /// The Agent Space and tabs on the Chromium engine stay on this Mac, besides the default device-only addresses.
+    var syncStateLoadFailed: Bool { stateLoadFailed }
+
+    /// The Agent Space, tabs on the Chromium engine and tabs kept open here for a call another device closed stay
+    /// on this Mac, besides the default device-only addresses.
     var syncExclusions: SyncExclusions {
         let webKit = engine.info.id
         var chromium = Set(controllers.values.filter { $0.engineID != webKit }.map(\.tab.id))
@@ -20,17 +22,25 @@ extension Library: SyncWiringHost {
                 chromium.insert(tab.id)
             }
         }
-        return SyncExclusions(spaceIDs: Set([Preferences.agentSpaceID].compactMap { $0 }), tabIDs: chromium)
+        return SyncExclusions(spaceIDs: Set([Preferences.agentSpaceID].compactMap { $0 }),
+                              tabIDs: chromium.union(tabsKeptForCalls))
     }
 
     func syncApplyNow(_ update: SnapshotUpdate) -> SnapshotMerge.Result {
         // What each window shows, to pick successors from afterwards.
         let shown = windows.map { ($0, $0.syncShownBefore()) }
         let profilesBefore = Dictionary(uniqueKeysWithValues: allTabs.map { ($0.id, profile(for: $0)) })
+        // Tabs in a call: another device closing or archiving one mustn't end the call.
+        let calls = CallTabKeeper.places(in: self.spaces, isInCall: { $0.call != nil })
 
         var spaces = self.spaces, archive = self.archive, favorites = self.favorites
         var saved = syncSavedSites, settings = self.settings
-        let result = update.apply(to: &spaces, archive: &archive, favorites: &favorites, saved: &saved, settings: &settings)
+        // Tabs with a live page keep describing it; their new addresses wait until the page loads them.
+        let result = update.apply(to: &spaces, archive: &archive, favorites: &favorites, saved: &saved, settings: &settings,
+                                  livePages: Set(controllers.keys))
+        for (id, page) in result.deferredPages { pendingRemoteLoads[id] = page }
+        let kept = calls.isEmpty ? [] : CallTabKeeper.keep(calls, removedOpenTabIDs: result.removedOpenTabIDs,
+                                                          spaces: spaces, archive: &archive)
         if spaces.map(ObjectIdentifier.init) != self.spaces.map(ObjectIdentifier.init) { self.spaces = spaces }
         if archive.map(ObjectIdentifier.init) != self.archive.map(ObjectIdentifier.init) { self.archive = archive }
         if favorites != self.favorites { self.favorites = favorites }
@@ -42,8 +52,13 @@ extension Library: SyncWiringHost {
         if !remap.isEmpty { repointSpaces(remap) }
 
         for (window, before) in shown { window.syncApplied(shownBefore: before, remap: remap) }
+        if !kept.isEmpty {
+            // Kept here only from now on (never sent), so the call goes on; the user closes it when done.
+            tabsKeptForCalls.formUnion(kept)
+            activeWindow?.showToast("A tab in a call was closed on another device. It stays open here; nothing was lost.")
+        }
         // Pages of tabs no longer in a Space (gone, or archived) go.
-        for id in result.removedOpenTabIDs.union(result.removedTabIDs) {
+        for id in result.removedOpenTabIDs.union(result.removedTabIDs).subtracting(kept) {
             for w in windows { w.cancelPrompts(for: id) }
             unload(id)
             pendingRemoteLoads[id] = nil
@@ -56,11 +71,12 @@ extension Library: SyncWiringHost {
         return result
     }
 
+    /// A tab with no live page already has its new address (its page loads it when made). A live page (its
+    /// address waiting in `pendingRemoteLoads`) follows now if it's on screen and nobody is typing, else when its
+    /// tab is next shown.
     func syncShowRemotePages(_ tabIDs: Set<UUID>) {
-        for id in tabIDs {
-            guard let tab = tab(id: id), let url = tab.url, let controller = existingController(for: tab) else { continue }
-            // A live page follows the new address now if it's on screen and nobody is typing, else when next shown.
-            pendingRemoteLoads[id] = url
+        for id in tabIDs where pendingRemoteLoads[id] != nil {
+            guard let tab = tab(id: id), let controller = existingController(for: tab) else { continue }
             guard let window = window(showing: tab), !Self.isTypingInBrowsa(window) else { continue }
             Task { [weak self] in
                 guard !(await controller.hasFocusedField()) else { return }
@@ -69,17 +85,19 @@ extension Library: SyncWiringHost {
         }
     }
 
-    func syncSaveNow() async { saveImmediately() }
+    func syncSaveNow() async -> Bool { saveImmediately() }
 
     func syncAttach(_ coordinator: SyncCoordinator?) {
         syncCoordinator = coordinator
     }
 
-    /// Loads the address that came from another device into the tab's live page, once.
+    /// Loads the address that came from another device into the tab's live page, once. The tab takes the address
+    /// (and title) now, as the page starts loading it.
     func loadPendingRemotePage(_ id: UUID) {
-        guard let url = pendingRemoteLoads.removeValue(forKey: id), let tab = tab(id: id),
+        guard let page = pendingRemoteLoads.removeValue(forKey: id), let tab = tab(id: id),
               let controller = existingController(for: tab) else { return }
-        controller.loadRemotePage(url)
+        tab.takePage(page)
+        controller.loadRemotePage(page.url)
     }
 
     /// One of Browsa's own text fields has the keys in this window (the address bar, find, a rename).

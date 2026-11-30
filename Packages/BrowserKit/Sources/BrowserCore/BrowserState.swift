@@ -108,10 +108,16 @@ public final class BrowserState {
     /// Browsa Sync sends it rather than taking it for a damaged state. Nil with Sync off.
     @ObservationIgnored public var onIntendedBulkRemoval: (() -> Void)?
     /// Told when pages navigate, for Browsa Sync. Nil with Sync off.
-    @ObservationIgnored public weak var pageObserver: (any PageActivityObserver)?
+    @ObservationIgnored public weak var pageObserver: (any PageActivityObserver)? {
+        didSet {
+            // Live pages watch for the user's touches only while Sync runs.
+            guard (pageObserver == nil) != (oldValue == nil) else { return }
+            for session in pool.allSessions { session.watchesTouches = pageObserver != nil }
+        }
+    }
     /// Tabs whose address came from another device while their page was alive: the page loads it the next time
     /// the tab is shown (`BrowserState+Sync.swift`). Their old page's state isn't saved over the cleared one.
-    @ObservationIgnored public internal(set) var pendingRemoteLoads: [UUID: URL] = [:]
+    @ObservationIgnored public internal(set) var pendingRemoteLoads: [UUID: SnapshotMerge.Page] = [:]
 
     public init(history: HistoryStore = HistoryStore(fileURL: HistoryStore.defaultFileURL()),
                 snapshotURL: URL? = BrowserState.defaultSnapshotURL(),
@@ -420,7 +426,8 @@ public final class BrowserState {
     public func saveImmediately() -> Bool {
         saveTask?.cancel()
         saveTask = nil
-        return write(notifying: false)
+        // Pages aren't asked for their back and forward lists: a change from another device didn't touch them.
+        return write(notifying: false, freezing: false)
     }
 
     /// The state as it would be saved now, without saving it (and without asking pages for their back and
@@ -430,13 +437,13 @@ public final class BrowserState {
         let selected = currentSpace.isPrivate ? (spaceBeforePrivate ?? regularSpaces.first?.id) : selectedSpaceID
         return BrowserSnapshot(spaces: regularSpaces.map(\.record), selectedSpaceID: selected,
                                favorites: favorites, archive: archive.map(\.record), settings: settings,
-                               saved: saved)
+                               saved: saved).withPendingPages(pendingRemoteLoads)
     }
 
     @discardableResult
-    private func write(notifying: Bool) -> Bool {
+    private func write(notifying: Bool, freezing: Bool = true) -> Bool {
         guard let snapshotURL else { return false }
-        pool.freezeAll()
+        if freezing { pool.freezeAll() }
         guard let data = try? JSONEncoder().encode(currentSnapshot()) else { return false }
         try? FileManager.default.createDirectory(at: snapshotURL.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)

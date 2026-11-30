@@ -26,8 +26,12 @@ public protocol SyncWiringHost: AnyObject {
     /// typing, otherwise when the tab is next shown.
     func syncShowRemotePages(_ tabIDs: Set<UUID>)
 
-    /// Saves `state.json` now and returns once it is on disk.
-    func syncSaveNow() async
+    /// Saves `state.json` now (without asking pages for their back and forward lists: they haven't changed) and
+    /// returns once it is on disk. False if it couldn't be written: sync then keeps nothing and stops.
+    func syncSaveNow() async -> Bool
+
+    /// `state.json` was there at launch but couldn't be read, so the live state is the fresh fallback.
+    var syncStateLoadFailed: Bool { get }
 
     /// Connects (a coordinator) or disconnects (nil) the host's hooks: the call after each save, the page
     /// observer, the bulk-removal notice. Nil whenever sync isn't running, so those hooks cost nothing.

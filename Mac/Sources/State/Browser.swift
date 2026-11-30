@@ -427,6 +427,7 @@ final class Browser {
             if selectedSpaceID == old { selectedSpaceID = new }
             if let t = tabSelection.removeValue(forKey: old) { tabSelection[new] = t }
             if let t = previousSelection.removeValue(forKey: old) { previousSelection[new] = t }
+            if let p = panels.removeValue(forKey: old), panels[new] == nil { panels[new] = p }
             if spaceBeforePrivate == old { spaceBeforePrivate = new }
         }
         if !library.spaces.contains(where: { $0.id == selectedSpaceID }) { leaveSpace() }

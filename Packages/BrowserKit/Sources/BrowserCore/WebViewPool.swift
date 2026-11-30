@@ -84,6 +84,12 @@ final class WebViewPool {
 
     func existingSession(for id: UUID) -> TabSession? { sessions[id] }
 
+    /// Tabs with a live page.
+    var liveTabIDs: Set<UUID> { Set(sessions.keys) }
+
+    /// Every live page, for switching Browsa Sync's touch watching on or off.
+    var allSessions: [TabSession] { Array(sessions.values) }
+
     func remove(_ id: UUID) {
         sessions[id]?.webView.stopLoading()
         sessions[id] = nil

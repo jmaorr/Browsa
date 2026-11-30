@@ -13,6 +13,13 @@ final class FakeAccount: SyncAccountSource {
     var syncSocketURL: URL? = URL(string: "wss://sync.invalid/v1/sync")
     @ObservationIgnored var signOuts = 0
 
+    var minimumSendGap: TimeInterval = 0
+
+    convenience init(_ state: SyncAccountState, minimumSendGap: TimeInterval) {
+        self.init(state)
+        self.minimumSendGap = minimumSendGap
+    }
+
     init(_ state: SyncAccountState) { syncAccountState = state }
 
     func syncTokenProvider() -> @Sendable () async throws -> String { { "token" } }
@@ -49,7 +56,14 @@ final class FakeHost: SyncWiringHost {
         shownRemote.formUnion(tabIDs)
     }
 
-    func syncSaveNow() async { events.append("save") }
+    var saveSucceeds = true
+    var stateLoadFailed = false
+    var syncStateLoadFailed: Bool { stateLoadFailed }
+
+    func syncSaveNow() async -> Bool {
+        events.append("save")
+        return saveSucceeds
+    }
 
     func syncAttach(_ coordinator: SyncCoordinator?) {
         attached = coordinator
@@ -105,12 +119,20 @@ final class Harness {
         options.settleDelay = .milliseconds(30)
         options.historyInterval = .seconds(3600)
         options.signOutWait = .milliseconds(400)
+        options.minimumSendGap = minimumSendGap
         return SyncCoordinator(account: account, host: host, history: nil, files: files, options: options) { [unowned self] state, host, _, _, persist in
             let client = FakeClient(state: state, host: host, persist: persist)
             self.clients.append(client)
             return client
         }
     }()
+
+    var minimumSendGap: TimeInterval = 0
+
+    convenience init(_ state: SyncAccountState, minimumSendGap: TimeInterval) {
+        self.init(state)
+        self.minimumSendGap = minimumSendGap
+    }
 
     init(_ state: SyncAccountState) {
         folder = FileManager.default.temporaryDirectory.appending(path: "SyncWiringTests-\(UUID().uuidString)/Browser")

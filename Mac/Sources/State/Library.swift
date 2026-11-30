@@ -190,7 +190,9 @@ final class Library {
     @ObservationIgnored weak var syncCoordinator: SyncCoordinator?
     /// Tabs whose address came from another device while their page was alive: the page loads it the next time
     /// the tab is shown, and its old page's state isn't saved over the cleared one.
-    @ObservationIgnored var pendingRemoteLoads: [UUID: URL] = [:]
+    @ObservationIgnored var pendingRemoteLoads: [UUID: SnapshotMerge.Page] = [:]
+    /// Tabs in a call that another device closed: kept open here, on this Mac only, so the call goes on.
+    @ObservationIgnored var tabsKeptForCalls: Set<UUID> = []
     /// False for a library that keeps nothing (the debug tours): Sync is never set up for one.
     var savesState: Bool { snapshotURL != nil }
 
@@ -454,8 +456,8 @@ final class Library {
             unload(tab.id)
             touch(tab.id)
         }
-        // A page made now loads the tab's address itself.
-        if !pendingRemoteLoads.isEmpty { pendingRemoteLoads[tab.id] = nil }
+        // A page made now loads the tab's address itself, once the tab has taken one waiting from another device.
+        if !pendingRemoteLoads.isEmpty, let page = pendingRemoteLoads.removeValue(forKey: tab.id) { tab.takePage(page) }
         let native = Welcome.isWelcome(tab.url) || LibraryPage.isLibrary(tab.url)
         let pageEngine = native ? engine : engine(for: tab, url: tab.url)
         let c = TabController(tab: tab, library: self, engineID: pageEngine.info.id) { delegate in
@@ -951,10 +953,12 @@ final class Library {
     /// - bySettings: the Settings button, which Sync passes on to the other devices. Clearing on quit isn't:
     ///   that is this Mac's own habit, and would wipe every device's history at each quit.
     func clearHistory(bySettings: Bool = false) async {
+        // With Sync running, clearing on quit leaves the shared archive alone (`HistoryClearing`).
+        let plan = HistoryClearing.plan(fromSettings: bySettings, syncRunning: syncCoordinator != nil)
         await history.clearAll()
-        if bySettings { syncCoordinator?.historyCleared() }
-        archive.removeAll()
-        syncCoordinator?.userRemovesManyAtOnce()
+        if plan.tellOtherDevices { syncCoordinator?.historyCleared() }
+        if plan.clearArchive { archive.removeAll() }
+        if plan.markBulkDelete { syncCoordinator?.userRemovesManyAtOnce() }
         closedTabs.removeAll()
         scheduleSave()
     }
@@ -1016,7 +1020,8 @@ final class Library {
     func saveImmediately() -> Bool {
         saveTask?.cancel()
         saveTask = nil
-        return write(notifying: false)
+        // Pages aren't asked for their back and forward lists: a change from another device didn't touch them.
+        return write(notifying: false, freezing: false)
     }
 
     /// The state as it would be saved now, without saving it or asking pages for their back and forward lists.
@@ -1025,14 +1030,14 @@ final class Library {
         let selected = shown.flatMap { $0.isPrivate ? nil : $0.id } ?? launchSpaceID
         return BrowserSnapshot(spaces: regularSpaces.map(\.record), selectedSpaceID: selected,
                                favorites: favorites, archive: archive.map(\.record), settings: settings,
-                               saved: savedSites)
+                               saved: savedSites).withPendingPages(pendingRemoteLoads)
     }
 
     @discardableResult
-    private func write(notifying: Bool) -> Bool {
+    private func write(notifying: Bool, freezing: Bool = true) -> Bool {
         guard let snapshotURL else { return false }
         pruneSplits()
-        for c in controllers.values { c.freeze() }
+        if freezing { for c in controllers.values { c.freeze() } }
         // Next launch opens on the space the active window shows (never Private).
         let snap = currentSnapshot()
         launchSpaceID = snap.selectedSpaceID ?? launchSpaceID

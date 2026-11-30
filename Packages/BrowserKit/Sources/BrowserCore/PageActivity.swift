@@ -15,6 +15,12 @@ public protocol PageActivityObserver: AnyObject {
     /// history API). Called often; the observer waits for the address to settle.
     func pageAddressChanged(tab: BrowserTab)
 
+    /// The tab's page finished loading.
+    func pageFinishedLoading(tabID: UUID)
+
+    /// The user touched the tab's page (a click, a tap or a key press in it).
+    func userInteracted(tabID: UUID)
+
     /// The tab closed; forget anything waiting for it.
     func tabClosed(tabID: UUID)
 }

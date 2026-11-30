@@ -248,12 +248,90 @@ import BrowserCore
         #expect(h.host.events.suffix(2) == ["apply", "save"])
     }
 
-    @Test func snapshotIsNilWhenTheHostCouldNotLoad() async {
+    @Test func snapshotIsNilAfterAFailedLoadUnlessSyncStartedAfresh() async throws {
+        // A failed load without the marker (it was removed by hand, say): sync sees nothing.
         let h = Harness(.signedIn(userID: "user_a"))
-        h.host.snapshot = nil
+        h.host.stateLoadFailed = true
         h.coordinator.launch()
         await h.settle()
         #expect(h.client!.host.syncSnapshot() == nil)
+        // With the marker (the usual case, written as the app loaded): a first join in the same run.
+        let h2 = Harness(.signedIn(userID: "user_a"))
+        h2.host.stateLoadFailed = true
+        try Data("{ broken".utf8).write(to: h2.files.stateFile)
+        StateFileRecovery.recordFailedLoad(of: h2.files.stateFile)
+        h2.coordinator.launch()
+        await h2.settle()
+        #expect(h2.client!.host.syncSnapshot() != nil)
+        #expect(await h2.client?.state.shadow == nil)
+    }
+
+    @Test func aFailedSaveIsPassedBackToTheClient() async {
+        let h = Harness(.signedIn(userID: "user_a"))
+        h.host.saveSucceeds = false
+        h.coordinator.launch()
+        await h.settle()
+        #expect(await h.client!.host.syncApplyAndSave(update()) == false)
+        h.host.saveSucceeds = true
+        #expect(await h.client!.host.syncApplyAndSave(update()) == true)
+    }
+
+    @Test func remotePagesForLiveAndUnloadedTabsAreBothShownAndNeitherIsSentBack() async throws {
+        let h = Harness(.signedIn(userID: "user_a"))
+        h.coordinator.launch()
+        await h.settle()
+        let live = BrowserTab(url: URL(string: "https://old.example/"))
+        let unloaded = BrowserTab(url: URL(string: "https://new.example/"))
+        h.host.result.remotePageTabIDs = [live.id, unloaded.id]
+        h.host.result.deferredPages = [live.id: .init(url: URL(string: "https://bank.example/")!, title: "Bank")]
+        await h.client!.host.syncApply(update())
+        #expect(h.host.shownRemote == [live.id, unloaded.id])
+        // The live page loads the address later; the unloaded one's page loads it when made.
+        live.url = URL(string: "https://bank.example/")
+        h.coordinator.pageAddressChanged(tab: live)
+        h.coordinator.pageAddressChanged(tab: unloaded)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(await h.calls().filter { $0.hasPrefix("sendPage") || $0.hasPrefix("notePending") }.isEmpty)
+    }
+
+    @Test func aRemoteTabBecomesTheUsersAfterItsLoadFinishesAndTheyTouchIt() async throws {
+        let h = Harness(.signedIn(userID: "user_a"))
+        h.coordinator.launch()
+        await h.settle()
+        let tab = BrowserTab(url: URL(string: "https://app.example/")!)
+        h.host.result.remotePageTabIDs = [tab.id]
+        await h.client!.host.syncApply(update())
+        // A touch before the remote load finished changes nothing.
+        h.coordinator.userInteracted(tabID: tab.id)
+        h.coordinator.pageFinishedLoading(tabID: tab.id)
+        tab.url = URL(string: "https://app.example/inbox")
+        h.coordinator.pageAddressChanged(tab: tab)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await h.calls().filter { $0.hasPrefix("sendPage") }.isEmpty)
+        // After it finished, the user's touch makes it theirs: history-API moves are sent again.
+        h.coordinator.userInteracted(tabID: tab.id)
+        tab.url = URL(string: "https://app.example/message/1")
+        h.coordinator.pageAddressChanged(tab: tab)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await h.calls().contains("sendPage https://app.example/message/1"))
+    }
+
+    @Test func oneTabIsSentAtMostOncePerGap() async throws {
+        let h = Harness(.signedIn(userID: "user_a"), minimumSendGap: 0.3)
+        h.coordinator.launch()
+        await h.settle()
+        let tab = BrowserTab(url: URL(string: "https://a.example/1"))
+        h.coordinator.pageAddressChanged(tab: tab)
+        try await Task.sleep(for: .milliseconds(80))
+        tab.url = URL(string: "https://a.example/2")
+        h.coordinator.pageAddressChanged(tab: tab)
+        try await Task.sleep(for: .milliseconds(80))
+        tab.url = URL(string: "https://a.example/3")
+        h.coordinator.pageAddressChanged(tab: tab)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await h.calls().filter { $0.hasPrefix("sendPage") } == ["sendPage https://a.example/1"])
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await h.calls().filter { $0.hasPrefix("sendPage") } == ["sendPage https://a.example/1", "sendPage https://a.example/3"])
     }
 
     // MARK: Archiving waits for the account
@@ -274,6 +352,14 @@ import BrowserCore
         // Caught up: runs at once.
         h.coordinator.whenCaughtUp { archived += 1 }
         #expect(archived == 2)
+        // Offline again: later archiving waits for the account's current times.
+        await h.client?.push(.offline(pending: 0))
+        await h.settle()
+        h.coordinator.whenCaughtUp { archived += 1 }
+        #expect(archived == 2)
+        await h.client?.push(.upToDate(pending: 0))
+        await h.settle()
+        #expect(archived == 3)
     }
 
     @Test func archivingRunsIfSyncStopsInstead() async {

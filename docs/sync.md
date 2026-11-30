@@ -60,22 +60,36 @@ Sync is off unless this device is signed in. The guards, in order:
   deleted, archived or moved away gives way to the next one by the shared close rule (per window on the Mac);
   pages of tabs that went are unloaded; on the Mac a window on a deleted Space moves off it and a tab now in a
   Space with another profile gets a new page; Space ids that changed in a first join are followed by the current
-  Space, Space Routing, the Agent Space id, the Pull Requests folders' organisations and the outside-links Space.
+  Space, Space Routing, the Agent Space id, the Pull Requests folders' organisations, the outside-links Space and
+  each Mac window's panels. `state.json` is then saved without asking pages for their back and forward lists
+  (they didn't change); if that save fails, the client keeps nothing of the change and stops with "Can't sync:
+  Browsa couldn't save this device's tabs" (`SyncHost.syncApplyAndSave`, `.stopped(.saveFailed)`).
+- **A tab in a call** (Mac) that another device closes or archives is not closed here: it goes back into its
+  Space's Today list, its page and the call go on, and a toast says nothing was lost. From then on that tab stays
+  on this Mac only (it is excluded from sync) until the user closes it. iOS has no call state, so nothing to do.
 - **What stays on the device**: the Private Space, the Mac's Agent Space and Chromium-engine tabs, Live Folders,
   and device-only addresses (the client's default rule).
 - **Navigation**: when a tab's address changes (a commit or the page's own history change) and stays put for
   1.5 seconds, it is sent; redirects and history churn inside that wait collapse to the last address. A tab
-  showing an address that came from another device sends nothing until the user navigates there (a click, a
-  form, back or forward, reload, or a typed or picked address).
-- **Addresses from other devices**: a tab with no live page loads the new address when it is next shown. A live
-  page on screen follows at once unless someone is typing (Browsa's own field, or a focused field on the page);
-  otherwise it follows when the tab is next shown (on iOS also on coming back to the foreground). Meanwhile its
-  old page doesn't save its back and forward list over the cleared one or put its old address back.
-- **Archiving** waits, with an account, until sync has caught up, and then works from the synced last-active
-  times. If sync stops instead (session lost, say), archiving runs as before.
+  showing an address that came from another device sends nothing until the user takes it over: a navigation they
+  start (a click on a link, a form, back or forward, reload, a typed or picked address), or, once the remote
+  page has finished loading, any click, tap or key press on the page (so sites that move with the history API are
+  sent again). One tab's address is sent at most once every five seconds (its latest address).
+- **Addresses from other devices**: a tab with no live page takes the new address at once and its page loads it
+  when it is next shown. A tab with a live page keeps describing the page in front of the user (address bar and
+  title): the new address waits in `pendingRemoteLoads` (and is what `state.json` saves for it) until the page
+  loads it, and the tab takes it as that load starts. The page follows at once if it is on screen and nobody is
+  typing (Browsa's own field, or a focused field on the page, checked in Browsa's own content world); otherwise
+  when the tab is next shown (on iOS also on coming back to the foreground).
+- **Archiving** waits, with an account, until sync is caught up, and then works from the synced last-active
+  times. Each later run of the archive (the Mac's half-hourly one, iOS coming to the foreground) waits again
+  until sync is caught up at that moment. So a device that stays offline archives nothing until it next connects
+  (a laptop used offline for a week keeps its Today tabs for that week); that is by design, so a device never
+  archives a tab that is in use elsewhere. If sync stops instead (session lost, say), archiving runs as before.
 - **History** is uploaded every five minutes while connected, and on going to the background (iOS) or quitting
-  (Mac). Settings › Clear History also clears the other devices' history. The Mac's "clear history when Browsa
-  quits" does not: it would wipe every device's history at each quit. `SyncCoordinator.historyEntryRemoved(url:)`
+  (Mac). Settings › Clear History also clears the other devices' history and empties the shared archive. The
+  Mac's "clear history when Browsa quits", with sync running, clears this Mac's local history only and leaves the
+  shared archive alone (`HistoryClearing`); without sync it does exactly what it did before. `SyncCoordinator.historyEntryRemoved(url:)`
   is ready for removing one entry; neither app has that command yet.
 - **iOS**: going to the background saves, sends settled pages, uploads history and disconnects (the client sends
   last-active times first), with a background task for time. Coming back reconnects and catches up.
@@ -83,11 +97,12 @@ Sync is off unless this device is signed in. The guards, in order:
   backoff, at most a minute). Those two watchers are set up whenever a client starts and taken down when it stops.
   Quitting stops the client and waits for it (it saves at once), after sending what's waiting if it's running;
   bounded at four seconds together with clearing on quit.
-- **A `state.json` that failed to load**: in that run the host gives sync no snapshot, so sync stops with "Can't
-  sync: this device's tabs couldn't be read" and changes nothing. While the marker is there (later runs too, after
-  the fallback has been saved over the bad file), a signed-in device starts sync from an empty sync state: a first
-  join, which keeps everything on both sides, deletes nothing and makes the `before-sync` copies. The marker goes
-  once that join has completed (the client is caught up).
+- **A `state.json` that failed to load**: the app writes the dated copy and the marker as it loads. While the
+  marker is there (that run, and later runs after the fallback has been saved over the bad file), a signed-in
+  device starts sync from an empty sync state: a first join, in the same run, which keeps everything on both
+  sides, deletes nothing and makes the `before-sync` copies. The marker goes once that join has completed (the
+  client is caught up). Without the marker (removed by hand), sync is shown no state after a failed load and
+  stops with "Can't sync: this device's tabs couldn't be read".
 - **Settings › Sync**: the status line in plain words ("Up to date", "Syncing…", "Offline, 3 changes waiting",
   storage full, can't sync and why), Sync Now, a footnote about `before-sync` after a first join, and on Sign Out,
   when changes are waiting and the client is connected, "Send Changes, Then Sign Out" or "Sign Out Now".
@@ -95,6 +110,20 @@ Sync is off unless this device is signed in. The guards, in order:
   in the Mac's picker and isn't changed.
 
 ## Test script (Browsa Dev and a second device)
+
+**Before Josh signs in with his real tabs**, all of these must be true (from the wiring's review):
+
+- [ ] The two must-fix items are fixed: the address bar never shows one site's address over another site's page,
+      and clearing history on quit doesn't empty the archive on other devices. (Done on this branch; confirm in
+      steps 4 and 7 below.)
+- [ ] A copy of the whole `Browser` folder of Browsa Dev has been taken by hand first, and the automatic
+      `before-sync` copy has been shown to restore cleanly in a trial.
+- [ ] This script has been run end to end with a throwaway account on a copy of his state (a second macOS user or
+      a copied profile), including sign-out, a second device and Delete Account.
+- [ ] He knows that Browsa Dev syncs to the staging server through Clerk's development instance, and that the
+      server can read page addresses, titles and history.
+- [ ] The Release configurations of both apps have compiled once (done on this branch, with the bundle id
+      overridden; see the final report).
 
 Nothing here can be checked without signing in for real. Use Browsa Dev on the Mac (`tools/dev.sh sync`) and the
 iOS app's Debug build on a simulator or phone, whichever Josh allows; both talk to the staging server.
@@ -114,13 +143,20 @@ iOS app's Debug build on a simulator or phone, whichever Josh allows; both talk 
      check the Mac's picker shows "6 hours" without changing it);
    - Clear Archive with many archived tabs (it should go through, not show "Can't sync");
    - visit pages, wait five minutes (or background the iPhone / quit the Mac), and check they show in the other
-     device's suggestions; Clear History in Settings and check the other device's history clears.
+     device's suggestions; Clear History in Settings and check the other device's history clears;
+   - with "clear history when Browsa quits" on and some archived tabs, quit the Mac: the other device's archive
+     must be unchanged;
+   - on the Mac, join a call (Meet) in a tab; on the other device, close that tab: the call must go on, with a
+     toast saying nothing was lost;
+   - on the other device, open a single-page site (YouTube) in a tab; on the Mac, show that tab, click in the
+     page and move around the site: the other device should follow.
 5. **Offline**: turn the network off, make changes; the status should say "Offline, N changes waiting". Turn it on
    (on the Mac, it should reconnect at once); the changes go.
 6. **iOS background**: send the app to the background, change things on the Mac, come back: it catches up. A tab
    navigated just before backgrounding should still arrive on the Mac.
 7. **Typing**: on the Mac, focus a text field on a page; on the other device, navigate that tab. The Mac's page
-   should not move until you next show that tab.
+   should not move until you next show that tab, and until then its address bar must still show the page that is
+   there (not the new address).
 8. **Sign out** with changes waiting and online: the dialog offers "Send Changes, Then Sign Out". Everything stays
    on the device; `sync.json` stays (signing back in to the same account rejoins by id).
 9. **Account switch**: sign in with another address. Its first join runs (a new before-sync copy).
@@ -136,11 +172,13 @@ device stays. To remove all trace, also delete `sync.json` and `before-sync` by 
 
 ## Decisions for Josh
 
-- **Clearing history when the Mac quits is not sent to other devices.** The Settings button "Clear History" is:
-  every device clears its history up to that moment. The "clear history and website data when Browsa quits"
-  preference is this Mac's own habit; sending it would wipe every device's history at each quit. The archive it
-  empties is still a deliberate bulk delete, so it syncs as one. Say if you want quit-clearing to reach the other
-  devices.
+- **Clearing history when the Mac quits stays on this Mac.** The Settings button "Clear History" is the user
+  clearing everywhere: every device clears its history up to that moment and the shared archive empties. The
+  "clear history and website data when Browsa quits" preference is this Mac's own habit, so with sync running it
+  clears this Mac's local history only, sends no marker and leaves the shared archive alone (not emptied, no
+  deletes captured). Without sync it does exactly what it did before. Note that history from other devices (and
+  this Mac's earlier uploads) comes back into the local history at the next launch.
+- **A tab in a call that another device closes stays open here**, on this Mac only, rather than ending the call.
 - **After a failed load, a first join rather than a rejoin.** A rejoin compares the state with what sync last
   knew, which for a fallback state reads as "everything deleted". A first join deletes nothing on either side;
   the cost is that the device's Spaces are matched by name again and its tabs added, which may duplicate. The
@@ -151,3 +189,5 @@ device stays. To remove all trace, also delete `sync.json` and `before-sync` by 
 - Removing one history entry has no command in either app yet.
 - The Mac's "clear on quit" runs before sync's last send at quit, so history visited in that session was already
   uploaded on the five-minute timer and stays in the account.
+- iOS watches for taps on a page (to let a tab that came from another device send again) only on pages made or
+  open while sync runs; the watcher never delays or cancels the page's own touches.

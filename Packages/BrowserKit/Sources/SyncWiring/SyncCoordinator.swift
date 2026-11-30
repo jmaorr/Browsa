@@ -22,6 +22,9 @@ public final class SyncCoordinator {
         public var historyInterval: Duration = .seconds(300)
         /// How long a tab's address must stay put before it's sent.
         public var settleDelay: Duration = .milliseconds(1500)
+        /// The least time between two sends of one tab's address: a page that moves every couple of seconds is
+        /// sent at most this often (its latest address).
+        public var minimumSendGap: TimeInterval = 5
         /// How long Sign Out waits for waiting changes to go when asked to send them first.
         public var signOutWait: Duration = .seconds(10)
         public var clock: any Clock<Duration> = ContinuousClock()
@@ -76,9 +79,18 @@ public final class SyncCoordinator {
     @ObservationIgnored private var signingOut = false
     /// This client started afresh because `state.json` once failed to load; the marker goes once it has joined.
     @ObservationIgnored private var joinAfterFailedLoad = false
+    /// This client started from an empty sync state because of a failed load, so the fallback state is safe to
+    /// show it (a first join deletes nothing).
+    @ObservationIgnored private var startedFresh = false
 
     // Navigation sends.
     @ObservationIgnored private var pageSender = PageSender()
+    /// When each tab's address was last sent, and a send waiting for the minimum gap.
+    @ObservationIgnored private var lastSent: [UUID: Date] = [:]
+    @ObservationIgnored private var gapWaits: [UUID: Task<Void, Never>] = [:]
+    /// Tabs showing an address from another device whose load has finished: the user's next touch on the page
+    /// makes it theirs again, so sites that move with the history API are sent once the user takes over.
+    @ObservationIgnored private var remoteLoadsFinished: Set<UUID> = []
     @ObservationIgnored private let settle: Debouncer<UUID>
     @ObservationIgnored private var settling: [UUID: WeakTab] = [:]
 
@@ -174,6 +186,7 @@ public final class SyncCoordinator {
         // sync last knew doesn't describe it. Join the account afresh (a first join keeps everything on both sides
         // and deletes nothing) rather than compare it with the shadow, which would read as everything deleted.
         joinAfterFailedLoad = files.stateNeedsJoin
+        startedFresh = joinAfterFailedLoad
         if joinAfterFailedLoad { state = SyncState(accountID: id) }
         let gate = PersistGate()
         let file = files.syncFile, folder = files.folder
@@ -236,6 +249,10 @@ public final class SyncCoordinator {
         clientAccountID = nil
         adapter = nil
         pageSender = PageSender()
+        remoteLoadsFinished = []
+        for task in gapWaits.values { task.cancel() }
+        gapWaits = [:]
+        lastSent = [:]
         for id in settling.keys { settle.cancel(id) }
         settling = [:]
         pendingChanges = 0
@@ -265,8 +282,10 @@ public final class SyncCoordinator {
         self.status = status
         pendingChanges = SyncStatusWording.pending(status)
         account.syncStatus = SyncStatusWording.text(for: status)
-        if SyncStatusWording.isCaughtUp(status) {
-            caughtUp = true
+        // Whether it's caught up now: archiving waits again while offline or catching up, so it always works from
+        // the account's current last-active times.
+        caughtUp = SyncStatusWording.isCaughtUp(status)
+        if caughtUp {
             if joinAfterFailedLoad {
                 // Caught up after starting afresh: the join has completed and the state is trusted again.
                 joinAfterFailedLoad = false
@@ -448,6 +467,7 @@ public final class SyncCoordinator {
         // Loads caused by these addresses aren't sent back.
         for id in result.remotePageTabIDs {
             pageSender.noteRemotePage(tabID: id)
+            remoteLoadsFinished.remove(id)
             settle.cancel(id)
             settling[id] = nil
         }
@@ -460,23 +480,44 @@ public final class SyncCoordinator {
         rejections = update.rejections.map { $0.message ?? $0.reason }
     }
 
-    fileprivate func saveAfterApply() async {
+    fileprivate func saveAfterApply() async -> Bool {
         await host.syncSaveNow()
     }
 
-    fileprivate var hostSnapshot: BrowserSnapshot? { host.syncSnapshot() }
+    /// The host's state, except after a failed load for a client that didn't start afresh: then nothing (the
+    /// fallback would read as everything deleted). A client that started afresh first-joins, which deletes nothing.
+    fileprivate var hostSnapshot: BrowserSnapshot? {
+        if host.syncStateLoadFailed, !startedFresh { return nil }
+        return host.syncSnapshot()
+    }
     fileprivate var hostExclusions: SyncExclusions { host.syncExclusions }
 
     // MARK: Pages
 
     private func settled(_ id: UUID) {
-        guard let tab = settling.removeValue(forKey: id)?.tab else { return }
+        guard let tab = settling[id]?.tab else { settling[id] = nil; return }
+        // At most one send per tab every `minimumSendGap`: wait out the rest, then send the latest address.
+        if let last = lastSent[id] {
+            let wait = options.minimumSendGap - Date.now.timeIntervalSince(last)
+            if wait > 0 {
+                gapWaits[id]?.cancel()
+                gapWaits[id] = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(Int(wait * 1000)))
+                    guard !Task.isCancelled else { return }
+                    self?.gapWaits[id] = nil
+                    self?.settled(id)
+                }
+                return
+            }
+        }
+        settling[id] = nil
         send(tab)
     }
 
     private func send(_ tab: BrowserTab) {
         guard let client, let url = tab.url, pageSender.shouldSend(tabID: tab.id, userInitiated: true) else { return }
         let id = tab.id, title = tab.title
+        lastSent[id] = .now
         Task { await client.sendPage(tabID: id, url: url, title: title) }
     }
 
@@ -487,6 +528,7 @@ public final class SyncCoordinator {
         settling = [:]
         for (id, box) in waiting {
             settle.cancel(id)
+            gapWaits.removeValue(forKey: id)?.cancel()
             guard let client, let tab = box.tab, let url = tab.url,
                   pageSender.shouldSend(tabID: id, userInitiated: true) else { continue }
             await client.sendPage(tabID: id, url: url, title: tab.title)
@@ -498,6 +540,16 @@ public final class SyncCoordinator {
 
 extension SyncCoordinator: PageActivityObserver {
     public func userStartedNavigation(tabID: UUID) {
+        pageSender.userNavigated(tabID: tabID)
+    }
+
+    public func pageFinishedLoading(tabID: UUID) {
+        guard isRunning, pageSender.isShowingRemotePage(tabID: tabID) else { return }
+        remoteLoadsFinished.insert(tabID)
+    }
+
+    public func userInteracted(tabID: UUID) {
+        guard !remoteLoadsFinished.isEmpty, remoteLoadsFinished.remove(tabID) != nil else { return }
         pageSender.userNavigated(tabID: tabID)
     }
 
@@ -517,6 +569,9 @@ extension SyncCoordinator: PageActivityObserver {
         pageSender.forget(tabID: tabID)
         settle.cancel(tabID)
         settling[tabID] = nil
+        gapWaits.removeValue(forKey: tabID)?.cancel()
+        lastSent[tabID] = nil
+        remoteLoadsFinished.remove(tabID)
     }
 }
 
@@ -537,9 +592,14 @@ final class HostAdapter: SyncHost {
     var syncExclusions: SyncExclusions { coordinator?.hostExclusions ?? SyncExclusions() }
 
     func syncApply(_ update: SnapshotUpdate) async {
-        guard let coordinator else { return }
+        _ = await syncApplyAndSave(update)
+    }
+
+    /// False when `state.json` couldn't be saved: the client then keeps nothing of the change and stops.
+    func syncApplyAndSave(_ update: SnapshotUpdate) async -> Bool {
+        guard let coordinator else { return false }
         // At once, before any waiting.
         coordinator.applyNow(update)
-        await coordinator.saveAfterApply()
+        return await coordinator.saveAfterApply()
     }
 }

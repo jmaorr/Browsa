@@ -29,6 +29,7 @@ public enum SyncStatusWording {
             case .unsupportedVersion: return "Can't sync: update Browsa to carry on syncing."
             case .forbidden: return "Can't sync: the server refused this app."
             case .stateUnreadable: return "Can't sync: this device's tabs couldn't be read when Browsa opened. Nothing was changed."
+            case .saveFailed: return "Can't sync: Browsa couldn't save this device's tabs, so it stopped before changing anything. Quit and reopen Browsa to try again."
             }
         }
     }

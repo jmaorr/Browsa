@@ -2,10 +2,13 @@ import SwiftUI
 import BrowserCore
 import Suggest
 import Account
+import SyncWiring
 
 struct RootView: View {
     @Environment(BrowserState.self) private var browser
     @Environment(AccountManager.self) private var account
+    /// Browsa Sync; nil in a build that can't sign in. Passed into the Settings sheet like the account.
+    @Environment(SyncCoordinator.self) private var sync: SyncCoordinator?
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
     @AppStorage(ReaderView.fullScreenKey) private var readerFullScreen = false
     /// Reader is between its sheet and its full-screen cover.
@@ -36,8 +39,9 @@ struct RootView: View {
         .sheet(isPresented: $browser.isSettingsPresented) {
             // Settings keeps the system's control colours.
             SettingsView().tint(Color?.none)
-                // Settings › Sync hosts the sign-in views; pass the account in explicitly.
+                // Settings › Sync hosts the sign-in views; pass the account (and sync) in explicitly.
                 .environment(account)
+                .environment(sync)
         }
         .sheet(isPresented: $browser.isArchivePresented) {
             ArchiveView()

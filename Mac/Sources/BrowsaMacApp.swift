@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var syncAtLaunch = account.isAvailable && account.presence.hasAccount
     private var wakeObserver: (any NSObjectProtocol)?
     private var pathMonitor: NWPathMonitor?
+    private var touchMonitor: Any?
 
     /// The window in use, for the debug tour.
     var browser: Browser? { library.activeWindow }
@@ -267,6 +268,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func watchForReconnects() {
         guard let sync, wakeObserver == nil else { return }
+        // A click or key press on a page tells sync the user is using that tab (so a tab that came from another
+        // device starts sending its address again).
+        touchMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.notePageTouched(event) }
+            return event
+        }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
                                                                          queue: .main) { [weak sync] _ in
             MainActor.assumeIsolated { sync?.nudge() }
@@ -280,7 +287,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pathMonitor = monitor
     }
 
+    /// The tab whose page `event` landed on, if any, is the user's.
+    private func notePageTouched(_ event: NSEvent) {
+        guard let sync, let window = event.window, let browser = library.window(for: window) else { return }
+        let target: NSView? = event.type == .keyDown
+            ? window.firstResponder as? NSView
+            : window.contentView?.hitTest(window.contentView?.convert(event.locationInWindow, from: nil) ?? .zero)
+        guard let target else { return }
+        for tab in browser.shownTabs {
+            guard let view = library.existingController(for: tab)?.page.view else { continue }
+            if target === view || target.isDescendant(of: view) {
+                sync.userInteracted(tabID: tab.id)
+                return
+            }
+        }
+    }
+
     private func stopWatchingForReconnects() {
+        if let touchMonitor { NSEvent.removeMonitor(touchMonitor) }
+        touchMonitor = nil
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
         pathMonitor?.cancel()

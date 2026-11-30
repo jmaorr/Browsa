@@ -49,8 +49,7 @@ final class TabController: EnginePageDelegate {
 
     private func sync() {
         guard let s = page?.state else { return }
-        // While an address from another device waits to be loaded, the old page doesn't put its own back.
-        if let url = s.url, tab.url != url, library?.pendingRemoteLoads[tab.id] == nil {
+        if let url = s.url, tab.url != url {
             tab.url = url
             // Browsa Sync (nil when it's off): the address changed, by a commit or the page itself.
             if !tab.isPrivate, let sync = library?.syncCoordinator { sync.pageAddressChanged(tab: tab) }
@@ -104,9 +103,6 @@ final class TabController: EnginePageDelegate {
     }
 
     func freeze() {
-        // A page waiting to follow an address from another device keeps the cleared state, so a restore can't
-        // bring the old page back.
-        if library?.pendingRemoteLoads[tab.id] != nil { return }
         if let state = page?.sessionState() { tab.interactionState = state }
     }
 
@@ -308,6 +304,7 @@ final class TabController: EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, didFinish url: URL, title: String) {
+        library?.syncCoordinator?.pageFinishedLoading(tabID: tab.id)
         library?.scheduleSave()
         library?.liveFolderPageFinished(url, in: tab)
         Task { [weak self] in

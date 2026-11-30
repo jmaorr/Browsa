@@ -11,8 +11,11 @@ extension BrowserState {
     /// rule, pages of tabs that went away (or to the archive) are let go, and the current Space is repaired if it
     /// was deleted. `remap` (old Space id to new, from a first join) keeps the current Space and the one to go
     /// back to from Private. Synchronous: nothing can slip in between.
+    ///
+    /// `merge` is told which tabs have a live page: an address from another device for one of those waits in
+    /// `pendingRemoteLoads` and the tab keeps describing the page in front of the user until it loads.
     public func applyRemote(remap: [UUID: UUID] = [:], _ merge: (inout [Space], inout [BrowserTab], inout [Favorite], inout [SavedSite],
-                                      inout BrowserSettings) -> SnapshotMerge.Result) -> SnapshotMerge.Result {
+                                      inout BrowserSettings, Set<UUID>) -> SnapshotMerge.Result) -> SnapshotMerge.Result {
         // What each Space shows now, and its Today list, to pick a successor from afterwards.
         var shown: [UUID: (tab: BrowserTab, today: [BrowserTab])] = [:]
         for space in regularSpaces {
@@ -21,7 +24,8 @@ extension BrowserState {
 
         var spaces = self.spaces, archive = self.archive, favorites = self.favorites
         var saved = self.saved, settings = self.settings
-        let result = merge(&spaces, &archive, &favorites, &saved, &settings)
+        let result = merge(&spaces, &archive, &favorites, &saved, &settings, pool.liveTabIDs)
+        for (id, page) in result.deferredPages { pendingRemoteLoads[id] = page }
         if spaces.map(ObjectIdentifier.init) != self.spaces.map(ObjectIdentifier.init) { self.spaces = spaces }
         if archive.map(ObjectIdentifier.init) != self.archive.map(ObjectIdentifier.init) { self.archive = archive }
         if favorites != self.favorites { self.favorites = favorites }
@@ -59,13 +63,13 @@ extension BrowserState {
         return result
     }
 
-    /// Tabs whose address came from another device. A tab with no live page needs nothing: its page loads the
-    /// new address when it's made. A live page follows now if it's on screen and nobody is typing (in the
-    /// address editor or a field on the page); otherwise the next time its tab is shown.
+    /// Tabs whose address came from another device. A tab with no live page already has the address: its page
+    /// loads it when it's made. A live page (its address waiting in `pendingRemoteLoads`) follows now if it's on
+    /// screen and nobody is typing (in the address editor or a field on the page); otherwise the next time its
+    /// tab is shown.
     public func showRemotePages(_ tabIDs: Set<UUID>) {
-        for id in tabIDs {
-            guard let session = pool.existingSession(for: id), let url = session.tab.url else { continue }
-            pendingRemoteLoads[id] = url
+        for id in tabIDs where pendingRemoteLoads[id] != nil {
+            guard let session = pool.existingSession(for: id) else { continue }
             guard currentTab?.id == id, !isNewTabSheetPresented else { continue }
             Task { [weak self] in
                 guard !(await session.hasFocusedField()) else { return }
@@ -81,20 +85,21 @@ extension BrowserState {
         loadPendingRemotePage(tab.id)
     }
 
+    /// The tab takes the waiting address as its page starts loading it.
     private func loadPendingRemotePage(_ id: UUID) {
-        guard let url = pendingRemoteLoads.removeValue(forKey: id), let session = pool.existingSession(for: id) else { return }
-        session.loadRemotePage(url)
+        guard let page = pendingRemoteLoads.removeValue(forKey: id), let session = pool.existingSession(for: id) else { return }
+        session.tab.takePage(page)
+        session.loadRemotePage(page.url)
     }
 
-    /// `session(for:)` for a tab waiting for a remote address: a page made now loads it by itself; a live one is
-    /// told to (after the view update that asked for it).
+    /// `session(for:)` for a tab waiting for a remote address: a page made now (the old one was let go) loads it
+    /// by itself, once the tab has taken it; a live one is told to (after the view update that asked for it).
     func sessionLoadingRemotePage(for tab: BrowserTab) -> TabSession {
-        let existed = pool.existingSession(for: tab.id) != nil
-        let session = pool.session(for: tab, browser: self)
-        guard existed else {
-            pendingRemoteLoads[tab.id] = nil
-            return session
+        guard pool.existingSession(for: tab.id) != nil else {
+            if let page = pendingRemoteLoads.removeValue(forKey: tab.id) { tab.takePage(page) }
+            return pool.session(for: tab, browser: self)
         }
+        let session = pool.session(for: tab, browser: self)
         let id = tab.id
         Task { [weak self] in self?.loadPendingRemotePage(id) }
         return session
