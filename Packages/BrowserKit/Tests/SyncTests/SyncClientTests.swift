@@ -8,18 +8,33 @@ import Suggest
 @MainActor
 final class TestHost: SyncHost {
     var snapshot: BrowserSnapshot?
+    /// What `state.json` on disk holds: written at the end of `syncApply`, as a real app's save would be.
+    var durable: BrowserSnapshot?
     var updates: [SnapshotUpdate] = []
     var syncExclusions: SyncExclusions
+    /// Called inside `syncApply` after applying and before saving ("crash before the save"), and after saving.
+    var beforeSave: (@MainActor (TestHost) -> Void)?
+    var afterSave: (@MainActor (TestHost) -> Void)?
+    /// A log of saves, shared with the sync state's saves, to check their order.
+    var saves: Recorder<String>?
+    /// Makes `syncSnapshot` return nil, as an app whose state can't be read.
+    var unreadable = false
 
     init(_ snapshot: BrowserSnapshot?, exclusions: SyncExclusions = SyncExclusions()) {
         self.snapshot = snapshot
+        self.durable = snapshot
         self.syncExclusions = exclusions
     }
 
-    func syncSnapshot() -> BrowserSnapshot? { snapshot }
-    func syncApply(_ update: SnapshotUpdate) {
+    func syncSnapshot() -> BrowserSnapshot? { unreadable ? nil : snapshot }
+    func syncApply(_ update: SnapshotUpdate) async {
         updates.append(update)
         snapshot = update.snapshot
+        beforeSave?(self)
+        await Task.yield()      // the save takes a moment
+        durable = snapshot
+        saves?.add("state")
+        afterSave?(self)
     }
 
     /// What this device holds that syncs.
@@ -39,18 +54,23 @@ struct Device {
 
     init(_ name: String, user: String, snapshot: BrowserSnapshot?, server: FakeSyncServer, state: SyncState? = nil,
          exclusions: SyncExclusions = SyncExclusions(), transport: (any SyncTransport)? = nil, url: URL? = nil,
-         token: (@Sendable () async throws -> String)? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) {
+         token: (@Sendable () async throws -> String)? = nil, log: @escaping @Sendable (String) -> Void = { _ in },
+         saveDelay: Duration = .zero, persisted: Recorder<SyncState>? = nil, minimumSocketLife: Duration = .zero) {
         host = TestHost(snapshot, exclusions: exclusions)
         history = HistoryStore(fileURL: nil)
         let sleeps = Recorder<Duration>(), tokens = Recorder<String>()
         self.sleeps = sleeps
         self.tokens = tokens
-        client = SyncClient(configuration: .init(url: url ?? URL(string: "wss://sync.browsa.test/v1/sync")!),
+        var config = SyncClient.Configuration(url: url ?? URL(string: "wss://sync.browsa.test/v1/sync")!)
+        config.saveDelay = saveDelay
+        config.minimumSocketLife = minimumSocketLife
+        client = SyncClient(configuration: config,
                             transport: transport ?? FakeTransport(server: server), state: state ?? SyncState(accountID: user),
                             host: host, history: history,
                             tokenProvider: token ?? { tokens.add("user:\(user)"); return "user:\(user)" },
+                            persist: { persisted?.add($0) },
                             sleep: { d in
-                                if d < .seconds(10) { sleeps.add(d) }   // backoff waits, not the 30 s keep-alive
+                                if d < .seconds(10), d != saveDelay { sleeps.add(d) }   // backoff waits, not the keep-alive or saves
                                 try await Task.sleep(for: d < .seconds(10) ? .milliseconds(2) : .seconds(3600))
                             },
                             random: { 0.5 }, log: log)
@@ -226,7 +246,12 @@ func eventually(_ devices: [Device], _ what: String = "", _ condition: @MainActo
         server.replaceStorage("u2")
         await iphone.client.start()
         await eventually([mac, iphone], "epoch") { iphone.host.records == server.liveRecords("u2") }
-        let state = await iphone.client.state
+        var state = await iphone.client.state
+        for _ in 0..<200 where state.epoch != server.account("u2").epoch {
+            await iphone.client.settled()
+            try? await Task.sleep(for: .milliseconds(5))
+            state = await iphone.client.state
+        }
         #expect(state.epoch == server.account("u2").epoch)
     }
 
@@ -370,7 +395,12 @@ func eventually(_ devices: [Device], _ what: String = "", _ condition: @MainActo
         await eventually([mac, iphone], "one in, one refused") {
             iphone.host.snapshot!.spaces[1].today.count == 2 && mac.host.updates.contains { $0.rejections.contains { $0.reason == "quota" } }
         }
-        let status = await mac.client.status
+        var status = await mac.client.status
+        for _ in 0..<200 where status != .storageFull(pending: 0) {
+            await mac.client.settled()
+            try? await Task.sleep(for: .milliseconds(5))
+            status = await mac.client.status
+        }
         #expect(status == .storageFull(pending: 0))
         #expect(mac.host.snapshot!.spaces[1].today.count == 3)   // the refused tab stays on the Mac
         let sent = pushes("u2").count

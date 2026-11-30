@@ -5,11 +5,21 @@ import BrowserCore
 /// Applying remote changes goes through it like any local edit; sync never writes `state.json` itself.
 @MainActor
 public protocol SyncHost: AnyObject, Sendable {
-    /// The current state, or nil if it couldn't be read (sync then rejoins rather than sending deletes).
+    /// The current state, or nil if it couldn't be read. Never a fresh fallback state: sync would read that as
+    /// "everything was deleted" (it refuses a mass delete anyway, but don't rely on that).
     func syncSnapshot() -> BrowserSnapshot?
-    /// Show and save this. Check `isFirstJoin` and `isLargeDelete` first (save copies of `state.json`), close
-    /// any `removedOpenTabIDs` on screen, repoint by `remap`, show `rejections`.
-    func syncApply(_ update: SnapshotUpdate)
+
+    /// Apply this to the live state, then save `state.json` durably, and only then return.
+    ///
+    /// The order on disk matters. The client saves its shadow and `lastSeq` only after this returns, so the app's
+    /// state is always written first. If the app dies in between, the next start sees a state that already has
+    /// the change and a shadow that doesn't, which only produces changes the server answers "unchanged". The
+    /// other order (shadow first) would make this device delete, for everyone, what another device just made.
+    ///
+    /// Apply before the first suspension point (before any `await`), so no user edit can slip in between the
+    /// update being worked out and applied. `SnapshotMerge.apply` does the applying in place.
+    func syncApply(_ update: SnapshotUpdate) async
+
     /// What stays on this device (the Agent Space, Chromium-engine tabs...). Read each time it's needed.
     var syncExclusions: SyncExclusions { get }
 }
@@ -45,6 +55,11 @@ public actor SyncClient {
         /// What one push may cost against the server's rate budget: one per change, one per history entry. The
         /// server's bucket holds 2,000, so a push within this can always go through after waiting.
         public var maxPushCost = 2_000
+        /// Saves of the sync state are gathered up for this long (the shadow can be large). Zero saves at once.
+        public var saveDelay: Duration = .milliseconds(500)
+        /// A socket closed for its maximum life (4001) sooner than this after opening is treated as a fault and
+        /// retried with backoff, so a server that closes every socket at once can't cause a reconnect storm.
+        public var minimumSocketLife: Duration = .seconds(5)
 
         public init(url: URL) { self.url = url }
     }
@@ -60,7 +75,17 @@ public actor SyncClient {
         case storageFull(pending: Int)
         /// Not connected; retrying after a wait. `pending` changes are waiting.
         case offline(pending: Int)
+        /// Something needs the user's attention; sync may carry on around it.
+        case cannotSync(CannotSync)
         case stopped(StopReason)
+    }
+
+    public enum CannotSync: Equatable, Sendable {
+        /// The state here would delete this many records at once: more likely a wrong or fallback state than an
+        /// edit. Nothing was sent; sync is fetching the account's state again to put things right.
+        case tooManyDeletes(Int)
+        /// The account couldn't be claimed: the server refused the seed as too large. Not retried until it changes.
+        case seedTooLarge
     }
 
     public enum StopReason: Equatable, Sendable {
@@ -76,6 +101,9 @@ public actor SyncClient {
         case unsupportedVersion
         /// The server refused this app (HTTP 403). A set-up fault, not retried.
         case forbidden
+        /// The app couldn't give a readable state (`syncSnapshot()` was nil) when records arrived. Nothing was
+        /// applied and `lastSeq` didn't move; start again once the state can be read.
+        case stateUnreadable
     }
 
     /// Thrown by the token provider when there is no session any more (the user is signed out of Clerk).
@@ -103,11 +131,13 @@ public actor SyncClient {
         case closed(Int, any Error)
         case localChanged
         case page(UUID, URL, String)
+        case pendingPage(UUID, URL, String)
         case uploadHistory
         case clearHistory(Date)
         case removeHistory(String, Date)
         case ping(Int)
         case resendPush(Int)
+        case persist
         case stop(StopReason)
     }
 
@@ -122,14 +152,20 @@ public actor SyncClient {
     private var live = false
     private var joining = false
     private var joinRecords: [SyncRecord] = []
-    private var welcomed = false
+    /// The epoch from `welcome`, saved only once a join it started has finished.
+    private var welcomeEpoch: String?
+    private var connectedAt = ContinuousClock.now
     /// The one push waiting for its ack: its change ids and the message, to send again after `rate_limited`.
-    private var pushInFlight: (ids: Set<String>, message: JSONValue)?
+    private var pushInFlight: (ids: Set<String>, message: JSONValue, seed: Bool)?
+    /// A seed the server refused as too large; not sent again unless it changes.
+    private var refusedSeed: Set<String>?
     private var storageFull = false
+    private var attention: CannotSync?
     private var failures = 0
     private var retry: Task<Void, Never>?
     private var receiver: Task<Void, Never>?
     private var pinger: Task<Void, Never>?
+    private var saveScheduled = false
     private var lastSent = ContinuousClock.now
 
     public init(configuration: Configuration, transport: any SyncTransport, state: SyncState, host: any SyncHost,
@@ -166,7 +202,8 @@ public actor SyncClient {
         eventContinuation.yield(.start)
     }
 
-    /// Disconnects (iOS going to the background, say). The outbox is kept. `start` connects again.
+    /// Disconnects (iOS going to the background, say). Tabs' last-active times are sent first if connected (they
+    /// are otherwise sent at most once a minute). The outbox is kept. `start` connects again.
     public func stop() { eventContinuation.yield(.stop(.stopped)) }
 
     /// The user chose to sign out: disconnect and drop what was waiting. Everything on the device stays.
@@ -174,6 +211,12 @@ public actor SyncClient {
 
     /// The app saved its state: look for local changes and send them.
     public func localChanged() { eventContinuation.yield(.localChanged) }
+
+    /// A navigation the user started has committed in this tab. Call at once, before waiting for it to settle:
+    /// it is saved, so if the app quits before `sendPage`, the page is sent at the next start.
+    public func notePendingPage(tabID: UUID, url: URL, title: String) {
+        eventContinuation.yield(.pendingPage(tabID, url, title))
+    }
 
     /// A user-started navigation settled in this tab (see `PageSender`, `Debouncer`).
     public func sendPage(tabID: UUID, url: URL, title: String) { eventContinuation.yield(.page(tabID, url, title)) }
@@ -214,22 +257,29 @@ public actor SyncClient {
             guard gen == generation else { return }
             await connectionEnded(error)
         case .localChanged:
-            await withEngine { engine, snapshot in _ = engine.capture(snapshot) }
+            await captureLocal()
             await flush()
         case .page(let id, let url, let title):
-            await withEngine { engine, _ in _ = engine.sendPage(tabID: id, url: url, title: title) }
+            _ = await withEngine { engine, _ in _ = engine.sendPage(tabID: id, url: url, title: title); return nil }
+            save()
             await flush()
+        case .pendingPage(let id, let url, let title):
+            _ = await withEngine { engine, _ in engine.notePendingPage(tabID: id, url: url, title: title); return nil }
+            save()
         case .uploadHistory:
             if let history, !state.seeding {
                 let rows = await history.syncRows()
-                await withEngine { engine, _ in _ = engine.queueHistory(rows) }
+                _ = await withEngine { engine, _ in _ = engine.queueHistory(rows); return nil }
+                save()
                 await flush()
             }
         case .clearHistory(let time):
-            await withEngine { engine, _ in engine.clearHistory(at: time) }
+            _ = await withEngine { engine, _ in engine.clearHistory(at: time); return nil }
+            save()
             await flush()
         case .removeHistory(let key, let time):
-            await withEngine { engine, _ in engine.removeHistory(key: key, at: time) }
+            _ = await withEngine { engine, _ in engine.removeHistory(key: key, at: time); return nil }
+            save()
             await flush()
         case .ping(let gen):
             if gen == -1 {
@@ -242,15 +292,35 @@ public actor SyncClient {
             }
         case .resendPush(let gen):
             if gen == generation, live, let push = pushInFlight { try? await send(push.message) }
+        case .persist:
+            saveScheduled = false
+            persist(state)
         case .stop(let reason):
+            if live {
+                await captureLocal(includingActivity: true)
+                await flush()
+            }
             disconnect()
             running = false
             retry?.cancel()
-            if reason == .signedOut {
-                state.signOut()
-                save()
-            }
+            if reason == .signedOut { state.signOut() }
+            saveNow()
             setStatus(.stopped(reason))
+        }
+    }
+
+    /// Looks for local changes. A mass delete is refused and sync fetches the account's state again.
+    private func captureLocal(includingActivity: Bool = false) async {
+        let (result, _) = await run { engine, snapshot in (engine.capture(snapshot, includingActivity: includingActivity), nil) }
+        save()
+        if case .tooManyDeletes(let n) = result {
+            log("sync: refused to send \(n) deletes at once; fetching the account's state again")
+            attention = .tooManyDeletes(n)
+            setStatus(.cannotSync(.tooManyDeletes(n)))
+            if socket != nil {
+                disconnect()
+                eventContinuation.yield(.connect)
+            }
         }
     }
 
@@ -271,17 +341,19 @@ public actor SyncClient {
             let socket = try await transport.connect(url: config.url, headers: ["Authorization": "Bearer \(token)"])
             generation += 1
             self.socket = socket
+            connectedAt = .now
             live = false
-            welcomed = false
             joining = false
             joinRecords = []
             pushInFlight = nil
             startReceiving(socket, generation: generation)
             startPinging(generation: generation)
+            // Ask for everything (lastSeq 0) when this device must join or rejoin from the account's whole state.
+            let full = state.shadow == nil || state.seeding || state.needsRejoin
             let hello: JSONValue = .object([
                 "type": .string("hello"), "protocol": .number(1),
-                "lastSeq": .number(Double(state.shadow == nil ? 0 : state.lastSeq)),
-                "epoch": state.shadow == nil ? .null : (state.epoch.map(JSONValue.string) ?? .null),
+                "lastSeq": .number(Double(full ? 0 : state.lastSeq)),
+                "epoch": full ? .null : (state.epoch.map(JSONValue.string) ?? .null),
             ])
             try await send(hello)
         } catch {
@@ -315,12 +387,18 @@ public actor SyncClient {
     }
 
     private func connectionEnded(_ error: any Error) async {
+        let lived = ContinuousClock.now - connectedAt
         disconnect()
         guard running else { return }
         switch error {
         case let closed as SyncSocketClosed where closed.code == 4001:
-            log("sync: socket reached its maximum life; reconnecting")
-            eventContinuation.yield(.connect)
+            if lived < config.minimumSocketLife {
+                log("sync: socket closed for its maximum life after only \(lived); retrying with backoff")
+                scheduleRetry()
+            } else {
+                log("sync: socket reached its maximum life; reconnecting")
+                eventContinuation.yield(.connect)
+            }
         case let closed as SyncSocketClosed where closed.code == 4004:
             log("sync: replaced by a newer connection; retrying")
             scheduleRetry()
@@ -350,6 +428,8 @@ public actor SyncClient {
     private func stopFor(_ reason: StopReason) {
         disconnect()
         running = false
+        retry?.cancel()
+        saveNow()
         setStatus(.stopped(reason))
     }
 
@@ -412,15 +492,17 @@ public actor SyncClient {
     }
 
     private func welcome(_ message: JSONValue) async {
-        welcomed = true
         failures = 0
-        let epoch = message["epoch"]?.stringValue
+        welcomeEpoch = message["epoch"]?.stringValue
         let resync = message["resync"]?.stringValue
         if let resync { log("sync: resync (\(resync))") }
-        // A full catch-up from 0 to merge against: on any resync, or when this device has never joined.
-        joining = resync != nil || state.shadow == nil
+        // A full catch-up to merge against: on any resync, when this device has never joined, when its seed was
+        // never acknowledged, or when a mass delete was refused.
+        joining = resync != nil || state.shadow == nil || state.seeding || state.needsRejoin
         joinRecords = []
-        state.epoch = epoch
+        // Saved now only for an ordinary catch-up; after a join has finished otherwise, so a crash during a rejoin
+        // can't leave the new epoch with the old shadow.
+        if !joining { state.epoch = welcomeEpoch }
         setStatus(.catchingUp)
         save()
     }
@@ -438,7 +520,7 @@ public actor SyncClient {
         if joining {
             joinRecords += incoming
         } else {
-            await apply(incoming, own: false)
+            guard await apply(incoming) else { return }
             state.lastSeq = max(state.lastSeq, through)
         }
         if more {
@@ -446,46 +528,56 @@ public actor SyncClient {
             save()
             return
         }
-        if joining { await join(through: through) }
+        if joining { guard await join(through: through) else { return } }
         live = true
         state.lastSeq = max(state.lastSeq, through)
-        // Now caught up: look for changes once more, which is also when a Space made only because none was left
-        // during catch-up is uploaded, if it is still needed.
-        await withEngine { engine, snapshot in _ = engine.capture(snapshot) }
+        // Now caught up: look for changes once more (which also uploads a Space made only because none was left
+        // during catch-up, if it is still needed), and send pages noted but never sent.
+        _ = await withEngine { engine, snapshot in
+            engine.capture(snapshot)
+            if let snapshot { engine.sendPendingPages(snapshot) }
+            return nil
+        }
         save()
         setLiveStatus()
         await flush()
     }
 
-    /// The whole account is here: seed it, first-join it, or rejoin it.
-    private func join(through: Int) async {
-        let account = joinRecords, host = host
+    /// The whole account is here: seed it, resume a seed, first-join it, or rejoin it. False if there was no
+    /// readable state to do it with (sync has stopped).
+    private func join(through: Int) async -> Bool {
+        let account = joinRecords
         joinRecords = []
         joining = false
         let stateKinds = Set(RecordKind.stateKinds)
         let hasState = account.contains { stateKinds.contains($0.kind) }
         let firstJoin = state.shadow == nil
-        if firstJoin && !hasState {
-            await withEngine { engine, snapshot in
-                guard let snapshot else { return }
-                engine.seed(snapshot)
+        let resuming = state.seeding
+        let ok = await withEngine { engine, snapshot -> SnapshotUpdate? in
+            guard let snapshot else { return nil }
+            if resuming {
+                if let update = engine.resumeSeed(account: account, snapshot: snapshot) { return update }
+                return nil   // still empty: the seed goes again
             }
-        } else {
-            let joined = await withEngine { engine, snapshot -> Bool in
-                guard let snapshot else { return false }
-                host.syncApply(firstJoin ? engine.firstJoin(account: account, snapshot: snapshot)
-                                         : engine.rejoin(account: account, snapshot: snapshot))
-                return true
+            if firstJoin {
+                if !hasState { engine.seed(snapshot); return nil }
+                return engine.firstJoin(account: account, snapshot: snapshot)
             }
-            if !joined { log("sync: no readable state to join with") }
+            engine.state.needsRejoin = false
+            return engine.rejoin(account: account, snapshot: snapshot)
         }
+        guard ok else { return unreadable() }
+        if case .tooManyDeletes = attention { attention = nil }
+        state.needsRejoin = false
         state.lastSeq = through
+        state.epoch = welcomeEpoch
         // History: rows merge; markers older than a first join don't touch history this device never uploaded.
-        await applyHistory(account, applyingMarkers: !firstJoin)
+        await applyHistory(account, applyingMarkers: !firstJoin && !resuming)
+        return true
     }
 
     private func changes(_ incoming: [SyncRecord]) async {
-        await apply(incoming, own: false)
+        guard await apply(incoming) else { return }
         if live, let top = incoming.map(\.seq).max() { state.lastSeq = max(state.lastSeq, top) }
         save()
         setLiveStatus()
@@ -499,19 +591,21 @@ public actor SyncClient {
                 return try? JSONDecoder().decode(SyncEngine.Result.self, from: data)
             }
         }()
-        let incoming = records(message["records"]), host = host
+        let incoming = records(message["records"])
         // An ack may come in parts; the results are in the last one (`more: false`).
         let last = message["more"]?.boolValue != true
+        let stateRecords = incoming.filter { $0.kind != .history && $0.kind != .marker }
+        let ok = await withEngine { engine, snapshot -> SnapshotUpdate? in
+            guard let snapshot else { return nil }
+            return engine.applyAck(results: results, records: stateRecords, to: snapshot)
+        }
+        guard ok else { _ = unreadable(); return }
         if last { pushInFlight = nil }
         if results.contains(where: { $0.reason == "quota" }) {
             storageFull = true
             log("sync: the account has reached a storage limit")
         } else if results.contains(where: { $0.status == "applied" }) {
             storageFull = false
-        }
-        await withEngine { engine, snapshot in
-            guard let snapshot else { return }
-            host.syncApply(engine.applyAck(results: results, records: incoming.filter { $0.kind != .history && $0.kind != .marker }, to: snapshot))
         }
         await applyHistory(incoming, applyingMarkers: true)
         if live, let top = incoming.map(\.seq).max() { state.lastSeq = max(state.lastSeq, top) }
@@ -536,26 +630,57 @@ public actor SyncClient {
             // A push before catch-up finished; nothing applied. It goes again once live.
             pushInFlight = nil
         case "too_large":
-            log("sync: a push was too large")
+            // Never send the same push again. A seed: say so (it can't be claimed as it is). Anything else: what
+            // was in it stays on this device, unsent until it changes.
+            guard let push = pushInFlight else { return }
             pushInFlight = nil
+            log("sync: the server refused a push as too large")
+            if push.seed {
+                refusedSeed = push.ids
+                attention = .seedTooLarge
+                setStatus(.cannotSync(.seedTooLarge))
+            } else {
+                _ = await withEngine { engine, snapshot in
+                    if let snapshot { engine.refuse(changeIds: push.ids, snapshot: snapshot) }
+                    return nil
+                }
+                save()
+                await flush()
+            }
         default:
             log("sync: server error \(code)")
         }
     }
 
     private func setLiveStatus() {
+        if let attention { return setStatus(.cannotSync(attention)) }
         setStatus(storageFull ? .storageFull(pending: state.outbox.count) : .upToDate(pending: state.outbox.count))
     }
 
-    private func apply(_ incoming: [SyncRecord], own: Bool) async {
-        let stateRecords = incoming.filter { $0.kind != .history && $0.kind != .marker }, host = host
+    /// Applies records from the server (state records through the host, history to the store). False when the
+    /// host has no readable state: then nothing was applied and sync has stopped.
+    private func apply(_ incoming: [SyncRecord]) async -> Bool {
+        let stateRecords = incoming.filter { $0.kind != .history && $0.kind != .marker }
         if !stateRecords.isEmpty {
-            await withEngine { engine, snapshot in
-                guard let snapshot else { return }
-                host.syncApply(engine.apply(stateRecords, to: snapshot, own: own))
+            let ok = await withEngine { engine, snapshot -> SnapshotUpdate? in
+                guard let snapshot else { return nil }
+                return engine.apply(stateRecords, to: snapshot)
+            }
+            guard ok else { return unreadable() }
+            if state.needsRejoin, live {
+                // Change detection refused a mass delete while applying: fetch everything and rejoin.
+                disconnect()
+                eventContinuation.yield(.connect)
             }
         }
         await applyHistory(incoming, applyingMarkers: true)
+        return true
+    }
+
+    private func unreadable() -> Bool {
+        log("sync: the app's state couldn't be read; stopping without applying anything")
+        stopFor(.stateUnreadable)
+        return false
     }
 
     private func applyHistory(_ incoming: [SyncRecord], applyingMarkers: Bool) async {
@@ -563,29 +688,34 @@ public actor SyncClient {
         let rows = incoming.filter { $0.kind == .history }
         if !rows.isEmpty {
             let local = await history.syncRows()
-            let merged = await withEngine { engine, _ in engine.mergeHistory(rows, local: local) }
+            let (merged, _) = await run { engine, _ in (engine.mergeHistory(rows, local: local), nil) }
             await history.applySyncRows(merged)
         }
         guard applyingMarkers else { return }
         for marker in incoming where marker.kind == .marker {
-            guard let removal = HistorySync.removal(for: marker) else { continue }
+            let state = self.state
+            let apply = await MainActor.run { SyncEngine(state: state).shouldApplyMarker(marker) }
+            guard apply, let removal = HistorySync.removal(for: marker) else { continue }
             let removed = await history.removeSyncRows(before: removal.before, key: removal.key)
-            state.history = HistorySync.baseline(state.history, removing: removed)
+            self.state.history = HistorySync.baseline(self.state.history, removing: removed)
         }
     }
 
     /// Sends what's waiting, once live, one push at a time (the next goes when the last one's ack is complete):
-    /// a seed as one push, everything else within the limits on changes, bytes and rate cost.
+    /// the seed's claim as one push, everything else within the limits on changes, bytes and rate cost.
     private func flush() async {
         guard live, socket != nil, pushInFlight == nil else { return }
         let waiting = state.outbox.entries
         guard !waiting.isEmpty else { return }
         var message: JSONValue
         var ids = Set<String>()
+        var seed = false
         if state.seeding {
-            let seed = waiting.filter { if case .record(let c) = $0.payload { c.key.kind != .marker } else { false } }
-            ids = Set(seed.map(\.changeId))
-            message = .object(["type": .string("push"), "seed": .bool(true), "changes": .array(seed.map(\.wire))])
+            let claim = waiting.filter { state.seedClaim.contains($0.changeId) }
+            ids = Set(claim.map(\.changeId))
+            if ids == refusedSeed { return }
+            seed = true
+            message = .object(["type": .string("push"), "seed": .bool(true), "changes": .array(claim.map(\.wire))])
         } else {
             var batch: [JSONValue] = []
             var bytes = 0, cost = 0
@@ -603,27 +733,55 @@ public actor SyncClient {
             message = .object(["type": .string("push"), "changes": .array(batch)])
         }
         guard !ids.isEmpty else { return }
-        pushInFlight = (ids, message)
+        pushInFlight = (ids, message, seed)
         try? await send(message)
     }
 
     // MARK: Helpers
 
-    /// Runs `body` on the main actor with the engine and the host's snapshot, then keeps the engine's state.
-    @discardableResult
-    private func withEngine<T: Sendable>(_ body: @MainActor @Sendable (inout SyncEngine, BrowserSnapshot?) -> T) async -> T {
-        let state = self.state, host = self.host, live = self.live
-        let (result, next) = await MainActor.run { () -> (T, SyncState) in
-            var engine = SyncEngine(state: state, exclusions: host.syncExclusions)
-            engine.isLive = live
-            let result = body(&engine, host.syncSnapshot())
-            return (result, engine.state)
-        }
-        self.state = next
-        return result
+    /// Runs `body` on the main actor with the engine and the host's snapshot. If it returns an update that changes
+    /// something, the host applies and saves it before this returns; only then does the client keep the engine's
+    /// new state (and save it later). Returns false when the host had no readable snapshot and `body` said so by
+    /// returning nil without a snapshot; true otherwise.
+    private func withEngine(_ body: @escaping @MainActor @Sendable (inout SyncEngine, BrowserSnapshot?) -> SnapshotUpdate?) async -> Bool {
+        await run { engine, snapshot in ((), body(&engine, snapshot)) }.readable
     }
 
-    private func save() { persist(state) }
+    /// `withEngine`, for a body that also returns a value.
+    private func run<T: Sendable>(_ body: @escaping @MainActor @Sendable (inout SyncEngine, BrowserSnapshot?) -> (T, SnapshotUpdate?)) async
+        -> (value: T, readable: Bool) {
+        let state = self.state, host = self.host, live = self.live
+        let (value, next, readable) = await Task { @MainActor () -> (T, SyncState, Bool) in
+            var engine = SyncEngine(state: state, exclusions: host.syncExclusions)
+            engine.isLive = live
+            let snapshot = host.syncSnapshot()
+            let (value, update) = body(&engine, snapshot)
+            // Applied in this same main-actor turn, so no user edit slips in between; the host saves before
+            // returning.
+            if let update, update.changed { await host.syncApply(update) }
+            return (value, engine.state, snapshot != nil)
+        }.value
+        self.state = next
+        return (value, readable)
+    }
+
+    /// Saves the sync state soon, gathering up saves close together. Always after the host's own save of
+    /// whatever this state reflects, which `withEngine` has already waited for.
+    private func save() {
+        guard config.saveDelay > .zero else { return persist(state) }
+        guard !saveScheduled else { return }
+        saveScheduled = true
+        let continuation = eventContinuation, sleep = sleep, delay = config.saveDelay
+        Task {
+            try? await sleep(delay)
+            continuation.yield(.persist)
+        }
+    }
+
+    private func saveNow() {
+        saveScheduled = false
+        persist(state)
+    }
 
     private func setStatus(_ s: Status) {
         guard s != status else { return }

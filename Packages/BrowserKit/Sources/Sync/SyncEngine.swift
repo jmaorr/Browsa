@@ -352,6 +352,15 @@ public struct SyncEngine {
         return (built, report)
     }
 
+    /// Takes changes out of the outbox that the server can never accept as sent (a push refused as too large):
+    /// their records stay on this device as they are and aren't sent again until they change.
+    public mutating func refuse(changeIds: Set<String>, snapshot: BrowserSnapshot) {
+        let current = RecordMapper.records(from: snapshot, base: base ?? [:], exclusions: exclusions).records
+        for entry in state.outbox.remove(changeIds: changeIds) {
+            if let key = entry.key, let body = current[key] { state.refused[key] = body }
+        }
+    }
+
     // MARK: Acks
 
     /// One result in an `ack`.

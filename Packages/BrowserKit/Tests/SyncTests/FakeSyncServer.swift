@@ -59,6 +59,12 @@ final class FakeSyncServer: @unchecked Sendable {
     var quota: [RecordKind: Int] = [:]
     /// Open sockets per user; another closes the oldest with 4004.
     var socketCap = 32
+    /// Changes allowed in one seed (the real one: 10,000) and one ordinary push (500), and bytes per frame.
+    var maxSeedChanges = 10_000
+    var maxChanges = 500
+    var maxFrameBytes = 4 * 1024 * 1024
+    /// Apply pushes but send no ack, as if the connection dropped first.
+    var dropAcks = false
     /// The server's clock, for clamping device times.
     var now: () -> Double = { Date().timeIntervalSince1970 * 1000 }
     /// Every frame clients sent, in order, for tests to inspect.
@@ -187,6 +193,9 @@ final class FakeSyncServer: @unchecked Sendable {
             case "push":
                 guard case .array(let changes)? = msg["changes"] else { return }
                 let seed = msg["seed"]?.boolValue == true
+                if text.utf8.count > maxFrameBytes || changes.count > (seed ? maxSeedChanges : maxChanges) {
+                    return send(c, .object(["type": .string("error"), "code": .string("too_large")]))
+                }
                 if !c.live { return send(c, .object(["type": .string("error"), "code": .string("not_live")])) }
                 let free = seed && a.rows.isEmpty
                 let cost = free ? 0 : changes.reduce(0.0) { sum, ch in
@@ -226,6 +235,7 @@ final class FakeSyncServer: @unchecked Sendable {
                 }
                 seeding = false
                 let all = touched.values.sorted { $0.seq < $1.seq }
+                if dropAcks { return }
                 // The ack in parts of at most `pageLimit` records; the results only in the last part.
                 let parts = all.isEmpty ? [[]] : stride(from: 0, to: all.count, by: pageLimit).map { Array(all[$0..<min($0 + pageLimit, all.count)]) }
                 for (i, part) in parts.enumerated() {
@@ -348,6 +358,7 @@ final class FakeSyncServer: @unchecked Sendable {
 
         guard let id = change["id"]?.stringValue else { return reject(changeId, "invalid") }
         let key = RecordKey(kind, id)
+        if kind == .space, id == SyncIDs.archiveSpace { return reject(changeId, "invalid") }
 
         if kind == .marker {
             guard let sentBefore = change["fields"]?["before"]?.numberValue else { return reject(changeId, "invalid") }
@@ -428,6 +439,8 @@ final class FakeSyncServer: @unchecked Sendable {
         }
         if changed.contains("place"), var place = Place(json: body["place"]) {
             if place.section != .pinned { place.parentId = nil }
+            if place.section == .archive { place.spaceId = SyncIDs.archiveSpace }
+            else if place.spaceId == SyncIDs.archiveSpace { return reject(changeId, "invalid") }
             var seen = Set<String>()
             while let parent = place.parentId, seen.insert(parent).inserted, let row = a.rows[RecordKey(.folder, parent)] {
                 if row.deleted {
@@ -462,8 +475,8 @@ final class FakeSyncServer: @unchecked Sendable {
         for f in (creating ? Array(body.keys) : changed) { seqs[f] = s }
         let oldPlace = Place(json: existing?.body?["place"])
         write(a, key, body: body, fieldSeqs: seqs, seq: s, &touched, &written)
-        if kind == .folder, !creating, let oldPlace, let newPlace = Place(json: body["place"]),
-           oldPlace.spaceId != newPlace.spaceId || oldPlace.section != newPlace.section {
+        if kind == .folder, let newPlace = Place(json: body["place"]),
+           creating || (oldPlace.map { $0.spaceId != newPlace.spaceId || $0.section != newPlace.section } ?? false) {
             var queue = [id]
             while let parent = queue.popLast() {
                 for child in children(a, of: parent) {
