@@ -42,6 +42,9 @@ public actor SyncClient {
         public var maxChangesPerPush = 500
         /// Roughly how many bytes of changes go in one push frame (the server's limit is 4 MiB).
         public var maxPushBytes = 1_000_000
+        /// What one push may cost against the server's rate budget: one per change, one per history entry. The
+        /// server's bucket holds 2,000, so a push within this can always go through after waiting.
+        public var maxPushCost = 2_000
 
         public init(url: URL) { self.url = url }
     }
@@ -52,6 +55,9 @@ public actor SyncClient {
         case catchingUp
         /// Live: changes flow both ways. `pending` changes are still waiting for the server.
         case upToDate(pending: Int)
+        /// Live, but the account has reached a storage limit: some changes were refused (`quota`) and stay on this
+        /// device only. They are not retried until they change again.
+        case storageFull(pending: Int)
         /// Not connected; retrying after a wait. `pending` changes are waiting.
         case offline(pending: Int)
         case stopped(StopReason)
@@ -101,6 +107,7 @@ public actor SyncClient {
         case clearHistory(Date)
         case removeHistory(String, Date)
         case ping(Int)
+        case resendPush(Int)
         case stop(StopReason)
     }
 
@@ -116,7 +123,9 @@ public actor SyncClient {
     private var joining = false
     private var joinRecords: [SyncRecord] = []
     private var welcomed = false
-    private var inFlight = Set<String>()
+    /// The one push waiting for its ack: its change ids and the message, to send again after `rate_limited`.
+    private var pushInFlight: (ids: Set<String>, message: JSONValue)?
+    private var storageFull = false
     private var failures = 0
     private var retry: Task<Void, Never>?
     private var receiver: Task<Void, Never>?
@@ -231,6 +240,8 @@ public actor SyncClient {
                 try? await socket.send("ping")
                 lastSent = .now
             }
+        case .resendPush(let gen):
+            if gen == generation, live, let push = pushInFlight { try? await send(push.message) }
         case .stop(let reason):
             disconnect()
             running = false
@@ -264,7 +275,7 @@ public actor SyncClient {
             welcomed = false
             joining = false
             joinRecords = []
-            inFlight = []
+            pushInFlight = nil
             startReceiving(socket, generation: generation)
             startPinging(generation: generation)
             let hello: JSONValue = .object([
@@ -310,6 +321,9 @@ public actor SyncClient {
         case let closed as SyncSocketClosed where closed.code == 4001:
             log("sync: socket reached its maximum life; reconnecting")
             eventContinuation.yield(.connect)
+        case let closed as SyncSocketClosed where closed.code == 4004:
+            log("sync: replaced by a newer connection; retrying")
+            scheduleRetry()
         case let closed as SyncSocketClosed where closed.code == 4003:
             stopFor(.accountDeleted)
         case let closed as SyncSocketClosed where closed.code == 4400:
@@ -384,7 +398,7 @@ public actor SyncClient {
         case "page": await page(message)
         case "changes": await changes(records(message["records"]))
         case "ack": await ack(message)
-        case "error": log("sync: server error \(message["code"]?.stringValue ?? "?")")
+        case "error": await serverError(message)
         default: break   // unknown types are ignored (forward compatibility)
         }
     }
@@ -435,8 +449,11 @@ public actor SyncClient {
         if joining { await join(through: through) }
         live = true
         state.lastSeq = max(state.lastSeq, through)
+        // Now caught up: look for changes once more, which is also when a Space made only because none was left
+        // during catch-up is uploaded, if it is still needed.
+        await withEngine { engine, snapshot in _ = engine.capture(snapshot) }
         save()
-        setStatus(.upToDate(pending: state.outbox.count))
+        setLiveStatus()
         await flush()
     }
 
@@ -471,7 +488,7 @@ public actor SyncClient {
         await apply(incoming, own: false)
         if live, let top = incoming.map(\.seq).max() { state.lastSeq = max(state.lastSeq, top) }
         save()
-        setStatus(.upToDate(pending: state.outbox.count))
+        setLiveStatus()
     }
 
     private func ack(_ message: JSONValue) async {
@@ -483,7 +500,15 @@ public actor SyncClient {
             }
         }()
         let incoming = records(message["records"]), host = host
-        for r in results { inFlight.remove(r.changeId) }
+        // An ack may come in parts; the results are in the last one (`more: false`).
+        let last = message["more"]?.boolValue != true
+        if last { pushInFlight = nil }
+        if results.contains(where: { $0.reason == "quota" }) {
+            storageFull = true
+            log("sync: the account has reached a storage limit")
+        } else if results.contains(where: { $0.status == "applied" }) {
+            storageFull = false
+        }
         await withEngine { engine, snapshot in
             guard let snapshot else { return }
             host.syncApply(engine.applyAck(results: results, records: incoming.filter { $0.kind != .history && $0.kind != .marker }, to: snapshot))
@@ -491,8 +516,35 @@ public actor SyncClient {
         await applyHistory(incoming, applyingMarkers: true)
         if live, let top = incoming.map(\.seq).max() { state.lastSeq = max(state.lastSeq, top) }
         save()
-        if live { setStatus(.upToDate(pending: state.outbox.count)) }
-        await flush()
+        if live { setLiveStatus() }
+        if last { await flush() }
+    }
+
+    private func serverError(_ message: JSONValue) async {
+        let code = message["code"]?.stringValue ?? "?"
+        switch code {
+        case "rate_limited":
+            // Nothing in the push was applied: send the same push again after the wait the server asks for.
+            let wait = Int(message["retryAfterMs"]?.numberValue ?? 1000)
+            log("sync: rate limited; sending again in \(wait) ms")
+            let continuation = eventContinuation, sleep = sleep, gen = generation
+            Task {
+                do { try await sleep(.milliseconds(max(wait, 1))) } catch { return }
+                continuation.yield(.resendPush(gen))
+            }
+        case "not_live":
+            // A push before catch-up finished; nothing applied. It goes again once live.
+            pushInFlight = nil
+        case "too_large":
+            log("sync: a push was too large")
+            pushInFlight = nil
+        default:
+            log("sync: server error \(code)")
+        }
+    }
+
+    private func setLiveStatus() {
+        setStatus(storageFull ? .storageFull(pending: state.outbox.count) : .upToDate(pending: state.outbox.count))
     }
 
     private func apply(_ incoming: [SyncRecord], own: Bool) async {
@@ -522,33 +574,37 @@ public actor SyncClient {
         }
     }
 
-    /// Sends what's waiting, once live: a seed as one push, everything else in pushes within the limits.
+    /// Sends what's waiting, once live, one push at a time (the next goes when the last one's ack is complete):
+    /// a seed as one push, everything else within the limits on changes, bytes and rate cost.
     private func flush() async {
-        guard live, socket != nil else { return }
-        let waiting = state.outbox.entries.filter { !inFlight.contains($0.changeId) }
+        guard live, socket != nil, pushInFlight == nil else { return }
+        let waiting = state.outbox.entries
         guard !waiting.isEmpty else { return }
+        var message: JSONValue
+        var ids = Set<String>()
         if state.seeding {
-            guard inFlight.isEmpty else { return }
             let seed = waiting.filter { if case .record(let c) = $0.payload { c.key.kind != .marker } else { false } }
-            seed.forEach { inFlight.insert($0.changeId) }
-            try? await send(.object(["type": .string("push"), "seed": .bool(true), "changes": .array(seed.map(\.wire))]))
-            return
-        }
-        var batch: [JSONValue] = []
-        var bytes = 0
-        for entry in waiting {
-            let wire = entry.wire
-            let size = (try? JSONEncoder().encode(wire).count) ?? 0
-            if !batch.isEmpty && (batch.count >= config.maxChangesPerPush || bytes + size > config.maxPushBytes) {
-                try? await send(.object(["type": .string("push"), "changes": .array(batch)]))
-                batch = []
-                bytes = 0
+            ids = Set(seed.map(\.changeId))
+            message = .object(["type": .string("push"), "seed": .bool(true), "changes": .array(seed.map(\.wire))])
+        } else {
+            var batch: [JSONValue] = []
+            var bytes = 0, cost = 0
+            for entry in waiting {
+                let wire = entry.wire
+                let size = (try? JSONEncoder().encode(wire).count) ?? 0
+                let price: Int = if case .history(let entries) = entry.payload { max(1, entries.count) } else { 1 }
+                if !batch.isEmpty && (batch.count >= config.maxChangesPerPush || bytes + size > config.maxPushBytes
+                                      || cost + price > config.maxPushCost) { break }
+                batch.append(wire)
+                bytes += size
+                cost += price
+                ids.insert(entry.changeId)
             }
-            batch.append(wire)
-            bytes += size
-            inFlight.insert(entry.changeId)
+            message = .object(["type": .string("push"), "changes": .array(batch)])
         }
-        if !batch.isEmpty { try? await send(.object(["type": .string("push"), "changes": .array(batch)])) }
+        guard !ids.isEmpty else { return }
+        pushInFlight = (ids, message)
+        try? await send(message)
     }
 
     // MARK: Helpers
@@ -556,9 +612,10 @@ public actor SyncClient {
     /// Runs `body` on the main actor with the engine and the host's snapshot, then keeps the engine's state.
     @discardableResult
     private func withEngine<T: Sendable>(_ body: @MainActor @Sendable (inout SyncEngine, BrowserSnapshot?) -> T) async -> T {
-        let state = self.state, host = self.host
+        let state = self.state, host = self.host, live = self.live
         let (result, next) = await MainActor.run { () -> (T, SyncState) in
             var engine = SyncEngine(state: state, exclusions: host.syncExclusions)
+            engine.isLive = live
             let result = body(&engine, host.syncSnapshot())
             return (result, engine.state)
         }

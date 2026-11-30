@@ -313,3 +313,151 @@ import Suggest
         #expect(SyncState.load(from: URL(fileURLWithPath: "/nonexistent/sync.json")) == nil)
     }
 }
+
+@MainActor @Suite struct FinalRulesTests {
+    let ex = Fx.agentExcluded
+
+    func synced(_ snapshot: BrowserSnapshot) -> SyncEngine {
+        let records = RecordMapper.records(from: snapshot, exclusions: ex).records
+        var seq = 0
+        let shadow = Shadow(records: records.keys.sorted().map { seq += 1; return SyncRecord(kind: $0.kind, id: $0.id, seq: seq, body: records[$0]!) })
+        var state = SyncState(accountID: "u")
+        state.shadow = shadow
+        return SyncEngine(state: state, exclusions: ex)
+    }
+
+    // MARK: Settings
+
+    @Test func aBraveKeyNeverLeavesTheDevice() {
+        var s = Fx.rich()
+        s.settings!.searchEngine = .brave(apiKey: "BSA-secret-key")
+        let records = RecordMapper.records(from: s, exclusions: ex).records
+        #expect(records[RecordKey(.setting, "searchEngine")]?["value"] == .string("brave"))
+        let all = String(decoding: try! JSONEncoder().encode(records.map(\.value)), as: UTF8.self)
+        #expect(!all.contains("BSA-secret-key"))
+    }
+
+    @Test func aRemoteBraveKeepsThisDevicesOwnKey() {
+        var mine = BrowserSettings()
+        mine.searchEngine = .brave(apiKey: "local-key")
+        SyncedSettings.apply("searchEngine", .string("brave"), to: &mine)
+        #expect(mine.searchEngine == .brave(apiKey: "local-key"))
+        var other = BrowserSettings()
+        SyncedSettings.apply("searchEngine", .string("brave"), to: &other)
+        #expect(other.searchEngine == .brave(apiKey: ""))
+        SyncedSettings.apply("searchEngine", .string("duckDuckGo"), to: &mine)
+        #expect(mine.searchEngine == .duckDuckGo)
+    }
+
+    @Test func archiveAfterIsHoursOrNever() {
+        var s = BrowserSettings()
+        s.archiveAfterHours = ArchiveRules.never
+        #expect(SyncedSettings.values(of: s)["archiveAfterHours"] == .string("never"))
+        s.archiveAfterHours = 6
+        #expect(SyncedSettings.values(of: s)["archiveAfterHours"] == .number(6))
+        var other = BrowserSettings()
+        SyncedSettings.apply("archiveAfterHours", .string("never"), to: &other)
+        #expect(other.archiveAfterHours == ArchiveRules.never)
+        // A period this device's picker doesn't list is kept and honoured.
+        SyncedSettings.apply("archiveAfterHours", .number(3), to: &other)
+        #expect(other.archiveAfterHours == 3)
+    }
+
+    // MARK: Rejections
+
+    @Test func aQuotaRefusalKeepsTheChangeHereAndDoesntRetry() {
+        var engine = synced(Fx.rich())
+        var local = Fx.rich()
+        local.spaces[0].name = "Renamed"
+        local.spaces[1].today.append(Fx.tab(31))
+        engine.capture(local)
+        let entries = engine.state.outbox.entries
+        let space = engine.state.shadow!.entries[Fx.key(.space, 1)]!
+        let update = engine.applyAck(
+            results: entries.map { .init(changeId: $0.changeId, status: "rejected", reason: "quota") },
+            records: [SyncRecord(kind: .space, id: Fx.id(1).uuidString, seq: space.seq, body: space.body)], to: local)
+        #expect(update.snapshot.spaces[0].name == "Renamed")
+        #expect(update.snapshot.spaces[1].today.contains { $0.id == Fx.id(31) })
+        #expect(update.rejections.allSatisfy { $0.reason == "quota" })
+        let again = engine.capture(update.snapshot)
+        #expect(again == .added(0))
+    }
+
+    @Test func unknownRecordDropsThePlainSetAndTheNextLookSendsACreate() {
+        var engine = synced(Fx.rich())
+        // The server lost tab 23 (the shadow still thinks it has it): a plain set is refused.
+        var local = Fx.rich()
+        local.spaces[0].today[3].customTitle = "Mine"
+        engine.capture(local)
+        let entry = engine.state.outbox.entries[0]
+        let update = engine.applyAck(results: [.init(changeId: entry.changeId, status: "rejected", reason: "unknown_record")],
+                                     records: [], to: local)
+        #expect(engine.state.outbox.entries.compactMap { if case .record(let c) = $0.payload { c } else { nil } }
+            .contains { $0.key == Fx.key(.tab, 23) && $0.isCreate })
+        #expect(update.snapshot.spaces[0].today.contains { $0.id == Fx.id(23) })
+    }
+
+    @Test func aClampedTimeComingBackIsNotAConflict() {
+        var engine = synced(Fx.rich())
+        var local = Fx.rich()
+        local.spaces[0].today[0].lastActive = Date(timeIntervalSince1970: 1_900_000_000)   // a clock far ahead
+        engine.capture(local)
+        let entry = engine.state.outbox.entries[0]
+        var body = engine.state.shadow!.entries[Fx.key(.tab, 20)]!.body
+        body["lastActive"] = .number(1_800_000_000_000)   // what the server kept: its clock plus 5 minutes
+        let update = engine.applyAck(results: [.init(changeId: entry.changeId, status: "applied", seq: 900)],
+                                     records: [SyncRecord(kind: .tab, id: Fx.id(20).uuidString, seq: 900, body: body)], to: local)
+        #expect(update.snapshot.spaces[0].today[0].lastActive == Date(timeIntervalSince1970: 1_800_000_000))
+        let again = engine.capture(update.snapshot)
+        #expect(again == .added(0))
+    }
+
+    @Test func aClampedVisitTimeDoesntCauseAnotherUpload() {
+        var engine = synced(Fx.rich())
+        let url = URL(string: "https://example.com/a")!
+        let row = HistoryStore.SyncRow(key: "example.com/a", url: url, title: "A", visitCount: 1, lastVisit: Date(timeIntervalSince1970: 1_900_000_000))
+        engine.queueHistory([row])
+        let server = SyncRecord(kind: .history, id: "example.com/a", seq: 5, body: [
+            "url": .string(url.absoluteString), "title": .string("A"), "visitCount": .number(1), "lastVisitedAt": .number(1_800_000_000_000)])
+        let merged = engine.mergeHistory([server], local: [row])
+        let batches = engine.queueHistory(merged)
+        #expect(batches == 0)
+    }
+
+    // MARK: Provisional Spaces
+
+    @Test func aSpaceMadeDuringCatchUpIsntSentUntilLiveAndOnlyIfStillNeeded() {
+        var engine = synced(Fx.rich())
+        engine.isLive = false
+        // Every Space is deleted in this page: a "Personal" Space is made so the app has one.
+        let tombstones = engine.state.shadow!.entries.keys.filter { $0.kind == .space || $0.kind == .tab || $0.kind == .folder }
+            .enumerated().map { SyncRecord(kind: $0.element.kind, id: $0.element.id, seq: 1000 + $0.offset, deleted: true, body: nil) }
+        let page1 = engine.apply(tombstones, to: Fx.rich())
+        let personal = try! #require(page1.report.createdSpaceID)
+        #expect(engine.state.provisionalSpaces == [personal])
+        #expect(!engine.state.outbox.entries.contains { $0.key == RecordKey(.space, personal.uuidString) })
+        // The next page brings a Space: the empty Personal Space goes, and nothing was ever sent for it.
+        let work = Fx.space(700, "Work 2")
+        let page2 = engine.apply([SyncRecord(kind: .space, id: work.id.uuidString, seq: 2000, body: ["name": .string("Work 2"), "position": .string("a0")])],
+                                 to: page1.snapshot)
+        #expect(!page2.snapshot.spaces.contains { $0.id == personal })
+        engine.isLive = true
+        engine.capture(page2.snapshot)
+        #expect(!engine.state.outbox.entries.contains { $0.key == RecordKey(.space, personal.uuidString) })
+        #expect(engine.state.provisionalSpaces.isEmpty)
+    }
+
+    @Test func aProvisionalSpaceStillNeededOnceLiveIsUploaded() {
+        var engine = synced(Fx.rich())
+        engine.isLive = false
+        let tombstones = engine.state.shadow!.entries.keys.filter { $0.kind == .space }
+            .enumerated().map { SyncRecord(kind: .space, id: $0.element.id, seq: 1000 + $0.offset, deleted: true, body: nil) }
+        let page = engine.apply(tombstones, to: Fx.rich())
+        let personal = try! #require(page.report.createdSpaceID)
+        engine.capture(page.snapshot)
+        #expect(!engine.state.outbox.entries.contains { $0.key == RecordKey(.space, personal.uuidString) })
+        engine.isLive = true
+        engine.capture(page.snapshot)
+        #expect(engine.state.outbox.entries.contains { $0.key == RecordKey(.space, personal.uuidString) })
+    }
+}

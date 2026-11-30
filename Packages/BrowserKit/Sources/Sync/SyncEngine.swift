@@ -21,6 +21,10 @@ public struct SyncState: Equatable, Codable, Sendable {
     public var history = HistoryBaseline()
     /// The outbox holds a seed (the whole state for an empty account), sent as one all-or-nothing push.
     public var seeding = false
+    /// Spaces made only because a rebuild left none (`SpaceRules.ensureRegularSpace`), not yet uploaded. They are
+    /// uploaded only once the connection is live and they are still needed, so two devices catching up through
+    /// the same gap don't each add a "Personal" Space to the account.
+    public var provisionalSpaces: Set<UUID> = []
 
     public init(accountID: String? = nil) { self.accountID = accountID }
 
@@ -37,7 +41,7 @@ public struct SyncState: Equatable, Codable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case accountID, epoch, lastSeq, shadow, outbox, held, refused, history, seeding
+        case accountID, epoch, lastSeq, shadow, outbox, held, refused, history, seeding, provisionalSpaces
     }
 
     public init(from decoder: any Decoder) throws {
@@ -52,6 +56,7 @@ public struct SyncState: Equatable, Codable, Sendable {
         refused = Dictionary(refusedRows.map { (RecordKey($0.kind, $0.id), $0.body) }, uniquingKeysWith: { a, _ in a })
         history = try c.decodeIfPresent(HistoryBaseline.self, forKey: .history) ?? HistoryBaseline()
         seeding = try c.decodeIfPresent(Bool.self, forKey: .seeding) ?? false
+        provisionalSpaces = try c.decodeIfPresent(Set<UUID>.self, forKey: .provisionalSpaces) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -65,6 +70,7 @@ public struct SyncState: Equatable, Codable, Sendable {
         try c.encode(refused.keys.sorted().map { RefusedRow(kind: $0.kind, id: $0.id, body: refused[$0]!) }, forKey: .refused)
         try c.encode(history, forKey: .history)
         try c.encode(seeding, forKey: .seeding)
+        try c.encode(provisionalSpaces.sorted { $0.uuidString < $1.uuidString }, forKey: .provisionalSpaces)
     }
 
     private struct RefusedRow: Codable { var kind: RecordKind; var id: String; var body: RecordBody }
@@ -110,8 +116,17 @@ public struct SnapshotUpdate: Sendable {
 public struct SyncEngine {
     public var state: SyncState
     public var exclusions: SyncExclusions
+    /// Whether the connection has finished catching up. Until it has, provisional Spaces stay on this device.
+    public var isLive = true
 
     public static let largeDeleteThreshold = 20
+
+    /// Reasons after which the server's copy wins and the local edit is undone. For every other rejection
+    /// (`too_large`, `invalid`, `quota`) the local version stays on this device, unsent until it changes again.
+    static let undoneReasons: Set<String> = ["last_space", "loop"]
+    /// Reasons after which the change is simply dropped: `unknown_record` (a plain set for something the server
+    /// doesn't have; if this device still has it, the next look for changes sends it as a create).
+    static let droppedReasons: Set<String> = ["unknown_record"]
 
     public init(state: SyncState, exclusions: SyncExclusions = SyncExclusions()) {
         self.state = state
@@ -121,11 +136,19 @@ public struct SyncEngine {
     /// The shadow with the outbox laid over it: what the server will hold once the outbox is through.
     public var base: [RecordKey: RecordBody]? { state.shadow?.bodies(overlaying: state.outbox) }
 
-    /// What the snapshot should be built from: the base, plus records the server refused, which stay here.
+    /// What the snapshot should be built from: the base, with this device's version of anything the server
+    /// refused (which stays here).
     var desired: [RecordKey: RecordBody] {
         var d = base ?? [:]
-        for (k, v) in state.refused where d[k] == nil { d[k] = v }
+        for (k, v) in state.refused { d[k] = v }
         return d
+    }
+
+    /// The exclusions, plus provisional Spaces while not live.
+    var effectiveExclusions: SyncExclusions {
+        var e = exclusions
+        if !isLive { e.spaceIDs.formUnion(state.provisionalSpaces) }
+        return e
     }
 
     // MARK: Local changes
@@ -141,7 +164,7 @@ public struct SyncEngine {
     @discardableResult
     public mutating func capture(_ snapshot: BrowserSnapshot?) -> Capture {
         guard let shadow = state.shadow, let base, let snapshot else { return .rejoinNeeded }
-        var current = RecordMapper.records(from: snapshot, base: base, exclusions: exclusions)
+        var current = RecordMapper.records(from: snapshot, base: base, exclusions: effectiveExclusions)
         current.frozen.formUnion(state.held)
         // Held records aren't in the snapshot; refused ones are, but unchanged they aren't sent again.
         for (k, body) in state.refused where current.records[k] != body { state.refused[k] = nil }
@@ -149,6 +172,7 @@ public struct SyncEngine {
             return .rejoinNeeded
         }
         state.outbox.add(changes, shadow: shadow)
+        if isLive { state.provisionalSpaces = [] }   // uploaded now, if still there
         return .added(changes.count)
     }
 
@@ -176,14 +200,14 @@ public struct SyncEngine {
         capture(snapshot)
         let current = RecordMapper.records(from: snapshot, base: base ?? [:], exclusions: exclusions).records
 
-        // Out of the outbox: acknowledged, ignored and rejected changes. A rejected create the server has no copy
-        // of stays on this device as refused, rather than vanishing.
+        // Out of the outbox: acknowledged, ignored and rejected changes. A refused change's record stays on this
+        // device as it is here, rather than vanishing or being rolled back.
         let removed = state.outbox.remove(changeIds: changeIds)
-        let returned = Set(records.map(\.key))
+        var refusedNow = Set<RecordKey>()
         for entry in removed where refusing.contains(entry.changeId) {
-            guard let key = entry.key, !returned.contains(key), state.shadow?.entries[key] == nil,
-                  let body = current[key] else { continue }
+            guard let key = entry.key, let body = current[key] else { continue }
             state.refused[key] = body
+            refusedNow.insert(key)
         }
 
         var shadow = state.shadow ?? Shadow()
@@ -198,16 +222,25 @@ public struct SyncEngine {
                !state.outbox.changes(for: record.key).contains(where: { if case .set(let f, _) = $0.op { f["page"] != nil } else { false } }) {
                 remotePages.insert(id)
             }
-            state.refused[record.key] = nil
+            // Another device's version of a refused record replaces this device's.
+            if !refusedNow.contains(record.key) { state.refused[record.key] = nil }
         }
         state.shadow = shadow
 
-        let (built, report) = SnapshotBuilder.build(from: desired, onto: snapshot, exclusions: exclusions, remotePages: remotePages)
-        state.held = report.held
+        let (built, report) = rebuild(onto: snapshot, remotePages: remotePages)
         var update = SnapshotUpdate(snapshot: built, report: report)
         update.isLargeDelete = deletes > Self.largeDeleteThreshold
         update.rejections = rejections
         return update
+    }
+
+    /// Rebuilds the snapshot from what's desired, keeping track of held records and provisional Spaces.
+    mutating func rebuild(onto snapshot: BrowserSnapshot, remotePages: Set<UUID> = []) -> (BrowserSnapshot, BuildReport) {
+        let (built, report) = SnapshotBuilder.build(from: desired, onto: snapshot, exclusions: exclusions,
+                                                    remotePages: remotePages, provisional: state.provisionalSpaces)
+        state.held = report.held
+        state.provisionalSpaces = report.provisionalSpaces
+        return (built, report)
     }
 
     // MARK: Acks
@@ -238,8 +271,15 @@ public struct SyncEngine {
             return SnapshotUpdate(snapshot: snapshot, report: BuildReport())
         }
         if state.seeding, !results.isEmpty { state.seeding = false }
+        // `unknown_record`: the server doesn't have this record, whatever the shadow says. Forget it there, so if
+        // this device still has it the next look for changes sends it as a create.
+        for r in results where Self.droppedReasons.contains(r.reason ?? "") {
+            if let key = keysByChange[r.changeId] ?? nil { state.shadow?.remove(key) }
+        }
         return apply(records, to: snapshot, own: true, removing: Set(results.map(\.changeId)), rejections: rejections,
-                     refusing: Set(rejected.filter { $0.reason != "last_space" && $0.reason != "loop" }.map(\.changeId)))
+                     refusing: Set(rejected.filter { r in
+                         !Self.undoneReasons.contains(r.reason ?? "") && !Self.droppedReasons.contains(r.reason ?? "")
+                     }.map(\.changeId)))
     }
 
     // MARK: Joining
@@ -273,8 +313,7 @@ public struct SyncEngine {
         state.seeding = false
         state.refused = [:]
         capture(merged)
-        let (built, report) = SnapshotBuilder.build(from: desired, onto: merged, exclusions: exclusions)
-        state.held = report.held
+        let (built, report) = rebuild(onto: merged)
         var update = SnapshotUpdate(snapshot: built, report: report)
         let localTabs = Set((snapshot.spaces.flatMap { $0.pinned + $0.today } + snapshot.archive).map(\.id))
         for tab in accountSnapshot.spaces.flatMap({ $0.pinned + $0.today }) where !localTabs.contains(tab.id) {
@@ -315,8 +354,7 @@ public struct SyncEngine {
         for (key, entry) in fresh.entries where key.kind == .tab && old.entries[key]?.body["page"] != entry.body["page"] {
             if let id = UUID(uuidString: key.id) { remotePages.insert(id) }
         }
-        let (built, report) = SnapshotBuilder.build(from: desired, onto: snapshot, exclusions: exclusions, remotePages: remotePages)
-        state.held = report.held
+        let (built, report) = rebuild(onto: snapshot, remotePages: remotePages)
         var update = SnapshotUpdate(snapshot: built, report: report)
         update.isLargeDelete = gone.count > Self.largeDeleteThreshold
         return update

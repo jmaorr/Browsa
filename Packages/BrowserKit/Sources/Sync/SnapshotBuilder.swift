@@ -15,6 +15,8 @@ public struct BuildReport: Equatable, Sendable {
     public var held: Set<RecordKey> = []
     /// A Space made because none was left (`SpaceRules.ensureRegularSpace`).
     public var createdSpaceID: UUID?
+    /// Spaces that exist only because none was left, not uploaded yet (see `SyncState.provisionalSpaces`).
+    public var provisionalSpaces: Set<UUID> = []
     /// Tabs that lost a favourite to a lower-id tab in the same Space.
     public var releasedFavouriteTabIDs: Set<UUID> = []
 
@@ -36,7 +38,8 @@ public enum SnapshotBuilder {
     ///   by explicit calls when a navigation settles.
     public static func build(from records: [RecordKey: RecordBody], onto old: BrowserSnapshot,
                              exclusions: SyncExclusions = SyncExclusions(),
-                             remotePages: Set<UUID> = [], ensuringASpace: Bool = true) -> (BrowserSnapshot, BuildReport) {
+                             remotePages: Set<UUID> = [], ensuringASpace: Bool = true,
+                             provisional: Set<UUID> = []) -> (BrowserSnapshot, BuildReport) {
         var report = BuildReport()
         let local = LocalOnly(old, exclusions)
 
@@ -244,11 +247,21 @@ public enum SnapshotBuilder {
             newSpaces.insert(space, at: min(i, newSpaces.count))
         }
 
+        // A provisional Space (made earlier because none was left, never uploaded) stays as this device has it
+        // while it's still the only one, or once something has been put in it; otherwise it goes.
+        let synced = newSpaces.filter { !local.spaces.contains($0.id) }
+        for (i, space) in old.spaces.enumerated() where provisional.contains(space.id) && !synced.contains(where: { $0.id == space.id }) {
+            guard synced.isEmpty || !(space.pinned.isEmpty && space.today.isEmpty) else { continue }
+            newSpaces.insert(space, at: min(i, newSpaces.count))
+            report.provisionalSpaces.insert(space.id)
+        }
+
         // There must always be an ordinary Space.
         var live = newSpaces.filter { !local.spaces.contains($0.id) }.map(Space.init)
         if ensuringASpace, let made = SpaceRules.ensureRegularSpace(in: &live) {
             newSpaces.insert(made.record, at: 0)
             report.createdSpaceID = made.id
+            report.provisionalSpaces.insert(made.id)
         }
 
         // The lower tab id keeps a favourite two tabs in one Space name (client revisions, item 4).

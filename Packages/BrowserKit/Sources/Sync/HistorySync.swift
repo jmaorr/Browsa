@@ -58,7 +58,10 @@ public enum HistorySync {
                                            title: later && !title.isEmpty ? title : (mine?.title ?? title),
                                            visitCount: total + pending, lastVisit: SyncTime.date(max(last, localLast)))
             out.append(row)
-            next.rows[record.id] = .init(visits: total, lastVisitedAt: last, title: later ? row.title : title)
+            // The server lowers times more than 5 minutes ahead of its clock; what this device already sent stays
+            // the baseline, so a clamped time coming back doesn't look like something new to upload.
+            next.rows[record.id] = .init(visits: total, lastVisitedAt: max(last, baseline.rows[record.id]?.lastVisitedAt ?? last),
+                                         title: later ? row.title : title)
         }
         return (out, next)
     }
