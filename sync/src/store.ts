@@ -19,6 +19,7 @@
  */
 
 import {
+  ARCHIVE_SPACE_ID,
   type Body,
   type Change,
   type ChangeResult,
@@ -539,6 +540,12 @@ export class Store {
     const place = { ...requested };
     // Folders exist only in Pinned: anything placed in another section with a parent left over simply loses it.
     if (place.section !== "pinned") place.parentId = null;
+    // The Archive is one list for the account, under the reserved id, which is always present.
+    if (place.section === "archive") {
+      place.spaceId = ARCHIVE_SPACE_ID;
+      return place;
+    }
+    if (place.spaceId === ARCHIVE_SPACE_ID) throw new Rejection("invalid", "archive is only for the Archive section");
 
     const seen = new Set<string>();
     while (place.parentId !== null) {
@@ -600,6 +607,7 @@ export class Store {
 
   private applySet(change: Change, now: number, out: Collector): ChangeResult {
     const { kind, id } = change;
+    if (kind === "space" && id === ARCHIVE_SPACE_ID) throw new Rejection("invalid", "archive is reserved for the Archive");
     const fields: Body = { ...(change.fields ?? {}) };
     const existing = this.getRow(kind, id);
     const reviving = existing?.deleted === 1;
@@ -711,6 +719,7 @@ export class Store {
 
   private applyDelete(change: Change, now: number, out: Collector): ChangeResult {
     const { kind, id } = change;
+    if (kind === "space" && id === ARCHIVE_SPACE_ID) throw new Rejection("invalid", "archive is reserved for the Archive");
     const existing = this.getRow(kind, id);
     if (existing?.deleted) {
       out.note(this.rowToWire(existing), false);

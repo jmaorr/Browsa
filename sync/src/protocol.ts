@@ -69,6 +69,11 @@ export type Kind = (typeof KINDS)[number];
 /** Kinds that hold ordinary field-merged records (everything except history and marker). */
 export const RECORD_KINDS: readonly Kind[] = ["space", "tab", "folder", "favourite", "saved", "setting"];
 export const SECTIONS = ["pinned", "today", "archive"] as const;
+/**
+ * The reserved `place.spaceId` of every tab in section "archive": the Archive is one list for the whole account,
+ * not part of any Space. It is never a space record, cannot be created or deleted, and no Space delete touches it.
+ */
+export const ARCHIVE_SPACE_ID = "archive";
 export type Section = (typeof SECTIONS)[number];
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
