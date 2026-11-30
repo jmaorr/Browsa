@@ -129,7 +129,9 @@ public actor SyncClient {
         case connect
         case message(Int, String)
         case closed(Int, any Error)
-        case localChanged
+        case localChanged(bulk: Bool)
+        case reloaded
+        case forget
         case page(UUID, URL, String)
         case pendingPage(UUID, URL, String)
         case uploadHistory
@@ -166,6 +168,9 @@ public actor SyncClient {
     private var receiver: Task<Void, Never>?
     private var pinger: Task<Void, Never>?
     private var saveScheduled = false
+    /// The first look for changes after the client is made (or the state reloaded) guards against a wrong state
+    /// by count; later ones don't.
+    private var countsGuarded = true
     private var lastSent = ContinuousClock.now
 
     public init(configuration: Configuration, transport: any SyncTransport, state: SyncState, host: any SyncHost,
@@ -210,7 +215,18 @@ public actor SyncClient {
     public func signOut() { eventContinuation.yield(.stop(.signedOut)) }
 
     /// The app saved its state: look for local changes and send them.
-    public func localChanged() { eventContinuation.yield(.localChanged) }
+    public func localChanged() { eventContinuation.yield(.localChanged(bulk: false)) }
+
+    /// The app saved its state after a bulk delete the user asked for (Clear Archive, Clear History, Clear Tabs,
+    /// Close Other Tabs): look for changes without the count guard, so the deletes go.
+    public func localChanged(intendedBulkDelete: Bool) { eventContinuation.yield(.localChanged(bulk: intendedBulkDelete)) }
+
+    /// The app reloaded its state from disk: the next look for changes guards against a wrong state again.
+    public func stateReloaded() { eventContinuation.yield(.reloaded) }
+
+    /// The account was deleted (or its deletion is pending): stop, drop everything sync kept for it and save that
+    /// empty state. Remove the file too with `SyncState.forget(at:)` if the app prefers.
+    public func forgetAccount() { eventContinuation.yield(.forget) }
 
     /// A navigation the user started has committed in this tab. Call at once, before waiting for it to settle:
     /// it is saved, so if the app quits before `sendPage`, the page is sent at the next start.
@@ -256,9 +272,18 @@ public actor SyncClient {
         case .closed(let gen, let error):
             guard gen == generation else { return }
             await connectionEnded(error)
-        case .localChanged:
-            await captureLocal()
+        case .localChanged(let bulk):
+            await captureLocal(bulk: bulk)
             await flush()
+        case .reloaded:
+            countsGuarded = true
+        case .forget:
+            disconnect()
+            running = false
+            retry?.cancel()
+            state = SyncState()
+            saveNow()
+            setStatus(.stopped(.signedOut))
         case .page(let id, let url, let title):
             _ = await withEngine { engine, _ in _ = engine.sendPage(tabID: id, url: url, title: title); return nil }
             save()
@@ -270,7 +295,9 @@ public actor SyncClient {
             if let history, !state.seeding {
                 let rows = await history.syncRows()
                 _ = await withEngine { engine, _ in _ = engine.queueHistory(rows); return nil }
-                save()
+                // At once: the baseline moved, and a batch acknowledged before a delayed save and then lost in a
+                // crash would be uploaded again under a new id.
+                saveNow()
                 await flush()
             }
         case .clearHistory(let time):
@@ -310,8 +337,13 @@ public actor SyncClient {
     }
 
     /// Looks for local changes. A mass delete is refused and sync fetches the account's state again.
-    private func captureLocal(includingActivity: Bool = false) async {
-        let (result, _) = await run { engine, snapshot in (engine.capture(snapshot, includingActivity: includingActivity), nil) }
+    private func captureLocal(includingActivity: Bool = false, bulk: Bool = false) async {
+        let guarding = countsGuarded && !bulk
+        let (result, _) = await run { engine, snapshot in
+            (engine.capture(snapshot, includingActivity: includingActivity, guardingCounts: guarding), nil)
+        }
+        // The count guard is for the first look after loading; once a look has gone through, it's off.
+        if case .added = result { countsGuarded = false }
         save()
         if case .tooManyDeletes(let n) = result {
             log("sync: refused to send \(n) deletes at once; fetching the account's state again")
@@ -750,10 +782,11 @@ public actor SyncClient {
     /// `withEngine`, for a body that also returns a value.
     private func run<T: Sendable>(_ body: @escaping @MainActor @Sendable (inout SyncEngine, BrowserSnapshot?) -> (T, SnapshotUpdate?)) async
         -> (value: T, readable: Bool) {
-        let state = self.state, host = self.host, live = self.live
+        let state = self.state, host = self.host, live = self.live, guarding = self.countsGuarded
         let (value, next, readable) = await Task { @MainActor () -> (T, SyncState, Bool) in
             var engine = SyncEngine(state: state, exclusions: host.syncExclusions)
             engine.isLive = live
+            engine.guardingCounts = guarding
             let snapshot = host.syncSnapshot()
             let (value, update) = body(&engine, snapshot)
             // Applied in this same main-actor turn, so no user edit slips in between; the host saves before

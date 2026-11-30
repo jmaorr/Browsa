@@ -119,6 +119,13 @@ public struct SyncState: Equatable, Codable, Sendable {
         case unreadable(Data)
     }
 
+    /// Removes the saved state, for when the account was deleted (or its deletion is pending): nothing of it
+    /// should be used again. No file is fine.
+    public static func forget(at url: URL) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
     /// Reads a saved state, telling a missing file from an unreadable one.
     public static func read(from url: URL) -> Loaded {
         guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
@@ -166,6 +173,9 @@ public struct SyncEngine {
     public var exclusions: SyncExclusions
     /// Whether the connection has finished catching up. Until it has, provisional Spaces stay on this device.
     public var isLive = true
+    /// Whether looks for changes made inside other calls (applying records, joining) guard by count. The client
+    /// turns it off after its first look.
+    public var guardingCounts = true
 
     public static let largeDeleteThreshold = 20
 
@@ -219,7 +229,14 @@ public struct SyncEngine {
     /// `state.json` is missing or unreadable. `lastActive` is sent coarsely: only when it moved a minute or more,
     /// or with `includingActivity` (when going to the background).
     @discardableResult
-    public mutating func capture(_ snapshot: BrowserSnapshot?, includingActivity: Bool = false) -> Capture {
+    ///
+    /// The guard against a wrong state has two rules. Every Space going at once always trips it. More than
+    /// `massDeleteCount` deletes and more than half of everything trips it only with `guardingCounts`, which the
+    /// client passes for its first look after loading: a wrong state can only arrive at load, while a running app
+    /// clearing its archive or closing many tabs means it.
+    public mutating func capture(_ snapshot: BrowserSnapshot?, includingActivity: Bool = false,
+                                 guardingCounts: Bool? = nil) -> Capture {
+        let guardingCounts = guardingCounts ?? self.guardingCounts
         guard let shadow = state.shadow, let base, let snapshot else { return .rejoinNeeded }
         var current = RecordMapper.records(from: snapshot, base: base, exclusions: effectiveExclusions)
         current.frozen.formUnion(state.held)
@@ -248,7 +265,7 @@ public struct SyncEngine {
         let deletes = changes.filter(\.isDelete).count
         let baseSpaces = base.keys.filter { $0.kind == .space }
         let allSpacesGo = !baseSpaces.isEmpty && baseSpaces.allSatisfy { current.records[$0] == nil && !current.frozen.contains($0) }
-        if (deletes > Self.massDeleteCount && deletes * 2 > base.count) || allSpacesGo {
+        if (guardingCounts && deletes > Self.massDeleteCount && deletes * 2 > base.count) || allSpacesGo {
             state.needsRejoin = true
             return .tooManyDeletes(deletes)
         }

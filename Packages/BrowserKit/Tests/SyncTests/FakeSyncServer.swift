@@ -215,7 +215,16 @@ final class FakeSyncServer: @unchecked Sendable {
                 var written: Set<RecordKey> = []
                 var results: [JSONValue] = []
                 var seedRefused = false
-                if seed, a.rows.isEmpty == false {
+                if seed, let first = changes.first?["changeId"]?.stringValue, a.applied[first] != nil {
+                    // A repeated seed (as the real server, store.ts applySeed): the original results, and
+                    // "invalid" for any change it never saw.
+                    results = changes.map { ch in
+                        let id = ch["changeId"]?.stringValue ?? ""
+                        if var p = a.applied[id]?.objectValue { p["duplicate"] = .bool(true); return .object(p) }
+                        return .object(["changeId": .string(id), "status": .string("rejected"), "reason": .string("invalid"),
+                                        "message": .string("Unknown change in a repeated seed.")])
+                    }
+                } else if seed, a.rows.isEmpty == false {
                     seedRefused = true
                     results = changes.map { .object(["changeId": $0["changeId"] ?? .null, "status": .string("rejected"),
                                                      "reason": .string("not_empty"), "message": .string("This account already has data.")]) }

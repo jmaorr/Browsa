@@ -126,7 +126,7 @@ import Suggest
         let tree = update.snapshot.spaces.first { $0.id == Fx.id(1) }!.pinnedLayout ?? []
         let folderIDs = PinnedOutline.folders(tree).map(\.folder.id)
         #expect(Set(folderIDs).count == folderIDs.count)
-        #expect(!changes(engine).contains { $0.key == Fx.key(.space, 1) && $0.isCreate })
+        #expect(!changes(engine).contains { $0.key == Fx.key(.space, 1) })   // the old name isn't sent back
     }
 
     @Test func firstJoinDropsWhatTheAccountDeleted() {

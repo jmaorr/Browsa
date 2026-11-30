@@ -126,12 +126,14 @@ public enum SnapshotBuilder {
             }
             tab.isPinned = place.section == .pinned
             // The later time wins, as on the server: a local time not sent yet (it's sent coarsely) is kept.
-            // A local time less than a minute ahead of the record's is kept: it hasn't been sent yet (times are
-            // sent coarsely). Anything else follows the record, including a time the server lowered to its clock.
+            // Never lowered: the later of the two wins, as on the server (times are sent coarsely, so the record
+            // is often behind this device). The one exception is a local time from a clock running fast, which
+            // the server lowered to its own clock plus 5 minutes: that one follows the record.
             if let ms = body["lastActive"]?.numberValue {
                 let remote = SyncTime.date(ms)
-                let ahead = tab.lastActive.timeIntervalSince(remote) * 1000
-                if before == nil || ahead < 0 || ahead >= SyncEngine.activityStep { tab.lastActive = remote }
+                if before == nil || remote > tab.lastActive || LastActive.isFromAFastClock(tab.lastActive) {
+                    tab.lastActive = remote
+                }
             }
             // A favourite this device doesn't have counts as none.
             tab.favoriteID = body["favouriteId"]?.stringValue.flatMap(UUID.init(uuidString:)).flatMap { favouriteIDs.contains($0) ? $0 : nil }

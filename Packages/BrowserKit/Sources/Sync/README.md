@@ -18,10 +18,11 @@ extension Library: SyncHost {
     func syncSnapshot() -> BrowserSnapshot? { /* the snapshot you save as state.json; nil if it couldn't be read */ }
 
     func syncApply(_ update: SnapshotUpdate) async {
-        // 1. Apply at once, before any await, so no user edit can slip in between.
+        // 1. Synchronously, before any await: an await first would let a user edit slip in between the
+        //    snapshot being read and being applied.
         let result = update.apply(to: &spaces, archive: &archive, favorites: &favorites, saved: &saved, settings: &settings)
-        // 2. Then deal with what changed: close removed tabs on screen, load remote pages... (below).
-        // 3. Save state.json durably, and only then return.
+        handle(result, update)              // also synchronous: the list below
+        // 2. Then save state.json durably, and only then return.
         await saveNow()
     }
 
@@ -54,7 +55,18 @@ the account again to put the state right. But don't rely on that.
      clear it for a tab whose address came from another device.
    - It never touches the Private Space.
    - It copies only the synced settings.
-3. Act on the result:
+3. Act on the result. This is everything the host must do with it:
+
+   | Result field | What to do |
+   |---|---|
+   | `removedOpenTabIDs` | If one is on screen, close it and pick the successor with `CloseRules`. Unload its page either way. |
+   | the rest of `removedTabIDs` | Unload their pages (archived or deleted tabs that weren't open in a Space). |
+   | `removedSpaceIDs` | Mac: move every window showing that Space off it (`leaveSpace`). iOS: if it was `selectedSpaceID`, pick another. |
+   | `movedTabIDs` | Mac: reload a tab whose Space now uses another profile (`reloadIfProfileChanged`). |
+   | `remotePageTabIDs` | See the next point. |
+   | `addedTabIDs`, `addedSpaceIDs` | Nothing needed; they load when shown. |
+
+   In detail:
    - For each tab in `result.removedOpenTabIDs` that is on screen, close it and pick the successor with
      `CloseRules`.
    - For each tab in `result.remotePageTabIDs` (or `update.report.remotePages`): if it's on screen, load the
@@ -126,9 +138,22 @@ let client = SyncClient(
   the outbox. The Mac stays connected.
 - After every save of local state, call `client.localChanged()`. Sync compares the snapshot with its shadow and
   sends what changed, so edits don't need to announce themselves.
+- After a bulk delete the user asked for, call `client.localChanged(intendedBulkDelete: true)` instead: Clear
+  Archive, Clear History (which on the Mac also empties the archive), Clear Tabs, Close Other Tabs. The first look
+  for changes after the client is made refuses more than 20 deletes that are more than half of everything, as a
+  guard against a wrong state loaded from disk. Without this call, a bulk delete made in that first moment would be
+  undone. Deleting every Space at once is always refused.
+- If the app reloads its state from disk while running, call `client.stateReloaded()` so the next look is guarded
+  again.
+- **Quitting.** Sync's own saves are gathered up for half a second. When the Mac app terminates, call
+  `client.stop()` (and wait for it), which saves at once; iOS does the same on going to the background.
 - Archiving: with sync on, archive stale tabs only once the status is `.upToDate`. The archive move is an ordinary
   change.
 - A chosen sign-out: call `client.signOut()`. It clears the outbox; everything on the device stays.
+- **The account was deleted** (or its deletion is pending): call `client.forgetAccount()`, which stops sync and
+  saves an empty state, and/or `SyncState.forget(at: syncFile)` to remove the file. Nothing kept for that
+  account (shadow, outbox, pending pages) may be used again. Do the same when the status becomes
+  `.stopped(.accountDeleted)`.
 
 ## 4. Navigation sends
 

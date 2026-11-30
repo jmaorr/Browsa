@@ -33,6 +33,17 @@ extension BrowserSettings {
     }
 }
 
+/// How sync treats a tab's last-active time.
+public enum LastActive {
+    /// The sync server lowers device times more than this far ahead of its clock.
+    public static let allowance: TimeInterval = 5 * 60
+
+    /// A time further ahead than the server would keep: this device's clock runs fast.
+    public static func isFromAFastClock(_ date: Date, now: Date = .now) -> Bool {
+        date > now.addingTimeInterval(allowance)
+    }
+}
+
 @MainActor
 public enum SnapshotMerge {
     public struct Result: Equatable, Sendable {
@@ -89,7 +100,10 @@ public enum SnapshotMerge {
                 return t
             }
             if t.isPinned != r.isPinned { t.isPinned = r.isPinned }
-            if t.lastActive != r.lastActive { t.lastActive = r.lastActive }
+            // Never lowered (the later time wins), except a time from a clock running fast.
+            if r.lastActive > t.lastActive || (r.lastActive != t.lastActive && LastActive.isFromAFastClock(t.lastActive)) {
+                t.lastActive = r.lastActive
+            }
             if t.favoriteID != r.favoriteID { t.favoriteID = r.favoriteID }
             if t.customTitle != r.customTitle { t.customTitle = r.customTitle }
             if remotePages.contains(r.id) {
