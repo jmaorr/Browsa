@@ -91,6 +91,7 @@ public actor SyncClient {
     public nonisolated let statusUpdates: AsyncStream<Status>
 
     private enum Event: Sendable {
+        case start
         case connect
         case message(Int, String)
         case closed(Int, any Error)
@@ -153,8 +154,7 @@ public actor SyncClient {
                 for await event in events { await self?.handle(event) }
             }
         }
-        running = true
-        eventContinuation.yield(.connect)
+        eventContinuation.yield(.start)
     }
 
     /// Disconnects (iOS going to the background, say). The outbox is kept. `start` connects again.
@@ -191,6 +191,11 @@ public actor SyncClient {
 
     private func handle(_ event: Event) async {
         switch event {
+        case .start:
+            // Handled in order with `stop`, so start-after-stop never loses to a stop still queued.
+            running = true
+            failures = 0
+            await connect()
         case .connect:
             await connect()
         case .message(let gen, let text):

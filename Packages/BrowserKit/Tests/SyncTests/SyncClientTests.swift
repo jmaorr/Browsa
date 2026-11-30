@@ -39,7 +39,7 @@ struct Device {
 
     init(_ name: String, user: String, snapshot: BrowserSnapshot?, server: FakeSyncServer, state: SyncState? = nil,
          exclusions: SyncExclusions = SyncExclusions(), transport: (any SyncTransport)? = nil, url: URL? = nil,
-         token: (@Sendable () async throws -> String)? = nil) {
+         token: (@Sendable () async throws -> String)? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) {
         host = TestHost(snapshot, exclusions: exclusions)
         history = HistoryStore(fileURL: nil)
         let sleeps = Recorder<Duration>(), tokens = Recorder<String>()
@@ -53,7 +53,7 @@ struct Device {
                                 if d < .seconds(10) { sleeps.add(d) }   // backoff waits, not the 30 s keep-alive
                                 try await Task.sleep(for: d < .seconds(10) ? .milliseconds(2) : .seconds(3600))
                             },
-                            random: { 0.5 })
+                            random: { 0.5 }, log: log)
     }
 
     func edit(_ change: (inout BrowserSnapshot) -> Void) async {
