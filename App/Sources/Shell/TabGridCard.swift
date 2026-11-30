@@ -5,6 +5,35 @@ import BrowserCore
 /// because it changes on every frame of a scroll and only a take-off reads it.
 @MainActor final class CardFrames {
     var byTab: [UUID: CGRect] = [:]
+    /// The grid's scroll view, in the same coordinates, for deciding when a zoom may land.
+    var scrollFrame: CGRect = .zero
+    var scrollNumbers: ScrollNumbers?
+
+    /// What a scroll view's geometry says about its offset and insets.
+    struct ScrollNumbers: Equatable {
+        var offset: CGFloat
+        var minOffset: CGFloat
+        var maxOffset: CGFloat
+        var insetTop: CGFloat
+        var insetBottom: CGFloat
+
+        init(_ g: ScrollGeometry) {
+            offset = g.contentOffset.y
+            minOffset = -g.contentInsets.top
+            maxOffset = g.contentSize.height + g.contentInsets.bottom - g.containerSize.height
+            insetTop = g.contentInsets.top
+            insetBottom = g.contentInsets.bottom
+        }
+    }
+
+    /// The scroll view as `GalleryLanding` takes it, once both have been measured.
+    var scroll: GalleryLanding.Scroll? {
+        guard let n = scrollNumbers, scrollFrame != .zero else { return nil }
+        var viewport = scrollFrame
+        viewport.origin.y += n.insetTop
+        viewport.size.height = max(0, viewport.height - n.insetTop - n.insetBottom)
+        return GalleryLanding.Scroll(viewport: viewport, offset: n.offset, minOffset: n.minOffset, maxOffset: n.maxOffset)
+    }
 }
 
 /// One card: the page picture with a close button, and the title underneath.
@@ -21,6 +50,7 @@ struct TabGridCard: View {
     var onSwipedAway: () -> Void
     @State private var dragX: CGFloat = 0
     @State private var isPastCloseLine = false
+    @State private var renaming: BrowserTab?
 
     static let cornerRadius: CGFloat = 14
 
@@ -69,7 +99,8 @@ struct TabGridCard: View {
         .opacity(1 - min(0.6, abs(dragX) / 300))
         .gesture(HorizontalSwipeGesture(onChanged: dragged, onEnded: released))
         .sensoryFeedback(.selection, trigger: isPastCloseLine)
-        .contextMenu { TabMenu(tab: tab) }
+        .contextMenu { TabMenu(tab: tab) { renaming = tab } }
+        .renameTabAlert($renaming)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(tab.displayTitle)
         .accessibilityIdentifier("tabCard")

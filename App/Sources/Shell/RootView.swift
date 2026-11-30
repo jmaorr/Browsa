@@ -156,9 +156,7 @@ struct StartPage: View {
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
-            FavoritesGrid(favorites: browser.favorites.sorted { $0.order < $1.order }, compact: false,
-                          onOpen: { browser.open($0) },
-                          onRename: { _ in }, onRemove: { browser.removeFavorite($0) })
+            FavoriteTiles()
                 .frame(maxWidth: 420)
             Button { browser.presentNewTab() } label: {
                 Label("New Tab", systemImage: "plus")

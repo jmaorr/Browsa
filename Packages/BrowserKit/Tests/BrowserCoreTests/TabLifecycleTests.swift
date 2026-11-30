@@ -32,17 +32,35 @@ import Testing
         #expect(placement.indexForChild(of: f, in: space) == 0)
     }
 
+    func spot(_ p: TabPlacement, asNewTab: Bool = true, below: Bool, privateRequested: Bool = false,
+              target: Space, currentSpace: Space, current: BrowserTab?) -> (index: Int, opener: BrowserTab?) {
+        p.newTabSpot(asNewTab: asNewTab, belowCurrent: below, privateRequested: privateRequested,
+                     target: target, currentSpace: currentSpace, current: current)
+    }
+
     @Test func newTabsGoToTheTopUnlessBelowCurrentIsOn() {
         let a = tab("a"), b = tab("b")
         let space = Space(name: "S", today: [a, b])
-        let placement = TabPlacement()
-        let top = placement.newTabSpot(in: space, current: a, belowCurrent: false)
+        let p = TabPlacement()
+        let top = spot(p, below: false, target: space, currentSpace: space, current: a)
         #expect(top.index == 0 && top.opener == nil)
-        let below = placement.newTabSpot(in: space, current: a, belowCurrent: true)
+        let below = spot(p, below: true, target: space, currentSpace: space, current: a)
         #expect(below.index == 1 && below.opener === a)
-        // No current tab: the top.
-        let none = placement.newTabSpot(in: space, current: nil, belowCurrent: true)
+        let none = spot(p, below: true, target: space, currentSpace: space, current: nil)
         #expect(none.index == 0 && none.opener == nil)
+        // Only for tabs you ask for, in the Space you're in, and not when a private tab was asked for.
+        #expect(spot(p, asNewTab: false, below: true, target: space, currentSpace: space, current: a).opener == nil)
+        #expect(spot(p, below: true, target: Space(name: "T"), currentSpace: space, current: a).opener == nil)
+        #expect(spot(p, below: true, privateRequested: true, target: space, currentSpace: space, current: a).opener == nil)
+    }
+
+    @Test func inThePrivateSpaceANewTabStillGoesBelowTheCurrentOneAsOnTheMac() {
+        // The Mac tests the "private tab asked for" argument, not the Space: a plain new tab (⌘T) while
+        // you're in Private is private, and lands under the current private tab.
+        let a = BrowserTab(url: URL(string: "https://a.example")!, isPrivate: true)
+        let priv = Space(name: "Private", today: [a], isPrivate: true)
+        let s = spot(TabPlacement(), below: true, target: priv, currentSpace: priv, current: a)
+        #expect(s.index == 1 && s.opener === a)
     }
 
     @Test func placingClampsTheIndex() {
@@ -157,21 +175,48 @@ import Testing
         #expect(RecentlyClosed.reopenIndex(for: closed.pop()!.place, in: space) == 1)
     }
 
-    @Test func aReopenedTabIsANewTabWithTheOldOnesPage() {
+    @Test func aReopenedTabIsTheSameTabWithItsOpenerForgotten() {
         let old = tab("a")
         old.interactionState = Data([1, 2, 3])
-        old.customTitle = "Mine"
-        old.favoriteID = UUID()
-        old.windowKey = UUID()
         old.openerID = UUID()
-        let new = RecentlyClosed.revived(old)
-        #expect(new.id != old.id)
-        #expect(new.url == old.url && new.title == old.title)
-        #expect(new.interactionState == old.interactionState)
-        #expect(new.customTitle == "Mine")
-        #expect(new.favoriteID == old.favoriteID)
-        #expect(new.windowKey == old.windowKey)
-        #expect(new.openerID == nil)
+        let back = RecentlyClosed.revived(old)
+        #expect(back === old)
+        #expect(back.id == old.id)
+        #expect(back.interactionState == Data([1, 2, 3]))
+        #expect(back.openerID == nil)
+    }
+
+    @Test func reopeningTwoTabsPutsTheSecondUnderTheFirst() {
+        // Today is X, A, B, Y. Close B, then A; two new tabs open at the top; reopen twice.
+        let x = tab("x"), a = tab("a"), b = tab("b"), y = tab("y")
+        let space = Space(name: "S", today: [x, a, b, y])
+        var closed = RecentlyClosed()
+        for t in [b, a] {
+            closed.remember(t, in: space)
+            space.today.removeAll { $0.id == t.id }
+        }
+        space.today.insert(contentsOf: [tab("n1"), tab("n2")], at: 0)
+        for _ in 0..<2 {
+            let popped = closed.pop()!
+            let back = RecentlyClosed.revived(popped.tab)
+            space.today.insert(back, at: RecentlyClosed.reopenIndex(for: popped.place, in: space))
+        }
+        #expect(space.today.map(\.title) == ["n1", "n2", "x", "a", "b", "y"])
+    }
+
+    @Test func aTabOpenedFromAReopenedTabGoesBackToItOnClose() {
+        // A opened C. A is closed and reopened; you go from A to C and close C: back to A.
+        let a = tab("a"), c = tab("c")
+        c.openerID = a.id
+        let space = Space(name: "S", today: [a, c])
+        var closed = RecentlyClosed()
+        closed.remember(a, in: space)
+        space.today.removeAll { $0.id == a.id }
+        let popped = closed.pop()!
+        let back = RecentlyClosed.revived(popped.tab)
+        space.today.insert(back, at: RecentlyClosed.reopenIndex(for: popped.place, in: space))
+        space.today.append(tab("z"))
+        #expect(CloseRules.successor(of: c, today: space.today, in: space, previousSelection: back.id)?.id == a.id)
     }
 }
 
@@ -209,6 +254,14 @@ import Testing
         #expect(archive.map(\.title) == ["old1", "old2", "earlier"])
         #expect(privateSpace.today.count == 1)
         #expect(space.pinned.count == 1)
+    }
+
+    @Test func wholeHoursForTheEmptyArchiveText() {
+        #expect([12.0, 24, 48, 168, 720].map(ArchiveRules.wholeHours) == [12, 24, 48, 168, 720])
+        #expect(ArchiveRules.wholeHours(ArchiveRules.never) == nil)
+        #expect(ArchiveRules.wholeHours(.infinity) == nil)
+        #expect(ArchiveRules.wholeHours(.nan) == nil)
+        #expect(ArchiveRules.wholeHours(1e300) == nil)
     }
 
     @Test func theArchiveKeepsFiveHundred() {

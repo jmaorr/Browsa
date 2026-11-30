@@ -535,6 +535,13 @@ final class Library {
         placement.indexForChild(of: opener, in: space)
     }
 
+    /// Where a new tab goes (`TabPlacement.newTabSpot`, shared with iOS).
+    func newTabSpot(asNewTab: Bool, belowCurrent: Bool, privateRequested: Bool, target: Space,
+                    currentSpace: Space, current: BrowserTab?) -> (index: Int, opener: BrowserTab?) {
+        placement.newTabSpot(asNewTab: asNewTab, belowCurrent: belowCurrent, privateRequested: privateRequested,
+                             target: target, currentSpace: currentSpace, current: current)
+    }
+
     /// A window moved to another tab: a run of links from the old one is over.
     func selectionChanged(to tab: BrowserTab?) {
         placement.selectionChanged(to: tab?.id)

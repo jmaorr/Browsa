@@ -93,6 +93,70 @@ public enum FavoriteRules {
         return .openNew
     }
 
+    /// Whether a tab can be made a favourite: it has an address that isn't one already, and isn't private.
+    public static func canMakeFavorite(_ tab: BrowserTab, in favorites: [Favorite]) -> Bool {
+        guard !tab.isPrivate, let url = tab.url else { return false }
+        return !isFavorite(url, in: favorites)
+    }
+
+    /// Makes a tab a favourite, and the favourite's own tab, so it leaves the list and lives in its tile,
+    /// as in Arc (the Mac's drag onto the tiles). The tile goes at `index` among the tiles (the end when
+    /// nil or past the end); an address that's already a favourite keeps its tile, moved there, and takes
+    /// the tab. A pinned tab is unpinned first, by `unpin`, which on the Mac puts it at the end of Today.
+    ///
+    /// The new list is handed to `setFavorites` before `unpin` runs, so callers can apply it to their own
+    /// store. `isNew` says a tile was added, for callers that keep history's bookmark flag in step.
+    @discardableResult
+    public static func makeFavorite(_ tab: BrowserTab, at index: Int? = nil, favorites: [Favorite],
+                                    setFavorites: ([Favorite]) -> Void,
+                                    unpin: (BrowserTab) -> Void) -> (favorite: Favorite, isNew: Bool)? {
+        guard let url = tab.url else { return nil }
+        var list = favorites
+        let others = sorted(list)
+        let isNew = add(url: url, title: tab.displayTitle, to: &list) != nil
+        guard let fav = favorite(for: url, in: list) else { return nil }
+        if let index, index < others.count { move(fav, before: others[index], in: &list) }
+        setFavorites(list)
+        if tab.isPinned { unpin(tab) }
+        tab.favoriteID = fav.id
+        return (fav, isNew)
+    }
+
+    /// The same, for one Space's tabs and a plain list: a pinned tab goes to the end of that Space's Today.
+    @discardableResult
+    public static func makeFavorite(_ tab: BrowserTab, at index: Int? = nil, in favorites: inout [Favorite],
+                                    space: Space) -> (favorite: Favorite, isNew: Bool)? {
+        var list = favorites
+        let made = makeFavorite(tab, at: index, favorites: favorites, setFavorites: { list = $0 },
+                                unpin: { TabRules.move($0, before: nil, pinned: false, from: space, to: space) })
+        favorites = list
+        return made
+    }
+
+    /// The tab a tile owns in this Space, if it has one open here.
+    public static func ownedTab(of fav: Favorite, in space: Space) -> BrowserTab? {
+        space.today.first { $0.favoriteID == fav.id }
+    }
+
+    /// "Move to Pinned" and "Move to Today" on a tile: it stops being a favourite and its own tab in
+    /// `space` becomes an ordinary pinned tab (at the end of the pinned, as pinning does) or Today tab
+    /// (at the top of Today, as unpinning does). Tabs it owned in other Spaces become Today tabs where
+    /// they are, as when a tile is removed. Returns the tab, or nil when the tile owns no tab in `space`
+    /// (the caller opens one first) or the move isn't allowed (pinning in the Private Space).
+    @discardableResult
+    public static func moveOut(_ fav: Favorite, toPinned: Bool, in space: Space, favorites: inout [Favorite],
+                               tabs: [BrowserTab]) -> BrowserTab? {
+        guard let tab = ownedTab(of: fav, in: space), !(toPinned && (space.isPrivate || tab.isPrivate)) else { return nil }
+        remove(fav, from: &favorites, tabs: tabs)
+        if toPinned {
+            TabRules.move(tab, before: nil, pinned: true, from: space, to: space)
+        } else {
+            space.today.removeAll { $0.id == tab.id }
+            space.today.insert(tab, at: 0)
+        }
+        return tab
+    }
+
     /// A tile is lit while the tab it owns is the one on screen.
     public static func isLit(_ fav: Favorite, current: BrowserTab?) -> Bool {
         current?.favoriteID == fav.id

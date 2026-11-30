@@ -112,7 +112,7 @@ extension BrowserState {
         let space = spaces.first { $0.allTabs.contains { $0.id == opener.id } } ?? currentSpace
         let tab = BrowserTab(url: url, isPrivate: opener.isPrivate)
         // Right after its opener, as on the Mac.
-        placement.place(tab, in: space, at: placement.indexForChild(of: opener, in: space), opener: opener)
+        selection.placement.place(tab, in: space, at: selection.placement.indexForChild(of: opener, in: space), opener: opener)
         let s = TabSession(tab: tab, configuration: configuration, browser: self, loadInitial: false)
         pool.adopt(s)
         select(tab)

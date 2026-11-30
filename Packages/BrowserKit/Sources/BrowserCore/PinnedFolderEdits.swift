@@ -91,6 +91,19 @@ extension Space {
         return chain.contains { PinnedOutline.folder($0, in: tree)?.live != nil }
     }
 
+    /// Whether a device may edit an entry, or put something into it (nil: the top level). Where Live
+    /// Folders aren't shown (`showingLive` false, iOS for now), a Live Folder and the tabs in it are
+    /// left exactly as the Mac set them.
+    public func canEditPinned(_ id: UUID?, showingLive: Bool) -> Bool {
+        showingLive || id.map { !isLivePinned($0) } ?? true
+    }
+
+    /// The tabs a device shows, in sidebar order (pinned, then Today), for next/previous tab and
+    /// ⌘1…⌘9. With `showingLive` false, tabs in Live Folders are left out, as their rows are.
+    public func shownTabs(showingLive: Bool) -> [BrowserTab] {
+        (showingLive ? pinned : pinned.filter { !isLivePinned($0.id) }) + today
+    }
+
     /// The pinned section's lines. With `showingLive` false (iOS, for now), Live Folders and the
     /// tabs in them are left out; they're still saved as they were.
     public func pinnedRows(selected: UUID?, hiding: UUID? = nil, showingLive: Bool) -> [PinnedRow] {

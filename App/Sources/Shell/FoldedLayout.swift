@@ -206,7 +206,8 @@ struct BottomBar: View {
     }
 
     private func switchTab(by delta: Int) {
-        let tabs = browser.currentSpace.allTabs
+        // As the sidebar orders them, without tabs in Live Folders, which iOS doesn't show.
+        let tabs = browser.orderedTabs
         guard let current = browser.currentTab, let i = tabs.firstIndex(where: { $0.id == current.id }) else { return }
         let j = i + delta
         guard tabs.indices.contains(j) else {

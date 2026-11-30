@@ -39,10 +39,11 @@ public final class BrowserState {
     var closedTabs = RecentlyClosed()
     /// Tabs closed this session, newest last. In memory only, never private tabs.
     public var recentlyClosed: [BrowserTab] { closedTabs.tabs }
-    /// Where new tabs go, and the run of links being opened from one tab (`TabPlacement`).
-    @ObservationIgnored var placement = TabPlacement()
-    /// The tab each Space showed before the current one, so closing a link's tab can go back to its opener.
-    @ObservationIgnored var previousSelection: [UUID: UUID] = [:]
+    /// What this one window shows and showed before in each Space, and where new tabs go
+    /// (`TabSelection`, shared with the package tests). Closing a link's tab goes back to its opener.
+    @ObservationIgnored var selection = TabSelection()
+    /// iOS doesn't show Live Folders yet; it leaves them as the Mac set them.
+    static let showsLiveFolders = false
     /// Small pictures of each tab's page for the tab grid, taken as you leave a tab.
     /// Saved to disk except for private tabs; a tab without one shows its icon.
     public var thumbnails: [UUID: UIImage] = [:]
@@ -84,6 +85,8 @@ public final class BrowserState {
     public var tabGridLandingTab: BrowserTab?
     /// The gallery's zoom picture is over the page, so the address bar waits to come in with the page.
     public var tabGridHidesAddressBar = false
+    /// The gallery is on screen, its own bar included, until it has fully gone. The phone's bar waits for it.
+    public var tabGridIsOnScreen = false
 
     public let history: HistoryStore
     @ObservationIgnored let pool = WebViewPool()
@@ -195,12 +198,12 @@ public final class BrowserState {
     public func select(_ tab: BrowserTab) {
         // Picture the page we're leaving while it's still on screen.
         if let leaving = currentTab, leaving.id != tab.id { captureThumbnail(of: leaving) }
-        if let space = spaces.first(where: { $0.allTabs.contains { $0.id == tab.id } }) {
+        if let space = TabRules.space(containing: tab, in: spaces) {
             selectedSpaceID = space.id
-            if let old = space.selectedTabID, old != tab.id { previousSelection[space.id] = old }
-            space.selectedTabID = tab.id
+            selection.show(tab, in: space)
+        } else {
+            selection.placement.selectionChanged(to: tab.id)
         }
-        placement.selectionChanged(to: tab.id)
         tab.lastActive = .now
         scheduleSave()
     }
@@ -241,11 +244,10 @@ public final class BrowserState {
         if wantsPrivate, !currentSpace.isPrivate { spaceBeforePrivate = selectedSpaceID }
         let target = wantsPrivate ? openPrivateSpace() : requested
         let tab = BrowserTab(url: nil, isPrivate: wantsPrivate)
-        var spot: (index: Int, opener: BrowserTab?) = (0, nil)
-        if asNewTab, !isPrivate, target.id == currentSpace.id {
-            spot = placement.newTabSpot(in: target, current: currentTab, belowCurrent: settings.newTabsBelowCurrent)
-        }
-        placement.place(tab, in: target, at: spot.index, opener: spot.opener)
+        let spot = selection.placement.newTabSpot(asNewTab: asNewTab, belowCurrent: settings.newTabsBelowCurrent,
+                                                  privateRequested: isPrivate, target: target,
+                                                  currentSpace: currentSpace, current: currentTab)
+        selection.placement.place(tab, in: target, at: spot.index, opener: spot.opener)
         select(tab)
         if let url { session(for: tab).load(url, source: source) }
         return tab
@@ -274,19 +276,8 @@ public final class BrowserState {
     /// below, then above, then the last pinned tab.
     public func close(_ tab: BrowserTab) {
         cancelPrompts(for: tab.id)
-        let space = TabRules.space(containing: tab, in: spaces)
         if RecentlyClosed.shouldRemember(tab) { pool.existingSession(for: tab.id)?.freeze() }
-        closedTabs.remember(tab, in: space)
-        if let space {
-            if space.selectedTabID == tab.id {
-                let next = CloseRules.successor(of: tab, today: space.today, in: space,
-                                                previousSelection: previousSelection[space.id])
-                previousSelection[space.id] = tab.id
-                space.selectedTabID = next?.id
-                placement.selectionChanged(to: next?.id)
-            }
-            space.today.removeAll { $0.id == tab.id }
-        }
+        OneWindowRules.close(tab, in: spaces, selection: &selection, closed: &closedTabs)
         pool.remove(tab.id)
         thumbnails[tab.id] = nil
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }
@@ -320,18 +311,15 @@ public final class BrowserState {
     }
 
     /// Cmd-Shift-T: bring back the last closed tab, with its back/forward history.
-    /// It goes back where it was in Today, as a new tab carrying the old one's page and history.
+    /// It goes back where it was in Today, as the same tab.
     public func reopenClosedTab() {
-        guard let closed = closedTabs.pop() else { return }
-        let tab = RecentlyClosed.revived(closed.tab)
-        tab.lastActive = .now
-        let target = regularTargetSpace
-        target.today.insert(tab, at: RecentlyClosed.reopenIndex(for: closed.place, in: target))
+        guard let tab = OneWindowRules.reopen(into: regularTargetSpace, closed: &closedTabs, now: .now) else { return }
         select(tab)
     }
 
     /// Pinned then today, the order the sidebar and the tab strip show.
-    public var orderedTabs: [BrowserTab] { currentSpace.pinned + currentSpace.today }
+    /// Tabs in Live Folders, which iOS doesn't show, are left out, so a swipe or a shortcut can't land on one.
+    public var orderedTabs: [BrowserTab] { currentSpace.shownTabs(showingLive: Self.showsLiveFolders) }
 
     /// Cmd-1...8 pick that tab; Cmd-9 always picks the last one (as in Safari).
     public func selectTab(number n: Int) {

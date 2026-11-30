@@ -143,8 +143,17 @@ favourites differently, would look broken. So iOS is brought into line first.
   "Live Folders show their items and unread marks" line above.
 - The shared archive-after list (6 h, 12 h, 24 h, 48 h, 7 days, 30 days, Never) is used on iOS. The Mac's
   picker keeps its current options until Josh decides, since changing it is a change a Mac user would see.
-- A tab brought back from recently closed is a new tab with a new id carrying the old one's page, so a later
-  sync stage never sees a closed tab come back to life.
+- A tab brought back from recently closed keeps its own id on both apps, as the Mac always did (reversed on
+  1 Dec after review: a new id broke reopening two tabs in place and going back to a reopened opener; the sync
+  server revives a deleted id when it's created again).
 - Both apps recreate a default Space instead of crashing if a saved state ever has no ordinary Space.
 - Shared rules take the Mac's per-window facts (which tabs a window lists, which are on screen anywhere) as
   arguments, so the Mac's results are unchanged; iOS, with one window, leaves them out.
+- Gallery opening, after review of stage 2: the zoom flies only once the current card's frame has settled and
+  the card is centred in the scroll view, checked once per display frame against the scroll view's own offset
+  (`GalleryLanding`), and fades as a last resort. A card in the first or last rows can't be centred, because a
+  scroll view can't go past its ends; when the scroll view is at that end, landing on the card where it sits is
+  the intended behaviour. A card merely on screen is not enough, since the scroll may not have arrived yet.
+- A favourite tile's menu has Move to Pinned and Move to Today (`FavoriteRules.moveOut`): the tile goes and its
+  tab in the current Space becomes a pinned tab (end of the pinned) or a Today tab (top of Today), opened first
+  if the tile had none there.
