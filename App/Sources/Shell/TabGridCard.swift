@@ -21,6 +21,7 @@ struct TabGridCard: View {
     var onSwipedAway: () -> Void
     @State private var dragX: CGFloat = 0
     @State private var isPastCloseLine = false
+    @State private var renaming: BrowserTab?
 
     static let cornerRadius: CGFloat = 14
 
@@ -69,7 +70,8 @@ struct TabGridCard: View {
         .opacity(1 - min(0.6, abs(dragX) / 300))
         .gesture(HorizontalSwipeGesture(onChanged: dragged, onEnded: released))
         .sensoryFeedback(.selection, trigger: isPastCloseLine)
-        .contextMenu { TabMenu(tab: tab) }
+        .contextMenu { TabMenu(tab: tab) { renaming = tab } }
+        .renameTabAlert($renaming)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(tab.displayTitle)
         .accessibilityIdentifier("tabCard")
