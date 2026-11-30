@@ -46,7 +46,7 @@ extension Library: SyncWiringHost {
         for id in result.removedOpenTabIDs.union(result.removedTabIDs) {
             for w in windows { w.cancelPrompts(for: id) }
             unload(id)
-            pendingRemoteLoads.remove(id)
+            pendingRemoteLoads[id] = nil
         }
         // A tab now in a Space with another profile gets a new page there.
         for id in result.movedTabIDs {
@@ -58,9 +58,9 @@ extension Library: SyncWiringHost {
 
     func syncShowRemotePages(_ tabIDs: Set<UUID>) {
         for id in tabIDs {
-            guard let tab = tab(id: id), let controller = existingController(for: tab) else { continue }
+            guard let tab = tab(id: id), let url = tab.url, let controller = existingController(for: tab) else { continue }
             // A live page follows the new address now if it's on screen and nobody is typing, else when next shown.
-            pendingRemoteLoads.insert(id)
+            pendingRemoteLoads[id] = url
             guard let window = window(showing: tab), !Self.isTypingInBrowsa(window) else { continue }
             Task { [weak self] in
                 guard !(await controller.hasFocusedField()) else { return }
@@ -77,7 +77,7 @@ extension Library: SyncWiringHost {
 
     /// Loads the address that came from another device into the tab's live page, once.
     func loadPendingRemotePage(_ id: UUID) {
-        guard pendingRemoteLoads.remove(id) != nil, let tab = tab(id: id), let url = tab.url,
+        guard let url = pendingRemoteLoads.removeValue(forKey: id), let tab = tab(id: id),
               let controller = existingController(for: tab) else { return }
         controller.loadRemotePage(url)
     }

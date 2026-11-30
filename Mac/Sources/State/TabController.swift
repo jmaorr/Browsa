@@ -49,7 +49,8 @@ final class TabController: EnginePageDelegate {
 
     private func sync() {
         guard let s = page?.state else { return }
-        if let url = s.url, tab.url != url {
+        // While an address from another device waits to be loaded, the old page doesn't put its own back.
+        if let url = s.url, tab.url != url, library?.pendingRemoteLoads[tab.id] == nil {
             tab.url = url
             // Browsa Sync (nil when it's off): the address changed, by a commit or the page itself.
             if !tab.isPrivate, let sync = library?.syncCoordinator { sync.pageAddressChanged(tab: tab) }
@@ -80,6 +81,7 @@ final class TabController: EnginePageDelegate {
         pendingSource = source
         tab.loadError = nil
         library?.syncCoordinator?.userStartedNavigation(tabID: tab.id)
+        if library?.pendingRemoteLoads.isEmpty == false { library?.pendingRemoteLoads[tab.id] = nil }
         page.load(url)
     }
 
@@ -104,7 +106,7 @@ final class TabController: EnginePageDelegate {
     func freeze() {
         // A page waiting to follow an address from another device keeps the cleared state, so a restore can't
         // bring the old page back.
-        if library?.pendingRemoteLoads.contains(tab.id) == true { return }
+        if library?.pendingRemoteLoads[tab.id] != nil { return }
         if let state = page?.sessionState() { tab.interactionState = state }
     }
 
@@ -152,6 +154,8 @@ final class TabController: EnginePageDelegate {
         if request.isMainFrame, request.kind != .other, !request.wantsNewTab, !request.wantsGlance,
            let sync = library.syncCoordinator {
             sync.userStartedNavigation(tabID: tab.id)
+            // The user went elsewhere: an address from another device no longer waits to load here.
+            if !library.pendingRemoteLoads.isEmpty { library.pendingRemoteLoads[tab.id] = nil }
         }
         if request.wantsGlance {
             guard let window = library.window(showing: tab) ?? library.activeWindow else { return .allow }

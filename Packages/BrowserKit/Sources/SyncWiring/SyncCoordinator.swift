@@ -185,6 +185,8 @@ public final class SyncCoordinator {
         guard let client, !isRunning else { return }
         isRunning = true
         caughtUp = false
+        // Replaces the account's "not connected in this build" line until the client reports.
+        if status == .idle || status == .stopped(.stopped) { account.syncStatus = SyncStatusWording.text(for: .connecting) }
         host.syncAttach(self)
         Task { await client.start() }
         startHistoryTimer()

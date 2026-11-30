@@ -69,6 +69,8 @@ public final class TabSession: NSObject {
             webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
                 MainActor.assumeIsolated {
                     guard let u = wv.url, tab.url != u else { return }
+                    // While an address from another device waits to be loaded, the old page doesn't put its own back.
+                    if let browser = self?.browser, browser.pendingRemoteLoads[tab.id] != nil { return }
                     tab.url = u
                     // Browsa Sync (nil when it's off): the address changed, by a commit or the page itself.
                     if !tab.isPrivate, let observer = self?.browser?.pageObserver { observer.pageAddressChanged(tab: tab) }
@@ -131,6 +133,7 @@ public final class TabSession: NSObject {
     public func load(_ url: URL, source: Frecency.VisitSource = .typed) {
         pendingVisitSource = source
         browser?.pageObserver?.userStartedNavigation(tabID: tab.id)
+        if browser?.pendingRemoteLoads.isEmpty == false { browser?.pendingRemoteLoads[tab.id] = nil }
         webView.load(URLRequest(url: url))
     }
 
@@ -192,7 +195,7 @@ public final class TabSession: NSObject {
     func freeze() {
         // A page waiting to follow an address from another device keeps the cleared state, so a restore can't
         // bring the old page back.
-        if let browser, browser.pendingRemoteLoads.contains(tab.id) { return }
+        if let browser, browser.pendingRemoteLoads[tab.id] != nil { return }
         tab.interactionState = webView.interactionState as? Data
     }
 }
@@ -280,6 +283,8 @@ extension TabSession: WKNavigationDelegate {
             // Browsa Sync (nil when it's off): a click, form, back or forward, or reload is the user's own.
             if isMainFrame, navigationAction.navigationType != .other, let observer = browser?.pageObserver {
                 observer.userStartedNavigation(tabID: tab.id)
+                // The user went elsewhere: an address from another device no longer waits to load here.
+                if browser?.pendingRemoteLoads.isEmpty == false { browser?.pendingRemoteLoads[tab.id] = nil }
             }
             // Tracking parameters come off before the page ever sees them. Only plain GET
             // navigations are rewritten, so form posts and redirects with bodies are untouched.

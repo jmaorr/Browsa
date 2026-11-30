@@ -43,7 +43,7 @@ extension BrowserState {
         for id in result.removedOpenTabIDs.union(result.removedTabIDs) {
             cancelPrompts(for: id)
             pool.remove(id)
-            pendingRemoteLoads.remove(id)
+            pendingRemoteLoads[id] = nil
         }
         if let thumbnailStore {
             for id in result.removedTabIDs {
@@ -64,8 +64,8 @@ extension BrowserState {
     /// address editor or a field on the page); otherwise the next time its tab is shown.
     public func showRemotePages(_ tabIDs: Set<UUID>) {
         for id in tabIDs {
-            guard let session = pool.existingSession(for: id) else { continue }
-            pendingRemoteLoads.insert(id)
+            guard let session = pool.existingSession(for: id), let url = session.tab.url else { continue }
+            pendingRemoteLoads[id] = url
             guard currentTab?.id == id, !isNewTabSheetPresented else { continue }
             Task { [weak self] in
                 guard !(await session.hasFocusedField()) else { return }
@@ -77,13 +77,12 @@ extension BrowserState {
     /// On coming back to the foreground: the tab on screen follows an address that arrived while someone was
     /// typing on its page.
     public func loadPendingRemotePageOnScreen() {
-        guard let tab = currentTab, pendingRemoteLoads.contains(tab.id), !isNewTabSheetPresented else { return }
+        guard let tab = currentTab, pendingRemoteLoads[tab.id] != nil, !isNewTabSheetPresented else { return }
         loadPendingRemotePage(tab.id)
     }
 
     private func loadPendingRemotePage(_ id: UUID) {
-        guard pendingRemoteLoads.remove(id) != nil, let session = pool.existingSession(for: id),
-              let url = session.tab.url else { return }
+        guard let url = pendingRemoteLoads.removeValue(forKey: id), let session = pool.existingSession(for: id) else { return }
         session.loadRemotePage(url)
     }
 
@@ -93,7 +92,7 @@ extension BrowserState {
         let existed = pool.existingSession(for: tab.id) != nil
         let session = pool.session(for: tab, browser: self)
         guard existed else {
-            pendingRemoteLoads.remove(tab.id)
+            pendingRemoteLoads[tab.id] = nil
             return session
         }
         let id = tab.id

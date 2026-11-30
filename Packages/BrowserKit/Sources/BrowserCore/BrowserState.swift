@@ -111,7 +111,7 @@ public final class BrowserState {
     @ObservationIgnored public weak var pageObserver: (any PageActivityObserver)?
     /// Tabs whose address came from another device while their page was alive: the page loads it the next time
     /// the tab is shown (`BrowserState+Sync.swift`). Their old page's state isn't saved over the cleared one.
-    @ObservationIgnored public internal(set) var pendingRemoteLoads: Set<UUID> = []
+    @ObservationIgnored public internal(set) var pendingRemoteLoads: [UUID: URL] = [:]
 
     public init(history: HistoryStore = HistoryStore(fileURL: HistoryStore.defaultFileURL()),
                 snapshotURL: URL? = BrowserState.defaultSnapshotURL(),
@@ -210,7 +210,7 @@ public final class BrowserState {
     }
 
     public func session(for tab: BrowserTab) -> TabSession {
-        if !pendingRemoteLoads.isEmpty, pendingRemoteLoads.contains(tab.id) { return sessionLoadingRemotePage(for: tab) }
+        if !pendingRemoteLoads.isEmpty, pendingRemoteLoads[tab.id] != nil { return sessionLoadingRemotePage(for: tab) }
         return pool.session(for: tab, browser: self)
     }
 
@@ -298,7 +298,7 @@ public final class BrowserState {
         if RecentlyClosed.shouldRemember(tab) { pool.existingSession(for: tab.id)?.freeze() }
         OneWindowRules.close(tab, in: spaces, selection: &selection, closed: &closedTabs)
         pool.remove(tab.id)
-        pendingRemoteLoads.remove(tab.id)
+        pendingRemoteLoads[tab.id] = nil
         pageObserver?.tabClosed(tabID: tab.id)
         thumbnails[tab.id] = nil
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }

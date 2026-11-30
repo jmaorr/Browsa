@@ -190,7 +190,7 @@ final class Library {
     @ObservationIgnored weak var syncCoordinator: SyncCoordinator?
     /// Tabs whose address came from another device while their page was alive: the page loads it the next time
     /// the tab is shown, and its old page's state isn't saved over the cleared one.
-    @ObservationIgnored var pendingRemoteLoads: Set<UUID> = []
+    @ObservationIgnored var pendingRemoteLoads: [UUID: URL] = [:]
     /// False for a library that keeps nothing (the debug tours): Sync is never set up for one.
     var savesState: Bool { snapshotURL != nil }
 
@@ -443,7 +443,7 @@ final class Library {
         if let c = controllers[tab.id] {
             if controllerProfiles[tab.id] ?? profile == profile {
                 // An address from another device arrived while it was out of sight: follow it now it's shown.
-                if !pendingRemoteLoads.isEmpty, pendingRemoteLoads.contains(tab.id) {
+                if !pendingRemoteLoads.isEmpty, pendingRemoteLoads[tab.id] != nil {
                     Task { [weak self] in self?.loadPendingRemotePage(tab.id) }
                 }
                 return c
@@ -453,7 +453,7 @@ final class Library {
             touch(tab.id)
         }
         // A page made now loads the tab's address itself.
-        if !pendingRemoteLoads.isEmpty { pendingRemoteLoads.remove(tab.id) }
+        if !pendingRemoteLoads.isEmpty { pendingRemoteLoads[tab.id] = nil }
         let native = Welcome.isWelcome(tab.url) || LibraryPage.isLibrary(tab.url)
         let pageEngine = native ? engine : engine(for: tab, url: tab.url)
         let c = TabController(tab: tab, library: self, engineID: pageEngine.info.id) { delegate in
