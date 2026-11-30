@@ -11,6 +11,12 @@ let package = Package(
         .library(name: "WebKitEngine", targets: ["WebKitEngine"]),
         .library(name: "Extensibility", targets: ["Extensibility"]),
         .library(name: "Sync", targets: ["Sync"]),
+        .library(name: "Account", targets: ["Account"]),
+    ],
+    dependencies: [
+        // Clerk's Swift SDK, for the optional Browsa account (Account target only). Pinned exactly;
+        // see docs/superpowers/plans/2026-12-01-account.md for why 1.x.
+        .package(url: "https://github.com/clerk/clerk-ios", exact: "1.7.3"),
     ],
     targets: [
         // Pure Swift + Foundation. No UIKit/WebKit so it can be unit-tested anywhere.
@@ -59,5 +65,11 @@ let package = Package(
         // code, so both apps share it. See docs/superpowers/plans/2026-11-30-sync-client-core.md.
         .target(name: "Sync", dependencies: ["BrowserCore", "Suggest"]),
         .testTarget(name: "SyncTests", dependencies: ["Sync"]),
+
+        // The optional Browsa account (email code sign-in with Clerk), used only by Sync. Clerk sits behind
+        // the AccountBackend protocol; only ClerkBackend.swift imports it. See docs/account.md.
+        .target(name: "Account", dependencies: [.product(name: "ClerkKit", package: "clerk-ios")]),
+        // Sync only to prove the token provider maps a lost session to SyncClient.SessionLost.
+        .testTarget(name: "AccountTests", dependencies: ["Account", "Sync"]),
     ]
 )
