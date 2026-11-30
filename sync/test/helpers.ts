@@ -65,11 +65,11 @@ export function setJwksAvailable(value: boolean) {
   jwksAvailable = value;
 }
 
-const realFetch = globalThis.fetch;
-let installed = false;
+let realFetch: typeof fetch = globalThis.fetch;
+/** Installs the stub. Safe to call from every test file: Vitest may restore spies between files. */
 export function installFetchStub() {
-  if (installed) return;
-  installed = true;
+  if (vi.isMockFunction(globalThis.fetch)) return;
+  realFetch = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     if (request.url === env.CLERK_JWKS_URL) {
