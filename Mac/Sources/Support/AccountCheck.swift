@@ -13,7 +13,7 @@ import Account
 @MainActor
 enum AccountCheck {
     static func runFromEnvironment(_ account: AccountManager) {
-        guard let value = ProcessInfo.processInfo.environment["BROWSA_ACCOUNT_CHECK"] else { return }
+        guard account.isAvailable, let value = ProcessInfo.processInfo.environment["BROWSA_ACCOUNT_CHECK"] else { return }
         Task { @MainActor in
             let report = await AccountSelfCheck.run(account)
             FileHandle.standardError.write(Data((report + "\n").utf8))
@@ -21,8 +21,11 @@ enum AccountCheck {
         }
     }
 
+    /// The Help menu item shows only in a build that can sign in.
+    static var isAvailable: Bool { (NSApp.delegate as? AppDelegate)?.account.isAvailable ?? false }
+
     static func runFromMenu() {
-        guard let account = (NSApp.delegate as? AppDelegate)?.account else { return }
+        guard let account = (NSApp.delegate as? AppDelegate)?.account, account.isAvailable else { return }
         Task { @MainActor in
             let report = await AccountSelfCheck.run(account)
             NSPasteboard.general.clearContents()

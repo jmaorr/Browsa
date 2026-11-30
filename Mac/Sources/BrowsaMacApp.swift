@@ -91,7 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let updates = Updates()
     /// The optional Browsa account. Starts Clerk at launch only if this Mac has an account
     /// (docs/account.md); a signed-out Browsa makes no request.
-    let account = AccountManager()
+    let account: AccountManager = {
+        #if DEBUG
+        AccountManager(allowsDevelopment: true)
+        #else
+        // A Release build refuses Clerk's development instance and the staging server outright.
+        AccountManager(allowsDevelopment: false)
+        #endif
+    }()
     /// The window in use, for the debug tour.
     var browser: Browser? { library.activeWindow }
     private var isClearingForQuit = false

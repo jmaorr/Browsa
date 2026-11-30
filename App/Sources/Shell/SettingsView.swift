@@ -148,11 +148,14 @@ struct SettingsView: View {
                     Text("Clearing cookies and site data signs you out of websites.")
                 }
 
-                Section {
-                    NavigationLink {
-                        SyncSettingsView().environment(account)
-                    } label: {
-                        LabeledContent("Sync", value: SyncSettingsView.summary(account.status))
+                // Only in a build that can sign in: a Release build without account keys shows no trace of Sync.
+                if account.isAvailable {
+                    Section {
+                        NavigationLink {
+                            SyncSettingsView().environment(account)
+                        } label: {
+                            LabeledContent("Sync", value: SyncSettingsView.summary(account.status))
+                        }
                     }
                 }
 

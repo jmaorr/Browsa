@@ -10,6 +10,8 @@ struct SyncSettings: View {
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
     @State private var deleting = false
+    @State private var retrying = false
+    @State private var retryMessage: String?
 
     var body: some View {
         Form {
@@ -31,6 +33,22 @@ struct SyncSettings: View {
                     }
                 }
                 accountActions
+            case .deletionFinishing(let email):
+                Section {
+                    LabeledContent("Account", value: email)
+                    Text("Your data is deleted. The account itself is being removed; the server finishes this by itself. Sync is off, and what's on this Mac stays.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let retryMessage {
+                        Text(retryMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                    LabeledContent("") {
+                        HStack {
+                            if retrying { ProgressView().controlSize(.small) }
+                            Button("Try Again") { retryDeletion() }.disabled(retrying)
+                            Button("Sign Out") { Task { await account.signOut() } }.disabled(retrying)
+                        }
+                    }
+                }
             case .signedIn(let email):
                 Section {
                     LabeledContent("Signed in as", value: email)
@@ -66,6 +84,21 @@ struct SyncSettings: View {
             Button("Continue", role: .destructive) { deleting = true }
         } message: {
             Text("This deletes your account and everything Browsa's server stores for it: the Spaces, tabs, favourites, history and settings it syncs. What's on this Mac stays. This can't be undone. Next, you'll confirm with a code sent to your email.")
+        }
+    }
+
+    private func retryDeletion() {
+        retrying = true
+        retryMessage = nil
+        Task {
+            do throws(AccountError) {
+                if try await account.retryDeletion() == .dataDeletedAccountPending {
+                    retryMessage = "The server is still removing the account. It keeps trying by itself."
+                }
+            } catch {
+                retryMessage = error.message
+            }
+            retrying = false
         }
     }
 
@@ -246,9 +279,6 @@ private struct DeleteAccountForm: View {
                 Text(result).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer()
-                    if deletion.phase == .finished(.dataDeletedAccountPending) {
-                        Button("Try Again") { Task { await deletion.sendCode() } }
-                    }
                     Button("Done", action: dismiss).keyboardShortcut(.defaultAction)
                 }
             } else {

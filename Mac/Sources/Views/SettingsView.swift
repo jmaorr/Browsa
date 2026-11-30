@@ -5,10 +5,12 @@ import BrowserCore
 import BrowserEngine
 import Suggest
 import Extensibility
+import Account
 
 /// Browsa > Settings (Cmd-,): toolbar tabs in a preferences title bar, like Safari and Mail.
 struct SettingsView: View {
     @AppStorage("settingsTab") private var tab = "general"
+    @Environment(AccountManager.self) private var account
 
     struct Pane: Identifiable {
         let id: String
@@ -29,7 +31,7 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            ForEach(Self.panes) { pane in
+            ForEach(visiblePanes) { pane in
                 paneView(pane.id)
                     .modifier(FitsContent())
                     .tabItem { Label(pane.title, systemImage: pane.symbol) }
@@ -38,7 +40,12 @@ struct SettingsView: View {
         }
         .frame(width: 660)
         // Routing moved to the Library (Space Routing).
-        .onAppear { if !Self.panes.contains(where: { $0.id == tab }) { tab = "general" } }
+        .onAppear { if !visiblePanes.contains(where: { $0.id == tab }) { tab = "general" } }
+    }
+
+    /// Sync only in a build that can sign in: a Release build without account keys shows no trace of it.
+    private var visiblePanes: [Pane] {
+        Self.panes.filter { $0.id != "sync" || account.isAvailable }
     }
 
     @ViewBuilder private func paneView(_ id: String) -> some View {

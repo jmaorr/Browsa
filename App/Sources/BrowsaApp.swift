@@ -8,13 +8,22 @@ struct BrowsaApp: App {
     @State private var browser = BrowsaApp.makeBrowser()
     /// The optional Browsa account (Settings › Sync). Starts Clerk at launch only if this device has an
     /// account (docs/account.md); a signed-out Browsa makes no request.
-    @State private var account = AccountManager()
+    @State private var account = BrowsaApp.makeAccount()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // Playback (not the default ambient) so web audio ignores the silent switch, like Safari,
         // and keeps playing in the background. WebKit activates the session when media starts.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+    }
+
+    /// Only a Debug build may use Clerk's development instance or the staging server.
+    private static func makeAccount() -> AccountManager {
+        #if DEBUG
+        AccountManager(allowsDevelopment: true)
+        #else
+        AccountManager(allowsDevelopment: false)
+        #endif
     }
 
     private static func makeBrowser() -> BrowserState {
@@ -34,7 +43,7 @@ struct BrowsaApp: App {
                     #if DEBUG
                     // The account self-check (docs/account.md): launch with -BrowsaAccountCheck and read the
                     // console. It never prints the token, the user id or the email address.
-                    if ProcessInfo.processInfo.arguments.contains("-BrowsaAccountCheck") {
+                    if account.isAvailable, ProcessInfo.processInfo.arguments.contains("-BrowsaAccountCheck") {
                         print(await AccountSelfCheck.run(account))
                     }
                     #endif
