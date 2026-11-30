@@ -84,6 +84,8 @@ public final class BrowserState {
     public var tabGridLandingTab: BrowserTab?
     /// The gallery's zoom picture is over the page, so the address bar waits to come in with the page.
     public var tabGridHidesAddressBar = false
+    /// A pinned folder just made from a row's "New Folder", waiting for its name. Its row asks for one.
+    public var renamingPinnedFolderID: UUID?
 
     public let history: HistoryStore
     @ObservationIgnored let pool = WebViewPool()

@@ -45,6 +45,21 @@ extension BrowserState {
         scheduleSave()
     }
 
+    /// The Space's icon, from the shared list (`SpaceSymbols`).
+    public func setSymbol(_ symbol: String, of space: Space) {
+        guard !space.isPrivate else { return }
+        space.symbol = symbol
+        scheduleSave()
+    }
+
+    /// One of the eight hue presets (`SpaceColors.presets`), as the Mac's theme editor sets it. The
+    /// shade, and a light or dark appearance the Mac set, are kept.
+    public func setHue(_ hue: Double, of space: Space) {
+        guard !space.isPrivate else { return }
+        space.themeHue = hue
+        scheduleSave()
+    }
+
     /// Drags a Space to where another is (Private stays last).
     public func moveSpace(_ id: UUID, to target: UUID) {
         if SpaceRules.move(id, to: target, in: &spaces) { scheduleSave() }

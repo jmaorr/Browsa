@@ -1,0 +1,108 @@
+import Foundation
+import Testing
+@testable import BrowserCore
+
+@MainActor @Suite struct GalleryRulesTests {
+    @Test func centresOnACurrentTodayTab() {
+        let t = BrowserTab(url: URL(string: "https://a.com"))
+        let space = Space(name: "S", today: [BrowserTab(url: nil), t], selectedTabID: t.id)
+        #expect(GalleryRules.target(for: space) == .card(t.id))
+    }
+
+    @Test func opensAtTheTopForPinnedFavouriteOrNoTab() {
+        let pinned = BrowserTab(url: URL(string: "https://p.com"), isPinned: true)
+        let fav = BrowserTab(url: URL(string: "https://f.com"))
+        fav.favoriteID = UUID()
+        let space = Space(name: "S", pinned: [pinned], today: [fav], selectedTabID: pinned.id)
+        #expect(GalleryRules.target(for: space) == .top)
+        space.selectedTabID = fav.id
+        #expect(GalleryRules.target(for: space) == .top)
+        space.selectedTabID = nil
+        #expect(GalleryRules.target(for: space) == .top)
+        // A selection that points at a tab no longer there.
+        space.selectedTabID = UUID()
+        #expect(GalleryRules.target(for: space) == .top)
+    }
+}
+
+@Suite struct PinnedListMovesTests {
+    let a = UUID(), b = UUID(), c = UUID(), d = UUID(), e = UUID()
+    let f = UUID(), g = UUID(), live = UUID()
+
+    /// a, [f: b, [g: c]], d, [live: e]
+    var layout: [PinnedNode] {
+        [.tab(a),
+         .folder(PinnedFolder(id: f, name: "Work", children: [.tab(b), .folder(PinnedFolder(id: g, name: "Docs", children: [.tab(c)]))])),
+         .tab(d),
+         .folder(PinnedFolder(id: live, name: "Feed", children: [.tab(e)],
+                              live: LiveSource(kind: .githubPullRequests)))]
+    }
+
+    @Test func rowsCarryTheirDepth() {
+        let rows = PinnedOutline.rows(layout)
+        #expect(rows.map(\.id) == [a, f, b, g, c, d, live, e])
+        #expect(rows.map(\.depth) == [0, 0, 1, 1, 2, 0, 0, 1])
+        // A closed folder hides what it holds, except the current tab.
+        let closed = PinnedOutline.updating(f, in: layout) { $0.isOpen = false }
+        #expect(PinnedOutline.rows(closed).map(\.id) == [a, f, d, live, e])
+        #expect(PinnedOutline.rows(closed, selected: c).map(\.id) == [a, f, g, c, d, live, e])
+    }
+
+    @Test func countsTabsInAFolderAndItsFolders() {
+        #expect(PinnedOutline.tabCount(inFolder: f, in: layout) == 2)
+        #expect(PinnedOutline.tabCount(inFolder: g, in: layout) == 1)
+        #expect(PinnedOutline.tabCount(inFolder: a, in: layout) == 0)
+    }
+
+    @Test func moveTargetsLeaveOutTheCurrentFolderItselfAndLiveFolders() {
+        #expect(PinnedOutline.moveTargets(for: a, in: layout).map(\.id) == [f, g])
+        #expect(PinnedOutline.moveTargets(for: b, in: layout).map(\.id) == [g])
+        #expect(PinnedOutline.moveTargets(for: c, in: layout).map(\.id) == [f])
+        // A folder can't go into itself or a folder inside it.
+        #expect(PinnedOutline.moveTargets(for: f, in: layout).isEmpty)
+        #expect(PinnedOutline.moveTargets(for: g, in: layout).isEmpty)
+    }
+
+    @Test func reordersAtTheTopLevel() {
+        let rows = PinnedOutline.rows(layout)
+        // d up above a.
+        #expect(PinnedOutline.listMove(d, toOffset: 0, rows: rows, layout: layout) == PinnedPlace(parent: nil, index: 0))
+        // a down below the Work folder (and everything in it), before d.
+        #expect(PinnedOutline.listMove(a, toOffset: 5, rows: rows, layout: layout) == PinnedPlace(parent: nil, index: 1))
+        // The Work folder, with what it holds, to the end of the visible rows.
+        #expect(PinnedOutline.listMove(f, toOffset: rows.count, rows: rows, layout: layout) == PinnedPlace(parent: nil, index: 3))
+    }
+
+    @Test func reordersInsideAFolder() {
+        let rows = PinnedOutline.rows(layout)
+        // The Docs folder above b, still inside Work.
+        #expect(PinnedOutline.listMove(g, toOffset: 2, rows: rows, layout: layout) == PinnedPlace(parent: f, index: 0))
+        #expect(PinnedOutline.listMove(g, before: b, rows: rows, layout: layout) == PinnedPlace(parent: f, index: 0))
+    }
+
+    @Test func refusesToChangeLevel() {
+        let rows = PinnedOutline.rows(layout)
+        // b dragged up to the very top would leave its folder.
+        #expect(PinnedOutline.listMove(b, toOffset: 0, rows: rows, layout: layout) == nil)
+        // a dragged in between b and Docs would go into the folder.
+        #expect(PinnedOutline.listMove(a, toOffset: 3, rows: rows, layout: layout) == nil)
+        // Not shown at all.
+        #expect(PinnedOutline.listMove(UUID(), toOffset: 0, rows: rows, layout: layout) == nil)
+    }
+
+    @Test func aListMoveAppliedKeepsEveryTab() {
+        let rows = PinnedOutline.rows(layout)
+        let place = PinnedOutline.listMove(d, toOffset: 0, rows: rows, layout: layout)!
+        let moved = PinnedOutline.moving(d, to: place, in: layout)
+        #expect(PinnedOutline.tabIDs(moved) == [d, a, b, c, e])
+    }
+}
+
+@Suite struct SpaceSymbolsTests {
+    @Test func oneListWithNoRepeatsAndTheDefaultsInIt() {
+        #expect(Set(SpaceSymbols.all).count == SpaceSymbols.all.count)
+        // The symbols new Spaces get on both apps are offered.
+        #expect(SpaceSymbols.all.contains("house.fill"))
+        #expect(SpaceSymbols.all.contains("briefcase.fill"))
+    }
+}
