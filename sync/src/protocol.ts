@@ -14,9 +14,37 @@ export const LIMITS = {
   maxIdLength: 200,
   maxChangeIdLength: 100,
   maxPositionLength: 128,
+  /** Records per page, per ack part and per changes message. */
   pageRecords: 500,
+  /** About this many bytes of records per page, ack part or changes message (at least one record each). */
   pageBytes: 1024 * 1024,
 } as const;
+
+/**
+ * Per-user storage caps, generous for one person's browser. A change that would go over one is rejected with
+ * reason "quota". Tests lower them on one object to exercise them.
+ */
+export const QUOTAS = {
+  /** Live and deleted records of each kind (tombstones count until pruned). */
+  records: { space: 1_000, tab: 100_000, folder: 20_000, favourite: 10_000, saved: 50_000, setting: 1_000 } as Record<string, number>,
+  historyRows: 500_000,
+  /** remove-history markers (clear-history is a single row). */
+  markers: 100_000,
+  /** The whole SQLite database for the user. */
+  databaseBytes: 1024 * 1024 * 1024,
+  /** Remembered change ids, newest kept; older ones are dropped first (they are also dropped after 90 days). */
+  appliedChanges: 500_000,
+  /** Open sockets per user. A further connection is refused with HTTP 429. */
+  sockets: 32,
+};
+export type Quotas = typeof QUOTAS;
+
+/** Pushes per socket: a token bucket. A push when empty gets error "rate_limited" and is not applied. */
+export const PUSH_RATE = { capacity: 120, refillPerSecond: 2 };
+export type PushRate = typeof PUSH_RATE;
+
+/** Times from a device (lastActive, lastVisitedAt, a clear marker's before) are clamped to server time plus this. */
+export const CLOCK_ALLOWANCE_MS = 5 * 60 * 1000;
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Tombstones and remove-history markers are kept this long. */
@@ -76,7 +104,7 @@ export interface Change {
   entries?: HistoryEntry[];
 }
 
-export type RejectReason = "invalid" | "too_large" | "loop" | "last_space" | "not_empty";
+export type RejectReason = "invalid" | "too_large" | "loop" | "last_space" | "not_empty" | "quota" | "unknown_record";
 export type IgnoreReason = "deleted" | "unchanged" | "cleared";
 
 export interface ChangeResult {
@@ -95,6 +123,8 @@ export const REJECT_MESSAGES: Record<RejectReason, string> = {
   loop: "A folder can't be moved inside itself.",
   last_space: "The last Space can't be deleted.",
   not_empty: "This account already has data.",
+  quota: "This account has reached its storage limit.",
+  unknown_record: "This item is not on the server. Send it as a create.",
 };
 
 export class Rejection extends Error {

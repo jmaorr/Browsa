@@ -56,8 +56,15 @@ export function authorizedParties(env: Env): string[] {
     .filter(Boolean);
 }
 
-/** Verify the request's Clerk session token. Fails closed on any missing configuration. */
-export async function authenticate(request: Request, env: Env): Promise<AuthResult> {
+/**
+ * Verify the request's Clerk session token. Fails closed on any missing configuration.
+ * `clockTolerance` defaults to 5 minutes; account deletion passes 0 so an expired token never deletes anything.
+ */
+export async function authenticate(
+  request: Request,
+  env: Env,
+  options: { clockTolerance?: number } = {},
+): Promise<AuthResult> {
   const token = bearerToken(request);
   if (!token) return { ok: false, status: 401, reason: "Missing bearer token" };
 
@@ -70,7 +77,7 @@ export async function authenticate(request: Request, env: Env): Promise<AuthResu
   try {
     ({ payload } = await jwtVerify(token, jwksFor(env.CLERK_JWKS_URL), {
       issuer: env.CLERK_ISSUER,
-      clockTolerance: CLOCK_TOLERANCE_SECONDS,
+      clockTolerance: options.clockTolerance ?? CLOCK_TOLERANCE_SECONDS,
       algorithms: ["RS256"],
       requiredClaims: ["sub", "exp"],
     }));

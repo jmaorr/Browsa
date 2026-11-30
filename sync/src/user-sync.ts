@@ -6,26 +6,45 @@
  * nothing in this class reads a user id from the request.
  *
  * Per-connection state (kept in the WebSocket attachment, so it survives hibernation):
- *   expiresAt  when the socket must be closed (60 minutes after it opened)
- *   hello      whether `hello` has been received
- *   live       whether catch-up has finished; only live connections get `changes` broadcasts
+ *   expiresAt   when the socket must be closed (60 minutes after it opened)
+ *   hello       whether `hello` has been received
+ *   live        whether catch-up has finished; only live connections push and get `changes` broadcasts
+ *   tokens, at  the push rate limiter (a token bucket)
  *
- * One alarm serves two jobs: closing sockets at their maximum life and the daily prune of old tombstones.
+ * One alarm serves three jobs: closing sockets at their maximum life, the daily prune of old tombstones, and,
+ * after account deletion, retrying the deletion of the Clerk user until it succeeds.
  */
 
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env";
-import { CLOSE, DAY_MS, LIMITS, MAX_SOCKET_MS, PROTOCOL_VERSION, type WireRecord } from "./protocol";
-import { Store } from "./store";
+import { CLOSE, DAY_MS, LIMITS, MAX_SOCKET_MS, PROTOCOL_VERSION, PUSH_RATE, type ChangeResult, type PushRate, type WireRecord } from "./protocol";
+import { type Collector, Store, chunkRecords } from "./store";
 
-type ConnState = { expiresAt: number; hello: boolean; live: boolean };
+type ConnState = { expiresAt: number; hello: boolean; live: boolean; tokens: number; at: number };
 
 const encoder = new TextEncoder();
+
+/** Deletes a Clerk user through the Backend API. A 404 means already gone, which counts as done. */
+export async function deleteClerkUser(env: Env, userId: string): Promise<boolean> {
+  if (!env.CLERK_SECRET_KEY || !env.CLERK_API_URL) return false;
+  try {
+    const url = `${env.CLERK_API_URL.replace(/\/+$/, "")}/v1/users/${encodeURIComponent(userId)}`;
+    const response = await fetch(url, { method: "DELETE", headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}` } });
+    if (response.ok || response.status === 404) return true;
+    console.error(`[account] Clerk refused user deletion: HTTP ${response.status}`);
+    return false;
+  } catch (error) {
+    console.error("[account] could not reach Clerk:", error instanceof Error ? error.message : "unknown");
+    return false;
+  }
+}
 
 export class UserSync extends Server<Env> {
   static options = { hibernate: true };
 
   readonly store: Store;
+  /** Push rate per socket. Tests lower it on one object to exercise it. */
+  pushRate: PushRate = { ...PUSH_RATE };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -35,16 +54,20 @@ export class UserSync extends Server<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
-  /** Refuse every connection to a deleted account at the handshake, before PartyServer accepts a socket. */
+  /** Refuse at the handshake, before PartyServer accepts a socket: deleted accounts and too many sockets. */
   async fetch(request: Request): Promise<Response> {
     if (this.store.isDeleted()) return new Response("Account deleted", { status: 410 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Not found", { status: 404 });
+    if ([...this.ctx.getWebSockets()].length >= this.store.quotas.sockets) {
+      return new Response("Too many connections", { status: 429 });
+    }
     return super.fetch(request);
   }
 
   async onConnect(connection: Connection<ConnState>, _ctx: ConnectionContext) {
-    const expiresAt = Date.now() + MAX_SOCKET_MS;
-    connection.setState({ expiresAt, hello: false, live: false });
+    const now = Date.now();
+    const expiresAt = now + MAX_SOCKET_MS;
+    connection.setState({ expiresAt, hello: false, live: false, tokens: this.pushRate.capacity, at: now });
     await this.scheduleAlarm(expiresAt);
   }
 
@@ -53,8 +76,16 @@ export class UserSync extends Server<Env> {
       await this.handle(connection, message);
     } catch (error) {
       console.error("[sync] message failed:", error instanceof Error ? error.message : "unknown");
+      this.closeWithError(connection);
+    }
+  }
+
+  private closeWithError(connection: Connection) {
+    try {
       this.send(connection, { type: "error", code: "internal", message: "Server error." });
       connection.close(CLOSE.internal, "Server error");
+    } catch {
+      // Already closing.
     }
   }
 
@@ -62,8 +93,8 @@ export class UserSync extends Server<Env> {
     connection.send(JSON.stringify(message));
   }
 
-  private error(connection: Connection, code: string, message: string) {
-    this.send(connection, { type: "error", code, message });
+  private error(connection: Connection, code: string, message: string, extra: Record<string, unknown> = {}) {
+    this.send(connection, { type: "error", code, message, ...extra });
   }
 
   private async handle(connection: Connection<ConnState>, message: WSMessage) {
@@ -105,7 +136,8 @@ export class UserSync extends Server<Env> {
         return this.sendPage(connection, after, false);
       }
       case "push":
-        return this.onPush(connection, msg);
+        if (!state.live) return this.error(connection, "not_live", "Finish catching up before pushing.");
+        return this.onPush(connection, state, msg);
       default:
         return this.error(connection, "bad_message", "Unknown message type.");
     }
@@ -146,6 +178,8 @@ export class UserSync extends Server<Env> {
         maxSeedChanges: LIMITS.maxSeedChanges,
         maxHistoryEntries: LIMITS.maxHistoryEntries,
         maxBodyBytes: LIMITS.maxBodyBytes,
+        pageRecords: LIMITS.pageRecords,
+        pageBytes: LIMITS.pageBytes,
       },
     });
     this.sendPage(connection, resync ? 0 : lastSeq, false);
@@ -159,30 +193,67 @@ export class UserSync extends Server<Env> {
     if (state.live !== !page.more) connection.setState({ ...state, live: !page.more });
   }
 
-  private async onPush(connection: Connection<ConnState>, msg: Record<string, unknown>) {
+  /** Takes one token from the socket's push bucket. Returns the wait in ms if it is empty. */
+  private takeToken(connection: Connection<ConnState>, state: ConnState, now: number): number {
+    const { capacity, refillPerSecond } = this.pushRate;
+    const tokens = Math.min(capacity, state.tokens + ((now - state.at) / 1000) * refillPerSecond);
+    if (tokens < 1) {
+      connection.setState({ ...state, tokens, at: now });
+      return Math.ceil(((1 - tokens) / refillPerSecond) * 1000);
+    }
+    connection.setState({ ...state, tokens: tokens - 1, at: now });
+    return 0;
+  }
+
+  private async onPush(connection: Connection<ConnState>, state: ConnState, msg: Record<string, unknown>) {
     const changes = msg.changes;
     const seed = msg.seed === true;
     if (!Array.isArray(changes)) return this.error(connection, "bad_message", "push needs a changes array.");
     if (changes.length > (seed ? LIMITS.maxSeedChanges : LIMITS.maxChanges)) {
       return this.error(connection, "too_large", "Too many changes in one push.");
     }
-
     const now = Date.now();
-    let results;
-    let out;
+    const wait = this.takeToken(connection, state, now);
+    if (wait > 0) return this.error(connection, "rate_limited", "Too many pushes; wait and send again.", { retryAfterMs: wait });
+
+    let results: ChangeResult[] = [];
+    let out: Collector | null = null;
+    let failure: unknown = null;
     let seedRefused = false;
-    if (seed) {
-      const applied = this.store.applySeed(changes, now);
-      ({ results, out } = applied);
-      seedRefused = !applied.accepted && results.some((r) => r.reason === "not_empty");
-    } else {
-      ({ results, out } = this.store.applyPush(changes, now));
+    try {
+      if (seed) {
+        const applied = this.store.applySeed(changes, now);
+        ({ results, out } = applied);
+        seedRefused = !applied.accepted && results.some((r) => r.reason === "not_empty");
+      } else {
+        const applied = this.store.applyPush(changes, now);
+        ({ results, out } = applied);
+        failure = applied.failure ?? null;
+      }
+      // The ack, in parts if it is large. Records first, results with the last part.
+      const parts = chunkRecords(out.all());
+      if (parts.length === 0) parts.push([]);
+      parts.forEach((records, i) => {
+        const last = i === parts.length - 1;
+        this.send(connection, { type: "ack", records, results: last ? results : [], more: !last });
+      });
+    } catch (error) {
+      failure ??= error;
+    } finally {
+      // Whatever happened above, every committed change reaches the other live devices, so none of them moves
+      // past a seq it never received. A connection that cannot take it is closed and will catch up.
+      const written = out?.writtenRecords() ?? [];
+      if (written.length) this.broadcastChanges(written, connection.id);
     }
 
-    this.send(connection, { type: "ack", results, records: out.all() });
-    const written = out.writtenRecords();
-    if (written.length) {
-      this.broadcastChanges(written, connection.id);
+    if (failure) {
+      console.error("[sync] push failed part-way:", failure instanceof Error ? failure.message : "unknown");
+      // The sender reconnects, catches up and resends what has no result; change ids make that safe.
+      this.closeWithError(connection);
+      return;
+    }
+
+    if (out && out.written.size) {
       if (this.store.nextPrune === null) this.store.nextPrune = now + DAY_MS;
       await this.scheduleAlarm(this.store.nextPrune!);
     }
@@ -195,19 +266,24 @@ export class UserSync extends Server<Env> {
   }
 
   private broadcastChanges(records: WireRecord[], exceptId: string) {
-    const message = JSON.stringify({ type: "changes", records });
+    const messages = chunkRecords(records).map((chunk) => JSON.stringify({ type: "changes", records: chunk }));
     for (const connection of this.getConnections<ConnState>()) {
       if (connection.id === exceptId || !connection.state?.live) continue;
       try {
-        connection.send(message);
+        for (const message of messages) connection.send(message);
       } catch {
-        // A socket that is closing; it will catch up when it reconnects.
+        // It missed some seqs: close it so it reconnects and catches up from its lastSeq.
+        try {
+          connection.close(CLOSE.internal, "Missed changes");
+        } catch {
+          // Already closed.
+        }
       }
     }
   }
 
   // ---------------------------------------------------------------------------------------------------------
-  // Alarm: socket life and pruning
+  // Alarm: socket life, pruning, Clerk deletion retries
 
   private async scheduleAlarm(at: number) {
     const current = await this.ctx.storage.getAlarm();
@@ -232,8 +308,16 @@ export class UserSync extends Server<Env> {
   }
 
   async onAlarm() {
-    if (this.store.isDeleted()) return;
     const now = Date.now();
+    const deletion = this.store.deletion();
+    if (deletion) {
+      if (deletion.clerk_deleted_at === null) {
+        const next = this.store.recordClerkAttempt(await deleteClerkUser(this.env, deletion.user_id), now);
+        if (next !== null) await this.ctx.storage.setAlarm(next);
+      }
+      return;
+    }
+
     this.closeExpired(now);
     const nextPrune = this.store.nextPrune;
     if (nextPrune !== null && now >= nextPrune) {
@@ -253,12 +337,13 @@ export class UserSync extends Server<Env> {
   // Account deletion (RPC from the Worker)
 
   /**
-   * Marks the account deleted for good, removes all its data, and closes every socket with 4003. Safe to call
-   * again. From now on `fetch` answers 410 and any message on a socket still open is refused.
+   * Marks the account deleted for good, removes all its data, closes every socket with 4003, then deletes the
+   * Clerk user. If that fails, the alarm keeps retrying with backoff until it succeeds. Safe to call again.
+   * From now on `fetch` answers 410 and any message on a socket still open is refused.
    */
-  async deleteAccount(): Promise<{ wiped: true }> {
-    this.store.markDeletedAndWipe(Date.now());
-    await this.ctx.storage.deleteAlarm();
+  async deleteAccount(): Promise<{ dataDeleted: true; clerkDeleted: boolean }> {
+    const now = Date.now();
+    this.store.markDeletedAndWipe(now, this.name);
     for (const connection of this.getConnections()) {
       try {
         connection.send(JSON.stringify({ type: "error", code: "account_deleted", message: "This account was deleted." }));
@@ -267,6 +352,13 @@ export class UserSync extends Server<Env> {
         // Already closing.
       }
     }
-    return { wiped: true };
+
+    const deletion = this.store.deletion()!;
+    if (deletion.clerk_deleted_at !== null) return { dataDeleted: true, clerkDeleted: true };
+    const ok = await deleteClerkUser(this.env, deletion.user_id);
+    const next = this.store.recordClerkAttempt(ok, Date.now());
+    if (next === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(next);
+    return { dataDeleted: true, clerkDeleted: ok };
   }
 }

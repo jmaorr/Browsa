@@ -76,6 +76,7 @@ export function installFetchStub() {
       if (!jwksAvailable) return new Response("unavailable", { status: 500 });
       return Response.json({ keys: [PUBLIC_JWK] });
     }
+    if (request.url.startsWith("https://jwks-down.test/")) return new Response("unavailable", { status: 500 });
     if (request.url.startsWith(env.CLERK_API_URL)) {
       clerk.calls.push(request.clone());
       return clerk.handler(request);
@@ -232,9 +233,21 @@ export class Device {
     }
   }
 
+  /** Sends a push and waits for its whole ack (which may come in several parts). Returns the parts merged. */
   async push(changes: unknown[], options: { seed?: boolean } = {}): Promise<Msg> {
     this.send({ type: "push", changes, ...(options.seed ? { seed: true } : {}) });
-    return this.next("ack");
+    return this.ack();
+  }
+
+  async ack(): Promise<Msg> {
+    const records: Rec[] = [];
+    let parts = 0;
+    for (;;) {
+      const part = await this.next("ack");
+      parts++;
+      records.push(...part.records);
+      if (!part.more) return { ...part, records, parts };
+    }
   }
 
   /** Waits until a `changes` broadcast arrives (or returns one already queued). */
@@ -273,8 +286,13 @@ export class Device {
 // ---------------------------------------------------------------------------------------------------------
 // Change builders
 
+/** An edit to a record the server already has. */
 export function set(kind: string, id: string, fields: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   return { changeId: uid("c"), kind, id, op: "set", fields, ...extra };
+}
+/** A create (op set with create: true). Also fine for editing a live record. */
+export function add(kind: string, id: string, fields: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  return set(kind, id, fields, { create: true, ...extra });
 }
 export function del(kind: string, id: string, extra: Record<string, unknown> = {}) {
   return { changeId: uid("c"), kind, id, op: "delete", ...extra };
@@ -288,7 +306,7 @@ export async function deviceWithSpace(name: string, user: string, spaceName = "H
   const device = await Device.connect(name, user);
   await device.sync();
   const spaceId = uid("space");
-  const ack = await device.push([set("space", spaceId, { name: spaceName, position: "a0" })]);
+  const ack = await device.push([add("space", spaceId, { name: spaceName, position: "a0" })]);
   expect(ack.results[0].status).toBe("applied");
   return { device, spaceId };
 }

@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UserSync } from "../src/user-sync";
 import { DAY_MS, MAX_SOCKET_MS } from "../src/protocol";
-import { Device, del, deviceWithSpace, place, set, uid, uniqueUser } from "./helpers";
+import { add, del, Device, deviceWithSpace, place, set, uid, uniqueUser } from "./helpers";
 
 const open: Device[] = [];
 async function connect(name: string, user: string) {
@@ -33,12 +33,12 @@ describe("field-level last writer wins", () => {
   it("keeps concurrent edits to different fields of one record", async () => {
     const { a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://a.test/", title: "A" } })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://a.test/", title: "A" } })]);
     await b.changes();
 
     const base = b.get("tab", tab)!.seq;
-    const ackA = await a.push([set("tab", tab, { page: { url: "https://a.test/2", title: "A2" } }, { baseSeq: base })]);
-    const ackB = await b.push([set("tab", tab, { customTitle: "Mine" }, { baseSeq: base })]);
+    const ackA = await a.push([add("tab", tab, { page: { url: "https://a.test/2", title: "A2" } }, { baseSeq: base })]);
+    const ackB = await b.push([add("tab", tab, { customTitle: "Mine" }, { baseSeq: base })]);
     expect(ackA.results[0].status).toBe("applied");
     expect(ackB.results[0].status).toBe("applied");
     expect(ackB.results[0].overwrote).toEqual([]);
@@ -56,13 +56,13 @@ describe("field-level last writer wins", () => {
   it("lets the later arrival win the same field, whole, and reports what it overwrote", async () => {
     const { a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://x.test/", title: "X" } })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://x.test/", title: "X" } })]);
     await b.changes();
     const base = b.get("tab", tab)!.seq;
 
-    await a.push([set("tab", tab, { page: { url: "https://from-a.test/", title: "From A" } }, { baseSeq: base })]);
+    await a.push([add("tab", tab, { page: { url: "https://from-a.test/", title: "From A" } }, { baseSeq: base })]);
     // B has not seen A's edit yet when it makes its own.
-    const ackB = await b.push([set("tab", tab, { page: { url: "https://from-b.test/", title: "From B" } }, { baseSeq: base })]);
+    const ackB = await b.push([add("tab", tab, { page: { url: "https://from-b.test/", title: "From B" } }, { baseSeq: base })]);
     expect(ackB.results[0].overwrote).toEqual(["page"]);
     await a.changes();
     await b.changes().catch(() => undefined);
@@ -77,9 +77,9 @@ describe("field-level last writer wins", () => {
   it("merges lastActive as the later time, whatever the arrival order", async () => {
     const { a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today"), lastActive: 1000 })]);
-    await a.push([set("tab", tab, { lastActive: 5000 })]);
-    const late = await b.push([set("tab", tab, { lastActive: 3000 })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today"), lastActive: 1000 })]);
+    await a.push([add("tab", tab, { lastActive: 5000 })]);
+    const late = await b.push([add("tab", tab, { lastActive: 3000 })]);
     expect(late.results[0]).toMatchObject({ status: "ignored", reason: "unchanged" });
     expect(late.records[0].body.lastActive).toBe(5000);
   });
@@ -87,8 +87,8 @@ describe("field-level last writer wins", () => {
   it("keeps fields it does not know about", async () => {
     const { a, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today"), futureThing: { x: 1 } })]);
-    const ack = await a.push([set("tab", tab, { customTitle: "Old app edit" })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today"), futureThing: { x: 1 } })]);
+    const ack = await a.push([add("tab", tab, { customTitle: "Old app edit" })]);
     expect(ack.records[0].body.futureThing).toEqual({ x: 1 });
   });
 });
@@ -97,7 +97,7 @@ describe("deletes", () => {
   it("drops an edit to a deleted record and tells the editor", async () => {
     const { a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today") })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today") })]);
     await b.changes();
 
     await a.push([del("tab", tab)]);
@@ -111,10 +111,10 @@ describe("deletes", () => {
   it("revives a deleted record only from a create carrying the whole record", async () => {
     const { a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://r.test/", title: "R" } })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://r.test/", title: "R" } })]);
     const deleted = await a.push([del("tab", tab)]);
     const revived = await a.push([
-      set("tab", tab, { place: place(spaceId, "a1", "today"), page: { url: "https://r.test/", title: "R" } }, { create: true }),
+      add("tab", tab, { place: place(spaceId, "a1", "today"), page: { url: "https://r.test/", title: "R" } }, { create: true }),
     ]);
     expect(revived.results[0].status).toBe("applied");
     expect(revived.results[0].seq).toBeGreaterThan(deleted.results[0].seq);
@@ -131,13 +131,13 @@ describe("deletes", () => {
     const { device: a, spaceId: s1 } = await deviceWithSpace("A", user, "Home");
     open.push(a);
     const s2 = uid("space");
-    await a.push([set("space", s2, { name: "Work" })]);
+    await a.push([add("space", s2, { name: "Work" })]);
     const b = await connect("B", user);
     await b.sync();
 
     const otherSpace = uid("space-later");
     const ackA = await a.push([del("space", s1)]);
-    const ackB = await b.push([del("space", s2), set("space", otherSpace, { name: "Still applied" })]);
+    const ackB = await b.push([del("space", s2), add("space", otherSpace, { name: "Still applied" })]);
 
     expect(ackA.results[0].status).toBe("applied");
     expect(ackB.results[0]).toMatchObject({
@@ -159,11 +159,11 @@ describe("placement", () => {
   it("moves a tab between sections as one value, never mixing two moves", async () => {
     const { a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "pinned") })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "pinned") })]);
     await b.changes();
 
-    await a.push([set("tab", tab, { place: place(spaceId, "b0", "today") })]); // A moves it to Today
-    await b.push([set("tab", tab, { place: place(spaceId, "a5", "pinned") })]); // B reorders it in Pinned
+    await a.push([add("tab", tab, { place: place(spaceId, "b0", "today") })]); // A moves it to Today
+    await b.push([add("tab", tab, { place: place(spaceId, "a5", "pinned") })]); // B reorders it in Pinned
     await a.changes();
     await b.changes();
     for (const d of [a, b]) expect(d.get("tab", tab)!.body.place).toEqual(place(spaceId, "a5", "pinned"));
@@ -173,12 +173,12 @@ describe("placement", () => {
     const { a, b, spaceId } = await twoDevices();
     const [t1, t2, t3] = [uid("t"), uid("t"), uid("t")];
     await a.push([
-      set("tab", t1, { place: place(spaceId, "a0") }),
-      set("tab", t2, { place: place(spaceId, "a1") }),
-      set("tab", t3, { place: place(spaceId, "a2") }),
+      add("tab", t1, { place: place(spaceId, "a0") }),
+      add("tab", t2, { place: place(spaceId, "a1") }),
+      add("tab", t3, { place: place(spaceId, "a2") }),
     ]);
     await b.changes();
-    const ack = await a.push([set("tab", t3, { place: place(spaceId, "Zz") })]); // before a0
+    const ack = await a.push([add("tab", t3, { place: place(spaceId, "Zz") })]); // before a0
     expect(ack.records).toHaveLength(1);
     const msg = await b.changes();
     expect(msg.records.map((r: any) => r.id)).toEqual([t3]);
@@ -194,13 +194,13 @@ describe("placement", () => {
     const { a, spaceId } = await twoDevices();
     const [outer, inner] = [uid("folder"), uid("folder")];
     await a.push([
-      set("folder", outer, { name: "Outer", place: place(spaceId, "a0") }),
-      set("folder", inner, { name: "Inner", place: place(spaceId, "a0", "pinned", outer) }),
+      add("folder", outer, { name: "Outer", place: place(spaceId, "a0") }),
+      add("folder", inner, { name: "Inner", place: place(spaceId, "a0", "pinned", outer) }),
     ]);
     const ack = await a.push([
-      set("folder", outer, { place: place(spaceId, "a0", "pinned", inner) }),
-      set("folder", outer, { place: place(spaceId, "a0", "pinned", outer) }),
-      set("folder", outer, { name: "Renamed" }),
+      add("folder", outer, { place: place(spaceId, "a0", "pinned", inner) }),
+      add("folder", outer, { place: place(spaceId, "a0", "pinned", outer) }),
+      add("folder", outer, { name: "Renamed" }),
     ]);
     expect(ack.results[0]).toMatchObject({ status: "rejected", reason: "loop", message: "A folder can't be moved inside itself." });
     expect(ack.results[1]).toMatchObject({ status: "rejected", reason: "loop" });
@@ -216,14 +216,14 @@ describe("placement", () => {
       const folder = uid("folder");
       const tab = uid("tab");
       await a.push([
-        set("space", s2, { name: "Second" }),
-        set("folder", folder, { name: "F", place: place(s1, "a0") }),
-        set("tab", tab, { place: place(s1, "a1") }),
+        add("space", s2, { name: "Second" }),
+        add("folder", folder, { name: "F", place: place(s1, "a0") }),
+        add("tab", tab, { place: place(s1, "a1") }),
       ]);
       await b.changes();
 
-      const moveFolder = () => a.push([set("folder", folder, { place: place(s2, "a0", "today") })]);
-      const moveTab = () => b.push([set("tab", tab, { place: place(s1, "a0", "pinned", folder) })]);
+      const moveFolder = () => a.push([add("folder", folder, { place: place(s2, "a0", "archive") })]);
+      const moveTab = () => b.push([add("tab", tab, { place: place(s1, "a0", "pinned", folder) })]);
       if (order === "folder-first") {
         await moveFolder();
         await moveTab();
@@ -236,7 +236,7 @@ describe("placement", () => {
       const c = await connect("C", a.user);
       await c.sync();
       for (const d of [a, b, c]) {
-        expect(d.get("tab", tab)!.body.place, `${order} on ${d.name}`).toEqual(place(s2, "a0", "today", folder));
+        expect(d.get("tab", tab)!.body.place, `${order} on ${d.name}`).toEqual(place(s2, "a0", "archive", folder));
       }
       expect(a.snapshot()).toEqual(c.snapshot());
       expect(b.snapshot()).toEqual(c.snapshot());
@@ -247,12 +247,12 @@ describe("placement", () => {
     const { a, b, spaceId } = await twoDevices();
     const [outer, inner, tab] = [uid("folder"), uid("folder"), uid("tab")];
     await a.push([
-      set("folder", outer, { place: place(spaceId, "a0") }),
-      set("folder", inner, { place: place(spaceId, "a0", "pinned", outer) }),
+      add("folder", outer, { place: place(spaceId, "a0") }),
+      add("folder", inner, { place: place(spaceId, "a0", "pinned", outer) }),
     ]);
     await b.changes();
     await a.push([del("folder", inner)]);
-    const ack = await b.push([set("tab", tab, { place: place(spaceId, "a3", "pinned", inner) })]); // B hadn't heard
+    const ack = await b.push([add("tab", tab, { place: place(spaceId, "a3", "pinned", inner) })]); // B hadn't heard
     expect(ack.records.find((r: any) => r.id === tab).body.place).toEqual(place(spaceId, "a3", "pinned", outer));
   });
 });
@@ -263,11 +263,11 @@ describe("repairs", () => {
     const work = uid("space");
     const [folder, t1, t2, keep] = [uid("folder"), uid("tab"), uid("tab"), uid("tab")];
     await a.push([
-      set("space", work, { name: "Work" }),
-      set("folder", folder, { place: place(work, "a0") }),
-      set("tab", t1, { place: place(work, "a0", "pinned", folder) }),
-      set("tab", t2, { place: place(work, "a1", "today") }),
-      set("tab", keep, { place: place(home, "a0", "today") }),
+      add("space", work, { name: "Work" }),
+      add("folder", folder, { place: place(work, "a0") }),
+      add("tab", t1, { place: place(work, "a0", "pinned", folder) }),
+      add("tab", t2, { place: place(work, "a1", "today") }),
+      add("tab", keep, { place: place(home, "a0", "today") }),
     ]);
     await b.changes();
 
@@ -280,29 +280,34 @@ describe("repairs", () => {
     expect(b.get("tab", keep)!.deleted).toBe(false);
 
     // A tab created offline in the deleted Space goes with it.
-    const late = await b.push([set("tab", uid("tab"), { place: place(work, "a9", "today") })]);
+    const late = await b.push([add("tab", uid("tab"), { place: place(work, "a9", "today") })]);
     expect(late.records[0].deleted).toBe(true);
   });
 
-  it("deleting a folder moves its children to the folder's parent, keeping their positions", async () => {
+  it("deleting a folder moves its children to where the folder was, in their order", async () => {
     const { a, b, spaceId } = await twoDevices();
-    const [outer, middle, sub, t1, t2, deep] = [uid("f"), uid("f"), uid("f"), uid("t"), uid("t"), uid("t")];
+    const [outer, before, middle, after, sub, t1, t2, deep] = [uid("f"), uid("t"), uid("f"), uid("t"), uid("f"), uid("t"), uid("t"), uid("t")];
     await a.push([
-      set("folder", outer, { place: place(spaceId, "a0") }),
-      set("folder", middle, { place: place(spaceId, "a0", "pinned", outer) }),
-      set("tab", t1, { place: place(spaceId, "a0", "pinned", middle) }),
-      set("tab", t2, { place: place(spaceId, "a1", "pinned", middle) }),
-      set("folder", sub, { place: place(spaceId, "a2", "pinned", middle) }),
-      set("tab", deep, { place: place(spaceId, "a0", "pinned", sub) }),
+      add("folder", outer, { place: place(spaceId, "a0") }),
+      add("tab", before, { place: place(spaceId, "Zz", "pinned", outer) }),
+      add("folder", middle, { place: place(spaceId, "a0", "pinned", outer) }),
+      add("tab", after, { place: place(spaceId, "a5", "pinned", outer) }),
+      add("tab", t1, { place: place(spaceId, "a0", "pinned", middle) }),
+      add("tab", t2, { place: place(spaceId, "a1", "pinned", middle) }),
+      add("folder", sub, { place: place(spaceId, "a2", "pinned", middle) }),
+      add("tab", deep, { place: place(spaceId, "a0", "pinned", sub) }),
     ]);
     await b.changes();
     await a.push([del("folder", middle)]);
     await b.changes();
 
     for (const d of [a, b]) {
-      expect(d.get("tab", t1)!.body.place).toEqual(place(spaceId, "a0", "pinned", outer));
-      expect(d.get("tab", t2)!.body.place).toEqual(place(spaceId, "a1", "pinned", outer));
-      expect(d.get("folder", sub)!.body.place).toEqual(place(spaceId, "a2", "pinned", outer));
+      const inOuter = [before, after, t1, t2, sub]
+        .map((id) => d.get(id === sub ? "folder" : "tab", id)!)
+        .map((r) => ({ id: r.id, place: r.body.place }));
+      for (const r of inOuter) expect(r.place.parentId).toBe(outer);
+      const order = inOuter.sort((x, y) => (x.place.position < y.place.position ? -1 : x.place.position > y.place.position ? 1 : 0)).map((r) => r.id);
+      expect(order).toEqual([before, t1, t2, sub, after]);
       expect(d.get("tab", deep)!.body.place).toEqual(place(spaceId, "a0", "pinned", sub));
     }
     expect(a.snapshot()).toEqual(b.snapshot());
@@ -312,10 +317,10 @@ describe("repairs", () => {
     const { a, b, spaceId } = await twoDevices();
     const [fav, t1, t2, other] = [uid("fav"), uid("tab"), uid("tab"), uid("tab")];
     await a.push([
-      set("favourite", fav, { url: "https://fav.test/", name: "Fav", position: "a0" }),
-      set("tab", t1, { place: place(spaceId, "a0", "today"), favouriteId: fav }),
-      set("tab", t2, { place: place(spaceId, "a1", "today"), favouriteId: fav }),
-      set("tab", other, { place: place(spaceId, "a2", "today"), favouriteId: null }),
+      add("favourite", fav, { url: "https://fav.test/", name: "Fav", position: "a0" }),
+      add("tab", t1, { place: place(spaceId, "a0", "today"), favouriteId: fav }),
+      add("tab", t2, { place: place(spaceId, "a1", "today"), favouriteId: fav }),
+      add("tab", other, { place: place(spaceId, "a2", "today"), favouriteId: null }),
     ]);
     await b.changes();
     const ack = await b.push([del("favourite", fav)]);
@@ -339,11 +344,11 @@ describe("catching up", () => {
       const changes = Array.from({ length: 400 }, (_, i) => {
         const id = uid("tab");
         ids.push(id);
-        return set("tab", id, { place: place(spaceId, `a${batch}${String(i).padStart(3, "0")}`, "today") });
+        return add("tab", id, { place: place(spaceId, `a${batch}${String(i).padStart(3, "0")}`, "today") });
       });
       await a.push(changes);
     }
-    await a.push([del("tab", ids[0]), set("tab", ids[1], { customTitle: "edited while away" })]);
+    await a.push([del("tab", ids[0]), add("tab", ids[1], { customTitle: "edited while away" })]);
 
     const back = await connect("B again", a.user);
     back.records.clear();
@@ -369,7 +374,7 @@ describe("catching up", () => {
   it("tells a device away longer than tombstone retention to start again", async () => {
     const { user, a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today") })]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today") })]);
     await b.changes();
     const oldSeq = b.lastSeq;
     const oldEpoch = b.epoch;
@@ -399,7 +404,7 @@ describe("catching up", () => {
   it("keeps tombstones younger than 90 days", async () => {
     const { user, a, spaceId } = await twoDevices();
     const tab = uid("tab");
-    await a.push([set("tab", tab, { place: place(spaceId, "a0", "today") }), del("tab", tab)]);
+    await a.push([add("tab", tab, { place: place(spaceId, "a0", "today") }), del("tab", tab)]);
     const pruned = await runInDurableObject(stub(user), (instance: UserSync) => instance.store.prune(Date.now() + 89 * DAY_MS));
     expect(pruned.removed).toBe(0);
   });
@@ -409,7 +414,7 @@ describe("retries", () => {
   it("applies a change id once, however often it is sent", async () => {
     const { a, b, spaceId } = await twoDevices();
     const tab = uid("tab");
-    const change = set("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://once.test/", title: "Once" } });
+    const change = add("tab", tab, { place: place(spaceId, "a0", "today"), page: { url: "https://once.test/", title: "Once" } });
     const first = await a.push([change]);
     await b.changes();
     const second = await a.push([change]);
@@ -462,9 +467,9 @@ describe("history", () => {
     b.close();
     const offlineSeq = b.lastSeq;
 
-    await a.push([set("marker", "clear-history", { before: 5000 })]);
+    await a.push([add("marker", "clear-history", { before: 5000 })]);
     // An older clear arriving later does not move the marker back.
-    const older = await a.push([set("marker", "clear-history", { before: 4000 })]);
+    const older = await a.push([add("marker", "clear-history", { before: 4000 })]);
     expect(older.results[0]).toMatchObject({ status: "ignored", reason: "unchanged" });
 
     const c = await connect("C", user);
@@ -487,7 +492,7 @@ describe("history", () => {
     const { a, b } = await twoDevices();
     await a.push([batch(entry("h.test/one", 3, 1000, "One"), entry("h.test/two", 1, 1000, "Two"))]);
     await b.changes();
-    await a.push([set("marker", "remove-history:h.test/one", { before: 1000 })]);
+    await a.push([add("marker", "remove-history:h.test/one", { before: 1000 })]);
     await b.changes();
     expect(b.get("history", "h.test/one")).toBeUndefined();
     expect(b.get("history", "h.test/two")).toBeDefined();
@@ -507,7 +512,7 @@ describe("seeding an empty account", () => {
 
     const seedOf = (name: string) => {
       const space = uid("space");
-      return [set("space", space, { name }), set("tab", uid("tab"), { place: place(space, "a0", "today") }), set("setting", "searchEngine", { value: name })];
+      return [add("space", space, { name }), add("tab", uid("tab"), { place: place(space, "a0", "today") }), add("setting", "searchEngine", { value: name })];
     };
     const seedA = seedOf("Home");
     const seedB = seedOf("home ");
@@ -535,7 +540,7 @@ describe("seeding an empty account", () => {
     await a.sync();
     const space = uid("space");
     const ack = await a.push(
-      [set("space", space, { name: "Home" }), set("tab", uid("tab"), { page: { url: "https://no-place.test/" } })],
+      [add("space", space, { name: "Home" }), add("tab", uid("tab"), { page: { url: "https://no-place.test/" } })],
       { seed: true },
     );
     expect(ack.results.map((r: any) => r.status)).toEqual(["rejected", "rejected"]);
@@ -575,7 +580,7 @@ describe("sockets", () => {
     await d.sync();
     d.send({ type: "pull", after: 0 });
     expect((await d.next("error")).code).toBe("already_live");
-    d.send({ type: "push", changes: Array.from({ length: 501 }, () => set("space", uid("s"), {})) });
+    d.send({ type: "push", changes: Array.from({ length: 501 }, () => add("space", uid("s"), {})) });
     expect((await d.next("error")).code).toBe("too_large");
 
     const old = await connect("old client", user);
@@ -587,12 +592,12 @@ describe("sockets", () => {
   it("rejects invalid changes one by one", async () => {
     const { a, spaceId } = await twoDevices();
     const ack = await a.push([
-      set("tab", uid("tab"), { page: { url: "x" } }), // no place on create
-      set("tab", uid("tab"), { place: { ...place(spaceId, "a0"), section: "sideways" } }),
-      set("tab", uid("tab"), { place: place(spaceId, "not valid!") }),
+      add("tab", uid("tab"), { page: { url: "x" } }), // no place on create
+      add("tab", uid("tab"), { place: { ...place(spaceId, "a0"), section: "sideways" } }),
+      add("tab", uid("tab"), { place: place(spaceId, "not valid!") }),
       { changeId: uid("c"), kind: "planet", id: "x", op: "set", fields: {} },
-      set("space", uid("space"), { blob: "x".repeat(70 * 1024) }),
-      set("tab", uid("tab"), { place: place(spaceId, "a1") }),
+      add("space", uid("space"), { blob: "x".repeat(70 * 1024) }),
+      add("tab", uid("tab"), { place: place(spaceId, "a1") }),
     ]);
     expect(ack.results.map((r: any) => r.reason ?? r.status)).toEqual(["invalid", "invalid", "invalid", "invalid", "too_large", "applied"]);
   });

@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UserSync } from "../src/user-sync";
-import { BASE, Device, clerk, deviceWithSpace, openSocket, place, set, token, uid, uniqueUser } from "./helpers";
+import { add, BASE, clerk, Device, deviceWithSpace, openSocket, place, token, uid, uniqueUser } from "./helpers";
 
 async function deleteAccount(user: string) {
   return exports.default.fetch(`${BASE}/v1/account`, {
@@ -22,7 +22,7 @@ describe("account deletion", () => {
     const { device: a, spaceId } = await deviceWithSpace("A", user);
     const b = await Device.connect("B", user);
     await b.sync();
-    await a.push([set("tab", uid("tab"), { place: place(spaceId, "a0", "today") })]);
+    await a.push([add("tab", uid("tab"), { place: place(spaceId, "a0", "today") })]);
     await b.changes();
 
     const res = await deleteAccount(user);
@@ -61,8 +61,8 @@ describe("account deletion", () => {
     const { device: a, spaceId } = await deviceWithSpace("A", user);
 
     // Delete from inside the object, then have the still-open socket push before it hears of the close.
-    await runInDurableObject(env.SYNC.getByName(user), (instance: UserSync) => instance.store.markDeletedAndWipe(Date.now()));
-    a.send({ type: "push", changes: [set("tab", uid("tab"), { place: place(spaceId, "a0", "today") })] });
+    await runInDurableObject(env.SYNC.getByName(user), (instance: UserSync) => instance.store.markDeletedAndWipe(Date.now(), user));
+    a.send({ type: "push", changes: [add("tab", uid("tab"), { place: place(spaceId, "a0", "today") })] });
     const error = await a.next("error");
     expect(error.code).toBe("account_deleted");
     expect((await a.waitClosed()).code).toBe(4003);
@@ -78,7 +78,7 @@ describe("account deletion", () => {
 
     const failed = await deleteAccount(user);
     expect(failed.status).toBe(502);
-    expect(await failed.json()).toEqual({ deleted: false, step: "clerk", dataDeleted: true });
+    expect(await failed.json()).toEqual({ deleted: false, step: "clerk", dataDeleted: true, retrying: true });
     expect((await device.waitClosed()).code).toBe(4003);
 
     clerk.handler = async () => new Response("{}", { status: 200 });
@@ -100,7 +100,7 @@ describe("account deletion", () => {
     const { device: stays } = await deviceWithSpace("stays", staying);
     expect((await deleteAccount(leaving)).status).toBe(200);
     expect(clerk.calls[0].url.endsWith(`/v1/users/${leaving}`)).toBe(true);
-    stays.send({ type: "push", changes: [set("space", uid("space"), { name: "Still here" })] });
+    stays.send({ type: "push", changes: [add("space", uid("space"), { name: "Still here" })] });
     expect((await stays.next("ack")).results[0].status).toBe("applied");
     stays.close();
   });

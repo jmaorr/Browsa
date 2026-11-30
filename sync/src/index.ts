@@ -18,8 +18,31 @@ import { UserSync } from "./user-sync";
 export { UserSync };
 export type { Env };
 
+const FORWARDED_HEADERS = [
+  "Upgrade",
+  "Connection",
+  "Sec-WebSocket-Key",
+  "Sec-WebSocket-Version",
+  "Sec-WebSocket-Extensions",
+  "Sec-WebSocket-Protocol",
+];
+
 function text(body: string, status: number): Response {
   return new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+
+/**
+ * The request handed to the Durable Object: a fixed URL (no query string, so nothing client-chosen such as
+ * PartyServer's `_pk` connection id gets through) and only the headers a WebSocket upgrade needs. In particular
+ * `x-partykit-props`, `x-partykit-room` and the Authorization header never reach it.
+ */
+export function forwardedRequest(request: Request): Request {
+  const headers = new Headers();
+  for (const name of FORWARDED_HEADERS) {
+    const value = request.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+  return new Request("https://user-sync.internal/v1/sync", { method: "GET", headers });
 }
 
 async function handleSync(request: Request, env: Env): Promise<Response> {
@@ -29,16 +52,13 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
   const auth = await authenticate(request, env);
   if (!auth.ok) return text(auth.reason, auth.status);
 
-  // Hand the Durable Object a clean request: a fixed URL (no query string, so nothing client-chosen such as
-  // PartyServer's `_pk` connection id gets through) and no Authorization header.
-  const headers = new Headers(request.headers);
-  headers.delete("Authorization");
-  const forwarded = new Request("https://user-sync.internal/v1/sync", { method: "GET", headers });
+  const forwarded = forwardedRequest(request);
   return env.SYNC.getByName(auth.userId).fetch(forwarded);
 }
 
 async function handleDeleteAccount(request: Request, env: Env): Promise<Response> {
-  const auth = await authenticate(request, env);
+  // No clock tolerance here: deleting an account needs a token that has not expired.
+  const auth = await authenticate(request, env, { clockTolerance: 0 });
   if (!auth.ok) return text(auth.reason, auth.status);
 
   if (!env.CLERK_SECRET_KEY || !env.CLERK_API_URL) {
@@ -46,30 +66,19 @@ async function handleDeleteAccount(request: Request, env: Env): Promise<Response
     return Response.json({ deleted: false, step: "config", dataDeleted: false }, { status: 503 });
   }
 
+  let result;
   try {
     const stub = await getServerByName(env.SYNC, auth.userId);
-    await stub.deleteAccount();
+    result = await stub.deleteAccount();
   } catch (error) {
     console.error("[account] wiping stored data failed:", error instanceof Error ? error.message : "unknown");
     return Response.json({ deleted: false, step: "data", dataDeleted: false }, { status: 500 });
   }
 
-  // Clerk Backend API: DELETE /v1/users/{user_id}. A 404 means the user is already gone, which is the goal.
-  try {
-    const url = `${env.CLERK_API_URL.replace(/\/+$/, "")}/v1/users/${encodeURIComponent(auth.userId)}`;
-    const response = await fetch(url, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}` },
-    });
-    if (!response.ok && response.status !== 404) {
-      console.error(`[account] Clerk refused user deletion: HTTP ${response.status}`);
-      return Response.json({ deleted: false, step: "clerk", dataDeleted: true }, { status: 502 });
-    }
-  } catch (error) {
-    console.error("[account] could not reach Clerk:", error instanceof Error ? error.message : "unknown");
-    return Response.json({ deleted: false, step: "clerk", dataDeleted: true }, { status: 502 });
+  // The data is gone either way. If Clerk refused, the object keeps retrying from its alarm.
+  if (!result.clerkDeleted) {
+    return Response.json({ deleted: false, step: "clerk", dataDeleted: true, retrying: true }, { status: 502 });
   }
-
   return Response.json({ deleted: true });
 }
 

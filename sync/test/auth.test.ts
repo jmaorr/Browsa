@@ -1,6 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { BASE, Device, openSocket, set, strangerKey, token, uid, uniqueUser } from "./helpers";
+import { add, BASE, Device, openSocket, strangerKey, token, uid, uniqueUser } from "./helpers";
 
 async function upgradeWith(headers: Record<string, string>, path?: string) {
   const res = await openSocket(headers, path);
@@ -103,7 +103,7 @@ describe("a token for user A never reaches user B's data", () => {
     const bobDevice = await Device.connect("bob", bob);
     await bobDevice.sync();
     const bobSpace = uid("space");
-    await bobDevice.push([set("space", bobSpace, { name: "Bob's" })]);
+    await bobDevice.push([add("space", bobSpace, { name: "Bob's" })]);
 
     // Alice tries to name Bob's object in every way a URL could.
     for (const path of [`/v1/sync?user=${bob}`, `/v1/sync?room=${bob}`, `/v1/sync?_pk=${bob}`]) {
