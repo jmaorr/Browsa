@@ -40,6 +40,8 @@ struct TabGridOverlay: View {
     @State private var pageRect: CGRect = .zero
     /// The overlay's own size, for the cards' shape until the page has been measured.
     @State private var overlaySize = CGSize(width: 390, height: 844)
+    /// The overlay on screen, in the cards' (global) coordinates: where a card must be to fly to.
+    @State private var overlayFrame: CGRect = .zero
     @State private var flight = ZoomFlight()
     @State private var cardFrames = CardFrames()
     @State private var isScrolling = false
@@ -61,6 +63,7 @@ struct TabGridOverlay: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { overlaySize = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { overlayFrame = $0 }
         // Unfolding with the grid up: the sidebar takes over, so just get out of the way.
         .onDisappear { flight.land(); if shown { finish() } }
         // Any plus button: the new-tab sheet is the next thing to animate, so leave without the zoom.
@@ -98,6 +101,7 @@ struct TabGridOverlay: View {
             instantly {
                 scroll(to: target)
                 shown = true
+                browser.tabGridIsOnScreen = true
             }
             withAnimation(Motion.snappy) { cardsVisible = true; browser.tabGridCoversPage = true }
             return
@@ -113,22 +117,38 @@ struct TabGridOverlay: View {
             pageRect = page
             heroID = tab.id
             shown = true
+            browser.tabGridIsOnScreen = true
             cardsVisible = false
         }
         Task { @MainActor in
-            // Let the grid lay out and scroll to the card first, so it's where the picture lands.
-            try? await Task.sleep(for: .milliseconds(50))
-            // In case the first layout didn't reach the card (a lazy grid estimates heights).
-            if cardFrames.byTab[tab.id] == nil {
-                instantly { position.scrollTo(id: tab.id, anchor: .center) }
-                try? await Task.sleep(for: .milliseconds(40))
+            // The grid lays out and scrolls under the picture, unseen. Fly only once the card's frame
+            // has settled on screen (`GalleryLanding`), checked once per display frame.
+            let start = ContinuousClock.now
+            var previous: CGRect?
+            var rescrolled = false
+            var card: CGRect?
+            while card == nil {
+                await DisplayFrame.next()
+                guard heroID == tab.id, shown else { return }
+                let frame = cardFrames.byTab[tab.id]
+                let elapsed = (ContinuousClock.now - start) / .seconds(1)
+                switch GalleryLanding.next(frame: frame, previous: previous, visible: overlayFrame,
+                                           elapsed: elapsed, rescrolled: rescrolled) {
+                case .fly(let r): card = r
+                case .wait: break
+                case .rescroll:
+                    rescrolled = true
+                    instantly { position.scrollTo(id: tab.id, anchor: .center) }
+                case .giveUp:
+                    // Last resort: no zoom, the gallery fades in.
+                    flight.land()
+                    instantly { heroID = nil }
+                    withAnimation(Motion.snappy) { cardsVisible = true; browser.tabGridCoversPage = true }
+                    return
+                }
+                previous = frame
             }
-            guard heroID == tab.id, let card = cardFrames.byTab[tab.id] else {
-                flight.land()
-                instantly { heroID = nil }
-                withAnimation(Motion.snappy) { cardsVisible = true; browser.tabGridCoversPage = true }
-                return
-            }
+            guard let card else { return }
             flight.fly(to: card, cornerRadius: TabGridCard.cornerRadius) {
                 withAnimation(Motion.spring) { cardsVisible = true; browser.tabGridCoversPage = true }
             } landed: {
@@ -207,6 +227,7 @@ struct TabGridOverlay: View {
         withTransaction(t) {
             closingInto = nil
             shown = false
+            browser.tabGridIsOnScreen = false
             cardsVisible = false
             heroID = nil
             // Cards report their frames again when the grid next appears. Old ones could send a
@@ -242,7 +263,7 @@ struct TabGridOverlay: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(space)
-                FavoriteTiles(onOpened: { close(into: browser.currentTab) })
+                FavoriteTiles(onOpened: { close(into: browser.currentTab) }, onSelect: openFavorite)
                 // Changes with the space, and leaves with the cards when it does.
                 VStack(alignment: .leading, spacing: 14) {
                     PinnedList(space: space, mode: .stack(reorderable: true)) { tab in
@@ -289,15 +310,49 @@ struct TabGridOverlay: View {
         }
     }
 
-    private func header(_ space: Space) -> some View {
-        let count = space.pinned.count + space.listedToday.count
-        return HStack(alignment: .firstTextBaseline) {
-            Text(space.name).font(.title2.weight(.bold)).lineLimit(1)
-            Spacer(minLength: 8)
-            Text(count == 1 ? "1 tab" : "\(count) tabs").font(.footnote).foregroundStyle(.secondary)
+    /// A tile works like a card: a tab it goes to grows back to the page before it becomes current,
+    /// so the zoom never ends on a page that hasn't drawn. A tile with no tab to go to opens one and
+    /// the gallery fades.
+    private func openFavorite(_ fav: Favorite) {
+        guard isAtRest else { return }
+        switch FavoriteRules.opening(fav, in: browser.currentSpace) {
+        case .select(let tab):
+            close(into: tab)
+        case .openNew:
+            browser.open(fav)
+            close(into: browser.currentTab)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func header(_ space: Space) -> some View {
+        // The tabs shown here: pinned ones outside Live Folders (which iOS doesn't show), and Today's.
+        let count = space.pinned.filter { !space.isLivePinned($0.id) }.count + space.listedToday.count
+        return HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(space.name).font(.title2.weight(.bold)).lineLimit(1)
+                Text(count == 1 ? "1 tab" : "\(count) tabs").font(.footnote).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Menu {
+                Button("Clear Tabs", systemImage: "xmark.circle") {
+                    withAnimation(Motion.snappy) { browser.clearToday() }
+                }
+                .disabled(space.listedToday.allSatisfy { $0.id == space.selectedTabID })
+                Button("New Space", systemImage: "plus.rectangle.on.rectangle") {
+                    let made = withAnimation(Motion.spring) { browser.addSpace() }
+                    instantly { scroll(to: GalleryRules.target(for: made)) }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 44, height: 44)
+                    .background(.primary.opacity(0.06), in: .circle)
+                    .contentShape(.circle)
+            }
+            .accessibilityLabel("More")
+            .accessibilityHint("Clear Tabs and New Space.")
+        }
     }
 
     private func card(_ tab: BrowserTab) -> some View {

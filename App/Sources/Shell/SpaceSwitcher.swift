@@ -2,7 +2,8 @@ import SwiftUI
 import BrowserCore
 
 /// Every Space's icon in a row, the current one raised. Shared by the sidebar and the tab gallery.
-/// Long press a Space: Rename, Colour (the Mac's eight hue presets), Delete; Private: Close Private Tabs.
+/// Long press a Space: New Space, Rename, Colour (the Mac's eight hue presets), Delete; Private:
+/// New Space, Close Private Tabs. New Space is here so a phone, which has no sidebar menu, can make one.
 /// Scrolls sideways when there are more Spaces than fit.
 struct SpaceSwitcher: View {
     @Environment(BrowserState.self) private var browser
@@ -58,6 +59,13 @@ struct SpaceSwitcher: View {
     }
 
     @ViewBuilder private func menu(_ space: Space) -> some View {
+        Button("New Space", systemImage: "plus.rectangle.on.rectangle") {
+            withAnimation(Motion.spring) {
+                let made = browser.addSpace()
+                if let onSelect { onSelect(made) }
+            }
+        }
+        Divider()
         if space.isPrivate {
             Button("Close Private Tabs", systemImage: "xmark", role: .destructive) {
                 withAnimation(Motion.spring) { browser.closePrivateSpace() }

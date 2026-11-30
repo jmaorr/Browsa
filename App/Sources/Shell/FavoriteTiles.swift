@@ -8,7 +8,8 @@ import Suggest
 /// - A tile is lit while its own tab (the one it opened, `favoriteID`) is the current tab.
 /// - Tap: the Mac's rule (`BrowserState.open(_:)`): the tile's tab, else a tab on that address, else
 ///   a new tab the tile owns.
-/// - Long press: Open in New Tab, Copy Link, Rename, Remove. Drag a tile to reorder.
+/// - Long press: Open in New Tab, Copy Link, Rename, Move to Pinned, Move to Today, Remove. Drag a
+///   tile to reorder.
 /// - VoiceOver reads each tile's name, since the tile shows only the site's icon.
 struct FavoriteTiles: View {
     @Environment(BrowserState.self) private var browser
@@ -16,19 +17,28 @@ struct FavoriteTiles: View {
     var title: String? = nil
     /// One scrolling row of small icons, for the new tab sheet while you type.
     var compact = false
+    /// At most this many rows, with "Show All" for the rest (nil: every tile).
+    var maxRows: Int? = nil
     /// Runs after a tile opened something, so the surface it's on can get out of the way.
     var onOpened: () -> Void = {}
+    /// What tapping a tile does instead of opening it here. The gallery uses it to zoom into the
+    /// tile's tab before it becomes current, as it does for cards.
+    var onSelect: ((Favorite) -> Void)? = nil
 
     @State private var renaming: Favorite?
     @State private var renameText = ""
+    @State private var showsAll = false
     @ScaledMetric(relativeTo: .body) private var tileHeight: CGFloat = 56
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 28
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
 
     var body: some View {
-        let favorites = browser.sortedFavorites
-        if !favorites.isEmpty {
+        let all = browser.sortedFavorites
+        let limit = maxRows.map { $0 * columns.count }
+        let cut = !compact && !showsAll && limit.map { all.count > $0 } == true
+        let favorites = cut ? Array(all.prefix(limit!)) : all
+        if !all.isEmpty {
             Group {
                 if compact {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -51,6 +61,16 @@ struct FavoriteTiles: View {
                         .reorderContainer(for: Favorite.self) { difference in
                             reorder(difference.sources, to: difference.destination.position)
                         }
+                        if cut || (showsAll && limit.map { all.count > $0 } == true) {
+                            Button(showsAll ? "Show Fewer" : "Show All \(all.count)") {
+                                withAnimation(Motion.snappy) { showsAll.toggle() }
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(.rect)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                        }
                     }
                     .transition(.opacity)
                 }
@@ -66,8 +86,12 @@ struct FavoriteTiles: View {
     private func tile(_ fav: Favorite) -> some View {
         let lit = browser.isLit(fav)
         return Button {
-            browser.open(fav)
-            onOpened()
+            if let onSelect {
+                onSelect(fav)
+            } else {
+                browser.open(fav)
+                onOpened()
+            }
         } label: {
             FaviconView(url: fav.url, size: iconSize)
                 .frame(maxWidth: .infinity, minHeight: tileHeight)
@@ -95,6 +119,14 @@ struct FavoriteTiles: View {
         Button("Rename", systemImage: "pencil") {
             renameText = fav.displayName
             renaming = fav
+        }
+        if !browser.currentSpace.isPrivate {
+            Button("Move to Pinned", systemImage: "pin") {
+                withAnimation(Motion.snappy) { browser.moveOut(fav, toPinned: true) }
+            }
+            Button("Move to Today", systemImage: "square.on.square") {
+                withAnimation(Motion.snappy) { browser.moveOut(fav, toPinned: false) }
+            }
         }
         Divider()
         Button("Remove", systemImage: "star.slash", role: .destructive) {

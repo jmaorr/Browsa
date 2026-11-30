@@ -22,10 +22,6 @@ struct SidebarView: View {
                     .padding(.horizontal, 12)
             }
 
-            // Favourites belong to every Space, so they stay put while the lists below change.
-            FavoriteTiles()
-                .padding(.horizontal, 12)
-
             spaceTabs(space)
 
             HStack(spacing: 4) {
@@ -42,6 +38,10 @@ struct SidebarView: View {
     private func spaceTabs(_ space: Space) -> some View {
         let pinnedCount = browser.pinnedRows(in: space).count
         return List {
+            // Favourites scroll with the rest, so many of them never squeeze the tabs out.
+            FavoriteTiles()
+                .padding(.bottom, 6)
+                .sidebarRow()
             PinnedList(space: space, mode: .inList)
                 .sidebarRow()
             if pinnedCount > 0 {

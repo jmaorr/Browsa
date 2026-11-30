@@ -25,6 +25,9 @@ struct PinnedList: View {
     var mode: Mode = .stack(reorderable: false)
     /// What tapping a tab does. The gallery grows the tab back to the page; elsewhere it's selected.
     var onSelect: ((BrowserTab) -> Void)? = nil
+    /// A folder this list just made with "New Folder", waiting for its name. Kept here, not on the
+    /// browser, so only this list's row asks (the sidebar and a sheet can show the same folder).
+    @State private var naming: UUID?
 
     var body: some View {
         let rows = browser.pinnedRows(in: space)
@@ -32,7 +35,7 @@ struct PinnedList: View {
         switch mode {
         case .inList:
             ForEach(rows) { row in
-                PinnedRowView(row: row, space: space, tree: tree, onSelect: select)
+                PinnedRowView(row: row, space: space, tree: tree, height: TabRow.pitch - 2, naming: $naming, onSelect: select)
                     .spaceCascade(index: rows.firstIndex(of: row) ?? 0, distance: 140, spaceSwitch: browser.lastSpaceSwitch)
             }
             .onMove { source, destination in
@@ -40,23 +43,30 @@ struct PinnedList: View {
                 move(rows[i].id, place: PinnedOutline.listMove(rows[i].id, toOffset: destination, rows: rows, layout: tree))
             }
         case .stack(let reorderable):
-            VStack(spacing: 2) {
-                if reorderable {
-                    ForEach(rows) { PinnedRowView(row: $0, space: space, tree: tree, onSelect: select) }
+            if reorderable {
+                VStack(spacing: 2) {
+                    ForEach(rows) { row($0, tree: tree) }
                         .reorderable()
-                } else {
-                    ForEach(rows) { PinnedRowView(row: $0, space: space, tree: tree, onSelect: select) }
                 }
-            }
-            .reorderContainer(for: PinnedRow.self) { difference in
-                guard let id = difference.sources.first else { return }
-                let before: UUID? = switch difference.destination.position {
-                case .before(let target): target
-                case .end: nil
+                .reorderContainer(for: PinnedRow.self) { difference in
+                    guard let id = difference.sources.first else { return }
+                    let before: UUID? = switch difference.destination.position {
+                    case .before(let target): target
+                    case .end: nil
+                    }
+                    move(id, place: PinnedOutline.listMove(id, before: before, rows: rows, layout: tree))
                 }
-                move(id, place: PinnedOutline.listMove(id, before: before, rows: rows, layout: tree))
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(rows) { row($0, tree: tree) }
+                }
             }
         }
+    }
+
+    /// Outside the sidebar's list there are no row insets, so rows take the full 44 points themselves.
+    private func row(_ row: PinnedRow, tree: [PinnedNode]) -> some View {
+        PinnedRowView(row: row, space: space, tree: tree, height: TabRow.pitch, naming: $naming, onSelect: select)
     }
 
     private func select(_ tab: BrowserTab) {
@@ -78,16 +88,20 @@ private struct PinnedRowView: View {
     let row: PinnedRow
     let space: Space
     let tree: [PinnedNode]
+    let height: CGFloat
+    @Binding var naming: UUID?
     let onSelect: (BrowserTab) -> Void
 
     var body: some View {
         if row.isFolder {
             if let folder = PinnedOutline.folder(row.id, in: tree) {
                 PinnedFolderRow(folder: folder, depth: row.depth, space: space,
-                                count: PinnedOutline.tabCount(inFolder: folder.id, in: tree))
+                                count: PinnedOutline.tabCount(inFolder: folder.id, in: tree),
+                                height: height, naming: $naming)
             }
         } else if let tab = space.pinned.first(where: { $0.id == row.id }) {
-            PinnedTabRow(tab: tab, depth: row.depth, space: space, tree: tree, onSelect: onSelect)
+            PinnedTabRow(tab: tab, depth: row.depth, space: space, tree: tree, height: height,
+                         naming: $naming, onSelect: onSelect)
         }
     }
 }
@@ -98,13 +112,15 @@ private struct PinnedTabRow: View {
     let depth: Int
     let space: Space
     let tree: [PinnedNode]
+    let height: CGFloat
+    @Binding var naming: UUID?
     let onSelect: (BrowserTab) -> Void
     @State private var renaming: BrowserTab?
 
     var body: some View {
         let selected = tab.id == space.selectedTabID
         Button { onSelect(tab) } label: {
-            TabRowLabel(tab: tab, selected: selected, indent: CGFloat(depth) * indentStep)
+            TabRowLabel(tab: tab, selected: selected, indent: CGFloat(depth) * indentStep, height: height)
         }
         .buttonStyle(.plain)
         .contextMenu { menu }
@@ -130,7 +146,7 @@ private struct PinnedTabRow: View {
             Divider()
             Button("New Folder", systemImage: "folder.badge.plus") {
                 withAnimation(Motion.snappy) {
-                    browser.renamingPinnedFolderID = browser.newPinnedFolder(in: space, holding: tab)
+                    naming = browser.newPinnedFolder(in: space, holding: tab)
                 }
             }
         }
@@ -153,6 +169,8 @@ private struct PinnedFolderRow: View {
     let depth: Int
     let space: Space
     let count: Int
+    let height: CGFloat
+    @Binding var naming: UUID?
     @State private var renaming: PinnedFolder?
     @State private var name = ""
 
@@ -177,7 +195,7 @@ private struct PinnedFolderRow: View {
             }
             .padding(.leading, 10 + CGFloat(depth) * indentStep)
             .padding(.trailing, 10)
-            .frame(minHeight: TabRow.pitch - 2)
+            .frame(minHeight: height)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -193,15 +211,15 @@ private struct PinnedFolderRow: View {
             Button("Cancel", role: .cancel) {}
         }
         // A folder just made from "New Folder" asks for its name.
-        .onAppear { if browser.renamingPinnedFolderID == folder.id { startRename() } }
-        .onChange(of: browser.renamingPinnedFolderID) { _, id in if id == folder.id { startRename() } }
+        .onAppear { if naming == folder.id { startRename() } }
+        .onChange(of: naming) { _, id in if id == folder.id { startRename() } }
         .accessibilityLabel("\(folder.name), folder")
         .accessibilityValue(folder.isOpen ? "Open" : (count == 1 ? "Closed, 1 tab" : "Closed, \(count) tabs"))
         .accessibilityHint(folder.isOpen ? "Double-tap to close." : "Double-tap to open.")
     }
 
     private func startRename() {
-        if browser.renamingPinnedFolderID == folder.id { browser.renamingPinnedFolderID = nil }
+        if naming == folder.id { naming = nil }
         name = folder.name
         renaming = folder
     }
@@ -230,6 +248,8 @@ struct TabRowLabel: View {
     let tab: BrowserTab
     let selected: Bool
     var indent: CGFloat = 0
+    /// 42 in the sidebar's list, whose row insets add a point above and below; 44 elsewhere.
+    var height: CGFloat = TabRow.pitch - 2
 
     var body: some View {
         HStack(spacing: 10) {
@@ -240,7 +260,7 @@ struct TabRowLabel: View {
         }
         .padding(.leading, 10 + indent)
         .padding(.trailing, 10)
-        .frame(minHeight: TabRow.pitch - 2)
+        .frame(minHeight: height)
         .background(selected ? AnyShapeStyle(TabRow.selectedFill) : AnyShapeStyle(.clear),
                     in: .rect(cornerRadius: 12, style: .continuous))
         .shadow(color: .black.opacity(selected ? TabRow.selectedShadow : 0), radius: 3, y: 1)

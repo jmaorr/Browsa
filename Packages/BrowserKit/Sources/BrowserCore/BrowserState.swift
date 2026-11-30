@@ -85,8 +85,8 @@ public final class BrowserState {
     public var tabGridLandingTab: BrowserTab?
     /// The gallery's zoom picture is over the page, so the address bar waits to come in with the page.
     public var tabGridHidesAddressBar = false
-    /// A pinned folder just made from a row's "New Folder", waiting for its name. Its row asks for one.
-    public var renamingPinnedFolderID: UUID?
+    /// The gallery is on screen, its own bar included, until it has fully gone. The phone's bar waits for it.
+    public var tabGridIsOnScreen = false
 
     public let history: HistoryStore
     @ObservationIgnored let pool = WebViewPool()
@@ -318,7 +318,8 @@ public final class BrowserState {
     }
 
     /// Pinned then today, the order the sidebar and the tab strip show.
-    public var orderedTabs: [BrowserTab] { currentSpace.pinned + currentSpace.today }
+    /// Tabs in Live Folders, which iOS doesn't show, are left out, so a swipe or a shortcut can't land on one.
+    public var orderedTabs: [BrowserTab] { currentSpace.shownTabs(showingLive: Self.showsLiveFolders) }
 
     /// Cmd-1...8 pick that tab; Cmd-9 always picks the last one (as in Safari).
     public func selectTab(number n: Int) {

@@ -236,7 +236,7 @@ private struct SpaceSettingsPage: View {
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(symbol.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " "))
+                        .accessibilityLabel(SpaceSymbols.spokenName(symbol))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }

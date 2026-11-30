@@ -36,7 +36,7 @@ struct NewTabSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        FavoriteTiles(title: "Favourites", compact: model.isTyping,
+                        FavoriteTiles(title: "Favourites", compact: model.isTyping, maxRows: 3,
                                       onOpened: { browser.isNewTabSheetPresented = false })
                         if !model.isTyping {
                             pinnedSection
