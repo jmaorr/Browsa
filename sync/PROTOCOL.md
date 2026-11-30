@@ -43,7 +43,6 @@ closed. Status codes (the body is a short plain-text reason, for logs only):
 | `401` | No token, bad signature, wrong issuer, expired, malformed | Get a fresh token and retry with backoff. If Clerk says the session is gone, treat as "session lost". |
 | `403` | Token's `azp` is not an authorised party | Not retry automatically; it is a configuration fault. |
 | `410` | The account was deleted (section 10) | Stop syncing; sign out locally. |
-| `429` | The user already has 32 sockets open | Retry with backoff; close sockets you no longer use. |
 | `503` | The server could not fetch Clerk's keys | Retry with backoff. This does not mean signed out. |
 
 ## 2. Records
@@ -77,7 +76,7 @@ Every record on the wire has this shape:
 |---|---|---|
 | `space` | UUID | none (name, icon, colour, theme, `appearance`, `position`... are opaque) |
 | `tab` | UUID | `place` (required on create), `page`, `lastActive`, `favouriteId` |
-| `folder` | UUID | `place` (required on create; never in Today) |
+| `folder` | UUID | `place` (required on create; Pinned only) |
 | `favourite` | UUID | none (`url`, `name`, `position`... are opaque) |
 | `saved` | UUID | none (`url`, `title`, `savedAt`) |
 | `setting` | the setting's key, e.g. `searchEngine` | `value` (the only field) |
@@ -91,8 +90,9 @@ Every record on the wire has this shape:
 ```
 
 - `spaceId`: string. `section`: `"pinned"`, `"today"` or `"archive"`. `parentId`: a folder id or `null`.
-- **Today has no folders.** A folder's `place` may not be in `today` (rejected `invalid`), and a tab placed in
-  `today` always has `parentId: null` (the server clears a leftover parent).
+- **Folders exist only in Pinned.** A folder's `place` must have `section: "pinned"` (anything else is rejected
+  `invalid`), and a tab placed in `today` or `archive` always has `parentId: null` (the server clears a
+  leftover parent instead of pulling the tab back into Pinned).
 - `position`: the sort key within (`spaceId`, `section`, `parentId`). A string of `0-9`, `A-Z`, `a-z`, 1 to 128
   characters, compared byte by byte (ASCII order: digits, then upper case, then lower case). Use the
   "fractional indexing" scheme (`generateKeyBetween(a, b)`, as in the `fractional-indexing` package): moving
@@ -135,15 +135,21 @@ Close codes from the server:
 |---|---|---|
 | `4001` | Maximum socket life reached | Reconnect now with a fresh token, no backoff. |
 | `4003` | The account was deleted | Stop syncing, sign out locally. Do not reconnect. |
+| `4004` | The user opened more than 32 sockets; this, the oldest, was closed to make room | Reconnect with backoff, as after a dropped connection. |
 | `4400` | Protocol version not supported | Stop syncing and tell the user to update Browsa. |
 | `1011` | Server fault, or this socket missed changes | Reconnect with backoff, catch up from `lastSeq`, resend the outbox. |
 
 Backoff: exponential with jitter. Reset it only after the server's first message (`welcome`) on a new
 connection, not when the socket merely opens.
 
-**Rate.** Each socket may send pushes at a sustained 2 per second, with bursts of up to 120. A push beyond that
-is not applied and gets `{"type":"error","code":"rate_limited","retryAfterMs":N}`; wait that long and send
-the same push again.
+**Sockets per user.** A user may have 32 sockets open. Opening another closes the oldest with `4004` and
+accepts the new one, so a device whose old sockets died on a bad network never locks itself out.
+
+**Rate.** Each socket has a budget of **changes**: 20 a second sustained, bursts of up to 2,000. A push costs one
+per change, and a history batch one per entry; no push costs more than 2,000, so any allowed push can go through
+after waiting. The seed that fills an empty account (section 9) costs nothing, which can happen only once per
+account. A push the budget cannot cover is not applied and gets
+`{"type":"error","code":"rate_limited","retryAfterMs":N}`; wait that long and send the same push again.
 
 ## 4. Connecting and catching up
 
@@ -281,7 +287,7 @@ Rejection reasons:
 
 | reason | message | When |
 |---|---|---|
-| `invalid` | (describes the problem) | Unknown kind, bad id, bad `place`, a folder in Today, wrong `op` for the kind, missing `place` on create, a setting with fields other than `value`. |
+| `invalid` | (describes the problem) | Unknown kind, bad id, bad `place`, a folder outside Pinned, wrong `op` for the kind, missing `place` on create, a setting with fields other than `value`. |
 | `too_large` | "This item is too large to sync." | The merged body is over 64 KiB, or a history batch has more than 1,000 entries. |
 | `loop` | "A folder can't be moved inside itself." | A folder's new `place` would put it under itself or one of its descendants. |
 | `last_space` | "The last Space can't be deleted." | Deleting this Space would leave the user with none. The client keeps the Space. |
@@ -318,7 +324,7 @@ records too; each such repair is a change of its own with its own `seq`, and is 
 | A tab names a favourite the server does not have, or has deleted | Its `favouriteId` is stored as `null`. |
 | A tab or folder is placed in a deleted folder | It is placed in that folder's parent instead (repeating while that is deleted too). |
 | A tab or folder is placed in a live folder | Its `spaceId` and `section` are set to the folder's. |
-| A tab is placed in Today with a `parentId` | The `parentId` is cleared. |
+| A tab is placed in Today or Archive with a `parentId` | The `parentId` is cleared. |
 | A tab or folder is placed in a deleted Space | It is deleted. |
 
 A `place` naming a Space or folder the server has not seen yet is accepted as it is (the parent may arrive in a
@@ -457,7 +463,7 @@ devices stays.
 | `already_live` | `pull` on a live connection | stays open |
 | `not_live` | `push` before catch-up has finished | stays open; nothing applied |
 | `too_large` | Frame over 4 MiB, or too many changes in one push | stays open; nothing in it was applied |
-| `rate_limited` | Pushing faster than the socket's rate (section 3); `retryAfterMs` says how long to wait | stays open; nothing applied |
+| `rate_limited` | Sending changes faster than the socket's budget (section 3); `retryAfterMs` says how long to wait | stays open; nothing applied |
 | `unsupported_protocol` | `hello.protocol` is not 1 | closed with `4400` |
 | `account_deleted` | The account was deleted while connected | closed with `4003` |
 | `internal` | A fault on the server | closed with `1011` |
@@ -475,8 +481,8 @@ devices stays.
 | `position` | 128 characters of `0-9A-Za-z` |
 | Records per page, `changes` message or ack part | 500, and about 1 MiB |
 | Socket life | 60 minutes |
-| Open sockets per user | 32 (more: HTTP `429`) |
-| Pushes per socket | 2 per second sustained, bursts of 120 (more: `rate_limited`) |
+| Open sockets per user | 32 (another closes the oldest with `4004`) |
+| Changes per socket | 20 per second sustained, bursts of 2,000; one per change, one per history entry; the first seed free (more: `rate_limited`) |
 | Records per user, live and deleted, by kind (more: `quota`) | Spaces 1,000; tabs 100,000; folders 20,000; favourites 10,000; saved sites 50,000; settings 1,000 |
 | History rows per user | 500,000 |
 | `remove-history:` markers per user | 100,000 |

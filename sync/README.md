@@ -101,11 +101,13 @@ Secret, set with `wrangler secret put` and never written into the repository:
 ## Limits
 
 Per user, generous for one person's browser (the full table is in `PROTOCOL.md`, section 12): 32 open sockets
-(more get HTTP 429); pushes at 2 a second per socket with bursts of 120 (more get `rate_limited`); records by
+(another closes the oldest with code 4004); changes at 20 a second per socket with bursts of 2,000, counted per
+change and per history entry, the seed that fills an empty account free (more get `rate_limited`); records by
 kind (Spaces 1,000, tabs 100,000, folders 20,000, favourites 10,000, saved sites 50,000, settings 1,000, live and
 deleted); 500,000 history rows; 100,000 remove-history markers; 1 GiB of stored data; remembered change ids for
 90 days and at most 500,000. Going over a storage limit rejects the change with reason `quota`. The numbers are
-in `src/protocol.ts` (`QUOTAS`, `PUSH_RATE`).
+in `src/protocol.ts` (`QUOTAS`, `PUSH_RATE`). Row counts for the caps are kept in the `meta` table and adjusted
+as rows come and go (rebuilt with one count if missing), so a check never counts a table.
 
 ## What the server stores
 

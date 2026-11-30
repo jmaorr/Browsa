@@ -38,6 +38,8 @@
       "durable_objects": {
         "bindings": [{ "name": "SYNC", "class_name": "UserSync" }]
       },
+      // Would be inherited from the top level; written out so staging never depends on that.
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserSync"] }],
       "vars": {
         "CLERK_ISSUER": "https://accepted-longhorn-3762.clerk.accounts.dev",
         "CLERK_JWKS_URL": "https://accepted-longhorn-3762.clerk.accounts.dev/.well-known/jwks.json",
