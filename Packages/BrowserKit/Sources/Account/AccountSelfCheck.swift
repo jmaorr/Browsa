@@ -72,24 +72,36 @@ public enum AccountSelfCheck {
         case .none: "none"
         case .choseSignOut: "chose to sign out"
         case .signedIn: "signed in"
+        case .deletionPending: "account deletion finishing"
         }
         lines.append("remembered on this device: \(presence)")
+        // Keep the promise that a device without an account never starts Clerk, even here.
+        guard manager.presence.hasAccount || manager.presence.isDeletionPending else {
+            lines.append("no account on this device, so Clerk was not started")
+            return lines.joined(separator: "\n")
+        }
 
         guard let backend = manager.startedBackend() else { return lines.joined(separator: "\n") }
         if let had = manager.hadSessionAtStart {
             lines.append("Clerk session from the device copy at start, before any request: \(had ? "yes" : "no")")
         }
+        // The verdict comes from Clerk's server after this relaunch, not from the device copy: if the copy
+        // loaded late, the line above could say "no" for a session that survived.
         do {
             try await backend.refresh()
-            lines.append("Clerk's server: reached; session \(backend.currentUser != nil ? "present" : "absent")")
+            let present = backend.currentUser != nil
+            let matches = backend.currentUser?.id == manager.presence.userID
+            lines.append("Clerk's server: reached; session \(present ? "present" : "absent")")
+            if manager.presence.hasAccount {
+                lines.append(matches
+                    ? "verdict: the session survived the relaunch"
+                    : "verdict: the session did NOT survive (the device says signed in, Clerk has no session for it)")
+            }
         } catch {
             let failure = AccountBackendError.from(error)
-            lines.append("Clerk's server: " + (failure == .unreachable ? "unreachable (offline?)" : "refresh failed (\(failure.code ?? "no code"))"))
-        }
-        if manager.presence.hasAccount, manager.hadSessionAtStart == false, backend.currentUser == nil {
-            lines.append("verdict: the session did NOT survive (the device says signed in, Clerk has no session)")
-        } else if manager.presence.hasAccount, manager.hadSessionAtStart == true {
-            lines.append("verdict: the session survived the relaunch")
+            lines.append("Clerk's server: " + (failure == .unreachable
+                ? "unreachable, so survival can't tell offline"
+                : "refresh failed (\(failure.code ?? "no code"))"))
         }
         do {
             guard let token = try await backend.sessionToken(minimumLifetime: 10, bypassCache: true) else {

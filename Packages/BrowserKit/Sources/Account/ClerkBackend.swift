@@ -125,7 +125,7 @@ public final class ClerkBackend: AccountBackend {
         } catch let error as ClerkAPIError {
             throw AccountBackendError.api(code: error.code, message: error.longMessage ?? error.message)
         } catch {
-            throw AccountBackendError.from(error)
+            throw AccountBackendError.from(error, unwrap: { ($0 as? any ClerkError)?.underlyingError })
         }
     }
 }

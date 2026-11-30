@@ -21,6 +21,9 @@ public final class AccountDeletion {
     public var code = ""
     public private(set) var phase: Phase = .sendingCode
     public private(set) var errorMessage: String?
+    /// The code was used and then deleting failed (the network dropped, say). Clerk won't take a used code,
+    /// so Delete waits for a new one.
+    public private(set) var needsNewCode = false
     /// Where the code goes.
     public let email: String?
 
@@ -39,6 +42,7 @@ public final class AccountDeletion {
         code = ""
         do {
             try await manager.sendDeletionCode()
+            needsNewCode = false
             phase = .enterCode
         } catch {
             errorMessage = error.message
@@ -49,6 +53,10 @@ public final class AccountDeletion {
     /// Checks the code and deletes the account.
     public func delete() async {
         guard phase == .enterCode else { return }
+        guard !needsNewCode else {
+            errorMessage = "Send a new code to try again."
+            return
+        }
         let typed = code.filter { !$0.isWhitespace }
         guard !typed.isEmpty else {
             errorMessage = "Enter the code from the email."
@@ -59,7 +67,15 @@ public final class AccountDeletion {
         do {
             phase = .finished(try await manager.deleteAccount(code: typed))
         } catch {
-            errorMessage = error.message
+            if case .provider = error {
+                // Clerk refused the code (wrong, expired): it can be typed again or a new one sent.
+                errorMessage = error.message
+            } else {
+                // The code may have been used before this failed, and Clerk won't take it twice.
+                needsNewCode = true
+                code = ""
+                errorMessage = "\(error.message) Send a new code to try again."
+            }
             phase = .enterCode
         }
     }
@@ -71,9 +87,7 @@ public final class AccountDeletion {
         case .deleted:
             "Your account and everything Browsa's server stored for it are deleted. What's on this device stays."
         case .dataDeletedAccountPending:
-            "Everything Browsa's server stored for your account is deleted, but the account itself isn't yet. The server keeps trying by itself. You can also try again now."
-        case .alreadyDeleted:
-            "This account had already been deleted. This device is now signed out; what's on it stays."
+            "Your data is deleted. The account itself is being removed; the server finishes this by itself."
         }
     }
 }

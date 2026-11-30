@@ -28,18 +28,19 @@ public final class AccountManager {
         case signedIn(email: String)
         /// Was signed in with this address, but the sign-in ended on its own. Sign in again.
         case sessionLost(email: String)
+        /// The data is deleted and the server is still deleting the account itself. Sync is off for good for
+        /// this account; the pane offers only Try Again and Sign Out.
+        case deletionFinishing(email: String)
     }
 
     /// The result of deleting the account (`DELETE /v1/account`).
     public enum DeletionOutcome: Equatable, Sendable {
         /// Everything is gone: the data on the server and the account. This device is signed out.
         case deleted
-        /// The data on the server is gone, but the account itself isn't deleted yet. The server keeps
-        /// trying by itself; asking again is safe. Not a success, and the device stays signed in.
+        /// The data on the server is gone, but the account itself isn't deleted yet (HTTP 502). The server
+        /// keeps trying by itself. Not a success. From here the device behaves as deleted for sync
+        /// (`SignInPresence.deletionPending`), so nothing can fill the account again or lead into a new one.
         case dataDeletedAccountPending
-        /// The server says this account was already deleted (from another device, say). This device is
-        /// signed out. Not reported as this delete succeeding.
-        case alreadyDeleted
     }
 
     public static let notConnectedStatus = "Signed in. Sync is not connected in this build yet."
@@ -75,8 +76,10 @@ public final class AccountManager {
     }
 
     /// The app's manager: configuration from the Info.plist, Clerk, and URLSession through the request guard.
-    public convenience init(bundle: Bundle = .main, defaults: UserDefaults = .standard) {
-        let configuration = AccountConfiguration(infoDictionary: bundle.infoDictionary)
+    /// `allowsDevelopment` is the app's own `#if DEBUG`: only a Debug build may use Clerk's development
+    /// instance or the staging server (`AccountConfiguration`).
+    public convenience init(allowsDevelopment: Bool, bundle: Bundle = .main, defaults: UserDefaults = .standard) {
+        let configuration = AccountConfiguration(infoDictionary: bundle.infoDictionary, allowsDevelopment: allowsDevelopment)
         let http: any AccountHTTP = configuration.map { GuardedHTTP(guard: RequestGuard(syncServerURL: $0.syncServerURL)) }
             ?? GuardedHTTP(guard: RequestGuard(syncServerURL: URL(string: "https://invalid.invalid")!))
         self.init(configuration: configuration, store: SignInPresenceStore(defaults: defaults), http: http,
@@ -89,8 +92,12 @@ public final class AccountManager {
         case .none: return .signedOut
         case .choseSignOut: return .signedOutByChoice
         case .signedIn(_, let email): return sessionLost ? .sessionLost(email: email) : .signedIn(email: email)
+        case .deletionPending(_, let email): return .deletionFinishing(email: email)
         }
     }
+
+    /// False in a build that can't sign in. The apps then show no Sync pane or row at all.
+    public var isAvailable: Bool { configuration != nil }
 
     /// The backend, if it has been started.
     public var backend: (any AccountBackend)? { backendInstance }
@@ -102,7 +109,7 @@ public final class AccountManager {
     public func launch() {
         guard !launched else { return }
         launched = true
-        guard configuration != nil, presence.hasAccount else { return }
+        guard configuration != nil, presence.hasAccount || presence.isDeletionPending else { return }
         Task { await connect() }
     }
 
@@ -118,11 +125,23 @@ public final class AccountManager {
         return backend
     }
 
-    /// Checks the session against Clerk. Offline leaves everything as it is.
+    /// Checks the session against Clerk. Offline leaves everything as it is. While an account deletion is
+    /// finishing, this notices when Clerk no longer has the user and forgets the account.
     public func connect() async {
-        guard presence.hasAccount, let backend = startedBackend() else { return }
+        guard presence.hasAccount || presence.isDeletionPending, let backend = startedBackend() else { return }
         guard await refresh(backend) else { return }
+        if case .deletionPending(let id, _) = presence {
+            if backend.currentUser?.id != id { await finishDeletion(backend) }
+            return
+        }
         confirmSession(backend)
+    }
+
+    /// The account is gone: end any session Clerk still has here and forget the account.
+    private func finishDeletion(_ backend: any AccountBackend) async {
+        if backend.currentUser != nil { try? await backend.signOut() }
+        presence = .none
+        sessionLost = false
     }
 
     /// Refreshes, noting whether Clerk could be reached. True when the refresh worked.
@@ -153,8 +172,10 @@ public final class AccountManager {
     // MARK: Signing in
 
     /// A new sign-in form. Nil when this build can't sign in.
+    /// None while an account deletion is finishing: signing in then could make a new account under the same
+    /// address while the server is still deleting the old one.
     public func makeSignInFlow() -> SignInFlow? {
-        guard configuration != nil else { return nil }
+        guard configuration != nil, !presence.isDeletionPending else { return nil }
         return SignInFlow(manager: self)
     }
 
@@ -241,7 +262,8 @@ public final class AccountManager {
     /// Signs out. Everything on the device stays. Works offline: the device is signed out at once, and Clerk's
     /// session is ended now if it can be reached, or before the next sign-in otherwise.
     public func signOut() async {
-        presence = .choseSignOut
+        // Signing out while a deletion finishes just forgets the account: there is nothing to come back to.
+        presence = presence.isDeletionPending ? .none : .choseSignOut
         sessionLost = false
         guard let backend = startedBackend() else { return }
         do {
@@ -293,6 +315,36 @@ public final class AccountManager {
 
         // The server allows no clock tolerance here, so skip Clerk's cache for a token with a full minute.
         let token = try await self.token(minimumLifetime: 60, bypassCache: true)
+        return try await sendDelete(token: token, configuration: configuration, backend: backend)
+    }
+
+    /// Try Again while a deletion finishes (after a 502): asks the server again, which is safe and makes it
+    /// retry deleting the Clerk user at once. No new code: the person proved it was them a moment ago, and
+    /// their data is already gone. If Clerk no longer has the user, the deletion has finished.
+    public func retryDeletion() async throws(AccountError) -> DeletionOutcome {
+        guard let configuration else { throw .unavailable }
+        guard case .deletionPending(let id, _) = presence, let backend = startedBackend() else { throw .notSignedIn }
+        var token: String?
+        do {
+            token = try await backend.sessionToken(minimumLifetime: 60, bypassCache: true)
+        } catch {
+            let failure = AccountBackendError.from(error)
+            if failure == .unreachable { isOffline = true; throw .unreachable }
+            if case .other = failure { throw .failed }
+        }
+        guard let token else {
+            // No token: has Clerk finished deleting the user?
+            guard await refresh(backend) else { throw isOffline ? .unreachable : .failed }
+            guard backend.currentUser?.id != id else { throw .failed }
+            await finishDeletion(backend)
+            return .deleted
+        }
+        return try await sendDelete(token: token, configuration: configuration, backend: backend)
+    }
+
+    /// `DELETE /v1/account` with the token, and what its answer means for this device.
+    private func sendDelete(token: String, configuration: AccountConfiguration,
+                            backend: any AccountBackend) async throws(AccountError) -> DeletionOutcome {
         var request = URLRequest(url: configuration.deleteAccountURL)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 30
@@ -313,17 +365,19 @@ public final class AccountManager {
         switch response.statusCode {
         case 200:
             // The Clerk user is gone, so its session is too. End it here and forget the account.
-            try? await backend.signOut()
-            presence = .none
-            sessionLost = false
+            await finishDeletion(backend)
             return .deleted
         case 502:
-            return .dataDeletedAccountPending
-        case 410:
-            try? await backend.signOut()
-            presence = .none
+            // The data is gone; the server is still deleting the Clerk user. Keep Clerk's session (for Try
+            // Again) but behave as deleted for sync from now on.
+            switch presence {
+            case .signedIn(let id, let email), .deletionPending(let id, let email):
+                presence = .deletionPending(userID: id, email: email)
+            case .none, .choseSignOut:
+                break
+            }
             sessionLost = false
-            return .alreadyDeleted
+            return .dataDeletedAccountPending
         default:
             throw .server(status: response.statusCode)
         }

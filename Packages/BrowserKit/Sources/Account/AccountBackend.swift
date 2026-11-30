@@ -92,10 +92,22 @@ public enum AccountBackendError: Error, Equatable, Sendable {
         return nil
     }
 
-    /// Any error, as one of these.
-    public static func from(_ error: any Error) -> AccountBackendError {
+    /// Any error, as one of these. `unwrap` gives the error a wrapper carries (Clerk wraps some network
+    /// failures in its own types), so a network failure inside one still reads as `.unreachable`.
+    public static func from(_ error: any Error, unwrap: (any Error) -> (any Error)? = { _ in nil }) -> AccountBackendError {
+        from(error, unwrap: unwrap, depth: 0)
+    }
+
+    private static func from(_ error: any Error, unwrap: (any Error) -> (any Error)?, depth: Int) -> AccountBackendError {
         if let error = error as? AccountBackendError { return error }
-        if let error = error as? URLError, isNetwork(error.code) { return .unreachable }
+        if let error = error as? URLError { return isNetwork(error.code) ? .unreachable : .other("URLError") }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain {
+            return isNetwork(URLError.Code(rawValue: ns.code)) ? .unreachable : .other("URLError")
+        }
+        if depth < 5, let inner = unwrap(error) ?? (ns.userInfo[NSUnderlyingErrorKey] as? any Error) {
+            return from(inner, unwrap: unwrap, depth: depth + 1)
+        }
         return .other(String(describing: type(of: error)))
     }
 

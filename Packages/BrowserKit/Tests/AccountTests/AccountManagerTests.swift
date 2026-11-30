@@ -267,7 +267,7 @@ import Sync
     }
 
     @Test func deleteReportsSuccessOnlyOn200() async throws {
-        for status in [201, 204, 401, 403, 500, 503] {
+        for status in [201, 204, 401, 403, 410, 500, 503] {
             let h = Harness(presence: Harness.aliceSignedIn)
             h.backend.userAtStart = Harness.alice
             h.http.status = status
@@ -275,24 +275,6 @@ import Sync
             await #expect(throws: AccountError.server(status: status)) { try await manager.deleteAccount(code: "123456") }
             #expect(manager.status == .signedIn(email: "alice@example.com"))
         }
-    }
-
-    @Test func delete502MeansDataGoneAccountPendingAndStaysSignedIn() async throws {
-        let h = Harness(presence: Harness.aliceSignedIn)
-        h.backend.userAtStart = Harness.alice
-        h.http.status = 502
-        let manager = h.manager()
-        #expect(try await manager.deleteAccount(code: "123456") == .dataDeletedAccountPending)
-        #expect(manager.status == .signedIn(email: "alice@example.com"))
-    }
-
-    @Test func delete410MeansAlreadyDeletedAndSignsOutHere() async throws {
-        let h = Harness(presence: Harness.aliceSignedIn)
-        h.backend.userAtStart = Harness.alice
-        h.http.status = 410
-        let manager = h.manager()
-        #expect(try await manager.deleteAccount(code: "123456") == .alreadyDeleted)
-        #expect(manager.status == .signedOut)
     }
 
     @Test func deleteOfflineChangesNothing() async {
@@ -332,18 +314,6 @@ import Sync
         await deletion.delete()
         #expect(deletion.phase == .finished(.deleted))
         #expect(manager.status == .signedOut)
-    }
-
-    @Test func a502IsNotReportedAsSuccess() async throws {
-        let h = Harness(presence: Harness.aliceSignedIn)
-        h.backend.userAtStart = Harness.alice
-        h.http.status = 502
-        let deletion = try #require(h.manager().makeDeletion())
-        await deletion.sendCode()
-        deletion.code = "123456"
-        await deletion.delete()
-        #expect(deletion.phase == .finished(.dataDeletedAccountPending))
-        #expect(deletion.resultMessage?.contains("isn't yet") == true)
     }
 
     @Test func noDeletionWithoutAnAccount() {

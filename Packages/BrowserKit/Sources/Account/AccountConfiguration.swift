@@ -17,22 +17,55 @@ public struct AccountConfiguration: Sendable, Equatable {
     /// receives a session token.
     public let syncServerURL: URL
 
+    /// True when this package was compiled for debugging. The apps pass their own build's answer to
+    /// `AccountManager`; this is the default for tests and for callers that don't say.
+    public static var isDebugBuild: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }
+
     /// Nil when either value is missing, empty or malformed.
-    public init?(publishableKey: String?, syncServerURL: String?) {
+    ///
+    /// `allowsDevelopment` is false in anything but a Debug build. Then Clerk's development instance (a
+    /// `pk_test_` key, or any key whose instance is on `accounts.dev`), a staging sync server and a plain
+    /// `http` server are all refused, so a Release build can never ship against them (user ids made there
+    /// would have to be migrated later). The Release build settings are empty for now anyway.
+    public init?(publishableKey: String?, syncServerURL: String?, allowsDevelopment: Bool = AccountConfiguration.isDebugBuild) {
         guard let key = publishableKey?.trimmingCharacters(in: .whitespacesAndNewlines),
               key.hasPrefix("pk_test_") || key.hasPrefix("pk_live_"), key.count > 8,
               let text = syncServerURL?.trimmingCharacters(in: .whitespacesAndNewlines),
               let url = URL(string: text), url.host?.isEmpty == false,
               url.scheme == "https" || (url.scheme == "http" && Self.isLocal(url.host))
         else { return nil }
+        if !allowsDevelopment {
+            guard key.hasPrefix("pk_live_"), let instance = Self.instanceHost(of: key),
+                  !instance.hasSuffix(".accounts.dev"),
+                  url.scheme == "https", !(url.host ?? "").lowercased().contains("staging")
+            else { return nil }
+        }
         self.publishableKey = key
         self.syncServerURL = url
     }
 
     /// Reads the two Info.plist keys. Pass `Bundle.main.infoDictionary`.
-    public init?(infoDictionary: [String: Any]?) {
+    public init?(infoDictionary: [String: Any]?, allowsDevelopment: Bool = AccountConfiguration.isDebugBuild) {
         self.init(publishableKey: infoDictionary?[Self.publishableKeyInfoKey] as? String,
-                  syncServerURL: infoDictionary?[Self.syncServerInfoKey] as? String)
+                  syncServerURL: infoDictionary?[Self.syncServerInfoKey] as? String,
+                  allowsDevelopment: allowsDevelopment)
+    }
+
+    /// The Clerk instance a publishable key points at: the part after `pk_test_` or `pk_live_` is the
+    /// instance's host in base64, ending in `$`.
+    static func instanceHost(of key: String) -> String? {
+        guard let underscore = key.dropFirst(3).firstIndex(of: "_") else { return nil }
+        var base64 = String(key[key.index(after: underscore)...])
+        while base64.count % 4 != 0 { base64 += "=" }
+        guard let data = Data(base64Encoded: base64), let text = String(data: data, encoding: .utf8),
+              text.hasSuffix("$") else { return nil }
+        return String(text.dropLast()).lowercased()
     }
 
     /// True for Clerk's development instance. Nothing built against it may ship.

@@ -13,6 +13,11 @@ public enum SignInPresence: Codable, Equatable, Sendable {
     case signedIn(userID: String, email: String)
     /// The person pressed Sign Out. Everything on the device stays.
     case choseSignOut
+    /// The account was being deleted: the server deleted its data and answered 502 because deleting the
+    /// Clerk user itself didn't finish; the server keeps trying by itself. For sync this device behaves as
+    /// deleted (no token, nothing uploaded, and the server answers 410 for this user for ever). It goes to
+    /// `none` once Clerk has no such user, or when the person signs out.
+    case deletionPending(userID: String, email: String)
 
     /// True when this device has an account (signed in, whatever Clerk says right now).
     public var hasAccount: Bool {
@@ -28,6 +33,11 @@ public enum SignInPresence: Codable, Equatable, Sendable {
     public var userID: String? {
         if case .signedIn(let id, _) = self { return id }
         return nil
+    }
+
+    public var isDeletionPending: Bool {
+        if case .deletionPending = self { return true }
+        return false
     }
 }
 
