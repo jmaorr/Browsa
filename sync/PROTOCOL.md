@@ -18,7 +18,8 @@ Host: `sync.browsa.app` (production). All paths start with `/v1`.
 | `GET /v1/sync` with `Upgrade: websocket` | required | The sync socket (sections 3 onwards). |
 | `DELETE /v1/account` | required | Delete everything stored for the user, then the Clerk user (section 10). |
 
-Anything else is `404`. `GET /v1/sync` without `Upgrade: websocket` is `426`.
+Anything else is `404`; a known path with the wrong method is `405`. `GET /v1/sync` without
+`Upgrade: websocket` is `426`.
 
 ### Authentication
 
@@ -388,6 +389,7 @@ Data on the devices stays.
 | `too_large` | Frame over 4 MiB, or too many changes or entries | stays open; nothing in it was applied |
 | `unsupported_protocol` | `hello.protocol` is not 1 | closed with `4400` |
 | `account_deleted` | The account was deleted while connected | closed with `4003` |
+| `internal` | A fault on the server | closed with `1011` |
 
 ## 12. Limits
 

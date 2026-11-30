@@ -44,6 +44,11 @@ A Cloudflare Worker, `browsa-sync`, in a new top-level `sync/` folder, written i
   `@cloudflare/vitest-plugin` (same API). The renamed package is used. WebSocket tests with Durable Objects
   need `--max-workers=1 --no-isolate` (a documented limitation), so tests use distinct user ids.
 
+- **Co-review revisions** (appended to the design the same day) are built in: `place` and `page` as single
+  values, `lastActive` by later time, revive by create, the last Space protected, favourite repairs, a 60-minute
+  socket life, a permanent deleted mark, history as additions in batches, Saved Sites, `baseSeq` and per-field
+  seqs, the seed step, and unknown fields kept.
+
 ## Steps (each a commit)
 
 1. This plan.
