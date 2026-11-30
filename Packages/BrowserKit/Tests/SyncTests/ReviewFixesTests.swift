@@ -230,3 +230,46 @@ import Suggest
         #expect(engine.shouldApplyMarker(newer))
     }
 }
+
+@MainActor @Suite struct ReviewSmallFixesTests {
+    // 15. Redirects are refused, so the token can't follow one to another host.
+    @Test func theSocketRequestRefusesRedirects() async {
+        let refuser = RedirectRefuser()
+        let task = URLSession.shared.dataTask(with: URL(string: "https://sync.browsa.test/v1/sync")!)
+        let response = HTTPURLResponse(url: URL(string: "https://sync.browsa.test/v1/sync")!, statusCode: 302, httpVersion: nil,
+                                       headerFields: ["Location": "https://elsewhere.example/"])!
+        let next = await refuser.urlSession(.shared, task: task, willPerformHTTPRedirection: response,
+                                            newRequest: URLRequest(url: URL(string: "https://elsewhere.example/")!))
+        #expect(next == nil)
+    }
+
+    // 16. The fallback keeps to its bounds when it can, and says it was used.
+    @Test func theFallbackRespectsItsBoundsAndSaysSo() {
+        let told = Recorder<String>()
+        let previous = Position.onFallback
+        Position.onFallback = { told.add($0) }
+        defer { Position.onFallback = previous }
+        let keys = Position.fallback("a0", "a5", count: 3)
+        #expect(keys.count == 3 && keys.allSatisfy { $0 > "a0" && $0 < "a5" })
+        #expect(keys == keys.sorted())
+        #expect(told.all.count == 1)
+    }
+
+    // 6. The one call a host makes keeps its live objects.
+    @Test func applyingAnUpdateKeepsLiveObjects() {
+        let tab = BrowserTab(id: Fx.id(20), url: URL(string: "https://site20.example/"))
+        tab.openerID = Fx.id(1)
+        let space = Space(id: Fx.id(1), name: "Home", today: [tab])
+        var spaces = [space], archive: [BrowserTab] = [], favourites: [Favorite] = [], saved: [SavedSite] = []
+        var settings = BrowserSettings()
+        var snapshot = BrowserSnapshot(spaces: [space.record], selectedSpaceID: nil, favorites: [], archive: [], settings: settings, saved: [])
+        snapshot.spaces[0].today[0].url = URL(string: "https://moved.example/")
+        var report = BuildReport()
+        report.remotePages = [Fx.id(20): URL(string: "https://moved.example/")!]
+        let update = SnapshotUpdate(snapshot: snapshot, report: report)
+        let result = update.apply(to: &spaces, archive: &archive, favorites: &favourites, saved: &saved, settings: &settings)
+        #expect(spaces[0] === space && space.today[0] === tab)
+        #expect(tab.url == URL(string: "https://moved.example/") && tab.openerID == Fx.id(1))
+        #expect(result.remotePageTabIDs == [Fx.id(20)])
+    }
+}

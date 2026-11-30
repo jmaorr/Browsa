@@ -40,11 +40,11 @@ struct SyncE2ETests {
     }
 
     func device(_ snapshot: BrowserSnapshot, exclusions: SyncExclusions = SyncExclusions(), state: SyncState? = nil,
-                logs: Recorder<String> = Recorder()) throws -> Device {
+                logs: Recorder<String> = Recorder(), limited: Bool = false) throws -> Device {
         let signed = try token(sub: user)
         let name = snapshot.spaces.first?.name ?? ""
         return Device("e2e", user: user, snapshot: snapshot, server: FakeSyncServer(), state: state, exclusions: exclusions,
-                      transport: URLSessionSyncTransport(), url: URL(string: env["SYNC_E2E_URL"]!)!,
+                      transport: URLSessionSyncTransport(), url: URL(string: env[limited ? "SYNC_E2E_LIMITED_URL" : "SYNC_E2E_URL"]!)!,
                       token: { signed }, log: { logs.add($0); print("[\(name)] \($0)") })
     }
 
@@ -54,8 +54,8 @@ struct SyncE2ETests {
     }
 
     /// A Mac that has seeded `Fx.rich()` for this test's user.
-    func seededMac(logs: Recorder<String> = Recorder()) async throws -> Device {
-        let mac = try device(Fx.rich(), exclusions: ex, logs: logs)
+    func seededMac(logs: Recorder<String> = Recorder(), limited: Bool = false) async throws -> Device {
+        let mac = try device(Fx.rich(), exclusions: ex, logs: logs, limited: limited)
         await mac.client.start()
         await waitFor([mac], "mac seeded") {
             let state = await mac.client.state
@@ -136,13 +136,13 @@ struct SyncE2ETests {
                 && mac.host.snapshot!.spaces[0].today.contains { $0.id == Fx.id(600) }
         }
 
-        // Deleting every Space: the server refuses the last delete ("last_space") and the Mac gets that Space back.
+        // Deleting every Space at once looks like a wrong state, not an edit: nothing is sent, and the Mac
+        // fetches the account again and gets its Spaces back.
         await mac.edit { s in s.spaces.removeAll { $0.id != Fx.id(3) } }
-        await waitFor([mac, phone], "last space") {
-            mac.host.records == phone.host.records && mac.host.updates.contains { $0.rejections.contains { $0.reason == "last_space" } }
-                && phone.host.snapshot!.spaces.count == 1
+        await waitFor([mac, phone], "put right") {
+            mac.host.records == phone.host.records && mac.host.snapshot!.spaces.filter { $0.id != Fx.id(3) }.count == 3
         }
-        #expect(mac.host.snapshot!.spaces.filter { $0.id != Fx.id(3) }.count == 1)
+        #expect(phone.host.snapshot!.spaces.count == 3)
 
         // History goes up from the Mac and down to the phone.
         let url = URL(string: "https://read.example/story")!
@@ -273,5 +273,90 @@ struct SyncE2ETests {
         await aheadPhone.client.start()
         await waitFor([mac, aheadPhone], "ahead_of_server") { mac.host.records == aheadPhone.host.records }
         for d in [mac, epochPhone, aheadPhone] { await d.client.stop() }
+    }
+
+    // MARK: Folders, limits and the status probe (second review)
+
+    @Test func aFolderMovedBetweenSpacesAndAFolderDeletedWithItsTabs() async throws {
+        let mac = try await seededMac()
+        let phone = try device(Fx.snapshot(spaces: [Fx.space(300, "Phone")]))
+        await phone.client.start()
+        await waitFor([mac, phone], "joined") { mac.host.records == phone.host.records }
+
+        // Folder "Work" (50, holding tab 11 and folder 51 with tab 12) moves from Home to the Work Space.
+        await mac.edit { s in
+            let moving = s.spaces[0].pinned.filter { [Fx.id(11), Fx.id(12)].contains($0.id) }
+            s.spaces[0].pinned.removeAll { [Fx.id(11), Fx.id(12)].contains($0.id) }
+            s.spaces[0].pinnedLayout = PinnedOutline.removing(Fx.id(50), from: s.spaces[0].pinnedLayout!).0
+            let folder = PinnedOutline.node(Fx.id(50), in: Fx.rich().spaces[0].pinnedLayout!)!
+            s.spaces[1].pinned = moving
+            s.spaces[1].pinnedLayout = [folder]
+        }
+        await waitFor([mac, phone], "folder moved") {
+            mac.host.records == phone.host.records
+                && PinnedOutline.path(of: Fx.id(12), in: phone.host.snapshot!.spaces.first { $0.id == Fx.id(2) }?.pinnedLayout ?? []) == [Fx.id(50), Fx.id(51)]
+        }
+
+        // The phone removes folder 51; tab 12 stays, one level up.
+        await phone.edit { s in
+            let i = s.spaces.firstIndex { $0.id == Fx.id(2) }!
+            s.spaces[i].pinnedLayout = PinnedOutline.dissolving(Fx.id(51), in: s.spaces[i].pinnedLayout!)
+        }
+        await waitFor([mac, phone], "folder deleted") {
+            mac.host.records == phone.host.records
+                && PinnedOutline.path(of: Fx.id(12), in: mac.host.snapshot!.spaces[1].pinnedLayout ?? []) == [Fx.id(50)]
+        }
+        // And deleting folder 50 with its tabs takes them too.
+        await mac.edit { s in
+            s.spaces[1].pinned.removeAll()
+            s.spaces[1].pinnedLayout = nil
+        }
+        await waitFor([mac, phone], "folder and tabs gone") {
+            mac.host.records == phone.host.records && phone.host.snapshot!.spaces.first { $0.id == Fx.id(2) }?.pinned.isEmpty == true
+        }
+        await mac.client.stop()
+        await phone.client.stop()
+    }
+
+    @Test func aStorageLimitAndASmallRateBudgetOnALimitedServer() async throws {
+        let logs = Recorder<String>()
+        let mac = try await seededMac(logs: logs, limited: true)
+        // The limited server allows 30 tabs and 20 changes in a burst, refilled at 40 a second.
+        await mac.edit { $0.spaces[1].today += (2000..<2040).map { Fx.tab($0) } }
+        await waitFor([mac], "storage full", seconds: 20) {
+            if case .storageFull = await mac.client.status { return true } else { return false }
+        }
+        #expect(logs.all.contains { $0.contains("rate limited") })
+        #expect(mac.host.updates.contains { $0.rejections.contains { $0.reason == "quota" } })
+        // What the server refused stays on the Mac.
+        #expect(mac.host.snapshot!.spaces[1].today.count == 41)
+        await mac.client.stop()
+    }
+
+    @Test func theHandshakeStatusCanBeReadWithAPlainRequestToo() async throws {
+        var request = URLRequest(url: URL(string: env["SYNC_E2E_URL"]!)!)
+        request.setValue("Bearer not-a-token", forHTTPHeaderField: "Authorization")
+        let socket = URLSessionSyncSocket(task: URLSession.shared.webSocketTask(with: request), request: request,
+                                          probeSession: URLSession(configuration: .ephemeral))
+        #expect(await socket.probe() == 401)
+    }
+
+    @Test func theServerRefusesDeletingTheLastSpaceAndItComesBack() async throws {
+        let mac = try await seededMac()
+        await mac.client.stop()
+        await waitForStatus(mac, .stopped(.stopped))
+        // Deletes of both Spaces, as a stale device might have queued them (change detection would refuse it).
+        var state = await mac.client.state
+        state.outbox.append(OutboxEntry(payload: .record(.delete(Fx.key(.space, 2))), baseSeq: 1))
+        state.outbox.append(OutboxEntry(payload: .record(.delete(Fx.key(.space, 1))), baseSeq: 1))
+        var local = mac.host.snapshot!
+        local.spaces.removeAll { $0.id == Fx.id(2) }
+        let stale = try device(local, exclusions: ex, state: state)
+        await stale.client.start()
+        await waitFor([stale], "refused and back") {
+            stale.host.updates.contains { $0.rejections.contains { $0.reason == "last_space" } }
+                && stale.host.snapshot!.spaces.contains { $0.id == Fx.id(1) }
+        }
+        await stale.client.stop()
     }
 }

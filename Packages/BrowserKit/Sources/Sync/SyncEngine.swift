@@ -1,5 +1,6 @@
 import Foundation
 import BrowserCore
+import Suggest
 
 /// Everything sync keeps on disk beside `state.json` (one JSON file, written by the app where it likes).
 public struct SyncState: Equatable, Codable, Sendable {
@@ -555,5 +556,17 @@ public struct SyncEngine {
                                                  baseline: state.history)
         state.history = baseline
         return rows
+    }
+}
+
+extension SnapshotUpdate {
+    /// Applies this update onto the app's live state, in place (`SnapshotMerge.apply`): the one call a host's
+    /// `syncApply` makes before saving. Pages that came from another device are applied (and their tabs'
+    /// `interactionState` cleared); nothing else per device is touched.
+    @MainActor @discardableResult
+    public func apply(to spaces: inout [Space], archive: inout [BrowserTab], favorites: inout [Favorite],
+                      saved: inout [SavedSite], settings: inout BrowserSettings) -> SnapshotMerge.Result {
+        SnapshotMerge.apply(snapshot, to: &spaces, archive: &archive, favorites: &favorites, saved: &saved,
+                            settings: &settings, remotePages: Set(report.remotePages.keys))
     }
 }
