@@ -311,3 +311,52 @@ import Sync
         await #expect(throws: AccountError.sessionLost) { try await manager.sendDeletionCode() }
     }
 }
+
+@MainActor
+@Suite struct AccountDeletionTests {
+    @Test func sendsACodeThenDeletes() async throws {
+        let h = Harness(presence: Harness.aliceSignedIn)
+        h.backend.userAtStart = Harness.alice
+        let manager = h.manager()
+        let deletion = try #require(manager.makeDeletion())
+        #expect(deletion.email == "alice@example.com")
+        await deletion.sendCode()
+        #expect(deletion.phase == .enterCode)
+        await deletion.delete()
+        #expect(deletion.errorMessage == "Enter the code from the email.")
+        deletion.code = "000000"
+        await deletion.delete()
+        #expect(deletion.phase == .enterCode)
+        #expect(deletion.errorMessage == "That code isn't right. Check it and try again.")
+        deletion.code = "123456"
+        await deletion.delete()
+        #expect(deletion.phase == .finished(.deleted))
+        #expect(manager.status == .signedOut)
+    }
+
+    @Test func a502IsNotReportedAsSuccess() async throws {
+        let h = Harness(presence: Harness.aliceSignedIn)
+        h.backend.userAtStart = Harness.alice
+        h.http.status = 502
+        let deletion = try #require(h.manager().makeDeletion())
+        await deletion.sendCode()
+        deletion.code = "123456"
+        await deletion.delete()
+        #expect(deletion.phase == .finished(.dataDeletedAccountPending))
+        #expect(deletion.resultMessage?.contains("isn't yet") == true)
+    }
+
+    @Test func noDeletionWithoutAnAccount() {
+        #expect(Harness(presence: .choseSignOut).manager().makeDeletion() == nil)
+    }
+
+    @Test func launchRunsOnce() async {
+        let h = Harness(presence: Harness.aliceSignedIn)
+        h.backend.userAfterRefresh = .some(Harness.alice)
+        let manager = h.manager()
+        manager.launch()
+        manager.launch()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(h.backend.calls.filter { $0 == "refresh" }.count == 1)
+    }
+}

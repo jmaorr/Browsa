@@ -61,6 +61,7 @@ public final class AccountManager {
     @ObservationIgnored private let http: any AccountHTTP
     @ObservationIgnored private let makeBackend: @MainActor (AccountConfiguration) -> any AccountBackend
     @ObservationIgnored private var backendInstance: (any AccountBackend)?
+    @ObservationIgnored private var launched = false
     /// The device-copy check of the self-check: whether Clerk had a user before any network request.
     @ObservationIgnored public private(set) var hadSessionAtStart: Bool?
 
@@ -99,6 +100,8 @@ public final class AccountManager {
     /// Call once at launch. Starts Clerk only if this device has an account, and then checks the session in
     /// the background. Does nothing at all otherwise.
     public func launch() {
+        guard !launched else { return }
+        launched = true
         guard configuration != nil, presence.hasAccount else { return }
         Task { await connect() }
     }
@@ -249,6 +252,11 @@ public final class AccountManager {
     }
 
     // MARK: Deleting the account
+
+    /// The delete-account sheet's logic. Nil when this device has no account.
+    public func makeDeletion() -> AccountDeletion? {
+        presence.hasAccount ? AccountDeletion(manager: self) : nil
+    }
 
     /// The email address the deletion code goes to.
     public var deletionEmail: String? { backendInstance?.currentUser?.primaryEmail?.address ?? presence.email }
