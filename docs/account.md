@@ -27,10 +27,29 @@ Two build settings in `project.yml`, copied into each app's Info.plist (`BrowsaC
 | Debug (Browsa Dev on Mac; the iOS app's Debug) | Clerk's development instance (`pk_test_…`) | `https://browsa-sync-staging.joshua-orr.workers.dev` |
 | Release | empty | empty |
 
-Empty or malformed values make Sync unavailable: the pane says "Sync is not available in this build of
-Browsa." When Clerk's production instance on `clerk.browsa.app` exists, put its `pk_live_…` key and the
-production sync server in the Release settings. Nothing built against the development instance may ship, and
-no data from it is kept.
+Empty or malformed values make Sync unavailable, and then there is no trace of it: no Sync pane on the Mac,
+no Sync row in iOS Settings, no self-check. When Clerk's production instance on `clerk.browsa.app` exists, put
+its `pk_live_…` key and the production sync server in the Release settings. Nothing built against the
+development instance may ship, and no data from it is kept.
+
+Three guards keep the development instance out of a release:
+
+- Release's settings are empty.
+- Outside Debug builds (each app passes its own `#if DEBUG` as `allowsDevelopment`), `AccountConfiguration`
+  refuses a `pk_test_` key, any key whose instance is on `accounts.dev` (the key carries the instance's host in
+  base64), a sync host with `staging` in its name, and plain `http`. Sync is then unavailable.
+- `tools/release-mac.sh` already checks the archived Info.plist (bundle ID, updates on); it now also stops if
+  the key starts with `pk_test_` or the sync URL contains `staging`. There is no iOS release script yet.
+
+### Why `Package.resolved` sometimes gains a Sparkle pin
+
+`Packages/BrowserKit/Package.resolved` holds the package's own pins (clerk-ios 1.7.3 and the two packages its
+manifest names) for `swift test`. When Xcode builds the apps it resolves every package in the generated
+project, Sparkle included, and writes that whole set into the local package's resolved file because one
+exists. Sparkle isn't a BrowserKit dependency, so don't commit that change: `git checkout
+Packages/BrowserKit/Package.resolved` after an Xcode build. (Only `ClerkKit` is linked into the apps; Nuke and
+PhoneNumberKit are named by clerk-ios's manifest for `ClerkKitUI` but are never built. In a Debug Mac build
+Clerk adds `ClerkKit.o` and a 336 KB resource bundle.)
 
 ## Rules the code keeps
 
@@ -42,8 +61,25 @@ no data from it is kept.
 - `AccountManager.token()` asks Clerk every call (for a token with at least 30 seconds left) and never keeps or
   logs one. For `SyncClient`, the app wires `account.tokenProvider { SyncClient.SessionLost() }`.
 - Deleting the account: a confirmation naming what goes, a fresh email code (Clerk session re-verification),
-  then `DELETE /v1/account` with a token straight from Clerk's server. Success only on `200`. On `502` the data
-  is gone but the account isn't yet; the device stays signed in so it can try again.
+  then `DELETE /v1/account` with a token straight from Clerk's server. Success only on `200`.
+- On `502` the data is gone and the server is still deleting the Clerk user (it retries by itself). From then on
+  the device behaves as deleted for sync, as the server does (it answers `410` for that user for ever): the
+  presence becomes `deletionPending`, there is no token (the sync client is told the session is lost, so
+  nothing is uploaded), no sign-in form and no second delete. The pane says the data is deleted and the account
+  is being removed, and offers only Try Again (asks the server again with a fresh token; no new code) and Sign
+  Out (forgets the account). When Clerk no longer has the user, at launch or on Try Again, the device forgets
+  the account. This stops the trap where the deleted user's session would later look "lost" and Sign In Again
+  would make a new account and, once sync is wired, fill it with this device's data.
+- If deleting fails after the code was accepted (the network dropped), the sheet asks for a new code: Clerk
+  won't take a used one.
+
+## For the stage that wires `SyncClient`
+
+- Signing in again as a different address keeps the device "signed in" but changes the user id
+  (`AccountManager.didSignIn`). Compare `presence.userID` before and after, and on a change call
+  `SyncState.switchAccount`, or one account's shadow is applied to another.
+- `deletionPending` must stop sync for good for that account; `tokenProvider` already reports it as a lost
+  session.
 
 ## Self-check (Debug builds only)
 
@@ -51,25 +87,50 @@ Answers two open questions: does a Clerk session survive a relaunch of the unsan
 (`com.orriginal.browsa.dev`), and do clerk-ios session tokens carry `azp`? The report never contains the token,
 the user id or the email address.
 
+It runs only in a Debug build that can sign in, and never starts Clerk on a device without an account (it says
+so instead). Its verdict comes from Clerk's server after the relaunch ("Clerk's server: reached; session
+present"), not from the device-copy line, in case clerk-ios loads its copy late; offline it gives no verdict.
+
 - **Mac (Browsa Dev):** Help › Account Self-Check shows the report and copies it. Or launch with
   `BROWSA_ACCOUNT_CHECK=1` in the environment (report on standard error), or `BROWSA_ACCOUNT_CHECK=/path/report.txt`
   to also write it to a file.
 - **iOS (Debug):** launch with the argument `-BrowsaAccountCheck` and read the console, for example
   `xcrun simctl launch --console booted <bundle id> -BrowsaAccountCheck` for a simulator build.
 
-To answer the first question: sign in under Settings › Sync, quit, relaunch, and run the check. Look for
-"Clerk session from the device copy at start, before any request: yes" and "verdict: the session survived the
-relaunch". A rebuild that changes the app's signature may also make macOS ask for keychain access, since Clerk
-keeps its session in the login keychain under the bundle ID; that is worth noting in the answer. For the second,
-read the `token azp:` line ("absent", or "present" and its value). The server checks `azp` only when present.
+## Test script: what only a real sign-in can settle
 
-## What only a real sign-in can confirm
+In this order (from the account co-review):
 
-The fake covers every branch of the logic. These need the real development instance:
+1. **Mac keychain survival** (the design's spike). Browsa Dev: sign in, quit, relaunch, run the self-check.
+   Want "Clerk's server: reached; session present". Note any keychain prompt, then rebuild and relaunch to see
+   whether a changed signature prompts again or loses the session.
+2. **`azp`** in the same report. If "present", its value must go into `CLERK_AUTHORIZED_PARTIES` on staging or
+   every request is refused with 403.
+3. **The staging server accepts the token**: `GET /v1/sync` upgrade succeeds with a token from this build.
+4. **The three states, with the network off**: launch signed in and offline (still signed in, and does "can't
+   reach the server" appear?); sign out offline, relaunch, open the form online (the old session is ended
+   first); revoke the session in Clerk's dashboard, then use the app (it must say the sign-in ended, not signed
+   out).
+5. **Sign-up with a new address** completes with only an email code (the Clerk instance must not require a name
+   or password), and a wrong or expired code gives a plain message.
+6. **`session_exists`**: with a session left in the keychain, sign in as the same and as another address.
+7. **Delete Account end to end**: the re-verification calls work on this Clerk instance, the token then carries
+   a fresh `fva`, the server answers 200, the Clerk user is gone, and the same address can sign up again as a
+   new user. Then once with the staging Clerk secret removed, to see the 502 path (the pane must say the account
+   is being removed and offer only Try Again and Sign Out).
+8. **iOS**, in whatever way Josh allows it to run: 1 to 7 again on a simulator, plus the email code arriving as
+   a one-time-code suggestion above the keyboard.
 
-- Email-code sign-in and sign-up as built, and the re-verification calls used by Delete Account
-  (`Session.startVerification`, `sendEmailCode(emailAddressId:)`, `verifyWithEmailCode(code:)`).
-- Which Clerk errors a revoked or expired session gives from the token call. The code checks any Clerk error by
-  refreshing the client, so it doesn't depend on the exact code.
-- Session persistence across relaunches on the Mac, and `azp` (the self-check).
-- That the staging server accepts the token and answers `DELETE /v1/account` as `sync/PROTOCOL.md` says.
+## Open, for Josh
+
+- **The server doesn't check the fresh code.** The app re-verifies before deleting, but `DELETE /v1/account`
+  accepts any valid token. Clerk puts the age of the last verification in the token (`fva`); the server could
+  refuse a delete unless its first value is a few minutes or less, which would protect against a stolen token
+  and not just a mis-tap. Not done here: it is a server change, and what `fva` holds after re-verification needs
+  a real sign-in (test 7) first.
+- **A sign-out made offline** leaves Clerk's session in the keychain, listed as active for that user, until the
+  sign-in form next opens. Retrying at the next launch would finish it, but that is a Clerk request from a
+  signed-out app, against the "no request" promise. Left as is.
+- **App Store, once Sync is on for iOS**: App Store Connect's privacy answers must add email address and
+  browsing history as data linked to the user, and the privacy page must say the server can read what it
+  stores (the in-app wording already does). Deletion is in the app and there is no sign-in wall.
