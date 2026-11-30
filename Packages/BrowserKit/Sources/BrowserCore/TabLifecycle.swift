@@ -32,12 +32,17 @@ public struct TabPlacement {
         return 0
     }
 
-    /// Where a tab you asked for (⌘T, the plus button) goes: the top of Today, or with "New tabs open
-    /// below the current tab" just under `current` (as its child, so a run of them keeps order).
-    /// Pass `current` only when it's in `space` and the new tab isn't private.
-    public func newTabSpot(in space: Space, current: BrowserTab?, belowCurrent: Bool) -> (index: Int, opener: BrowserTab?) {
-        guard belowCurrent, let current else { return (0, nil) }
-        return (indexForChild(of: current, in: space), current)
+    /// Where a new tab goes. A tab you asked for (`asNewTab`: ⌘T, the plus button, Return in the new tab
+    /// field) goes just under the current tab, as its child so a run of them keeps order, when "New tabs
+    /// open below the current tab" is on, it opens in the Space you're in, and a private tab wasn't asked
+    /// for. Everything else goes to the top of Today (index 0, no opener).
+    ///
+    /// `privateRequested` is the request, not the Space: as on the Mac, a plain new tab while you're in
+    /// the Private Space (which makes a private tab) still goes under the current one there.
+    public func newTabSpot(asNewTab: Bool, belowCurrent: Bool, privateRequested: Bool, target: Space,
+                           currentSpace: Space, current: BrowserTab?) -> (index: Int, opener: BrowserTab?) {
+        guard asNewTab, belowCurrent, !privateRequested, target.id == currentSpace.id, let current else { return (0, nil) }
+        return (indexForChild(of: current, in: target), current)
     }
 
     /// Puts a new tab into Today at `index`. With an opener, the tab remembers it (closing goes back
@@ -146,16 +151,13 @@ public struct RecentlyClosed {
         return place.after == nil ? 0 : min(place.index, space.today.count)
     }
 
-    /// The tab to put back: a new tab (new id) carrying the closed one's page, history and name.
-    /// A new id means a reopened tab is a new tab as far as sync is concerned, never the closed one
-    /// coming back to life on another device.
+    /// The tab to put back: the same tab, keeping its id, so a tab placed after it (`ClosedPlace.after`),
+    /// tabs it opened (`openerID`) and a split it was in still find it. Only the tab that opened it is
+    /// forgotten, as on the Mac. (Sync revives a deleted id when it's created again, so no new id is
+    /// needed.)
     public static func revived(_ tab: BrowserTab) -> BrowserTab {
-        let new = BrowserTab(url: tab.url, title: tab.title, isPinned: false, lastActive: tab.lastActive,
-                             interactionState: tab.interactionState, isPrivate: tab.isPrivate)
-        new.favoriteID = tab.favoriteID
-        new.windowKey = tab.windowKey
-        new.customTitle = tab.customTitle
-        return new
+        tab.openerID = nil
+        return tab
     }
 }
 
@@ -183,6 +185,13 @@ public enum ArchiveRules {
         ArchivePeriod(hours: 168, title: "7 days"), ArchivePeriod(hours: 720, title: "30 days"),
         ArchivePeriod(hours: never, title: "Never"),
     ]
+
+    /// Hours as a whole number for text ("…for 12 hours"), or nil for Never and anything too big to
+    /// count (converting those to Int would crash).
+    public nonisolated static func wholeHours(_ hours: Double) -> Int? {
+        guard hours.isFinite, hours >= 0, hours < 1_000_000 else { return nil }
+        return Int(hours)
+    }
 
     /// Whether a tab last used at `lastActive` has been left alone too long.
     public nonisolated static func isStale(lastActive: Date, now: Date, afterHours: Double) -> Bool {

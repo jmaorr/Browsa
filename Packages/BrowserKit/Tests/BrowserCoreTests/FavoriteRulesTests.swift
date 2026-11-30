@@ -85,4 +85,50 @@ import Suggest
         #expect(!FavoriteRules.isLit(fav, current: BrowserTab(url: gh)))
         #expect(!FavoriteRules.isLit(fav, current: nil))
     }
+
+    @Test func makingATabAFavouriteGivesItToTheNewTile() {
+        var favs: [Favorite] = []
+        let a = BrowserTab(url: gh)
+        let space = Space(name: "S", today: [a])
+        #expect(FavoriteRules.canMakeFavorite(a, in: favs))
+        let made = FavoriteRules.makeFavorite(a, in: &favs, space: space)
+        #expect(made?.isNew == true)
+        #expect(a.favoriteID == made?.favorite.id)
+        #expect(space.listedToday.isEmpty)
+        #expect(!FavoriteRules.canMakeFavorite(BrowserTab(url: gh), in: favs))
+        #expect(!FavoriteRules.canMakeFavorite(BrowserTab(url: yt, isPrivate: true), in: favs))
+        #expect(!FavoriteRules.canMakeFavorite(BrowserTab(url: nil), in: favs))
+    }
+
+    @Test func aPinnedTabMadeAFavouriteGoesToTheEndOfToday() {
+        // The Mac's drag onto the tiles: the pinned tab leaves the pinned section for the end of Today.
+        var favs: [Favorite] = []
+        let p = BrowserTab(url: gh, isPinned: true), x = BrowserTab(url: yt), y = BrowserTab(url: URL(string: "https://y.example")!)
+        let space = Space(name: "S", pinned: [p], today: [x, y])
+        FavoriteRules.makeFavorite(p, in: &favs, space: space)
+        #expect(space.pinned.isEmpty)
+        #expect(space.today.map(\.id) == [x.id, y.id, p.id])
+        #expect(!p.isPinned)
+        #expect(p.favoriteID == favs.first?.id)
+    }
+
+    @Test func droppedBetweenTilesItTakesThatPlace() {
+        var favs: [Favorite] = []
+        let first = FavoriteRules.add(url: yt, title: "YouTube", to: &favs)!
+        let second = FavoriteRules.add(url: URL(string: "https://apple.com")!, title: "Apple", to: &favs)!
+        let a = BrowserTab(url: gh)
+        let space = Space(name: "S", today: [a])
+        let made = FavoriteRules.makeFavorite(a, at: 1, in: &favs, space: space)!
+        #expect(FavoriteRules.sorted(favs).map(\.id) == [first.id, made.favorite.id, second.id])
+    }
+
+    @Test func anAddressAlreadyAFavouriteStillTakesTheTab() {
+        var favs: [Favorite] = []
+        let existing = FavoriteRules.add(url: gh, title: "GitHub", to: &favs)!
+        let a = BrowserTab(url: gh)
+        let made = FavoriteRules.makeFavorite(a, in: &favs, space: Space(name: "S", today: [a]))
+        #expect(made?.isNew == false)
+        #expect(a.favoriteID == existing.id)
+        #expect(favs.count == 1)
+    }
 }

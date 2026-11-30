@@ -41,6 +41,17 @@ public enum SpaceRules {
         return true
     }
 
+    /// The same for an app with one window (iOS): if the deleted Space was the one shown, the first
+    /// ordinary Space is shown instead. Never leaves the list without an ordinary Space.
+    @discardableResult
+    public static func delete(_ space: Space, from spaces: inout [Space], settings: inout BrowserSettings,
+                              selected: inout UUID) -> Bool {
+        guard delete(space, from: &spaces, settings: &settings) else { return false }
+        ensureRegularSpace(in: &spaces)
+        if selected == space.id, let first = spaces.first(where: { !$0.isPrivate }) { selected = first.id }
+        return true
+    }
+
     /// Moves a Space to where another one is (dragging Spaces into order). Neither may be Private,
     /// which stays last. Returns false when nothing moved.
     @discardableResult

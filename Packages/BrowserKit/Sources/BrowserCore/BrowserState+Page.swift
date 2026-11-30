@@ -12,7 +12,8 @@ extension BrowserState {
         let space = opener.flatMap { o in spaces.first { $0.allTabs.contains { $0.id == o.id } } } ?? currentSpace
         let tab = BrowserTab(url: url, isPrivate: opener?.isPrivate ?? false)
         // Just after the opener, or after the last link opened from it, as on the Mac.
-        placement.place(tab, in: space, at: opener.map { placement.indexForChild(of: $0, in: space) } ?? 0, opener: opener)
+        selection.placement.place(tab, in: space, at: opener.map { selection.placement.indexForChild(of: $0, in: space) } ?? 0,
+                                  opener: opener)
         session(for: tab).load(url, source: .link)
         // Loading made it most-recently-used in the pool; the visible tab must stay ahead of it.
         if let current = currentTab { _ = session(for: current) }

@@ -522,10 +522,12 @@ final class Browser {
         }
         let from = currentSpace
         let tab: BrowserTab
-        if asNewTab, settings.newTabsBelowCurrent, routed == nil, !isPrivate, target.id == currentSpace.id,
-           let current = currentTab {
-            tab = library.insertTab(url: url, in: target, source: source,
-                                    at: library.indexForChild(of: current, in: target), opener: current, for: self)
+        // A Space Routing move is never "below the current tab": that tab is in another Space.
+        let spot = library.newTabSpot(asNewTab: asNewTab && routed == nil, belowCurrent: settings.newTabsBelowCurrent,
+                                      privateRequested: isPrivate, target: target, currentSpace: currentSpace,
+                                      current: currentTab)
+        if let opener = spot.opener {
+            tab = library.insertTab(url: url, in: target, source: source, at: spot.index, opener: opener, for: self)
         } else {
             tab = library.insertTab(url: url, in: target, isPrivate: isPrivate, source: source, for: self)
         }
@@ -597,7 +599,7 @@ final class Browser {
 
     func reopenClosedTab() {
         guard let closed = library.popRecentlyClosed() else { return }
-        // A new tab (new id) with the closed one's page and history, so sync never sees a closed tab revive.
+        // The same tab, id and all, with the tab that opened it forgotten.
         let tab = RecentlyClosed.revived(closed.tab)
         tab.lastActive = .now
         let target = currentSpace.isPrivate ? regularSpaces[0] : currentSpace
