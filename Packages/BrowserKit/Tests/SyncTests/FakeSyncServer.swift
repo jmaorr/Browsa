@@ -6,7 +6,10 @@ import Foundation
 /// revive with `create`, refusing a plain set for an id never seen, repairs (a deleted Space takes its tabs and
 /// folders, a deleted folder's children move up, a deleted favourite is cleared from tabs, a place in a deleted
 /// folder moves up, a place in a deleted Space deletes), `last_space` and `loop`, seeds and `not_empty` with a
-/// reset page, history batches and markers, repeated change ids, paging and broadcasts.
+/// reset page, history batches and markers, repeated change ids, paging and broadcasts. Also the final rules:
+/// `unknown_record`, `not_live`, a per-socket change budget (`rate_limited`), acks and `changes` in parts,
+/// folders only in Pinned, unknown favourites stored as null, device times clamped to the server's clock plus
+/// 5 minutes, per-kind `quota`, and closing the oldest socket with 4004 at the per-user cap.
 final class FakeSyncServer: @unchecked Sendable {
     struct Row {
         var body: RecordBody?
@@ -33,6 +36,9 @@ final class FakeSyncServer: @unchecked Sendable {
         var hello = false
         var live = false
         var closed = false
+        var tokens: Double = 0
+        var at = Date()
+        let opened = Date()
         let outgoing: AsyncStream<Result<String, SyncSocketClosed>>
         let continuation: AsyncStream<Result<String, SyncSocketClosed>>.Continuation
         init(user: String) {
@@ -42,9 +48,25 @@ final class FakeSyncServer: @unchecked Sendable {
     }
 
     private let lock = NSRecursiveLock()
+    private var seeding = false
     private var accounts: [String: Account] = [:]
     private var connections: [Connection] = []
     var pageLimit = 500
+    /// The per-socket change budget (the real one: 2,000, refilled at 20 a second).
+    var rateCapacity: Double = 2_000
+    var rateRefill: Double = 20
+    /// Records per kind each user may have, live or deleted.
+    var quota: [RecordKind: Int] = [:]
+    /// Open sockets per user; another closes the oldest with 4004.
+    var socketCap = 32
+    /// Changes allowed in one seed (the real one: 10,000) and one ordinary push (500), and bytes per frame.
+    var maxSeedChanges = 10_000
+    var maxChanges = 500
+    var maxFrameBytes = 4 * 1024 * 1024
+    /// Apply pushes but send no ack, as if the connection dropped first.
+    var dropAcks = false
+    /// The server's clock, for clamping device times.
+    var now: () -> Double = { Date().timeIntervalSince1970 * 1000 }
     /// Every frame clients sent, in order, for tests to inspect.
     private(set) var received: [(user: String, text: String)] = []
     /// Headers of every connection attempt.
@@ -74,7 +96,10 @@ final class FakeSyncServer: @unchecked Sendable {
             guard let auth = headers["Authorization"], auth.hasPrefix("Bearer user:") else { throw SyncConnectError.http(status: 401) }
             let user = String(auth.dropFirst("Bearer user:".count))
             if account(user).deleted { throw SyncConnectError.http(status: 410) }
+            let open = connections.filter { $0.user == user && !$0.closed }
+            if open.count >= socketCap { finish(open[0], code: 4004) }
             let c = Connection(user: user)
+            c.tokens = rateCapacity
             connections.append(c)
             return c
         }
@@ -168,6 +193,24 @@ final class FakeSyncServer: @unchecked Sendable {
             case "push":
                 guard case .array(let changes)? = msg["changes"] else { return }
                 let seed = msg["seed"]?.boolValue == true
+                if text.utf8.count > maxFrameBytes || changes.count > (seed ? maxSeedChanges : maxChanges) {
+                    return send(c, .object(["type": .string("error"), "code": .string("too_large")]))
+                }
+                if !c.live { return send(c, .object(["type": .string("error"), "code": .string("not_live")])) }
+                let free = seed && a.rows.isEmpty
+                let cost = free ? 0 : changes.reduce(0.0) { sum, ch in
+                    if case .array(let e)? = ch["entries"] { return sum + Double(max(1, e.count)) } else { return sum + 1 }
+                }
+                let t = Date()
+                c.tokens = min(rateCapacity, c.tokens + t.timeIntervalSince(c.at) * rateRefill)
+                c.at = t
+                let needed = min(cost, rateCapacity)
+                if c.tokens < needed {
+                    let wait = Int(((needed - c.tokens) / rateRefill * 1000).rounded(.up))
+                    return send(c, .object(["type": .string("error"), "code": .string("rate_limited"), "retryAfterMs": .number(Double(wait))]))
+                }
+                c.tokens -= needed
+                seeding = seed
                 var touched: [RecordKey: SyncRecord] = [:]
                 var written: Set<RecordKey> = []
                 var results: [JSONValue] = []
@@ -190,12 +233,23 @@ final class FakeSyncServer: @unchecked Sendable {
                         results.append(result)
                     }
                 }
+                seeding = false
                 let all = touched.values.sorted { $0.seq < $1.seq }
-                send(c, .object(["type": .string("ack"), "results": .array(results), "records": .array(all.map(wire))]))
+                if dropAcks { return }
+                // The ack in parts of at most `pageLimit` records; the results only in the last part.
+                let parts = all.isEmpty ? [[]] : stride(from: 0, to: all.count, by: pageLimit).map { Array(all[$0..<min($0 + pageLimit, all.count)]) }
+                for (i, part) in parts.enumerated() {
+                    let last = i == parts.count - 1
+                    send(c, .object(["type": .string("ack"), "results": .array(last ? results : []),
+                                     "records": .array(part.map(wire)), "more": .bool(!last)]))
+                }
                 let out = all.filter { written.contains($0.key) }
                 if !out.isEmpty {
                     for other in connections where other !== c && other.user == c.user && other.live {
-                        send(other, .object(["type": .string("changes"), "records": .array(out.map(wire))]))
+                        for start in stride(from: 0, to: out.count, by: pageLimit) {
+                            let part = out[start..<min(start + pageLimit, out.count)]
+                            send(other, .object(["type": .string("changes"), "records": .array(part.map(wire))]))
+                        }
                     }
                 }
                 if seedRefused {
@@ -277,7 +331,8 @@ final class FakeSyncServer: @unchecked Sendable {
             var top = 0
             guard case .array(let entries)? = change["entries"] else { return reject(changeId, "invalid") }
             for e in entries {
-                guard let id = e["id"]?.stringValue, let last = e["lastVisitedAt"]?.numberValue else { continue }
+                guard let id = e["id"]?.stringValue, let sent = e["lastVisitedAt"]?.numberValue else { continue }
+                let last = min(sent, now() + 300_000)
                 let cleared = max(a.markers["clear-history"]?.before ?? -.infinity, a.markers["remove-history:" + id]?.before ?? -.infinity)
                 if last <= cleared { continue }
                 let visits = Int(e["visits"]?.numberValue ?? 0)
@@ -303,9 +358,11 @@ final class FakeSyncServer: @unchecked Sendable {
 
         guard let id = change["id"]?.stringValue else { return reject(changeId, "invalid") }
         let key = RecordKey(kind, id)
+        if kind == .space, id == SyncIDs.archiveSpace { return reject(changeId, "invalid") }
 
         if kind == .marker {
-            guard let before = change["fields"]?["before"]?.numberValue else { return reject(changeId, "invalid") }
+            guard let sentBefore = change["fields"]?["before"]?.numberValue else { return reject(changeId, "invalid") }
+            let before = min(sentBefore, now() + 300_000)
             if let m = a.markers[id], m.before >= before {
                 return .object(["changeId": .string(changeId), "status": .string("ignored"), "reason": .string("unchanged")])
             }
@@ -352,16 +409,25 @@ final class FakeSyncServer: @unchecked Sendable {
             return .object(["changeId": .string(changeId), "status": .string("applied"), "seq": .number(Double(s))])
         }
 
-        guard case .object(let fields)? = change["fields"] else { return reject(changeId, "invalid") }
+        guard case .object(var fields)? = change["fields"] else { return reject(changeId, "invalid") }
         let create = change["create"]?.boolValue == true
         if existing?.deleted == true && !create {
             note(a, key, &touched)
             return .object(["changeId": .string(changeId), "status": .string("ignored"), "reason": .string("deleted")])
         }
-        // The rule being added to the server: a plain set for an id never seen is refused.
-        if existing == nil && !create { return reject(changeId, "invalid") }
+        // A plain set for an id never seen is refused (inside a seed, sets create).
+        if existing == nil && !create && !seeding { return reject(changeId, "unknown_record") }
         let creating = existing == nil || existing!.deleted || create
         if creating, kind == .tab || kind == .folder, fields["place"] == nil { return reject(changeId, "invalid") }
+        if kind == .folder, let p = fields["place"], Place(json: p)?.section != .pinned { return reject(changeId, "invalid") }
+        if existing == nil, let limit = quota[kind], a.rows.keys.filter({ $0.kind == kind }).count >= limit {
+            return .object(["changeId": .string(changeId), "status": .string("rejected"), "reason": .string("quota"),
+                            "message": .string("This account has reached its storage limit.")])
+        }
+        if kind == .tab, let t = fields["lastActive"]?.numberValue { fields["lastActive"] = .number(min(t, now() + 300_000)) }
+        if kind == .tab, let f = fields["favouriteId"]?.stringValue, a.rows[RecordKey(.favourite, f)]?.deleted != false {
+            fields["favouriteId"] = .null
+        }
 
         var body = creating ? RecordBody() : existing!.body!
         var changed: [String] = []
@@ -372,6 +438,9 @@ final class FakeSyncServer: @unchecked Sendable {
             changed.append(f)
         }
         if changed.contains("place"), var place = Place(json: body["place"]) {
+            if place.section != .pinned { place.parentId = nil }
+            if place.section == .archive { place.spaceId = SyncIDs.archiveSpace }
+            else if place.spaceId == SyncIDs.archiveSpace { return reject(changeId, "invalid") }
             var seen = Set<String>()
             while let parent = place.parentId, seen.insert(parent).inserted, let row = a.rows[RecordKey(.folder, parent)] {
                 if row.deleted {
@@ -406,8 +475,8 @@ final class FakeSyncServer: @unchecked Sendable {
         for f in (creating ? Array(body.keys) : changed) { seqs[f] = s }
         let oldPlace = Place(json: existing?.body?["place"])
         write(a, key, body: body, fieldSeqs: seqs, seq: s, &touched, &written)
-        if kind == .folder, !creating, let oldPlace, let newPlace = Place(json: body["place"]),
-           oldPlace.spaceId != newPlace.spaceId || oldPlace.section != newPlace.section {
+        if kind == .folder, let newPlace = Place(json: body["place"]),
+           creating || (oldPlace.map { $0.spaceId != newPlace.spaceId || $0.section != newPlace.section } ?? false) {
             var queue = [id]
             while let parent = queue.popLast() {
                 for child in children(a, of: parent) {

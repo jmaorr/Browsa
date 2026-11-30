@@ -8,18 +8,33 @@ import Suggest
 @MainActor
 final class TestHost: SyncHost {
     var snapshot: BrowserSnapshot?
+    /// What `state.json` on disk holds: written at the end of `syncApply`, as a real app's save would be.
+    var durable: BrowserSnapshot?
     var updates: [SnapshotUpdate] = []
     var syncExclusions: SyncExclusions
+    /// Called inside `syncApply` after applying and before saving ("crash before the save"), and after saving.
+    var beforeSave: (@MainActor (TestHost) -> Void)?
+    var afterSave: (@MainActor (TestHost) -> Void)?
+    /// A log of saves, shared with the sync state's saves, to check their order.
+    var saves: Recorder<String>?
+    /// Makes `syncSnapshot` return nil, as an app whose state can't be read.
+    var unreadable = false
 
     init(_ snapshot: BrowserSnapshot?, exclusions: SyncExclusions = SyncExclusions()) {
         self.snapshot = snapshot
+        self.durable = snapshot
         self.syncExclusions = exclusions
     }
 
-    func syncSnapshot() -> BrowserSnapshot? { snapshot }
-    func syncApply(_ update: SnapshotUpdate) {
+    func syncSnapshot() -> BrowserSnapshot? { unreadable ? nil : snapshot }
+    func syncApply(_ update: SnapshotUpdate) async {
         updates.append(update)
         snapshot = update.snapshot
+        beforeSave?(self)
+        await Task.yield()      // the save takes a moment
+        durable = snapshot
+        saves?.add("state")
+        afterSave?(self)
     }
 
     /// What this device holds that syncs.
@@ -39,18 +54,23 @@ struct Device {
 
     init(_ name: String, user: String, snapshot: BrowserSnapshot?, server: FakeSyncServer, state: SyncState? = nil,
          exclusions: SyncExclusions = SyncExclusions(), transport: (any SyncTransport)? = nil, url: URL? = nil,
-         token: (@Sendable () async throws -> String)? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) {
+         token: (@Sendable () async throws -> String)? = nil, log: @escaping @Sendable (String) -> Void = { _ in },
+         saveDelay: Duration = .zero, persisted: Recorder<SyncState>? = nil, minimumSocketLife: Duration = .zero) {
         host = TestHost(snapshot, exclusions: exclusions)
         history = HistoryStore(fileURL: nil)
         let sleeps = Recorder<Duration>(), tokens = Recorder<String>()
         self.sleeps = sleeps
         self.tokens = tokens
-        client = SyncClient(configuration: .init(url: url ?? URL(string: "wss://sync.browsa.test/v1/sync")!),
+        var config = SyncClient.Configuration(url: url ?? URL(string: "wss://sync.browsa.test/v1/sync")!)
+        config.saveDelay = saveDelay
+        config.minimumSocketLife = minimumSocketLife
+        client = SyncClient(configuration: config,
                             transport: transport ?? FakeTransport(server: server), state: state ?? SyncState(accountID: user),
                             host: host, history: history,
                             tokenProvider: token ?? { tokens.add("user:\(user)"); return "user:\(user)" },
+                            persist: { persisted?.add($0) },
                             sleep: { d in
-                                if d < .seconds(10) { sleeps.add(d) }   // backoff waits, not the 30 s keep-alive
+                                if d < .seconds(10), d != saveDelay { sleeps.add(d) }   // backoff waits, not the keep-alive or saves
                                 try await Task.sleep(for: d < .seconds(10) ? .milliseconds(2) : .seconds(3600))
                             },
                             random: { 0.5 }, log: log)
@@ -226,7 +246,12 @@ func eventually(_ devices: [Device], _ what: String = "", _ condition: @MainActo
         server.replaceStorage("u2")
         await iphone.client.start()
         await eventually([mac, iphone], "epoch") { iphone.host.records == server.liveRecords("u2") }
-        let state = await iphone.client.state
+        var state = await iphone.client.state
+        for _ in 0..<200 where state.epoch != server.account("u2").epoch {
+            await iphone.client.settled()
+            try? await Task.sleep(for: .milliseconds(5))
+            state = await iphone.client.state
+        }
         #expect(state.epoch == server.account("u2").epoch)
     }
 
@@ -308,5 +333,121 @@ func eventually(_ devices: [Device], _ what: String = "", _ condition: @MainActo
             status = await mac.client.status
         }
         #expect(status == .stopped(.unsupportedVersion))
+    }
+
+    // MARK: The final server rules
+
+    func pushes(_ user: String) -> [String] {
+        server.received.filter { $0.user == user && $0.text.contains("\"type\":\"push\"") }.map(\.text)
+    }
+
+    @Test func acksAndChangesInPartsAndOnePushAtATime() async {
+        server.pageLimit = 50
+        let (mac, iphone) = await pair()
+        await mac.edit { $0.spaces[1].today += (1000..<1120).map { Fx.tab($0) } }
+        await eventually([mac, iphone], "120 tabs") { iphone.host.snapshot!.spaces[1].today.count == 121 }
+        let before = pushes("u2").count
+        await mac.edit { $0.spaces.remove(at: 1) }   // the Space and its 121 tabs: an ack and changes in parts
+        await eventually([mac, iphone], "space gone") {
+            !iphone.host.snapshot!.spaces.contains { $0.id == Fx.id(2) } && mac.host.records == iphone.host.records
+                && server.liveRecords("u2")[Fx.key(.tab, 1000)] == nil
+        }
+        #expect(pushes("u2").count == before + 1)
+        #expect(iphone.host.updates.filter { $0.report.removedOpenTabIDs.contains(Fx.id(1000)) }.count == 1)
+        var status = await mac.client.status
+        for _ in 0..<200 where status != .upToDate(pending: 0) {
+            await mac.client.settled()
+            try? await Task.sleep(for: .milliseconds(5))
+            status = await mac.client.status
+        }
+        #expect(status == .upToDate(pending: 0))
+    }
+
+    @Test func rateLimitedPushesWaitAndGoAgain() async {
+        server.rateCapacity = 10
+        server.rateRefill = 40
+        let (mac, iphone) = await pair()
+        await mac.edit { $0.spaces[1].today += (1200..<1220).map { Fx.tab($0) } }
+        await mac.client.settled()
+        await mac.edit { $0.spaces[1].today += (1220..<1240).map { Fx.tab($0) } }   // the bucket is empty now
+        await eventually([mac, iphone], "40 tabs") { iphone.host.snapshot!.spaces[1].today.count == 41 && mac.host.records == iphone.host.records }
+        #expect(server.received.count > 0)
+        #expect(mac.sleeps.all.contains { $0 > .zero })   // it waited as asked
+        let outbox = await mac.client.state.outbox.count
+        #expect(outbox == 0)
+    }
+
+    @Test func theOldestSocketIsReplacedAndReconnectsWithBackoff() async {
+        server.socketCap = 2
+        let (mac, iphone) = await pair()
+        let intruder = try! server.connect(headers: ["Authorization": "Bearer user:u2"])   // a third socket
+        await eventually([mac, iphone], "mac back") { mac.tokens.all.count >= 2 }
+        #expect(mac.sleeps.all.count >= 1)   // 4004 waits like a dropped connection
+        server.disconnected(intruder)
+        await mac.edit { $0.spaces[0].name = "After 4004" }
+        await eventually([mac, iphone], "still syncing") { iphone.host.snapshot!.spaces[0].name == "After 4004" }
+    }
+
+    @Test func aStorageLimitKeepsTheChangeHereAndSaysSo() async {
+        let (mac, iphone) = await pair()
+        server.quota = [.tab: server.account("u2").rows.keys.filter { $0.kind == .tab }.count + 1]
+        await mac.edit { $0.spaces[1].today += [Fx.tab(1300), Fx.tab(1301)] }
+        await eventually([mac, iphone], "one in, one refused") {
+            iphone.host.snapshot!.spaces[1].today.count == 2 && mac.host.updates.contains { $0.rejections.contains { $0.reason == "quota" } }
+        }
+        var status = await mac.client.status
+        for _ in 0..<200 where status != .storageFull(pending: 0) {
+            await mac.client.settled()
+            try? await Task.sleep(for: .milliseconds(5))
+            status = await mac.client.status
+        }
+        #expect(status == .storageFull(pending: 0))
+        #expect(mac.host.snapshot!.spaces[1].today.count == 3)   // the refused tab stays on the Mac
+        let sent = pushes("u2").count
+        await mac.client.localChanged()
+        await mac.client.settled()
+        #expect(pushes("u2").count == sent)                      // and isn't sent again
+    }
+
+    @Test func aTabNamingAnUnknownFavouriteSettlesOnNone() async {
+        let (mac, iphone) = await pair()
+        await mac.edit { s in
+            var t = Fx.tab(1400)
+            t.favoriteID = Fx.id(999)
+            s.spaces[1].today.append(t)
+        }
+        await eventually([mac, iphone], "settled") {
+            mac.host.records == iphone.host.records && iphone.host.snapshot!.spaces[1].today.contains { $0.id == Fx.id(1400) }
+        }
+        #expect(server.liveRecords("u2")[Fx.key(.tab, 1400)]?["favouriteId"] == .null)
+        let outbox = await mac.client.state.outbox.count
+        #expect(outbox == 0)
+    }
+
+    @Test func twoDevicesCatchingUpThroughAGapDontBothAddPersonal() async {
+        let (mac, iphone) = await pair()
+        let third = Device("ipad", user: "u2", snapshot: Fx.snapshot(spaces: [Fx.space(800, "Pad")]), server: server)
+        await third.client.start()
+        await eventually([mac, iphone, third], "three") { third.host.records == mac.host.records }
+        await mac.client.stop()
+        await iphone.client.stop()
+        // The iPad replaces every Space with a new one, then renames it, so a catch-up sees the deletes first.
+        // (As a person would: add the new Space first, then delete the others; deleting every Space at once
+        // would trip the mass-delete guard.)
+        await third.edit { s in s.spaces.append(Fx.space(801, "Fresh")) }
+        await third.client.settled()
+        await third.edit { s in s.spaces = s.spaces.filter { $0.id == Fx.id(801) } }
+        await eventually([third], "replaced") { server.liveRecords("u2").keys.filter { $0.kind == .space }.count == 1 }
+        await third.edit { s in s.spaces[0].name = "Fresh, renamed" }
+        await eventually([third], "renamed") { server.liveRecords("u2")[Fx.key(.space, 801)]?["name"] == .string("Fresh, renamed") }
+        server.pageLimit = 1
+        await mac.client.start()
+        await iphone.client.start()
+        await eventually([mac, iphone, third], "caught up") {
+            mac.host.records == third.host.records && iphone.host.records == third.host.records
+        }
+        #expect(mac.host.updates.contains { $0.report.createdSpaceID != nil } || iphone.host.updates.contains { $0.report.createdSpaceID != nil })
+        #expect(server.liveRecords("u2").keys.filter { $0.kind == .space }.count == 1)
+        #expect(mac.host.snapshot!.spaces.filter { $0.id != Fx.id(3) }.map(\.name) == ["Fresh, renamed"])
     }
 }

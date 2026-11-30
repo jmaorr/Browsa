@@ -17,7 +17,19 @@
 
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env";
-import { CLOSE, DAY_MS, LIMITS, MAX_SOCKET_MS, PROTOCOL_VERSION, PUSH_RATE, type ChangeResult, type PushRate, type WireRecord } from "./protocol";
+import {
+  CLOSE,
+  DAY_MS,
+  LIMITS,
+  MAX_SOCKET_MS,
+  PROTOCOL_VERSION,
+  PUSH_RATE,
+  QUOTAS,
+  type ChangeResult,
+  type PushRate,
+  type Quotas,
+  type WireRecord,
+} from "./protocol";
 import { type Collector, Store, chunkRecords } from "./store";
 
 type ConnState = { expiresAt: number; hello: boolean; live: boolean; tokens: number; at: number };
@@ -39,6 +51,45 @@ export async function deleteClerkUser(env: Env, userId: string): Promise<boolean
   }
 }
 
+/** The production Clerk issuer. TEST_LIMITS never applies under it. */
+const PRODUCTION_ISSUER = "https://clerk.browsa.app";
+
+/**
+ * Lower limits for a local test run, from the TEST_LIMITS var (JSON shaped like `{ pushRate, quotas }`).
+ * Returns null, and nothing changes, unless TEST_LIMITS is set and the issuer is not the production one. Each
+ * value can only lower its default (a larger, missing, negative or non-number value keeps the default), so even
+ * if it were set in the wrong place it could not weaken a limit.
+ */
+export function testLimits(env: Pick<Env, "CLERK_ISSUER" | "TEST_LIMITS">): { pushRate: PushRate; quotas: Quotas } | null {
+  if (!env.TEST_LIMITS || env.CLERK_ISSUER === PRODUCTION_ISSUER) return null;
+  let raw: { pushRate?: Record<string, unknown>; quotas?: Record<string, unknown> };
+  try {
+    raw = JSON.parse(env.TEST_LIMITS);
+    if (typeof raw !== "object" || raw === null) return null;
+  } catch {
+    return null;
+  }
+  const lower = (base: number, value: unknown) => (typeof value === "number" && value >= 0 && value < base ? value : base);
+  const pushRate = {
+    capacity: lower(PUSH_RATE.capacity, raw.pushRate?.capacity),
+    refillPerSecond: lower(PUSH_RATE.refillPerSecond, raw.pushRate?.refillPerSecond),
+  };
+  const q = raw.quotas ?? {};
+  const records: Record<string, number> = {};
+  for (const [kind, cap] of Object.entries(QUOTAS.records)) {
+    records[kind] = lower(cap, (q.records as Record<string, unknown> | undefined)?.[kind]);
+  }
+  const quotas: Quotas = {
+    records,
+    historyRows: lower(QUOTAS.historyRows, q.historyRows),
+    markers: lower(QUOTAS.markers, q.markers),
+    databaseBytes: lower(QUOTAS.databaseBytes, q.databaseBytes),
+    appliedChanges: lower(QUOTAS.appliedChanges, q.appliedChanges),
+    sockets: lower(QUOTAS.sockets, q.sockets),
+  };
+  return { pushRate, quotas };
+}
+
 export class UserSync extends Server<Env> {
   static options = { hibernate: true };
 
@@ -50,6 +101,11 @@ export class UserSync extends Server<Env> {
     super(ctx, env);
     this.store = new Store(ctx.storage);
     this.store.init();
+    const lowered = testLimits(env);
+    if (lowered) {
+      this.pushRate = lowered.pushRate;
+      this.store.quotas = lowered.quotas;
+    }
     // Answered by the runtime without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }

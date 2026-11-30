@@ -115,11 +115,19 @@ public enum Position {
         return out
     }
 
-    /// When the neighbours aren't keys this scheme accepts, start afresh after the lower one's integer range.
-    /// Only reached with keys written by something else; the result still sorts correctly between them
-    /// whenever that is possible, and otherwise at least in order among themselves.
+    /// Told whenever `fallback` has to be used, which should never happen with keys made by this scheme.
+    nonisolated(unsafe) public static var onFallback: (@Sendable (String) -> Void)? = { print("Position: \($0)") }
+
+    /// When keys can't be made between the neighbours (which only keys written by something else could cause),
+    /// make them after the lower one, or before the upper one, and keep only what still sorts inside both bounds.
+    /// Whatever happens it is reported loudly: the run may then sort at the end of its list.
     static func fallback(_ lower: String?, _ upper: String?, count: Int) -> [String] {
-        (try? between(nil, nil, count: count)) ?? []
+        onFallback?("couldn't make \(count) keys between \(lower ?? "start") and \(upper ?? "end")")
+        let after = lower.flatMap { try? between($0, nil, count: count) }
+        if let after, upper == nil || after.allSatisfy({ $0 < upper! }) { return after }
+        let before = upper.flatMap { try? between(nil, $0, count: count) }
+        if let before, lower == nil || before.allSatisfy({ $0 > lower! }) { return before }
+        return (try? between(lower.flatMap { isValid($0) ? $0 : nil }, nil, count: count)) ?? (try? between(nil, nil, count: count)) ?? []
     }
 
     static func validate(_ key: String) throws {

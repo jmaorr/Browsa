@@ -76,6 +76,50 @@ BrowserSnapshot ──RecordMapper──▶ local records ──SyncDiff(base)�
   history it has never uploaded.
 - A tab naming a favourite this device doesn't have is shown as an ordinary tab, and that isn't sent as an edit.
 
+## After the final protocol (second round)
+
+- Acks and `changes` arrive in parts; one push is in flight at a time, and the next goes after the last part of
+  its ack. A push stays within 500 changes, about 1 MB and a rate cost of 2,000. After `rate_limited` the same
+  push is sent again once `retryAfterMs` has passed.
+- After `unknown_record` the change is dropped and the record is forgotten in the shadow. If this device still
+  has the record, it goes up as a create.
+- After `quota`, `too_large` or `invalid`, the record stays on this device as it is and isn't sent again until it
+  changes; a `quota` refusal also gives the status `storageFull`. After `last_space` or `loop`, the server's copy
+  wins.
+- Settings never carry secrets: the search engine syncs by name, and a Brave key stays on the device. Archive-after
+  syncs as a number of hours, or `"never"`.
+- A Space made only because a rebuild left none is "provisional": it isn't sent while catching up. Once live, it
+  is sent only if it is still needed or something was put in it.
+- Archive: the reserved Space id `archive` works against the final server, but only because the server accepts a
+  `place` naming a Space it has never seen, and nothing stops a client creating a Space with that id. The
+  suggested server change, to reserve the id in the protocol, is in the client report.
+- `Sources/Sync/README.md` explains how an app wires all this.
+
+## After the second review (co-review 6)
+
+- The host's `syncApply` is async and saves `state.json` before returning. Only then does the client keep and
+  save its shadow and `lastSeq`, so a crash can never leave the shadow ahead of the app's state.
+- `SnapshotMerge.apply` (in `BrowserCore`) applies an update onto the live objects in place, by id. It is the one
+  call each app makes.
+- A mass delete is refused and the client rejoins: more than 20 deletes and more than half of everything, or
+  every Space at once. A Space delete counts once, so deleting one large Space is still an edit.
+- The seed claims only Spaces, favourites and settings. An unacknowledged seed is resumed at the next welcome.
+- First join matches by id before name and honours the account's tombstones. `SyncState.read` tells a missing
+  file from an unreadable one.
+- No readable state: nothing is applied, `lastSeq` stays where it was, and sync stops with `stateUnreadable`.
+- Also from the review:
+  - settings from a newer app are kept;
+  - the epoch is saved after the join;
+  - a quick 4001 backs off;
+  - pending pages are persisted;
+  - saves are gathered up;
+  - a plain own ack doesn't rebuild;
+  - `lastActive` goes at most once a minute;
+  - a clear marker skipped at first join stays skipped;
+  - redirects are refused;
+  - handshake statuses are probed with plain HTTP;
+  - the position fallback is bounded.
+
 ## Steps (each test-first, each its own commit)
 
 1. Package target and test target; `JSONValue`, `RecordKey`, `Position` (fractional keys) with tests against

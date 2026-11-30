@@ -1,5 +1,6 @@
 // Makes a throwaway RSA key for the end-to-end test, and serves its public half as a JWKS on a local port,
 // standing in for Clerk's published keys. Usage: node keys.mjs <dir> <port>
+// Also answers any other request (the Worker's DELETE /v1/users/<id> to "Clerk") with 200.
 // Writes <dir>/key.pem (PKCS#1, for the Swift test to sign tokens with) and prints "ready" once serving.
 import { generateKeyPairSync } from "node:crypto";
 import { writeFileSync } from "node:fs";
