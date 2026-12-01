@@ -114,13 +114,11 @@ private struct GeneralSettings: View {
             }
             Section {
                 Picker("Archive Today tabs after", selection: $browser.settings.archiveAfterHours) {
-                    Text("12 hours").tag(12.0)
-                    Text("24 hours").tag(24.0)
-                    Text("48 hours").tag(48.0)
-                    Text("7 days").tag(168.0)
-                    Text("30 days").tag(720.0)
-                    // A value this list doesn't offer (6 hours or Never, chosen on an iPhone and synced) is shown
-                    // as it is, and left alone until another is picked.
+                    // The one list both apps offer (`ArchiveRules.periods`), so a synced choice is always one
+                    // this Mac could have made.
+                    ForEach(ArchiveRules.periods) { Text($0.title).tag($0.hours) }
+                    // A value the list doesn't have (an older build's, or a later one's) is shown as it is, and
+                    // left alone until another is picked.
                     if let other = Self.unlistedArchivePeriod(browser.settings.archiveAfterHours) {
                         Text(other).tag(browser.settings.archiveAfterHours)
                     }
@@ -1180,8 +1178,8 @@ private struct SystemNotificationsRow: View {
 }
 
 extension GeneralSettings {
-    /// The Mac's archive-after choices.
-    static let listedArchiveHours: [Double] = [12, 24, 48, 168, 720]
+    /// The archive-after choices, the same on the Mac and iOS.
+    static let listedArchiveHours: [Double] = ArchiveRules.periods.map(\.hours)
 
     /// A name for a synced archive-after value the Mac's list doesn't offer, or nil if the list has it.
     static func unlistedArchivePeriod(_ hours: Double) -> String? {

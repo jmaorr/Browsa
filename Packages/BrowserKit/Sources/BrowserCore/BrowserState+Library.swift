@@ -139,7 +139,10 @@ extension BrowserState {
     public var sortedFavorites: [Favorite] { FavoriteRules.sorted(favorites) }
 
     public func addFavorite(url: URL, title: String) {
-        guard FavoriteRules.add(url: url, title: title, to: &favorites) != nil else { return }
+        guard FavoriteRules.add(url: url, title: title, to: &favorites) != nil else {
+            if !isFavorite(url), FavoriteRules.isFull(favorites) { showToast(FavoriteRules.fullMessage) }
+            return
+        }
         Task { await history.setBookmarked(url, true) }
         scheduleSave()
     }

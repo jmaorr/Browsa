@@ -159,7 +159,10 @@ final class Browser {
     func space(containing tab: BrowserTab) -> Space? { library.space(containing: tab) }
     func controller(for tab: BrowserTab) -> TabController { library.controller(for: tab) }
     func isFavorite(_ url: URL) -> Bool { library.isFavorite(url) }
-    func addFavorite(url: URL, title: String) { library.addFavorite(url: url, title: title) }
+    func addFavorite(url: URL, title: String) {
+        if !library.isFavorite(url), FavoriteRules.isFull(library.favorites) { return showToast(FavoriteRules.fullMessage) }
+        library.addFavorite(url: url, title: title)
+    }
     func removeFavorite(_ fav: Favorite) { library.removeFavorite(fav) }
     func moveFavorite(_ fav: Favorite, before target: Favorite?) { library.moveFavorite(fav, before: target) }
     /// Pinning or moving a tab in a split takes the whole split along.

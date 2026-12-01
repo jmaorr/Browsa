@@ -112,8 +112,9 @@ Sync is off unless this device is signed in. The guards, in order:
 - **Settings › Sync**: the status line in plain words ("Up to date", "Syncing…", "Offline, 3 changes waiting",
   storage full, can't sync and why), Sync Now, a footnote about `before-sync` after a first join, and on Sign Out,
   when changes are waiting and the client is connected, "Send Changes, Then Sign Out" or "Sign Out Now".
-- **Archive-after**: a value the Mac's list doesn't offer (6 hours or Never, set on an iPhone) shows as it is
-  in the Mac's picker and isn't changed.
+- **Archive-after**: both apps offer the same seven choices (`ArchiveRules.periods`), so a synced choice is
+  always one either could have made. A value outside the list (from an older or later build) shows as it is in
+  the Mac's picker and isn't changed.
 
 ## Test script (Browsa Dev and a second device)
 
@@ -178,6 +179,19 @@ by hand on 1 Dec 2026 with Browsa Dev: its tabs, favourites and archive came bac
 
 **Turning it off**: Settings › Sync › Sign Out. Sync stops at once and nothing more is sent; everything on the
 device stays. To remove all trace, also delete `sync.json` and `before-sync` by hand.
+
+## Decided by Josh, 2 Dec 2026
+
+- **The Mac's archive picker has the iPhone's seven choices**, 6 hours and Never included.
+- **Favourites stop at 20** (`FavoriteRules.limit`), on both apps and with or without an account. Adding a
+  twenty-first shows a message instead. The limit is on adding: a first sync that merges two devices' favourites
+  can leave more than 20, which are all kept and shown, and importing bookmarks from another browser stops
+  adding at 20.
+- **Clerk's iOS SDK stays fixed at 1.7.3.** Moving to a newer version is a deliberate change.
+- **"Clear history when Browsa quits" stays on this Mac** (first item below).
+- **Live Folders don't sync in the first version.** They stay on the Mac.
+- **Archiving never takes a Space's most recently used tab, for everyone**, signed in or not.
+- **The privacy page** needs a Sync section before release: a draft is in `docs/privacy-sync-draft.md`.
 
 ## Decisions for Josh
 
