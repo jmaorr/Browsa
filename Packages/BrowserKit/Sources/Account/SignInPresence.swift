@@ -13,6 +13,9 @@ public enum SignInPresence: Codable, Equatable, Sendable {
     case signedIn(userID: String, email: String)
     /// The person pressed Sign Out. Everything on the device stays.
     case choseSignOut
+    /// The account was deleted from another device while this one was signed in, so this one was signed
+    /// out without anyone asking here. Kept apart from `choseSignOut` so Settings can say what happened.
+    case accountDeleted
     /// The account was being deleted: the server deleted its data and answered 502 because deleting the
     /// Clerk user itself didn't finish; the server keeps trying by itself. For sync this device behaves as
     /// deleted (no token, nothing uploaded, and the server answers 410 for this user for ever). It goes to

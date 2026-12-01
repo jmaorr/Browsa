@@ -303,7 +303,7 @@ public final class SyncCoordinator {
             // Deleted from another device: forget its sync state and sign out here. Everything else stays.
             if let id = clientAccountID { forgetAccount(id) }
             self.status = status
-            Task { await account.signOutOfAccount() }
+            Task { await account.signOutOfDeletedAccount() }
         case .stopped(let reason) where reason != .stopped:
             setRunning(false)
             historyTask?.cancel()

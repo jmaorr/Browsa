@@ -12,6 +12,7 @@ final class FakeAccount: SyncAccountSource {
     var syncStatus = "untouched"
     var syncSocketURL: URL? = URL(string: "wss://sync.invalid/v1/sync")
     @ObservationIgnored var signOuts = 0
+    @ObservationIgnored var deletedSignOuts = 0
 
     var minimumSendGap: TimeInterval = 0
 
@@ -27,6 +28,12 @@ final class FakeAccount: SyncAccountSource {
     func signOutOfAccount() async {
         signOuts += 1
         syncAccountState = .choseSignOut
+    }
+
+    func signOutOfDeletedAccount() async {
+        signOuts += 1
+        deletedSignOuts += 1
+        syncAccountState = .none
     }
 }
 

@@ -20,7 +20,7 @@ struct SyncSettingsView: View {
     static func summary(_ status: AccountManager.Status) -> String {
         switch status {
         case .unavailable: "Not available"
-        case .signedOut, .signedOutByChoice: "Off"
+        case .signedOut, .signedOutByChoice, .signedOutAccountDeleted: "Off"
         case .signedIn: "On"
         case .sessionLost: "Signed out"
         case .deletionFinishing: "Off"
@@ -35,7 +35,7 @@ struct SyncSettingsView: View {
                     Text("Sync is not available in this build of Browsa.")
                         .foregroundStyle(.secondary)
                 }
-            case .signedOut, .signedOutByChoice:
+            case .signedOut, .signedOutByChoice, .signedOutAccountDeleted:
                 Section {
                     Button("Sign In") { signingIn = true }
                 } footer: {
@@ -44,6 +44,8 @@ struct SyncSettingsView: View {
                         Text("To do that, Browsa's server stores them, and the server can read what it stores. Website sign-ins, passwords and cookies never leave this device. Nothing is sent until you sign in.")
                         if account.status == .signedOutByChoice {
                             Text("You signed out. Everything stayed on this device.")
+                        } else if account.status == .signedOutAccountDeleted {
+                            Text("This account was deleted on another device. Nothing on this device was removed.")
                         }
                     }
                 }

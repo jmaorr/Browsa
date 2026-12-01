@@ -24,7 +24,7 @@ struct SyncSettings: View {
                     Text("Sync is not available in this build of Browsa.")
                         .foregroundStyle(.secondary)
                 }
-            case .signedOut, .signedOutByChoice:
+            case .signedOut, .signedOutByChoice, .signedOutAccountDeleted:
                 signedOut
             case .sessionLost(let email):
                 Section {
@@ -137,6 +137,9 @@ struct SyncSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if account.status == .signedOutByChoice {
                     Text("You signed out. Everything stayed on this Mac.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if account.status == .signedOutAccountDeleted {
+                    Text("This account was deleted on another device. Nothing on this Mac was removed.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

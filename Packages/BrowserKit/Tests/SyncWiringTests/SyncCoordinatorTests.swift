@@ -110,6 +110,8 @@ import BrowserCore
         await h.settle()
         #expect(await h.calls(client).last == "forgetAccount")
         #expect(h.account.signOuts == 1)
+        // As a deletion, not as the person signing out: Settings says which.
+        #expect(h.account.deletedSignOuts == 1)
         #expect(!FileManager.default.fileExists(atPath: h.files.syncFile.path))
         #expect(!h.coordinator.isRunning)
     }

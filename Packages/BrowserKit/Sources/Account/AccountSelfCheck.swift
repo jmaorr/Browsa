@@ -71,6 +71,7 @@ public enum AccountSelfCheck {
         let presence: String = switch manager.presence {
         case .none: "none"
         case .choseSignOut: "chose to sign out"
+        case .accountDeleted: "signed out, account deleted from another device"
         case .signedIn: "signed in"
         case .deletionPending: "account deletion finishing"
         }

@@ -74,6 +74,9 @@ public protocol SyncAccountSource: AnyObject {
     func syncTokenProvider() -> @Sendable () async throws -> String
     /// Signs the device out of the account (everything on the device stays).
     func signOutOfAccount() async
+    /// Signs the device out because the account was deleted from another device (everything on the device
+    /// stays), remembering that it was a deletion and not the person signing out.
+    func signOutOfDeletedAccount() async
 }
 
 extension AccountManager: SyncAccountSource {
@@ -82,6 +85,8 @@ extension AccountManager: SyncAccountSource {
         switch presence {
         case .none: return .none
         case .choseSignOut: return .choseSignOut
+        // For sync there is simply no account any more; only Settings tells the two apart.
+        case .accountDeleted: return .none
         case .signedIn(let id, _): return sessionLost ? .sessionLost(userID: id) : .signedIn(userID: id)
         case .deletionPending(let id, _): return .deletionPending(userID: id)
         }
@@ -94,6 +99,7 @@ extension AccountManager: SyncAccountSource {
     }
 
     public func signOutOfAccount() async { await signOut() }
+    public func signOutOfDeletedAccount() async { await signOutBecauseAccountWasDeleted() }
 }
 
 /// The sync client calls the coordinator makes. `SyncClient` conforms; the tests use a fake.

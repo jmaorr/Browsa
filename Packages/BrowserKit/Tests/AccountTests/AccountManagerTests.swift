@@ -226,6 +226,18 @@ import Sync
         #expect(h.backend.currentUser == nil)
     }
 
+    /// Deleted from another device: this one is signed out, and remembers it wasn't the person's doing.
+    @Test func signOutForADeletedAccountIsToldApartFromAChosenOneAcrossLaunches() async {
+        let h = Harness(presence: Harness.aliceSignedIn)
+        h.backend.userAtStart = Harness.alice
+        let manager = h.manager()
+        await manager.signOutBecauseAccountWasDeleted()
+        #expect(manager.status == .signedOutAccountDeleted)
+        #expect(h.store.load() == .accountDeleted)
+        #expect(manager.makeDeletion() == nil)
+        #expect(h.manager().status == .signedOutAccountDeleted)
+    }
+
     @Test func aChosenSignOutIsRememberedAcrossLaunches() async {
         let h = Harness(presence: Harness.aliceSignedIn)
         await h.manager().signOut()
