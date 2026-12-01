@@ -67,6 +67,11 @@ xcodebuild -project Browsa.xcodeproj -scheme BrowsaMac -configuration Release \
 plist="$archive/Products/Applications/Browsa.app/Contents/Info.plist"
 [[ "$(defaults read "$plist" CFBundleIdentifier)" == "$bundle_id" ]] || { echo "wrong bundle ID" >&2; exit 1; }
 [[ "$(defaults read "$plist" BrowsaUpdates)" == "YES" ]] || { echo "updates aren't switched on" >&2; exit 1; }
+# Never ship against Clerk's development instance or the staging sync server (docs/account.md). The app
+# refuses them outside Debug too; this stops the release before it goes anywhere.
+clerk_key="$(defaults read "$plist" BrowsaClerkPublishableKey 2>/dev/null || true)"
+sync_url="$(defaults read "$plist" BrowsaSyncServerURL 2>/dev/null || true)"
+[[ "$clerk_key" != pk_test_* && "$sync_url" != *staging* ]] || { echo "the build uses Clerk's development instance or the staging sync server" >&2; exit 1; }
 
 if (( ${#bundle_webkit} )); then
   echo "==> Bundling Browsa's WebKit (${bundle_webkit[*]})"

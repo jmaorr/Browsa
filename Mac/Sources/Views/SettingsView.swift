@@ -5,10 +5,12 @@ import BrowserCore
 import BrowserEngine
 import Suggest
 import Extensibility
+import Account
 
 /// Browsa > Settings (Cmd-,): toolbar tabs in a preferences title bar, like Safari and Mail.
 struct SettingsView: View {
     @AppStorage("settingsTab") private var tab = "general"
+    @Environment(AccountManager.self) private var account
 
     struct Pane: Identifiable {
         let id: String
@@ -23,12 +25,13 @@ struct SettingsView: View {
         Pane(id: "privacy", title: "Privacy", symbol: "hand.raised"),
         Pane(id: "audio", title: "Audio", symbol: "waveform"),
         Pane(id: "agents", title: "Agents", symbol: AgentIdentity.symbol),
+        Pane(id: "sync", title: "Sync", symbol: "arrow.triangle.2.circlepath"),
         Pane(id: "engine", title: "Advanced", symbol: "gearshape.2"),
     ]
 
     var body: some View {
         TabView(selection: $tab) {
-            ForEach(Self.panes) { pane in
+            ForEach(visiblePanes) { pane in
                 paneView(pane.id)
                     .modifier(FitsContent())
                     .tabItem { Label(pane.title, systemImage: pane.symbol) }
@@ -37,7 +40,12 @@ struct SettingsView: View {
         }
         .frame(width: 660)
         // Routing moved to the Library (Space Routing).
-        .onAppear { if !Self.panes.contains(where: { $0.id == tab }) { tab = "general" } }
+        .onAppear { if !visiblePanes.contains(where: { $0.id == tab }) { tab = "general" } }
+    }
+
+    /// Sync only in a build that can sign in: a Release build without account keys shows no trace of it.
+    private var visiblePanes: [Pane] {
+        Self.panes.filter { $0.id != "sync" || account.isAvailable }
     }
 
     @ViewBuilder private func paneView(_ id: String) -> some View {
@@ -47,6 +55,7 @@ struct SettingsView: View {
         case "privacy": PrivacySettings()
         case "audio": AudioSettings()
         case "agents": AgentSettings()
+        case "sync": SyncSettings()
         case "engine": EngineSettings()
         default: GeneralSettings()
         }

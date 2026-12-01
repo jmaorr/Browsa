@@ -223,6 +223,9 @@ struct BrowserCommands: Commands {
                 Divider()
                 Button("Stop Previewing") { OnePasswordSetup.shared.preview = nil }
             }
+            if AccountCheck.isAvailable {
+                Button("Account Self-Check") { AccountCheck.runFromMenu() }
+            }
             #endif
         }
 

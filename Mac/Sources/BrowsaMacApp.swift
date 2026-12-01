@@ -3,6 +3,7 @@ import AppKit
 import WebKit
 import WebKitEngine
 import BrowserCore
+import Account
 
 @main
 struct BrowsaMacApp: App {
@@ -35,6 +36,8 @@ struct BrowsaMacApp: App {
             SettingsView()
                 .environment(appDelegate.library)
                 .environment(appDelegate.updates)
+                // The optional account (Settings › Sync); its sheets get it passed again explicitly.
+                .environment(appDelegate.account)
         }
     }
 }
@@ -86,6 +89,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var library = AppDelegate.makeLibrary()
     /// Sparkle, in release builds only. Made with the delegate so it starts as the app launches.
     let updates = Updates()
+    /// The optional Browsa account. Starts Clerk at launch only if this Mac has an account
+    /// (docs/account.md); a signed-out Browsa makes no request.
+    let account: AccountManager = {
+        #if DEBUG
+        AccountManager(allowsDevelopment: true)
+        #else
+        // A Release build refuses Clerk's development instance and the staging server outright.
+        AccountManager(allowsDevelopment: false)
+        #endif
+    }()
     /// The window in use, for the debug tour.
     var browser: Browser? { library.activeWindow }
     private var isClearingForQuit = false
@@ -165,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         BrowsaAppearance.apply()
+        account.launch()
         SiteNotifications.shared.start(library: library)
         // tools/audio-bench opens its page at launch (test builds only; see AudioBench).
         if let url = AudioBench.launchURL { openAudioBenchPage(url, attempt: 0) }
@@ -195,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["BROWSA_COLUMNS_CHECK"] {
             Task { @MainActor in await ColumnsCheck(directory: URL(fileURLWithPath: dir), delegate: self).run() }
         }
+        AccountCheck.runFromEnvironment(account)
         if let mode = ProcessInfo.processInfo.environment["BROWSA_MIGRATION_CHECK"] {
             Task { @MainActor in await MigrationCheck(mode: mode, delegate: self).run() }
         }
