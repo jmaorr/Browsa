@@ -43,6 +43,7 @@ public final class TabSession: NSObject {
         webView.scrollView.refreshControl = refresh
 
         observe()
+        if browser.pageObserver != nil { watchesTouches = true }
 
         if !loadInitial {
             // WebKit drives the first load.
@@ -66,8 +67,13 @@ public final class TabSession: NSObject {
     private func observe() {
         let tab = self.tab
         observations = [
-            webView.observe(\.url, options: [.new]) { wv, _ in
-                MainActor.assumeIsolated { if let u = wv.url { tab.url = u } }
+            webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
+                MainActor.assumeIsolated {
+                    guard let u = wv.url, tab.url != u else { return }
+                    tab.url = u
+                    // Browsa Sync (nil when it's off): the address changed, by a commit or the page itself.
+                    if !tab.isPrivate, let observer = self?.browser?.pageObserver { observer.pageAddressChanged(tab: tab) }
+                }
             },
             webView.observe(\.title, options: [.new]) { wv, _ in
                 MainActor.assumeIsolated { tab.title = wv.title ?? "" }
@@ -125,7 +131,50 @@ public final class TabSession: NSObject {
 
     public func load(_ url: URL, source: Frecency.VisitSource = .typed) {
         pendingVisitSource = source
+        browser?.pageObserver?.userStartedNavigation(tabID: tab.id)
+        if browser?.pendingRemoteLoads.isEmpty == false { browser?.pendingRemoteLoads[tab.id] = nil }
         webView.load(URLRequest(url: url))
+    }
+
+    /// Loads an address that came from another device (Browsa Sync). Not a navigation the user started here, so
+    /// it (and any redirect it causes) isn't sent back.
+    func loadRemotePage(_ url: URL) {
+        tab.loadError = nil
+        webView.load(URLRequest(url: url))
+    }
+
+    /// Whether the page has a text field, text area or editable element focused (someone may be typing). Runs in
+    /// Browsa's own content world, out of the page's reach.
+    func hasFocusedField() async -> Bool {
+        let script = "var e=document.activeElement;if(!e)return false;if(e.isContentEditable)return true;"
+            + "var t=e.tagName;return t==='INPUT'||t==='TEXTAREA'||t==='SELECT';"
+        let answer = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil,
+                                                             contentWorld: .world(name: "browsa.sync"))
+        return answer as? Bool ?? false
+    }
+
+    /// Browsa Sync: tell it when the user touches the page, so a tab that arrived from another device becomes
+    /// theirs again. On only while Sync runs; the recognizer never delays or cancels the page's own touches.
+    var watchesTouches = false {
+        didSet {
+            guard watchesTouches != oldValue else { return }
+            if watchesTouches {
+                let tap = UITapGestureRecognizer(target: self, action: #selector(pageTouched))
+                tap.cancelsTouchesInView = false
+                tap.delaysTouchesEnded = false
+                tap.delegate = self
+                webView.addGestureRecognizer(tap)
+                touchWatcher = tap
+            } else if let touchWatcher {
+                webView.removeGestureRecognizer(touchWatcher)
+                self.touchWatcher = nil
+            }
+        }
+    }
+    private var touchWatcher: UITapGestureRecognizer?
+
+    @objc private func pageTouched() {
+        browser?.pageObserver?.userInteracted(tabID: tab.id)
     }
 
     /// Covers the blank web view with the tab's last picture while it loads. The time limit is for
@@ -170,6 +219,8 @@ public final class TabSession: NSObject {
 
     /// Captures state so the web view can be torn down and rebuilt later.
     func freeze() {
+        // Not while an address from another device is loading: this would be the old page's list.
+        guard browser?.remoteLoads.mayKeepPageState(of: tab.id) ?? true else { return }
         tab.interactionState = webView.interactionState as? Data
     }
 }
@@ -180,6 +231,7 @@ extension TabSession: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        browser?.remoteLoads.ended(tab.id)
         expandChrome()   // new page: show the full bar
         tab.loadError = nil
         browser?.cancelPrompts(for: tab.id)   // dialogs from the previous page are moot
@@ -192,6 +244,7 @@ extension TabSession: WKNavigationDelegate {
         let source = pendingVisitSource ?? .link
         pendingVisitSource = nil
         let title = webView.title ?? ""
+        browser?.pageObserver?.pageFinishedLoading(tabID: tab.id)
         if let history = browser?.history {
             Task { await history.recordVisit(url: url, title: title, source: source) }
         }
@@ -254,6 +307,12 @@ extension TabSession: WKNavigationDelegate {
         guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else { return (.allow, preferences) }
         if ["http", "https", "about", "blob", "data", "file"].contains(scheme) {
             let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            // Browsa Sync (nil when it's off): a click, form, back or forward, or reload is the user's own.
+            if isMainFrame, navigationAction.navigationType != .other, let observer = browser?.pageObserver {
+                observer.userStartedNavigation(tabID: tab.id)
+                // The user went elsewhere: an address from another device no longer waits to load here.
+                if browser?.pendingRemoteLoads.isEmpty == false { browser?.pendingRemoteLoads[tab.id] = nil }
+            }
             // Tracking parameters come off before the page ever sees them. Only plain GET
             // navigations are rewritten, so form posts and redirects with bodies are untouched.
             if isMainFrame, let browser, browser.settings.cleanLinks,
@@ -427,4 +486,10 @@ extension TabSession {
     }
 }
 
+
+extension TabSession: UIGestureRecognizerDelegate {
+    /// The touch watcher recognizes alongside the page's own gestures, never instead of them.
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                                  shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
 #endif

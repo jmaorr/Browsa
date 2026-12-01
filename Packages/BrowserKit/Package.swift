@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "Extensibility", targets: ["Extensibility"]),
         .library(name: "Sync", targets: ["Sync"]),
         .library(name: "Account", targets: ["Account"]),
+        .library(name: "SyncWiring", targets: ["SyncWiring"]),
     ],
     dependencies: [
         // Clerk's Swift SDK, for the optional Browsa account (Account target only). Pinned exactly;
@@ -71,5 +72,10 @@ let package = Package(
         .target(name: "Account", dependencies: [.product(name: "ClerkKit", package: "clerk-ios")]),
         // Sync only to prove the token provider maps a lost session to SyncClient.SessionLost.
         .testTarget(name: "AccountTests", dependencies: ["Account", "Sync"]),
+
+        // Connects the sync client to an app: starts and stops it with the account, feeds the status line,
+        // keeps backups, sends navigations and history. Both apps share it. See docs/sync.md.
+        .target(name: "SyncWiring", dependencies: ["Sync", "Account", "BrowserCore"]),
+        .testTarget(name: "SyncWiringTests", dependencies: ["SyncWiring"]),
     ]
 )

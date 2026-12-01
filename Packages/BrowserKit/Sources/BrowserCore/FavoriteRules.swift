@@ -17,15 +17,28 @@ public enum FavoriteRules {
         favorite(for: url, in: favorites) != nil
     }
 
+    /// The most favourites you can add. Favourites are shared by every Space and, with Sync, every device, so
+    /// without a limit the tiles crowd out the tabs below them. Josh chose 20 on 2 Dec 2026.
+    ///
+    /// The limit is on adding. A first sync that merges two devices' favourites can leave more than this;
+    /// they are all kept and shown, and nothing more can be added until some are removed.
+    public static let limit = 20
+
+    public static func isFull(_ favorites: [Favorite]) -> Bool { favorites.count >= limit }
+
+    /// What to tell someone who tries to add one more.
+    public static let fullMessage = "You have \(limit) favourites, which is the most Browsa keeps. Remove one to add another."
+
     /// The tiles in the order they show.
     public static func sorted(_ favorites: [Favorite]) -> [Favorite] {
         favorites.sorted { $0.order < $1.order }
     }
 
-    /// Adds a tile at the end, unless that address is already a favourite. Returns the new one.
+    /// Adds a tile at the end, unless that address is already a favourite or the list is full (`limit`).
+    /// Returns the new one.
     @discardableResult
     public static func add(url: URL, title: String, to favorites: inout [Favorite]) -> Favorite? {
-        guard !isFavorite(url, in: favorites) else { return nil }
+        guard !isFavorite(url, in: favorites), !isFull(favorites) else { return nil }
         let fav = Favorite(url: url, title: title, order: (favorites.map(\.order).max() ?? -1) + 1)
         favorites.append(fav)
         return fav
@@ -93,9 +106,10 @@ public enum FavoriteRules {
         return .openNew
     }
 
-    /// Whether a tab can be made a favourite: it has an address that isn't one already, and isn't private.
+    /// Whether a tab can be made a favourite: it has an address that isn't one already, isn't private, and
+    /// there is room (`limit`).
     public static func canMakeFavorite(_ tab: BrowserTab, in favorites: [Favorite]) -> Bool {
-        guard !tab.isPrivate, let url = tab.url else { return false }
+        guard !tab.isPrivate, let url = tab.url, !isFull(favorites) else { return false }
         return !isFavorite(url, in: favorites)
     }
 

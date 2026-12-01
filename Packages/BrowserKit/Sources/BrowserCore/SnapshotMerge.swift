@@ -58,9 +58,23 @@ public enum SnapshotMerge {
         public var removedOpenTabIDs: Set<UUID> = []
         /// Tabs whose address came from another device.
         public var remotePageTabIDs: Set<UUID> = []
+        /// Of those, tabs with a live page (`livePages`): the address and title from the other device, not yet
+        /// written to the tab. The tab keeps describing the page in front of the user until the app loads this
+        /// address into it, and only then takes it (and clears its `interactionState`).
+        public var deferredPages: [UUID: Page] = [:]
         public var addedSpaceIDs: Set<UUID> = []
         public var removedSpaceIDs: Set<UUID> = []
         public init() {}
+    }
+
+    /// An address and title waiting to be loaded into a live page.
+    public struct Page: Equatable, Sendable {
+        public var url: URL
+        public var title: String
+        public init(url: URL, title: String) {
+            self.url = url
+            self.title = title
+        }
     }
 
     /// Applies `snapshot` onto the live state, by id.
@@ -71,10 +85,13 @@ public enum SnapshotMerge {
     /// `openerID` or any live state. For a Space: name, symbol, colour, theme, appearance, its tabs' order and its
     /// pinned layout; never the selection, the sidebar or the profile. Private Spaces are left alone and kept last.
     /// Settings: only the synced ones. Favourites and saved sites are values and are replaced.
+    ///
+    /// `livePages`: tabs whose page is alive. A remote address for one of these isn't written to the tab (its
+    /// address bar would describe a page that isn't there yet); it goes in `Result.deferredPages` instead.
     @discardableResult
     public static func apply(_ snapshot: BrowserSnapshot, to spaces: inout [Space], archive: inout [BrowserTab],
                              favorites: inout [Favorite], saved: inout [SavedSite], settings: inout BrowserSettings,
-                             remotePages: Set<UUID> = []) -> Result {
+                             remotePages: Set<UUID> = [], livePages: Set<UUID> = []) -> Result {
         var result = Result()
 
         // Where every live tab is now, and the objects by id.
@@ -106,7 +123,12 @@ public enum SnapshotMerge {
             }
             if t.favoriteID != r.favoriteID { t.favoriteID = r.favoriteID }
             if t.customTitle != r.customTitle { t.customTitle = r.customTitle }
-            if remotePages.contains(r.id) {
+            if remotePages.contains(r.id), livePages.contains(r.id), let url = r.url {
+                if t.url != url {
+                    result.deferredPages[r.id] = Page(url: url, title: r.title)
+                    result.remotePageTabIDs.insert(r.id)
+                }
+            } else if remotePages.contains(r.id) {
                 if t.url != r.url {
                     t.url = r.url
                     t.interactionState = nil

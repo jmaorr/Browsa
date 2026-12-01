@@ -21,9 +21,9 @@ public enum AccountError: Error, Equatable, Sendable {
     /// A sentence for the person, in plain words.
     public var message: String {
         switch self {
-        case .unavailable: "Sync is not available in this build of Browsa."
+        case .unavailable: "Sync isn't available in this version of Browsa."
         case .notSignedIn: "You're not signed in."
-        case .sessionLost: "Your sign-in has ended. Sign in again to carry on."
+        case .sessionLost: "You've been signed out. Sign in again to pick it back up."
         case .unreachable: "Browsa couldn't reach the server. Check your connection and try again."
         case .provider(let code, let message): AccountError.wording(code: code, message: message)
         case .server(let status): "The sync server couldn't do that (error \(status)). Nothing was changed. Try again later."
@@ -58,7 +58,7 @@ public enum AccountError: Error, Equatable, Sendable {
         case "too_many_requests", "rate_limit_exceeded":
             "Too many tries. Wait a minute and try again."
         case "session_exists":
-            "Browsa is already signed in on this device."
+            "Browsa is already signed in on this \(ThisDevice.name)."
         case "strategy_for_user_invalid", "not_allowed_access":
             "This email address can't be used to sign in to Browsa."
         default:

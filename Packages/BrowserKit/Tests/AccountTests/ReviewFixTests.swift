@@ -110,7 +110,7 @@ import Sync
         deletion.code = "123456"
         await deletion.delete()
         #expect(deletion.phase == .finished(.dataDeletedAccountPending))
-        #expect(deletion.resultMessage == "Your data is deleted. The account itself is being removed; the server finishes this by itself.")
+        #expect(deletion.resultMessage == "Your synced data is deleted. We're still closing the account itself, which finishes on its own.")
     }
 }
 

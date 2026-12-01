@@ -74,6 +74,26 @@ import Suggest
         #expect(other.url == URL(string: "https://twentyone.example"))
     }
 
+    @Test func aRemotePageForALivePageWaitsAndTheTabKeepsDescribingItsPage() {
+        var (spaces, archive) = live()
+        let t20 = spaces[0].today[0], t21 = spaces[0].today[1]
+        t20.interactionState = Data([7])
+        t21.interactionState = Data([8])
+        var snap = snapshot(spaces, archive)
+        snap.spaces[0].today[0].url = URL(string: "https://bank.example")
+        snap.spaces[0].today[0].title = "Bank"
+        snap.spaces[0].today[1].url = URL(string: "https://news.example")
+        snap.spaces[0].today[1].title = "News"
+        var f: [Favorite] = [], s: [SavedSite] = [], st = BrowserSettings()
+        // Tab 20's page is alive; tab 21 has none.
+        let result = SnapshotMerge.apply(snap, to: &spaces, archive: &archive, favorites: &f, saved: &s, settings: &st,
+                                         remotePages: [id(20), id(21)], livePages: [id(20)])
+        #expect(t20.url == URL(string: "https://twenty.example") && t20.title == "Twenty" && t20.interactionState == Data([7]))
+        #expect(result.deferredPages == [id(20): .init(url: URL(string: "https://bank.example")!, title: "Bank")])
+        #expect(t21.url == URL(string: "https://news.example") && t21.title == "News" && t21.interactionState == nil)
+        #expect(result.remotePageTabIDs == [id(20), id(21)])
+    }
+
     @Test func movesBetweenSectionsFoldersSpacesAndTheArchive() {
         var (spaces, archive) = live()
         let t20 = spaces[0].today[0], t30 = spaces[1].today[0], t10 = spaces[0].pinned[0]

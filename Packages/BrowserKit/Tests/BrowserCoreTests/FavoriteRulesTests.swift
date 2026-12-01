@@ -16,6 +16,30 @@ import Suggest
         #expect(FavoriteRules.isFavorite(gh, in: favs))
     }
 
+    @Test func twentyIsTheMostYouCanAdd() {
+        var favs: [Favorite] = []
+        for i in 0..<FavoriteRules.limit {
+            #expect(FavoriteRules.add(url: URL(string: "https://site\(i).example")!, title: "\(i)", to: &favs) != nil)
+        }
+        #expect(FavoriteRules.limit == 20)
+        #expect(FavoriteRules.isFull(favs))
+        // No twenty-first, by the button or by making a tab a favourite.
+        #expect(FavoriteRules.add(url: gh, title: "GitHub", to: &favs) == nil)
+        let tab = BrowserTab(url: gh)
+        let space = Space(name: "S", today: [tab])
+        #expect(!FavoriteRules.canMakeFavorite(tab, in: favs))
+        #expect(FavoriteRules.makeFavorite(tab, in: &favs, space: space) == nil)
+        #expect(favs.count == 20)
+        #expect(tab.favoriteID == nil)
+        // A tab on an address that is already a favourite can still take its tile.
+        let own = BrowserTab(url: URL(string: "https://site3.example")!)
+        let other = Space(name: "T", today: [own])
+        #expect(FavoriteRules.makeFavorite(own, in: &favs, space: other)?.isNew == false)
+        // Room again once one goes.
+        FavoriteRules.remove(favs[0], from: &favs, tabs: [])
+        #expect(FavoriteRules.add(url: gh, title: "GitHub", to: &favs) != nil)
+    }
+
     @Test func removingTurnsItsTabsBackIntoTodayTabs() {
         var favs: [Favorite] = []
         let fav = FavoriteRules.add(url: gh, title: "GitHub", to: &favs)!

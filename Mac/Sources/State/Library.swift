@@ -4,6 +4,7 @@ import BrowserCore
 import BrowserEngine
 import Suggest
 import Extensibility
+import SyncWiring
 import os
 
 private let windowLog = Logger(subsystem: "com.orriginal.browsa", category: "windows")
@@ -172,12 +173,37 @@ final class Library {
     @ObservationIgnored private var blockingTask: Task<Void, Never>?
     /// Kept so state written by the iPhone format round-trips; the Mac doesn't show Saved yet.
     @ObservationIgnored private var savedSites: [SavedSite] = []
+    /// Saved Sites, for Browsa Sync only (the Mac doesn't show them yet, but they sync).
+    var syncSavedSites: [SavedSite] {
+        get { savedSites }
+        set { savedSites = newValue }
+    }
     /// The space the first window opens on.
     @ObservationIgnored private(set) var launchSpaceID: UUID
 
+    // MARK: Browsa Sync hooks. All inert while Sync is off (nil, empty or false). See Library+Sync.swift.
+
+    /// True when `state.json` was there but couldn't be read, so this run started from the fresh fallback state.
+    /// Browsa Sync then refuses to treat it as the real state. Nothing else changes.
+    @ObservationIgnored private(set) var stateLoadFailed = false
+    /// The sync coordinator while sync runs; nil otherwise.
+    @ObservationIgnored weak var syncCoordinator: SyncCoordinator?
+    /// Tabs whose address came from another device while their page was alive: the page loads it the next time
+    /// the tab is shown, and its old page's state isn't saved over the cleared one.
+    @ObservationIgnored var pendingRemoteLoads: [UUID: SnapshotMerge.Page] = [:]
+    /// Tabs in a call that another device closed: kept open here, on this Mac only, so the call goes on.
+    @ObservationIgnored var tabsKeptForCalls: Set<UUID> = []
+    /// Remote loads started in live pages, until they commit: the old page's back and forward list isn't saved.
+    @ObservationIgnored var remoteLoads = RemoteLoadsInFlight()
+    /// False for a library that keeps nothing (the debug tours): Sync is never set up for one.
+    var savesState: Bool { snapshotURL != nil }
+
+    /// - archivesAtLaunch: false when this Mac is signed in to Sync: archiving then waits until sync has caught up
+    ///   (`SyncCoordinator.whenCaughtUp`), so it works from the account's last-active times.
     init(engine: any BrowserEngine,
          history: HistoryStore = HistoryStore(fileURL: HistoryStore.defaultFileURL()),
-         snapshotURL: URL? = Library.defaultSnapshotURL()) {
+         snapshotURL: URL? = Library.defaultSnapshotURL(),
+         archivesAtLaunch: Bool = true) {
         self.engine = engine
         self.history = history
         self.snapshotURL = snapshotURL
@@ -207,6 +233,10 @@ final class Library {
             spaces = [personal, Space(name: "Work", symbol: "briefcase.fill", colorIndex: 1)]
             launchSpaceID = personal.id
             favorites = Self.starterFavorites
+            // A file that's there but didn't load is not a new install: keep a copy of it before the next save
+            // writes over it, and note it (Sync reads the note; see StateFileRecovery).
+            stateLoadFailed = snapshotURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            if stateLoadFailed, let snapshotURL { StateFileRecovery.recordFailedLoad(of: snapshotURL) }
         }
         // A saved state with no ordinary Space would crash every window; start a fresh one instead.
         if let made = SpaceRules.ensureRegularSpace(in: &spaces) { launchSpaceID = made.id }
@@ -220,7 +250,7 @@ final class Library {
         applyBoostsSwitch()
         applyBlocking()
         shareNotificationPermissions()
-        archiveStaleTabs()
+        if archivesAtLaunch { archiveStaleTabs() }
         engine.extensionHost = self
         reloadExtensions()
         agents = AgentBridge(library: self)
@@ -417,10 +447,21 @@ final class Library {
         touch(tab.id)
         let profile = self.profile(for: tab)
         if let c = controllers[tab.id] {
-            if controllerProfiles[tab.id] ?? profile == profile { return c }
+            if controllerProfiles[tab.id] ?? profile == profile {
+                // An address from another device arrived while it was out of sight: follow it now it's shown.
+                if !pendingRemoteLoads.isEmpty, pendingRemoteLoads[tab.id] != nil {
+                    Task { [weak self] in self?.loadPendingRemotePage(tab.id) }
+                }
+                return c
+            }
             // Its space uses another profile now: keep the back/forward list, reload with that profile's logins.
             unload(tab.id)
             touch(tab.id)
+        }
+        // A page made now loads the tab's address itself, once the tab has taken one waiting from another device.
+        if !pendingRemoteLoads.isEmpty, let page = pendingRemoteLoads.removeValue(forKey: tab.id) {
+            tab.takePage(page)
+            syncCoordinator?.remoteLoadStarted(tabID: tab.id)
         }
         let native = Welcome.isWelcome(tab.url) || LibraryPage.isLibrary(tab.url)
         let pageEngine = native ? engine : engine(for: tab, url: tab.url)
@@ -500,6 +541,7 @@ final class Library {
     func unload(_ id: UUID) {
         if let c = controllers[id] {
             c.freeze()
+            remoteLoads.ended(id)
             c.page.close()
             c.tab.call = nil
             c.tab.media = TabMedia()
@@ -620,6 +662,7 @@ final class Library {
         if space.selectedTabID == tab.id { space.selectedTabID = nil }
         // Closing a pinned tab only unloads it, like Arc.
         unload(tab.id)
+        syncCoordinator?.tabClosed(tabID: tab.id)
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }
         scheduleSave()
     }
@@ -715,6 +758,7 @@ final class Library {
         if space.isPrivate { closePrivateSpace(); return }
         guard regularSpaces.count > 1, spaces.contains(where: { $0.id == space.id }) else { return }
         space.allTabs.forEach { unload($0.id) }
+        syncCoordinator?.userRemovesManyAtOnce()
         SpaceRules.delete(space, from: &spaces, settings: &settings)
         for w in windows where w.selectedSpaceID == space.id { w.leaveSpace() }
         scheduleSave()
@@ -808,7 +852,7 @@ final class Library {
     }
 
     /// A tab whose space changed profile drops its page; windows showing it make a new one.
-    private func reloadIfProfileChanged(_ tab: BrowserTab) {
+    func reloadIfProfileChanged(_ tab: BrowserTab) {
         guard let had = controllerProfiles[tab.id], had != profile(for: tab) else { return }
         unload(tab.id)
         pageSwaps += 1
@@ -858,6 +902,7 @@ final class Library {
 
     func clearArchive() {
         archive.removeAll()
+        syncCoordinator?.userRemovesManyAtOnce()
         scheduleSave()
     }
 
@@ -911,9 +956,15 @@ final class Library {
         for w in windows where w.currentTab?.isPrivate == false { w.currentController?.page.reload() }
     }
 
-    func clearHistory() async {
+    /// - bySettings: the Settings button, which Sync passes on to the other devices. Clearing on quit isn't:
+    ///   that is this Mac's own habit, and would wipe every device's history at each quit.
+    func clearHistory(bySettings: Bool = false) async {
+        // With Sync running, clearing on quit leaves the shared archive alone (`HistoryClearing`).
+        let plan = HistoryClearing.plan(fromSettings: bySettings, syncRunning: syncCoordinator != nil)
         await history.clearAll()
-        archive.removeAll()
+        if plan.tellOtherDevices { syncCoordinator?.historyCleared() }
+        if plan.clearArchive { archive.removeAll() }
+        if plan.markBulkDelete { syncCoordinator?.userRemovesManyAtOnce() }
         closedTabs.removeAll()
         scheduleSave()
     }
@@ -966,20 +1017,42 @@ final class Library {
     }
 
     func saveNow() {
-        guard let snapshotURL else { return }
-        pruneSplits()
-        for c in controllers.values { c.freeze() }
-        // Next launch opens on the space the active window shows (never Private).
+        write(notifying: true)
+    }
+
+    /// Saves `state.json` now, cancelling the delayed save, and returns once it's on disk (true if written). For
+    /// Browsa Sync, which saves its own state only after the app's. Doesn't tell sync: the change came from it.
+    @discardableResult
+    func saveImmediately() -> Bool {
+        saveTask?.cancel()
+        saveTask = nil
+        // Pages aren't asked for their back and forward lists: a change from another device didn't touch them.
+        return write(notifying: false, freezing: false)
+    }
+
+    /// The state as it would be saved now, without saving it or asking pages for their back and forward lists.
+    func currentSnapshot() -> BrowserSnapshot {
         let shown = activeWindow?.currentSpace
         let selected = shown.flatMap { $0.isPrivate ? nil : $0.id } ?? launchSpaceID
-        launchSpaceID = selected
-        let snap = BrowserSnapshot(spaces: regularSpaces.map(\.record), selectedSpaceID: selected,
-                                   favorites: favorites, archive: archive.map(\.record), settings: settings,
-                                   saved: savedSites)
-        guard let data = try? JSONEncoder().encode(snap) else { return }
+        return BrowserSnapshot(spaces: regularSpaces.map(\.record), selectedSpaceID: selected,
+                               favorites: favorites, archive: archive.map(\.record), settings: settings,
+                               saved: savedSites).withPendingPages(pendingRemoteLoads)
+    }
+
+    @discardableResult
+    private func write(notifying: Bool, freezing: Bool = true) -> Bool {
+        guard let snapshotURL else { return false }
+        pruneSplits()
+        if freezing { for c in controllers.values { c.freeze() } }
+        // Next launch opens on the space the active window shows (never Private).
+        let snap = currentSnapshot()
+        launchSpaceID = snap.selectedSpaceID ?? launchSpaceID
+        guard let data = try? JSONEncoder().encode(snap) else { return false }
         try? FileManager.default.createDirectory(at: snapshotURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: snapshotURL, options: .atomic)
+        let written = (try? data.write(to: snapshotURL, options: .atomic)) != nil
         Task { await history.saveNow() }
+        if written, notifying { syncCoordinator?.localStateSaved() }
+        return written
     }
 }
 

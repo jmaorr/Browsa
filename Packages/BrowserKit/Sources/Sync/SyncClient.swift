@@ -22,6 +22,18 @@ public protocol SyncHost: AnyObject, Sendable {
 
     /// What stays on this device (the Agent Space, Chromium-engine tabs...). Read each time it's needed.
     var syncExclusions: SyncExclusions { get }
+
+    /// `syncApply`, saying whether `state.json` was saved. The client calls this one. False means the save failed:
+    /// the client then keeps nothing of the change (its shadow stays as it was) and stops with `.saveFailed`, so
+    /// sync's state is never ahead of the app's on disk. The default calls `syncApply` and says true.
+    func syncApplyAndSave(_ update: SnapshotUpdate) async -> Bool
+}
+
+extension SyncHost {
+    public func syncApplyAndSave(_ update: SnapshotUpdate) async -> Bool {
+        await syncApply(update)
+        return true
+    }
 }
 
 /// The history store, as sync uses it. `HistoryStore` conforms.
@@ -104,6 +116,9 @@ public actor SyncClient {
         /// The app couldn't give a readable state (`syncSnapshot()` was nil) when records arrived. Nothing was
         /// applied and `lastSeq` didn't move; start again once the state can be read.
         case stateUnreadable
+        /// The app couldn't save `state.json` after applying a change (`syncApplyAndSave` said false). Sync kept
+        /// nothing of it; start again once the app can save.
+        case saveFailed
     }
 
     /// Thrown by the token provider when there is no session any more (the user is signed out of Clerk).
@@ -710,6 +725,7 @@ public actor SyncClient {
     }
 
     private func unreadable() -> Bool {
+        if status == .stopped(.saveFailed) { return false }   // already stopped, for that reason
         log("sync: the app's state couldn't be read; stopping without applying anything")
         stopFor(.stateUnreadable)
         return false
@@ -783,7 +799,7 @@ public actor SyncClient {
     private func run<T: Sendable>(_ body: @escaping @MainActor @Sendable (inout SyncEngine, BrowserSnapshot?) -> (T, SnapshotUpdate?)) async
         -> (value: T, readable: Bool) {
         let state = self.state, host = self.host, live = self.live, guarding = self.countsGuarded
-        let (value, next, readable) = await Task { @MainActor () -> (T, SyncState, Bool) in
+        let (value, next, readable, saved) = await Task { @MainActor () -> (T, SyncState, Bool, Bool) in
             var engine = SyncEngine(state: state, exclusions: host.syncExclusions)
             engine.isLive = live
             engine.guardingCounts = guarding
@@ -791,9 +807,16 @@ public actor SyncClient {
             let (value, update) = body(&engine, snapshot)
             // Applied in this same main-actor turn, so no user edit slips in between; the host saves before
             // returning.
-            if let update, update.changed { await host.syncApply(update) }
-            return (value, engine.state, snapshot != nil)
+            var saved = true
+            if let update, update.changed { saved = await host.syncApplyAndSave(update) }
+            return (value, engine.state, snapshot != nil, saved)
         }.value
+        guard saved else {
+            // The app's state.json doesn't have the change: keep nothing of it, so the shadow is never ahead.
+            log("sync: the app couldn't save its state; stopping without keeping the change")
+            stopFor(.saveFailed)
+            return (value, false)
+        }
         self.state = next
         return (value, readable)
     }

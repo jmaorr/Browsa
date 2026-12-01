@@ -404,9 +404,11 @@ struct TabGridOverlay: View {
                 Button { browser.presentNewTab() } label: {
                     Image(systemName: "plus")
                         .fontWeight(.semibold)
-                        .foregroundStyle(Color(.systemBackground))
+                        // Fixed colours, not `Color.primary`: inside the bar's glass a hierarchical style is
+                        // drawn as vibrancy, which turned the circle mid-grey and made the button look disabled.
+                        .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(width: 44, height: 44)
-                        .background(Color.primary, in: .circle)
+                        .background(Color(uiColor: .label), in: .circle)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("New Tab")

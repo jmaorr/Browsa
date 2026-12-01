@@ -24,6 +24,8 @@ public final class AccountManager {
         case signedOut
         /// The person signed out. Everything on the device stayed.
         case signedOutByChoice
+        /// Signed out here because the account was deleted from another device. Everything on the device stayed.
+        case signedOutAccountDeleted
         /// Signed in with this email address.
         case signedIn(email: String)
         /// Was signed in with this address, but the sign-in ended on its own. Sign in again.
@@ -91,6 +93,7 @@ public final class AccountManager {
         switch presence {
         case .none: return .signedOut
         case .choseSignOut: return .signedOutByChoice
+        case .accountDeleted: return .signedOutAccountDeleted
         case .signedIn(_, let email): return sessionLost ? .sessionLost(email: email) : .signedIn(email: email)
         case .deletionPending(_, let email): return .deletionFinishing(email: email)
         }
@@ -264,8 +267,18 @@ public final class AccountManager {
     /// Signs out. Everything on the device stays. Works offline: the device is signed out at once, and Clerk's
     /// session is ended now if it can be reached, or before the next sign-in otherwise.
     public func signOut() async {
+        await signOut(leaving: .choseSignOut)
+    }
+
+    /// The account was deleted from another device: sign out here and remember why, so Settings doesn't say
+    /// the person signed out. Everything on the device stays.
+    public func signOutBecauseAccountWasDeleted() async {
+        await signOut(leaving: .accountDeleted)
+    }
+
+    private func signOut(leaving left: SignInPresence) async {
         // Signing out while a deletion finishes just forgets the account: there is nothing to come back to.
-        presence = presence.isDeletionPending ? .none : .choseSignOut
+        presence = presence.isDeletionPending ? .none : left
         sessionLost = false
         guard let backend = startedBackend() else { return }
         do {
@@ -375,7 +388,7 @@ public final class AccountManager {
             switch presence {
             case .signedIn(let id, let email), .deletionPending(let id, let email):
                 presence = .deletionPending(userID: id, email: email)
-            case .none, .choseSignOut:
+            case .none, .choseSignOut, .accountDeleted:
                 break
             }
             sessionLost = false

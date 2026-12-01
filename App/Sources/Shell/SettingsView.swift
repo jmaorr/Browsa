@@ -2,10 +2,12 @@ import SwiftUI
 import BrowserCore
 import Suggest
 import Account
+import SyncWiring
 
 struct SettingsView: View {
     @Environment(BrowserState.self) private var browser
     @Environment(AccountManager.self) private var account
+    @Environment(SyncCoordinator.self) private var sync: SyncCoordinator?
     @Environment(\.dismiss) private var dismiss
     @State private var braveKey = ""
     @State private var confirmClearHistory = false
@@ -171,7 +173,13 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .confirmationDialog("Clear all browsing history?", isPresented: $confirmClearHistory, titleVisibility: .visible) {
-                Button("Clear History", role: .destructive) { Task { await browser.history.clearAll() } }
+                Button("Clear History", role: .destructive) {
+                    Task {
+                        await browser.history.clearAll()
+                        // With Sync on, the other devices clear theirs too. Nil with Sync off.
+                        sync?.historyCleared()
+                    }
+                }
             }
             .confirmationDialog("Clear all cookies and site data?", isPresented: $confirmClearWebsiteData, titleVisibility: .visible) {
                 Button("Clear Cookies and Site Data", role: .destructive) { Task { await browser.clearWebsiteData() } }

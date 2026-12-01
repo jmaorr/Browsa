@@ -5,6 +5,7 @@ import BrowserEngine
 import WebKitEngine
 import Suggest
 import SwiftUI
+import SyncWiring
 
 /// One Browsa window: which space and tab it shows, and the transient UI around them.
 /// Spaces, tabs, favourites and settings live in the shared `Library`.
@@ -158,7 +159,10 @@ final class Browser {
     func space(containing tab: BrowserTab) -> Space? { library.space(containing: tab) }
     func controller(for tab: BrowserTab) -> TabController { library.controller(for: tab) }
     func isFavorite(_ url: URL) -> Bool { library.isFavorite(url) }
-    func addFavorite(url: URL, title: String) { library.addFavorite(url: url, title: title) }
+    func addFavorite(url: URL, title: String) {
+        if !library.isFavorite(url), FavoriteRules.isFull(library.favorites) { return showToast(FavoriteRules.fullMessage) }
+        library.addFavorite(url: url, title: title)
+    }
     func removeFavorite(_ fav: Favorite) { library.removeFavorite(fav) }
     func moveFavorite(_ fav: Favorite, before target: Favorite?) { library.moveFavorite(fav, before: target) }
     /// Pinning or moving a tab in a split takes the whole split along.
@@ -404,6 +408,51 @@ final class Browser {
         reader = nil
     }
 
+    // MARK: Browsa Sync
+
+    /// What this window shows in each Space, and the Today list it shows there, taken just before a change from
+    /// another device is applied, to pick successors from afterwards.
+    func syncShownBefore() -> [UUID: (tab: BrowserTab, today: [BrowserTab])] {
+        var shown: [UUID: (tab: BrowserTab, today: [BrowserTab])] = [:]
+        for (spaceID, tabID) in tabSelection {
+            guard let space = library.spaces.first(where: { $0.id == spaceID }),
+                  let tab = space.allTabs.first(where: { $0.id == tabID }) else { continue }
+            shown[spaceID] = (tab, today(in: space))
+        }
+        return shown
+    }
+
+    /// After a change from another device: Spaces that took the account's id (first join) keep their place in
+    /// this window, a deleted Space is left, and a shown tab that went away (deleted, archived or moved to another
+    /// Space) gives way to the next one by the usual close rule.
+    func syncApplied(shownBefore: [UUID: (tab: BrowserTab, today: [BrowserTab])], remap: [UUID: UUID]) {
+        for (old, new) in remap where old != new {
+            if selectedSpaceID == old { selectedSpaceID = new }
+            if let t = tabSelection.removeValue(forKey: old) { tabSelection[new] = t }
+            if let t = previousSelection.removeValue(forKey: old) { previousSelection[new] = t }
+            if let p = panels.removeValue(forKey: old), panels[new] == nil { panels[new] = p }
+            if spaceBeforePrivate == old { spaceBeforePrivate = new }
+        }
+        if !library.spaces.contains(where: { $0.id == selectedSpaceID }) { leaveSpace() }
+        let elsewhere = Set(library.windows.filter { $0 !== self }.flatMap { $0.shownTabIDs })
+        for (oldID, entry) in shownBefore {
+            let spaceID = remap[oldID] ?? oldID
+            guard let space = library.spaces.first(where: { $0.id == spaceID }) else {
+                tabSelection[spaceID] = nil
+                continue
+            }
+            guard tabSelection[spaceID] == entry.tab.id,
+                  !space.allTabs.contains(where: { $0.id == entry.tab.id }) else { continue }
+            let present = Set(space.allTabs.map(\.id))
+            let next = CloseRules.successor(of: entry.tab, today: entry.today, in: space,
+                                            previousSelection: previousSelection[spaceID],
+                                            isAvailable: { present.contains($0.id) && !elsewhere.contains($0.id) },
+                                            isListed: lists)
+            if selectedSpaceID == spaceID { dismissFind(); reader = nil }
+            setSelection(next, in: space)
+        }
+    }
+
     /// Pinned then today: the order the sidebar shows and Cmd-1…9 count.
     var orderedTabs: [BrowserTab] { currentSpace.pinned + today(in: currentSpace) }
 
@@ -588,12 +637,14 @@ final class Browser {
 
     func closeOtherTabs(than keep: BrowserTab) {
         let kept = Set(rowTabs(keep).map(\.id))
+        library.syncCoordinator?.userRemovesManyAtOnce()
         for t in listedToday(in: currentSpace) where !kept.contains(t.id) { close(t) }
     }
 
     /// Clears Today in the current space, like Arc's "Clear" button.
     func clearToday() {
         let kept = shownTabIDs
+        library.syncCoordinator?.userRemovesManyAtOnce()
         for t in listedToday(in: currentSpace) where !kept.contains(t.id) { close(t) }
     }
 

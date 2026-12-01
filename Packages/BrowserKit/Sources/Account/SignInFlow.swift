@@ -119,7 +119,7 @@ public final class SignInFlow {
                 errorMessage = AccountError.failed.message
             }
         } else if let other = backend.currentUser?.primaryEmail?.address {
-            errorMessage = "Browsa is already signed in as \(other) on this device."
+            errorMessage = "Browsa is already signed in as \(other) on this \(ThisDevice.name)."
         } else {
             errorMessage = AccountError.wording(code: "session_exists", message: nil)
         }

@@ -75,6 +75,9 @@ Clerk adds `ClerkKit.o` and a 336 KB resource bundle.)
 
 ## For the stage that wires `SyncClient`
 
+Done: see `docs/sync.md`. The notes below are how it was done (the coordinator compares the account's user id
+with the one its client was made for, and makes a fresh sync state for another account).
+
 - Signing in again as a different address keeps the device "signed in" but changes the user id
   (`AccountManager.didSignIn`). Compare `presence.userID` before and after, and on a change call
   `SyncState.switchAccount`, or one account's shadow is applied to another.

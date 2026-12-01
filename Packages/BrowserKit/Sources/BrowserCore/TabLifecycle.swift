@@ -199,10 +199,16 @@ public enum ArchiveRules {
     }
 
     /// Today tabs left alone too long, in their Today order. Never the Space's selected tab, nor any
-    /// tab in `keeping` (on screen in some window).
+    /// tab in `keeping` (on screen in some window), nor the Space's most recently used tab.
+    ///
+    /// The selection and what is on screen belong to one device, so with Sync another device cannot
+    /// see them: an iPhone would archive the tab a Mac was keeping as a Space's selected one. The
+    /// last-active times are shared, and a device's selected tab is nearly always the newest, so
+    /// keeping the newest protects it from every device. It also means archiving never empties a Space.
     public static func staleTabs(in space: Space, now: Date, afterHours: Double, keeping: Set<UUID> = []) -> [BrowserTab] {
-        space.today.filter {
-            !keeping.contains($0.id) && $0.id != space.selectedTabID
+        let newest = space.today.max { $0.lastActive < $1.lastActive }?.id
+        return space.today.filter {
+            !keeping.contains($0.id) && $0.id != space.selectedTabID && $0.id != newest
                 && isStale(lastActive: $0.lastActive, now: now, afterHours: afterHours)
         }
     }
