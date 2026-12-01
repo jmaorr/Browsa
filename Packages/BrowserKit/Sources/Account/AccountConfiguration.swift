@@ -32,7 +32,7 @@ public struct AccountConfiguration: Sendable, Equatable {
     /// `allowsDevelopment` is false in anything but a Debug build. Then Clerk's development instance (a
     /// `pk_test_` key, or any key whose instance is on `accounts.dev`), a staging sync server and a plain
     /// `http` server are all refused, so a Release build can never ship against them (user ids made there
-    /// would have to be migrated later). The Release build settings are empty for now anyway.
+    /// would have to be migrated later). The Release build settings name the production instance.
     public init?(publishableKey: String?, syncServerURL: String?, allowsDevelopment: Bool = AccountConfiguration.isDebugBuild) {
         guard let key = publishableKey?.trimmingCharacters(in: .whitespacesAndNewlines),
               key.hasPrefix("pk_test_") || key.hasPrefix("pk_live_"), key.count > 8,

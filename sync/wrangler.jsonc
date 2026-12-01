@@ -22,7 +22,7 @@
   },
   // Secret, never in this file: wrangler secret put CLERK_SECRET_KEY  (used only to delete the Clerk user).
 
-  // Intended host. Nothing is created until someone runs `wrangler deploy`, which needs Josh's go.
+  // The production host, live since 2 Dec 2026. Each `wrangler deploy` needs Josh's go.
   "routes": [{ "pattern": "sync.browsa.app", "custom_domain": true }],
   "observability": { "enabled": true },
 

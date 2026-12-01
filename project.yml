@@ -81,10 +81,10 @@ targets:
         CURRENT_PROJECT_VERSION: "2"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: Browsa
-        # Release: no account until Clerk's production instance (clerk.browsa.app) exists. Nothing built
-        # against the development instance may ship.
-        BROWSA_CLERK_PUBLISHABLE_KEY: ""
-        BROWSA_SYNC_SERVER_URL: ""
+        # Release: Clerk's production instance on clerk.browsa.app (a public key) and the production sync
+        # server. Josh's go, 2 Dec 2026. Nothing built against the development instance may ship.
+        BROWSA_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsuYnJvd3NhLmFwcCQ
+        BROWSA_SYNC_SERVER_URL: https://sync.browsa.app
       configs:
         # Clerk's development instance (a public key) and the staging sync server.
         Debug:
@@ -180,10 +180,10 @@ targets:
         BROWSA_BUILD_NOTE: ""
         # Overridden only by the update test (docs/mac-releases.md), which serves its own feed.
         BROWSA_FEED_URL: https://browsa.app/mac/appcast.xml
-        # Release: no account until Clerk's production instance (clerk.browsa.app) exists. Nothing built
-        # against the development instance may ship.
-        BROWSA_CLERK_PUBLISHABLE_KEY: ""
-        BROWSA_SYNC_SERVER_URL: ""
+        # Release: Clerk's production instance on clerk.browsa.app (a public key) and the production sync
+        # server. Josh's go, 2 Dec 2026. Nothing built against the development instance may ship.
+        BROWSA_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsuYnJvd3NhLmFwcCQ
+        BROWSA_SYNC_SERVER_URL: https://sync.browsa.app
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: Browsa

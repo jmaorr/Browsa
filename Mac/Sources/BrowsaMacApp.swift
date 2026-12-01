@@ -104,8 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }()
     /// Browsa Sync (docs/sync.md): one for the app, however many windows. Made only in a build that can sign in,
-    /// and only for a library that saves its state; it does nothing until this Mac is signed in. Nil in Release
-    /// builds, which have no account configuration.
+    /// and only for a library that saves its state; it does nothing until this Mac is signed in. Nil in a
+    /// build with no account configuration.
     lazy var sync: SyncCoordinator? = {
         guard account.isAvailable, library.savesState else { return nil }
         let files = SyncFiles(folder: Library.defaultSnapshotURL().deletingLastPathComponent())

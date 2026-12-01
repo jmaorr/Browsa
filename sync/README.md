@@ -6,10 +6,10 @@ Spaces, tabs, folders, favourites, saved sites, settings and history, and passes
 - Design: `docs/superpowers/specs/2026-11-30-sync-design.md` (read its "Revisions after co-review" section) and
   `docs/superpowers/specs/2026-11-30-account-design.md`.
 - Wire protocol for the Swift client: [`PROTOCOL.md`](PROTOCOL.md).
-- Intended host: `https://sync.browsa.app` (`wss://sync.browsa.app/v1/sync`). **Not deployed.** Deploying needs
-  Josh's go, a Clerk production instance on `clerk.browsa.app`, and the secret below.
+- Production: the Worker `browsa-sync` at `https://sync.browsa.app` (`wss://sync.browsa.app/v1/sync`), against
+  Clerk's production instance on `clerk.browsa.app`. First deployed 2 Dec 2026. Each deploy needs Josh's go.
 - Staging: the Worker `browsa-sync-staging` (`env.staging` in `wrangler.jsonc`), on workers.dev only, against
-  Clerk's development instance. **Not deployed either.**
+  Clerk's development instance. Deployed since 1 Dec 2026; Browsa Dev and Debug builds use it.
 
 ## How it fits together
 

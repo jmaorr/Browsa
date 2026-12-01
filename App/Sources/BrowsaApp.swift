@@ -11,7 +11,7 @@ struct BrowsaApp: App {
     /// account (docs/account.md); a signed-out Browsa makes no request.
     @State private var account = BrowsaApp.makeAccount()
     /// Browsa Sync (docs/sync.md). Made only in a build that can sign in; it does nothing until this device is
-    /// signed in. Nil in Release builds, which have no account configuration.
+    /// signed in. Nil in a build with no account configuration.
     @State private var sync: SyncCoordinator?
     @Environment(\.scenePhase) private var scenePhase
 

@@ -122,6 +122,17 @@ import Sync
     // A live-looking key whose instance is still on accounts.dev.
     static let liveKeyOnDevHost = "pk_live_YWNjZXB0ZWQtbG9uZ2hvcm4tMzc2Mi5jbGVyay5hY2NvdW50cy5kZXYk"
 
+    /// The two values in project.yml's Release settings: accepted without the Debug allowance, and not marked
+    /// as a test build.
+    @Test func releaseSettingsAreTheProductionInstanceAndServer() throws {
+        let configuration = try #require(AccountConfiguration(publishableKey: "pk_live_Y2xlcmsuYnJvd3NhLmFwcCQ",
+                                                             syncServerURL: "https://sync.browsa.app",
+                                                             allowsDevelopment: false))
+        #expect(!configuration.isDevelopmentInstance)
+        #expect(configuration.syncSocketURL.absoluteString == "wss://sync.browsa.app/v1/sync")
+        #expect(configuration.deleteAccountURL.absoluteString == "https://sync.browsa.app/v1/account")
+    }
+
     @Test func releaseRefusesADevelopmentKey() {
         #expect(AccountConfiguration(publishableKey: Self.devKey, syncServerURL: "https://sync.browsa.app", allowsDevelopment: false) == nil)
     }
