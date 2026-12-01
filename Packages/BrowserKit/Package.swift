@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "BrowserEngine", targets: ["BrowserEngine"]),
         .library(name: "WebKitEngine", targets: ["WebKitEngine"]),
         .library(name: "Extensibility", targets: ["Extensibility"]),
+        .library(name: "Sync", targets: ["Sync"]),
     ],
     targets: [
         // Pure Swift + Foundation. No UIKit/WebKit so it can be unit-tested anywhere.
@@ -53,5 +54,10 @@ let package = Package(
         // engine, so it's testable on its own. See docs/extensibility.md.
         .target(name: "Extensibility"),
         .testTarget(name: "ExtensibilityTests", dependencies: ["Extensibility"]),
+
+        // Browsa Sync's client: records, change detection, merging and the socket. No UI and no app
+        // code, so both apps share it. See docs/superpowers/plans/2026-11-30-sync-client-core.md.
+        .target(name: "Sync", dependencies: ["BrowserCore", "Suggest"], exclude: ["README.md"]),
+        .testTarget(name: "SyncTests", dependencies: ["Sync"]),
     ]
 )
