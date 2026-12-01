@@ -89,6 +89,9 @@ Sync is off unless this device is signed in. The guards, in order:
   until sync is caught up at that moment. So a device that stays offline archives nothing until it next connects
   (a laptop used offline for a week keeps its Today tabs for that week); that is by design, so a device never
   archives a tab that is in use elsewhere. If sync stops instead (session lost, say), archiving runs as before.
+  The archive never takes a Space's most recently used tab (`ArchiveRules.staleTabs`), with or without an
+  account: which tab is selected or on screen is known only to its own device, so without this an iPhone archived
+  the tab a Mac was keeping as a Space's selected one (seen in the 1 Dec 2026 trial).
 - **History** is uploaded every five minutes while connected, and on going to the background (iOS) or quitting
   (Mac). Settings › Clear History also clears the other devices' history and empties the shared archive. The
   Mac's "clear history when Browsa quits", with sync running, clears this Mac's local history only and leaves the
@@ -165,8 +168,13 @@ iOS app's Debug build on a simulator or phone, whichever Josh allows; both talk 
     and its `sync.json` should be gone.
 
 **Where the backups are**: `Browser/before-sync/` beside `state.json`. To undo a first join by hand: quit the app,
-sign out first if needed, and copy `state-before-first-join-….json` over `state.json` (and the history copy over
-`history.json`).
+sign out first if needed, copy `state-before-first-join-….json` over `state.json` (and the history copy over
+`history.json`), and move `sync.json` out of the folder. Leaving `sync.json` there matters: it records what this
+device last shared, so signing in to the same account again would compare the restored tabs with it: the tabs
+the restore took away would be sent as deletes to the other devices, or, when there are many, the change would
+be refused as a mass delete and the account's tabs brought straight back. Without it the next sign-in is a first
+join, which merges and deletes nothing. The account's copy on the server and the other devices are not changed by any of this. Checked
+by hand on 1 Dec 2026 with Browsa Dev: its tabs, favourites and archive came back as they were.
 
 **Turning it off**: Settings › Sync › Sign Out. Sync stops at once and nothing more is sent; everything on the
 device stays. To remove all trace, also delete `sync.json` and `before-sync` by hand.

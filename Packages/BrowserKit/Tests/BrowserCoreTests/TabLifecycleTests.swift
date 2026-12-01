@@ -256,6 +256,19 @@ import Testing
         #expect(space.pinned.count == 1)
     }
 
+    /// Another device does not know which tab this one has selected or on screen, so the newest tab
+    /// of a Space stays whoever runs the archive.
+    @Test func theNewestTabOfASpaceStaysEvenWithNoSelection() {
+        let older = tab("older", hoursAgo: 300), newest = tab("newest", hoursAgo: 100)
+        let space = Space(name: "Work", today: [older, newest])
+        let only = Space(name: "Travel", today: [tab("only", hoursAgo: 500)])
+        var archive: [BrowserTab] = []
+        let moved = ArchiveRules.archiveStale(in: [space, only], archive: &archive, now: now, afterHours: 12)
+        #expect(moved.map(\.title) == ["older"])
+        #expect(space.today.map(\.title) == ["newest"])
+        #expect(only.today.map(\.title) == ["only"])
+    }
+
     @Test func wholeHoursForTheEmptyArchiveText() {
         #expect([12.0, 24, 48, 168, 720].map(ArchiveRules.wholeHours) == [12, 24, 48, 168, 720])
         #expect(ArchiveRules.wholeHours(ArchiveRules.never) == nil)
