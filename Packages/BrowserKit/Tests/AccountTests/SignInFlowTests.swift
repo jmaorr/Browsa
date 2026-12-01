@@ -135,7 +135,7 @@ import Testing
         flow.email = "alice@example.com"
         await flow.sendCode()
         #expect(flow.step == .email)
-        #expect(flow.errorMessage == "Browsa is already signed in as bob@example.com on this device.")
+        #expect(flow.errorMessage == "Browsa is already signed in as bob@example.com on this Mac.")
         #expect(manager.status == .signedOut)
         #expect(!h.backend.calls.contains { $0.hasPrefix("createSignUp") })
     }

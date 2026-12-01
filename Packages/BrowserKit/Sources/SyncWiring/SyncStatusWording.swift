@@ -1,4 +1,5 @@
 import Foundation
+import Account
 import Sync
 
 /// The status line in Settings › Sync, in plain words, for each state of the client.
@@ -15,21 +16,21 @@ public enum SyncStatusWording {
             return pending == 0 ? "Offline" : "Offline, \(changes(pending)) waiting"
         case .storageFull(let pending):
             let waiting = pending == 0 ? "" : " (\(changes(pending)) waiting)"
-            return "Your account's storage is full. New changes stay on this device\(waiting)."
+            return "Your account is full, so new changes will stay on this \(ThisDevice.name) for now\(waiting)."
         case .cannotSync(.tooManyDeletes(let n)):
-            return "Can't sync: this would delete \(n) items everywhere at once, so nothing was sent. Fetching your account again to put it right."
+            return "Sync paused: this would have deleted \(n) items everywhere at once, so nothing was sent. Browsa is fetching your account again to sort it out."
         case .cannotSync(.seedTooLarge):
-            return "Can't sync: there's too much on this device to start your account with."
+            return "Can't sync: there's too much on this \(ThisDevice.name) to start your account with."
         case .stopped(let reason):
             switch reason {
             case .stopped: return "Paused"
-            case .signedOut: return "Signed out. Everything stays on this device."
-            case .sessionLost: return "Your sign-in has ended. Sign in again to carry on syncing."
-            case .accountDeleted: return "This account was deleted. Sync is off; everything stays on this device."
-            case .unsupportedVersion: return "Can't sync: update Browsa to carry on syncing."
+            case .signedOut: return "Signed out. Everything stays on this \(ThisDevice.name)."
+            case .sessionLost: return "You've been signed out. Sign in again to keep syncing."
+            case .accountDeleted: return "This account was deleted. Sync is off, and everything stays on this \(ThisDevice.name)."
+            case .unsupportedVersion: return "Update Browsa to keep syncing."
             case .forbidden: return "Can't sync: the server refused this app."
-            case .stateUnreadable: return "Can't sync: this device's tabs couldn't be read when Browsa opened. Nothing was changed."
-            case .saveFailed: return "Can't sync: Browsa couldn't save this device's tabs, so it stopped before changing anything. Quit and reopen Browsa to try again."
+            case .stateUnreadable: return "Can't sync: Browsa couldn't read this \(ThisDevice.name)'s tabs when it opened. Nothing was changed."
+            case .saveFailed: return "Can't sync: Browsa couldn't save this \(ThisDevice.name)'s tabs, so it stopped before changing anything. Quit and reopen Browsa to try again."
             }
         }
     }

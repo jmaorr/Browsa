@@ -197,9 +197,9 @@ import BrowserCore
             (.offline(pending: 3), "Offline, 3 changes waiting"),
             (.offline(pending: 1), "Offline, 1 change waiting"),
             (.offline(pending: 0), "Offline"),
-            (.storageFull(pending: 0), "Your account's storage is full. New changes stay on this device."),
-            (.cannotSync(.seedTooLarge), "Can't sync: there's too much on this device to start your account with."),
-            (.stopped(.unsupportedVersion), "Can't sync: update Browsa to carry on syncing."),
+            (.storageFull(pending: 0), "Your account is full, so new changes will stay on this Mac for now."),
+            (.cannotSync(.seedTooLarge), "Can't sync: there's too much on this Mac to start your account with."),
+            (.stopped(.unsupportedVersion), "Update Browsa to keep syncing."),
         ]
         for (status, text) in cases {
             await h.client?.push(status)

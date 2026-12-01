@@ -32,7 +32,7 @@ struct SyncSettingsView: View {
             switch account.status {
             case .unavailable:
                 Section {
-                    Text("Sync is not available in this build of Browsa.")
+                    Text("Sync isn't available in this version of Browsa.")
                         .foregroundStyle(.secondary)
                 }
             case .signedOut, .signedOutByChoice, .signedOutAccountDeleted:
@@ -40,12 +40,12 @@ struct SyncSettingsView: View {
                     Button("Sign In") { signingIn = true }
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Sync keeps your Spaces, tabs, favourites, history and settings the same on your iPhone, iPad and Mac.")
-                        Text("To do that, Browsa's server stores them, and the server can read what it stores. Website sign-ins, passwords and cookies never leave this device. Nothing is sent until you sign in.")
+                        Text("Pick up where you left off on any of your devices.")
+                        Text("Your Spaces, tabs, favourites, history and settings are stored on Browsa's server, which can read them. Your passwords, sign-ins and cookies never leave this \(ThisDevice.name). Nothing is sent until you sign in.")
                         if account.status == .signedOutByChoice {
-                            Text("You signed out. Everything stayed on this device.")
+                            Text("You're signed out. Everything is still here on this \(ThisDevice.name).")
                         } else if account.status == .signedOutAccountDeleted {
-                            Text("This account was deleted on another device. Nothing on this device was removed.")
+                            Text("This account was deleted from another device. Your tabs here are safe.")
                         }
                     }
                 }
@@ -54,7 +54,7 @@ struct SyncSettingsView: View {
                     LabeledContent("Account", value: email)
                     Button("Sign In Again") { signingIn = true }
                 } footer: {
-                    Text("Your sign-in has ended, so Sync has stopped. Sign in again to carry on. Everything on this device is still here.")
+                    Text("You've been signed out, so Sync is paused. Sign in again to pick it back up. Everything on this \(ThisDevice.name) is still here.")
                 }
                 accountActions
             case .deletionFinishing(let email):
@@ -65,7 +65,7 @@ struct SyncSettingsView: View {
                     if retrying { ProgressView() }
                     if let retryMessage { Text(retryMessage).foregroundStyle(.secondary) }
                 } footer: {
-                    Text("Your data is deleted. The account itself is being removed; the server finishes this by itself. Sync is off, and what's on this device stays.")
+                    Text("Your synced data is deleted. We're still closing the account itself, which finishes on its own. Sync is off, and everything on this \(ThisDevice.name) stays.")
                 }
             case .signedIn(let email):
                 Section {
@@ -77,7 +77,7 @@ struct SyncSettingsView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(account.isOffline ? "Browsa can't reach the server right now. You're still signed in." : account.syncStatus)
                         if sync?.backupFolder != nil {
-                            Text("Before the first sync, Browsa kept a copy of this device's tabs and history in Browser/before-sync, in its own files.")
+                            Text("Before the first sync, Browsa saved a copy of this \(ThisDevice.name)'s tabs and history, just in case. It's in Browser/before-sync, in Browsa's own files.")
                         }
                     }
                 }
@@ -108,15 +108,15 @@ struct SyncSettingsView: View {
             }
         } message: {
             if let sync, sync.canSendBeforeSignOut {
-                Text("Sync stops. Your Spaces, tabs, favourites, history and settings stay on this device. \(sync.pendingChanges == 1 ? "1 change hasn't" : "\(sync.pendingChanges) changes haven't") been sent yet.")
+                Text("Sync turns off, and everything stays right here on this \(ThisDevice.name). \(sync.pendingChanges == 1 ? "1 change hasn't" : "\(sync.pendingChanges) changes haven't") been sent yet.")
             } else {
-                Text("Sync stops. Your Spaces, tabs, favourites, history and settings stay on this device.")
+                Text("Sync turns off, and everything stays right here on this \(ThisDevice.name).")
             }
         }
         .confirmationDialog("Delete your Browsa account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Continue", role: .destructive) { deleting = true }
         } message: {
-            Text("This deletes your account and everything Browsa's server stores for it: the Spaces, tabs, favourites, history and settings it syncs. What's on this device stays. This can't be undone. Next, you'll confirm with a code sent to your email.")
+            Text("This removes your account and everything you've synced. Your tabs stay right here on this \(ThisDevice.name). We'll email you a code first.")
         }
     }
 
@@ -131,7 +131,7 @@ struct SyncSettingsView: View {
         Task {
             do throws(AccountError) {
                 if try await account.retryDeletion() == .dataDeletedAccountPending {
-                    retryMessage = "The server is still removing the account. It keeps trying by itself."
+                    retryMessage = "We're still closing the account. It finishes on its own."
                 }
             } catch {
                 retryMessage = error.message
@@ -144,12 +144,12 @@ struct SyncSettingsView: View {
         Section {
             Button("Sign Out") { confirmSignOut = true }
         } footer: {
-            Text("Everything stays on this device.")
+            Text("Everything stays on this \(ThisDevice.name).")
         }
         Section {
             Button("Delete Account", role: .destructive) { confirmDelete = true }
         } footer: {
-            Text("Deletes the account and what Browsa's server stores for it.")
+            Text("Removes your account and everything you've synced.")
         }
     }
 }
@@ -204,7 +204,7 @@ private struct SignInForm: View {
                     Button("Send Code", action: send)
                         .disabled(flow.isWorking || flow.email.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
-                    Text("Browsa sends you a code; there's no password. A new address makes a new account.")
+                    Text("We'll send you a code. No password needed. A new address creates a new account.")
                 }
             case .code, .done:
                 Section {
@@ -216,7 +216,7 @@ private struct SignInForm: View {
                     Button("Sign In", action: verify)
                         .disabled(flow.isWorking || flow.code.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
-                    Text("Enter the code sent to \(flow.email.trimmingCharacters(in: .whitespaces)).")
+                    Text("Enter the code we sent to \(flow.email.trimmingCharacters(in: .whitespaces)).")
                 }
                 Section {
                     ResendButton(flow: flow)
@@ -312,7 +312,7 @@ private struct DeleteAccountForm: View {
                     Button("Delete Account", role: .destructive) { Task { await deletion.delete() } }
                         .disabled(deletion.phase != .enterCode || deletion.code.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
-                    Text("To check it's you, enter the code sent to \(deletion.email ?? "your email address"). Then your account and everything Browsa's server stores for it are deleted. What's on this device stays.")
+                    Text("To make sure it's you, enter the code we sent to \(deletion.email ?? "your email address"). Then your account and everything you've synced are deleted. Your tabs stay on this \(ThisDevice.name).")
                 }
                 Section {
                     Button("Send a New Code") { Task { await deletion.sendCode() } }

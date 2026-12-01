@@ -21,7 +21,7 @@ struct SyncSettings: View {
             switch account.status {
             case .unavailable:
                 Section {
-                    Text("Sync is not available in this build of Browsa.")
+                    Text("Sync isn't available in this version of Browsa.")
                         .foregroundStyle(.secondary)
                 }
             case .signedOut, .signedOutByChoice, .signedOutAccountDeleted:
@@ -29,7 +29,7 @@ struct SyncSettings: View {
             case .sessionLost(let email):
                 Section {
                     LabeledContent("Account", value: email)
-                    Text("Your sign-in has ended, so Sync has stopped. Sign in again to carry on. Everything on this Mac is still here.")
+                    Text("You've been signed out, so Sync is paused. Sign in again to pick it back up. Everything on this Mac is still here.")
                         .font(.caption).foregroundStyle(.secondary)
                     LabeledContent("") {
                         Button("Sign In Again…") { signingIn = true }
@@ -39,7 +39,7 @@ struct SyncSettings: View {
             case .deletionFinishing(let email):
                 Section {
                     LabeledContent("Account", value: email)
-                    Text("Your data is deleted. The account itself is being removed; the server finishes this by itself. Sync is off, and what's on this Mac stays.")
+                    Text("Your synced data is deleted. We're still closing the account itself, which finishes on its own. Sync is off, and everything on this Mac stays.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let retryMessage {
                         Text(retryMessage).font(.caption).foregroundStyle(.secondary)
@@ -66,7 +66,7 @@ struct SyncSettings: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if sync?.backupFolder != nil {
-                        Text("Before the first sync, Browsa kept a copy of this Mac's tabs and history in the before-sync folder beside its state, in Application Support.")
+                        Text("Before the first sync, Browsa saved a copy of this Mac's tabs and history, just in case. It's in the before-sync folder next to Browsa's data, in Application Support.")
                             .font(.caption).foregroundStyle(.tertiary)
                     }
                 }
@@ -97,15 +97,15 @@ struct SyncSettings: View {
             }
         } message: {
             if let sync, sync.canSendBeforeSignOut {
-                Text("Sync stops. Your Spaces, tabs, favourites, history and settings stay on this Mac. \(sync.pendingChanges == 1 ? "1 change hasn't" : "\(sync.pendingChanges) changes haven't") been sent yet.")
+                Text("Sync turns off, and everything stays right here on this Mac. \(sync.pendingChanges == 1 ? "1 change hasn't" : "\(sync.pendingChanges) changes haven't") been sent yet.")
             } else {
-                Text("Sync stops. Your Spaces, tabs, favourites, history and settings stay on this Mac.")
+                Text("Sync turns off, and everything stays right here on this Mac.")
             }
         }
         .confirmationDialog("Delete your Browsa account?", isPresented: $confirmDelete) {
             Button("Continue", role: .destructive) { deleting = true }
         } message: {
-            Text("This deletes your account and everything Browsa's server stores for it: the Spaces, tabs, favourites, history and settings it syncs. What's on this Mac stays. This can't be undone. Next, you'll confirm with a code sent to your email.")
+            Text("This removes your account and everything you've synced. Your tabs stay right here on this Mac. We'll email you a code first.")
         }
     }
 
@@ -120,7 +120,7 @@ struct SyncSettings: View {
         Task {
             do throws(AccountError) {
                 if try await account.retryDeletion() == .dataDeletedAccountPending {
-                    retryMessage = "The server is still removing the account. It keeps trying by itself."
+                    retryMessage = "We're still closing the account. It finishes on its own."
                 }
             } catch {
                 retryMessage = error.message
@@ -132,14 +132,14 @@ struct SyncSettings: View {
     @ViewBuilder private var signedOut: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Sync keeps your Spaces, tabs, favourites, history and settings the same on your Mac, iPhone and iPad.")
-                Text("To do that, Browsa's server stores them, and the server can read what it stores. Website sign-ins, passwords and cookies never leave this Mac. Nothing is sent until you sign in.")
+                Text("Pick up where you left off on any of your devices.")
+                Text("Your Spaces, tabs, favourites, history and settings are stored on Browsa's server, which can read them. Your passwords, sign-ins and cookies never leave this Mac. Nothing is sent until you sign in.")
                     .font(.caption).foregroundStyle(.secondary)
                 if account.status == .signedOutByChoice {
-                    Text("You signed out. Everything stayed on this Mac.")
+                    Text("You're signed out. Everything is still here on this Mac.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if account.status == .signedOutAccountDeleted {
-                    Text("This account was deleted on another device. Nothing on this Mac was removed.")
+                    Text("This account was deleted from another device. Your tabs here are safe.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -161,7 +161,7 @@ struct SyncSettings: View {
                 Button("Delete Account…", role: .destructive) { confirmDelete = true }
             } label: {
                 Text("Delete account")
-                Text("Deletes the account and what the server stores for it.").font(.caption).foregroundStyle(.secondary)
+                Text("Removes your account and everything you've synced.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -203,7 +203,7 @@ private struct SignInForm: View {
         VStack(alignment: .leading, spacing: 12) {
             switch flow.step {
             case .email:
-                Text("Enter your email address. Browsa sends you a code; there's no password. A new address makes a new account.")
+                Text("Enter your email address and we'll send you a code. No password needed. A new address creates a new account.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("Email address", text: $flow.email)
@@ -211,7 +211,7 @@ private struct SignInForm: View {
                     .focused($focused)
                     .onSubmit(send)
             case .code, .done:
-                Text("Enter the code sent to \(flow.email.trimmingCharacters(in: .whitespaces)).")
+                Text("Enter the code we sent to \(flow.email.trimmingCharacters(in: .whitespaces)).")
                     .font(.callout).foregroundStyle(.secondary)
                 TextField("Code", text: $flow.code)
                     .textContentType(.oneTimeCode)
@@ -312,7 +312,7 @@ private struct DeleteAccountForm: View {
                     Button("Done", action: dismiss).keyboardShortcut(.defaultAction)
                 }
             } else {
-                Text("To check it's you, enter the code sent to \(deletion.email ?? "your email address"). Then your account and everything Browsa's server stores for it are deleted. What's on this Mac stays.")
+                Text("To make sure it's you, enter the code we sent to \(deletion.email ?? "your email address"). Then your account and everything you've synced are deleted. Your tabs stay on this Mac.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("Code", text: $deletion.code)

@@ -85,9 +85,9 @@ public final class AccountDeletion {
         guard case .finished(let outcome) = phase else { return nil }
         return switch outcome {
         case .deleted:
-            "Your account and everything Browsa's server stored for it are deleted. What's on this device stays."
+            "Your account has been deleted. Your current tabs remain on this \(ThisDevice.name)."
         case .dataDeletedAccountPending:
-            "Your data is deleted. The account itself is being removed; the server finishes this by itself."
+            "Your synced data is deleted. We're still closing the account itself, which finishes on its own."
         }
     }
 }
