@@ -185,7 +185,10 @@ struct ArchiveSheet: View {
             .padding(16)
             Divider()
             if browser.archive.isEmpty {
-                Text("Today tabs you haven't used for \(Int(browser.settings.archiveAfterHours)) hours move here.")
+                // Never (iOS's choice, which may arrive by sync) has no hours to count, and Int() of it would crash.
+                Text(ArchiveRules.wholeHours(browser.settings.archiveAfterHours).map {
+                    "Today tabs you haven't used for \($0) hours move here."
+                } ?? "Today tabs aren't archived on their own.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(30)

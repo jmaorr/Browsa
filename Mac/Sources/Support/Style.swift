@@ -3,34 +3,32 @@ import AppKit
 import BrowserCore
 import Suggest
 
-/// Space colours, the same six as the iPhone app.
+/// Space colours, the same six as the iPhone app. The numbers and the rule for which colour a space
+/// has are shared with iOS in BrowserCore (`SpaceColors`); this turns them into AppKit and SwiftUI colours.
 enum SpacePalette {
     static let colors: [Color] = [.indigo, .orange, .teal, .pink, .green, .purple]
     /// The theme's suggested colours, one for each colour of the rainbow and magenta to close the strip,
     /// in the strip's order.
-    static let presets: [(name: String, hue: Double)] = [
-        ("Red", 0), ("Orange", 24), ("Yellow", 46), ("Green", 135),
-        ("Blue", 208), ("Indigo", 236), ("Violet", 276), ("Magenta", 318),
-    ]
-    static func color(_ i: Int) -> Color { colors[((i % colors.count) + colors.count) % colors.count] }
+    static let presets: [(name: String, hue: Double)] = SpaceColors.presets.map { ($0.name, $0.hue) }
+    static func color(_ i: Int) -> Color { colors[SpaceColors.paletteIndex(i)] }
     /// The hue a space has before you pick one, from its palette colour (the iPhone's six, in its order).
-    static let paletteHues: [Double] = [236, 24, 180, 340, 135, 276]
+    static let paletteHues: [Double] = SpaceColors.paletteHues
     /// How saturated a space's colour is: kept soft, so no hue on the strip turns loud.
-    static let saturation = 0.55
-    static let defaultShade = 0.3
+    static let saturation = SpaceColors.saturation
+    static let defaultShade = SpaceColors.defaultShade
     /// How much of the colour lies over the sidebar's glass. Fixed, so the material stays the Mac's own.
     static let tintOpacity = 0.5
 
-    @MainActor static func hue(of space: Space) -> Double {
-        space.themeHue ?? paletteHues[((space.colorIndex % paletteHues.count) + paletteHues.count) % paletteHues.count]
-    }
+    @MainActor static func hue(of space: Space) -> Double { SpaceColors.hue(of: space) }
 
-    /// A space's colour at full strength, for small accents (and the theme swatch). Private is a neutral grey.
+    /// A space's colour at full strength, for small accents (and the theme swatch). Private is a neutral
+    /// grey; untouched (the classic look), the palette colour itself.
     @MainActor static func color(for space: Space) -> Color {
-        guard !space.isPrivate else { return .gray }
-        // Untouched (the classic look): the palette colour itself.
-        guard space.themeHue != nil || space.themeShade != nil else { return color(space.colorIndex) }
-        return Color(nsColor: hsl(hue(of: space), saturation, 0.55))
+        switch SpaceColors.accent(for: space) {
+        case .gray: .gray
+        case .palette(let i): color(i)
+        case .rgb(let c): Color(nsColor: NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1))
+        }
     }
 
     /// What a space lays over the sidebar's glass: its colour at its shade, and how opaque that layer is.
@@ -62,13 +60,8 @@ enum SpacePalette {
     }
 
     static func hsl(_ hue: Double, _ saturation: Double, _ lightness: Double) -> NSColor {
-        let s = max(0, min(1, saturation)), l = max(0, min(1, lightness))
-        let a = s * min(l, 1 - l)
-        func f(_ n: Double) -> Double {
-            let k = (n + hue / 30).truncatingRemainder(dividingBy: 12)
-            return l - a * max(-1, min(k - 3, 9 - k, 1))
-        }
-        return NSColor(srgbRed: f(0), green: f(8), blue: f(4), alpha: 1)
+        let c = SpaceColors.hsl(hue, saturation, lightness)
+        return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
 
     static func luminance(_ c: NSColor) -> Double {
@@ -76,29 +69,8 @@ enum SpacePalette {
         return 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
     }
 
-    /// Symbols offered for a space.
-    static let symbols = [
-        // Places and everyday
-        "house.fill", "briefcase.fill", "building.2.fill", "cup.and.saucer.fill", "fork.knife", "cart.fill",
-        "bag.fill", "creditcard.fill", "gift.fill", "bed.double.fill", "sofa.fill", "tent.fill",
-        // Work and making
-        "hammer.fill", "wrench.and.screwdriver.fill", "chevron.left.forwardslash.chevron.right", "terminal.fill",
-        "cpu.fill", "server.rack", "chart.bar.fill", "chart.pie.fill", "doc.text.fill", "folder.fill",
-        "tray.full.fill", "paperplane.fill", "envelope.fill", "calendar", "checklist", "lightbulb.fill",
-        "pencil.and.ruler.fill", "paintpalette.fill", "paintbrush.pointed.fill", "camera.fill", "photo.fill", "scissors",
-        // Learning and play
-        "book.fill", "books.vertical.fill", "graduationcap.fill", "globe.americas.fill", "atom", "flask.fill",
-        "gamecontroller.fill", "puzzlepiece.fill", "dice.fill", "music.note", "headphones", "guitars.fill",
-        "film.fill", "tv.fill", "theatermasks.fill", "sportscourt.fill", "figure.run", "dumbbell.fill",
-        // Nature and travel
-        "leaf.fill", "tree.fill", "mountain.2.fill", "sun.max.fill", "moon.fill", "cloud.fill",
-        "snowflake", "flame.fill", "drop.fill", "pawprint.fill", "airplane", "car.fill",
-        "bicycle", "sailboat.fill", "map.fill", "location.fill",
-        // People and feelings
-        "person.fill", "person.2.fill", "figure.2.and.child.holdinghands", "heart.fill", "star.fill", "sparkles",
-        "bolt.fill", "crown.fill", "flag.fill", "bookmark.fill", "tag.fill", "bell.fill",
-        "lock.fill", "shield.fill", "eye.fill", "circle.fill", "square.fill", "triangle.fill",
-    ]
+    /// Symbols offered for a space (one list with iOS, in BrowserCore).
+    static let symbols = SpaceSymbols.all
 }
 
 /// One motion vocabulary, shared with the iPhone app. Reduce Motion turns springs into short eases.

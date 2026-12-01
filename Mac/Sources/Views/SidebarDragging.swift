@@ -453,15 +453,16 @@ final class SidebarDragging {
 
     /// The tab becomes a favourite at `index`, and the favourite's own tab, so it leaves the list
     /// and lives in its tile, as in Arc.
+    /// The rule is `FavoriteRules.makeFavorite`, shared with iOS; unpinning goes through the window so
+    /// the tab joins its Today list and a split comes along.
     private func makeFavourite(_ tab: BrowserTab, at index: Int, browser: Browser) {
-        guard let url = tab.url else { return }
-        let others = browser.sortedFavorites
-        browser.addFavorite(url: url, title: tab.displayTitle)
-        let key = URLNormalizer.key(for: url)
-        guard let fav = browser.favorites.first(where: { URLNormalizer.key(for: $0.url) == key }) else { return }
-        if index < others.count { browser.moveFavorite(fav, before: others[index]) }
-        if tab.isPinned { browser.move(tab, before: nil, pinned: false) }
-        tab.favoriteID = fav.id
+        let library = browser.library
+        guard let url = tab.url,
+              let made = FavoriteRules.makeFavorite(tab, at: index, favorites: library.favorites,
+                                                    setFavorites: { library.favorites = $0 },
+                                                    unpin: { browser.move($0, before: nil, pinned: false) })
+        else { return }
+        if made.isNew { Task { await library.history.setBookmarked(url, true) } }
         browser.scheduleSave()
     }
 
@@ -469,8 +470,8 @@ final class SidebarDragging {
 
     /// A tab can join the favourites if it has an address that isn't one already.
     func canFavourite(_ tab: BrowserTab, browser: Browser) -> Bool {
-        guard !tab.isPrivate, let url = tab.url, !Welcome.isWelcome(url) else { return false }
-        return !browser.library.isFavorite(url)
+        guard !Welcome.isWelcome(tab.url) else { return false }
+        return FavoriteRules.canMakeFavorite(tab, in: browser.library.favorites)
     }
 
     private func slot(of tab: BrowserTab, in space: Space) -> Target {

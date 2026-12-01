@@ -23,7 +23,7 @@ final class NewTabModel {
             return r.local + (r.primary.map { [$0] } ?? []) + r.remote
         }
         guard let zero else { return [] }
-        return zero.topSites + zero.recentTabs.map(Self.row(for:))
+        return zero.recentTabs.map(Self.row(for:)) + zero.topSites
     }
 
     var highlightedSuggestion: Suggestion? {

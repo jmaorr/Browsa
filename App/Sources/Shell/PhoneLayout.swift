@@ -20,9 +20,13 @@ struct PhoneLayout: View {
             WebContentView(topObscuredInset: topInset, bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             TabGridOverlay()
+            // The gallery has its own bar (Done, Spaces, new tab) while it's up. This one comes back
+            // only once the gallery, its bar included, has gone, so the two never show together.
             Color.clear
                 .allowsHitTesting(false)
-                .overlay(alignment: .bottom) { bar }
+                .overlay(alignment: .bottom) {
+                    if !browser.isTabSwitcherPresented && !browser.tabGridIsOnScreen { bar.transition(.opacity) }
+                }
         }
         .pageColoredSurroundings(browser.tabGridLandingTab ?? browser.currentTab, galleryIsUp: browser.tabGridCoversPage)
         .onGeometryChange(for: CGFloat.self) { BarMetrics.topCornerInset($0) } action: { topInset = $0 }
@@ -35,12 +39,7 @@ struct PhoneLayout: View {
             if !compact, !galleryIsUp {
                 HistoryButton(forward: false).glassCircleButton().transition(.opacity)
             }
-            if galleryIsUp {
-                // The gallery's own capsule, the space switcher, sits here.
-                Spacer(minLength: 0)
-            } else {
-                BottomBar(sideMargin: 0, compactDrop: BarMetrics.compactDrop(bottomInset: bottomInset))
-            }
+            BottomBar(sideMargin: 0, compactDrop: BarMetrics.compactDrop(bottomInset: bottomInset))
             if !compact {
                 if browser.downloads.isIndicatorVisible {
                     DownloadProgressButton().glassCircleButton().transition(.opacity)

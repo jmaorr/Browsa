@@ -90,3 +90,27 @@ import UIKit
         view = nil
     }
 }
+
+/// Waits for the next display frame, so a check can be repeated once per frame drawn rather than
+/// after a guessed number of milliseconds.
+@MainActor enum DisplayFrame {
+    static func next() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let tick = OneTick(done)
+            let link = CADisplayLink(target: tick, selector: #selector(OneTick.fire))
+            tick.link = link
+            link.add(to: .main, forMode: .common)
+        }
+    }
+
+    private final class OneTick: NSObject {
+        let done: CheckedContinuation<Void, Never>
+        var link: CADisplayLink?
+        init(_ done: CheckedContinuation<Void, Never>) { self.done = done }
+        @objc func fire() {
+            link?.invalidate()
+            link = nil
+            done.resume()
+        }
+    }
+}
