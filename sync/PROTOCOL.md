@@ -90,6 +90,11 @@ Every record on the wire has this shape:
 ```
 
 - `spaceId`: string. `section`: `"pinned"`, `"today"` or `"archive"`. `parentId`: a folder id or `null`.
+- **The Archive is one list for the whole account**, not part of any Space. A tab in section `archive` uses
+  `spaceId: "archive"`. That id is reserved: it is not a Space, is never created as a `space` record (a
+  `space` record with id `archive` is rejected `invalid`, whether created, edited or deleted), and survives
+  every Space delete. A tab in section `archive` that names a real Space is stored with `spaceId: "archive"`
+  (a repair). `spaceId: "archive"` with section `pinned` or `today` is rejected `invalid`.
 - **Folders exist only in Pinned.** A folder's `place` must have `section: "pinned"` (anything else is rejected
   `invalid`), and a tab placed in `today` or `archive` always has `parentId: null` (the server clears a
   leftover parent instead of pulling the tab back into Pinned).
@@ -287,7 +292,7 @@ Rejection reasons:
 
 | reason | message | When |
 |---|---|---|
-| `invalid` | (describes the problem) | Unknown kind, bad id, bad `place`, a folder outside Pinned, wrong `op` for the kind, missing `place` on create, a setting with fields other than `value`. |
+| `invalid` | (describes the problem) | Unknown kind, bad id, bad `place`, a folder outside Pinned, `spaceId: "archive"` outside the Archive, a `space` record with id `archive`, wrong `op` for the kind, missing `place` on create, a setting with fields other than `value`. |
 | `too_large` | "This item is too large to sync." | The merged body is over 64 KiB, or a history batch has more than 1,000 entries. |
 | `loop` | "A folder can't be moved inside itself." | A folder's new `place` would put it under itself or one of its descendants. |
 | `last_space` | "The last Space can't be deleted." | Deleting this Space would leave the user with none. The client keeps the Space. |
@@ -325,6 +330,7 @@ records too; each such repair is a change of its own with its own `seq`, and is 
 | A tab or folder is placed in a deleted folder | It is placed in that folder's parent instead (repeating while that is deleted too). |
 | A tab or folder is placed in a live folder | Its `spaceId` and `section` are set to the folder's. |
 | A tab is placed in Today or Archive with a `parentId` | The `parentId` is cleared. |
+| A tab is placed in the Archive naming a real Space | Its `spaceId` is set to `archive`. |
 | A tab or folder is placed in a deleted Space | It is deleted. |
 
 A `place` naming a Space or folder the server has not seen yet is accepted as it is (the parent may arrive in a

@@ -13,4 +13,9 @@ export interface Env {
   CLERK_API_URL: string;
   /** Secret. Used only to delete the Clerk user on account deletion. */
   CLERK_SECRET_KEY?: string;
+  /**
+   * Local test runs only, e.g. `wrangler dev --var TEST_LIMITS:'{"pushRate":{"capacity":5}}'`. Can only lower
+   * limits, and is ignored under the production issuer. See testLimits() in user-sync.ts.
+   */
+  TEST_LIMITS?: string;
 }

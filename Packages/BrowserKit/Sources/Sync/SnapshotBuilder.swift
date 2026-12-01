@@ -15,6 +15,10 @@ public struct BuildReport: Equatable, Sendable {
     public var held: Set<RecordKey> = []
     /// A Space made because none was left (`SpaceRules.ensureRegularSpace`).
     public var createdSpaceID: UUID?
+    /// Spaces that exist only because none was left, not uploaded yet (see `SyncState.provisionalSpaces`).
+    public var provisionalSpaces: Set<UUID> = []
+    /// Synced settings whose value this version couldn't read, with the local value left in place.
+    public var unappliedSettings: [String: JSONValue] = [:]
     /// Tabs that lost a favourite to a lower-id tab in the same Space.
     public var releasedFavouriteTabIDs: Set<UUID> = []
 
@@ -36,7 +40,8 @@ public enum SnapshotBuilder {
     ///   by explicit calls when a navigation settles.
     public static func build(from records: [RecordKey: RecordBody], onto old: BrowserSnapshot,
                              exclusions: SyncExclusions = SyncExclusions(),
-                             remotePages: Set<UUID> = [], ensuringASpace: Bool = true) -> (BrowserSnapshot, BuildReport) {
+                             remotePages: Set<UUID> = [], ensuringASpace: Bool = true,
+                             provisional: Set<UUID> = []) -> (BrowserSnapshot, BuildReport) {
         var report = BuildReport()
         let local = LocalOnly(old, exclusions)
 
@@ -120,7 +125,16 @@ public enum SnapshotBuilder {
                 report.remotePages[id] = remoteURL
             }
             tab.isPinned = place.section == .pinned
-            if let ms = body["lastActive"]?.numberValue { tab.lastActive = SyncTime.date(ms) }
+            // The later time wins, as on the server: a local time not sent yet (it's sent coarsely) is kept.
+            // Never lowered: the later of the two wins, as on the server (times are sent coarsely, so the record
+            // is often behind this device). The one exception is a local time from a clock running fast, which
+            // the server lowered to its own clock plus 5 minutes: that one follows the record.
+            if let ms = body["lastActive"]?.numberValue {
+                let remote = SyncTime.date(ms)
+                if before == nil || remote > tab.lastActive || LastActive.isFromAFastClock(tab.lastActive) {
+                    tab.lastActive = remote
+                }
+            }
             // A favourite this device doesn't have counts as none.
             tab.favoriteID = body["favouriteId"]?.stringValue.flatMap(UUID.init(uuidString:)).flatMap { favouriteIDs.contains($0) ? $0 : nil }
             tab.customTitle = body["customTitle"]?.stringValue
@@ -244,11 +258,21 @@ public enum SnapshotBuilder {
             newSpaces.insert(space, at: min(i, newSpaces.count))
         }
 
+        // A provisional Space (made earlier because none was left, never uploaded) stays as this device has it
+        // while it's still the only one, or once something has been put in it; otherwise it goes.
+        let synced = newSpaces.filter { !local.spaces.contains($0.id) }
+        for (i, space) in old.spaces.enumerated() where provisional.contains(space.id) && !synced.contains(where: { $0.id == space.id }) {
+            guard synced.isEmpty || !(space.pinned.isEmpty && space.today.isEmpty) else { continue }
+            newSpaces.insert(space, at: min(i, newSpaces.count))
+            report.provisionalSpaces.insert(space.id)
+        }
+
         // There must always be an ordinary Space.
         var live = newSpaces.filter { !local.spaces.contains($0.id) }.map(Space.init)
         if ensuringASpace, let made = SpaceRules.ensureRegularSpace(in: &live) {
             newSpaces.insert(made.record, at: 0)
             report.createdSpaceID = made.id
+            report.provisionalSpaces.insert(made.id)
         }
 
         // The lower tab id keeps a favourite two tabs in one Space name (client revisions, item 4).
@@ -287,7 +311,9 @@ public enum SnapshotBuilder {
 
         // Settings: the synced ones from the records, the rest as they were.
         var newSettings = old.settings ?? BrowserSettings()
-        for (key, value) in settings { SyncedSettings.apply(key, value, to: &newSettings) }
+        for (key, value) in settings where !SyncedSettings.apply(key, value, to: &newSettings) {
+            if let local = SyncedSettings.values(of: newSettings)[key] { report.unappliedSettings[key] = local }
+        }
 
         var snapshot = old
         snapshot.spaces = newSpaces

@@ -30,12 +30,15 @@ public protocol SyncTransport: Sendable {
     func connect(url: URL, headers: [String: String]) async throws -> any SyncSocket
 }
 
-/// The real transport, over `URLSessionWebSocketTask`.
+/// The real transport, over `URLSessionWebSocketTask`. Redirects are refused, so the token in the
+/// `Authorization` header can never be carried to another host.
 public final class URLSessionSyncTransport: SyncTransport {
     private let session: URLSession
+    private let probeSession: URLSession
 
-    public init(session: URLSession = URLSession(configuration: .ephemeral)) {
-        self.session = session
+    public init(configuration: URLSessionConfiguration = .ephemeral) {
+        session = URLSession(configuration: configuration, delegate: RedirectRefuser(), delegateQueue: nil)
+        probeSession = URLSession(configuration: configuration, delegate: RedirectRefuser(), delegateQueue: nil)
     }
 
     public func connect(url: URL, headers: [String: String]) async throws -> any SyncSocket {
@@ -44,28 +47,46 @@ public final class URLSessionSyncTransport: SyncTransport {
         let task = session.webSocketTask(with: request)
         task.maximumMessageSize = 8 * 1024 * 1024
         task.resume()
-        return URLSessionSyncSocket(task: task)
+        return URLSessionSyncSocket(task: task, request: request, probeSession: probeSession)
+    }
+}
+
+/// Refuses every redirect (the request then fails rather than following it).
+final class RedirectRefuser: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        nil
     }
 }
 
 final class URLSessionSyncSocket: SyncSocket, @unchecked Sendable {
     let task: URLSessionWebSocketTask
+    let request: URLRequest
+    let probeSession: URLSession
+    private let lock = NSLock()
+    private var opened = false
 
-    init(task: URLSessionWebSocketTask) { self.task = task }
+    init(task: URLSessionWebSocketTask, request: URLRequest, probeSession: URLSession) {
+        self.task = task
+        self.request = request
+        self.probeSession = probeSession
+    }
 
     func send(_ text: String) async throws {
-        do { try await task.send(.string(text)) } catch { throw translate(error) }
+        do { try await task.send(.string(text)) } catch { throw await translate(error) }
     }
 
     func receive() async throws -> String {
         do {
-            switch try await task.receive() {
+            let message = try await task.receive()
+            lock.withLock { opened = true }
+            switch message {
             case .string(let s): return s
             case .data(let d): return String(decoding: d, as: UTF8.self)
             @unknown default: return ""
             }
         } catch {
-            throw translate(error)
+            throw await translate(error)
         }
     }
 
@@ -73,8 +94,10 @@ final class URLSessionSyncSocket: SyncSocket, @unchecked Sendable {
         task.cancel(with: URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .normalClosure, reason: nil)
     }
 
-    /// A failed handshake shows up as an error with the HTTP response on the task; a close as a close code.
-    private func translate(_ error: any Error) -> any Error {
+    /// A failed handshake shows up as an error with the HTTP response on the task; a close as a close code. When
+    /// a handshake failed and the system didn't keep the status (so 403 and 410 can't be told from a network
+    /// fault), the same request is made once more as plain HTTP to read it.
+    private func translate(_ error: any Error) async -> any Error {
         if let http = task.response as? HTTPURLResponse, http.statusCode != 101 {
             return SyncConnectError.http(status: http.statusCode)
         }
@@ -82,6 +105,21 @@ final class URLSessionSyncSocket: SyncSocket, @unchecked Sendable {
             return SyncSocketClosed(code: task.closeCode.rawValue,
                                     reason: task.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? "")
         }
+        if !lock.withLock({ opened }), let status = await probe() { return SyncConnectError.http(status: status) }
         return SyncConnectError.network((error as NSError).localizedDescription)
+    }
+
+    /// The handshake's HTTP status, read with an ordinary request carrying the same headers. Nil if that fails
+    /// too, or if the server would have upgraded (then the fault was the network's).
+    func probe() async -> Int? {
+        var plain = request
+        if var c = URLComponents(url: request.url!, resolvingAgainstBaseURL: false) {
+            c.scheme = c.scheme == "wss" ? "https" : (c.scheme == "ws" ? "http" : c.scheme)
+            plain.url = c.url
+        }
+        plain.setValue("websocket", forHTTPHeaderField: "Upgrade")
+        guard let (_, response) = try? await probeSession.data(for: plain), let http = response as? HTTPURLResponse,
+              [401, 403, 410, 503].contains(http.statusCode) else { return nil }
+        return http.statusCode
     }
 }

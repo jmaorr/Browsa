@@ -63,7 +63,7 @@ let package = Package(
 
         // Browsa Sync's client: records, change detection, merging and the socket. No UI and no app
         // code, so both apps share it. See docs/superpowers/plans/2026-11-30-sync-client-core.md.
-        .target(name: "Sync", dependencies: ["BrowserCore", "Suggest"]),
+        .target(name: "Sync", dependencies: ["BrowserCore", "Suggest"], exclude: ["README.md"]),
         .testTarget(name: "SyncTests", dependencies: ["Sync"]),
 
         // The optional Browsa account (email code sign-in with Clerk), used only by Sync. Clerk sits behind

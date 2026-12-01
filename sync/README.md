@@ -64,6 +64,20 @@ CLERK_SECRET_KEY=sk_test_...   # only needed to try account deletion
 
 There is deliberately no "skip auth on localhost" setting.
 
+### Lower limits for a local run
+
+To try the limits by hand without waiting for 2,000 changes, pass lower values in the `TEST_LIMITS` var:
+
+```sh
+npx wrangler dev --var TEST_LIMITS:'{"pushRate":{"capacity":5,"refillPerSecond":1},"quotas":{"sockets":2,"records":{"tab":10}}}'
+```
+
+Same shape as `PUSH_RATE` and `QUOTAS` in `src/protocol.ts`; any field can be left out. It is read by
+`testLimits()` in `src/user-sync.ts`, which ignores it entirely when the issuer is the production one
+(`https://clerk.browsa.app`), and which can only **lower** a limit: a larger, negative or non-number value keeps
+the default. So it cannot weaken production even if it were set by mistake. Use it with a `.dev.vars` that
+points at the development Clerk instance.
+
 ## Staging
 
 `wrangler.jsonc` has an `env.staging` block: its own Worker name (`browsa-sync-staging`), so its own Durable

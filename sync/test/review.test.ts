@@ -8,9 +8,9 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { authenticate } from "../src/auth";
 import { forwardedRequest } from "../src/index";
-import { CLOCK_ALLOWANCE_MS, DAY_MS, LIMITS } from "../src/protocol";
+import { CLOCK_ALLOWANCE_MS, DAY_MS, LIMITS, PUSH_RATE, QUOTAS } from "../src/protocol";
 import { isValidKey, positionsBetween } from "../src/positions";
-import type { UserSync } from "../src/user-sync";
+import { type UserSync, testLimits } from "../src/user-sync";
 import { BASE, Device, add, clerk, del, deviceWithSpace, openSocket, place, set, token, uid, uniqueUser } from "./helpers";
 
 const open: Device[] = [];
@@ -310,7 +310,7 @@ describe("references are repaired on accept", () => {
     const today = await a.push([set("tab", t1, { place: place(spaceId, "b0", "today", folder) })]);
     expect(today.records[0].body.place).toEqual(place(spaceId, "b0", "today", null));
     const archive = await a.push([set("tab", t2, { place: place(spaceId, "b1", "archive", folder) })]);
-    expect(archive.records[0].body.place).toEqual(place(spaceId, "b1", "archive", null));
+    expect(archive.records[0].body.place).toEqual(place("archive", "b1", "archive", null));
 
     for (const section of ["today", "archive"]) {
       const moved = await a.push([set("folder", folder, { place: place(spaceId, "a0", section) })]);
@@ -532,5 +532,75 @@ describe("positions made by the server", () => {
     expect(keys).toHaveLength(3);
     for (const k of keys) expect(k > "a0000" && k < "a0001").toBe(true);
     expect(positionsBetween("a0", "a0", 1)).toBeNull();
+  });
+});
+
+describe("the account-wide Archive", () => {
+  const archived = (position: string) => ({ spaceId: "archive", section: "archive", parentId: null, position });
+
+  it("refuses a space record with the reserved id archive, on create, edit and delete", async () => {
+    const { a } = await twoDevices();
+    const ack = await a.push([
+      add("space", "archive", { name: "Sneaky" }),
+      set("space", "archive", { name: "Sneaky" }),
+      del("space", "archive"),
+    ]);
+    expect(ack.results.map((r: any) => r.reason)).toEqual(["invalid", "invalid", "invalid"]);
+    const welcome = await (await connect("C", a.user)).sync();
+    expect(welcome.seq).toBe(a.lastSeq); // nothing was written
+  });
+
+  it("keeps archived tabs when every other Space but one is deleted", async () => {
+    const { a, b, spaceId: home } = await twoDevices();
+    const [work, play] = [uid("space"), uid("space")];
+    const [t1, t2] = [uid("tab"), uid("tab")];
+    await a.push([add("space", work, { name: "Work" }), add("space", play, { name: "Play" })]);
+    await a.push([add("tab", t1, { place: archived("a0") }), add("tab", t2, { place: archived("a1") })]);
+    await a.push([del("space", work), del("space", play)]);
+    const last = await a.push([del("space", home)]);
+    expect(last.results[0].reason).toBe("last_space");
+    await drainChanges(b);
+    for (const d of [a, b]) {
+      expect(d.get("tab", t1)!.deleted).toBe(false);
+      expect(d.get("tab", t2)!.body.place).toEqual(archived("a1"));
+    }
+  });
+
+  it("refuses archive as the Space of a pinned or Today tab", async () => {
+    const { a } = await twoDevices();
+    const ack = await a.push([
+      add("tab", uid("tab"), { place: { spaceId: "archive", section: "pinned", parentId: null, position: "a0" } }),
+      add("tab", uid("tab"), { place: { spaceId: "archive", section: "today", parentId: null, position: "a0" } }),
+      add("folder", uid("folder"), { place: { spaceId: "archive", section: "pinned", parentId: null, position: "a0" } }),
+    ]);
+    expect(ack.results.map((r: any) => r.reason)).toEqual(["invalid", "invalid", "invalid"]);
+  });
+
+  it("rewrites an archived tab that names a real Space to the shared Archive", async () => {
+    const { a, spaceId } = await twoDevices();
+    const tab = uid("tab");
+    const ack = await a.push([add("tab", tab, { place: { spaceId, section: "archive", parentId: null, position: "a0" } })]);
+    expect(ack.records[0].body.place).toEqual(archived("a0"));
+    // Moving it out of the Archive again names a real Space.
+    const back = await a.push([set("tab", tab, { place: place(spaceId, "a0", "today") })]);
+    expect(back.records[0].body.place).toEqual(place(spaceId, "a0", "today"));
+  });
+});
+
+describe("lower limits for a local test run", () => {
+  const base = { ...env, CLERK_ISSUER: "https://dev-instance.clerk.accounts.dev" };
+
+  it("lowers limits from TEST_LIMITS, never raises them, and ignores it under the production issuer", () => {
+    const lowered = testLimits({ ...base, TEST_LIMITS: JSON.stringify({ pushRate: { capacity: 5 }, quotas: { sockets: 3, records: { tab: 10 }, databaseBytes: 1e15 } }) });
+    expect(lowered!.pushRate).toEqual({ capacity: 5, refillPerSecond: PUSH_RATE.refillPerSecond });
+    expect(lowered!.quotas.sockets).toBe(3);
+    expect(lowered!.quotas.records.tab).toBe(10);
+    expect(lowered!.quotas.records.space).toBe(QUOTAS.records.space);
+    expect(lowered!.quotas.databaseBytes).toBe(QUOTAS.databaseBytes); // higher than the default: ignored
+
+    expect(testLimits({ ...base, CLERK_ISSUER: "https://clerk.browsa.app", TEST_LIMITS: '{"quotas":{"sockets":1}}' })).toBeNull();
+    expect(testLimits({ ...base })).toBeNull();
+    expect(testLimits({ ...base, TEST_LIMITS: "not json" })).toBeNull();
+    expect(testLimits({ ...base, TEST_LIMITS: '{"quotas":{"sockets":-1,"markers":"x"}}' })!.quotas.sockets).toBe(QUOTAS.sockets);
   });
 });
