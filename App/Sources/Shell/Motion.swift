@@ -13,6 +13,11 @@ enum Motion {
 
     /// Default for state changes (sidebar dock/hide, sheet content changes).
     static var spring: Animation { reduced ? calm : .interpolatingSpring(mass: 1, stiffness: 320, damping: 30) }
+    /// The tab gallery's zoom, in and out: the same shape as `spring` but about a quarter quicker.
+    /// `ZoomFlight` moves the picture with these numbers, so what SwiftUI changes alongside keeps step.
+    static let zoomStiffness: Double = 600
+    static let zoomDamping: Double = 42
+    static var zoom: Animation { reduced ? calm : .interpolatingSpring(mass: 1, stiffness: zoomStiffness, damping: zoomDamping) }
     /// Spring that starts at the finger's speed (velocity in units per second).
     static func spring(initialVelocity v: Double) -> Animation {
         reduced ? calm : .interpolatingSpring(mass: 1, stiffness: 320, damping: 30, initialVelocity: v)

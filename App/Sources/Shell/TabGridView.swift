@@ -161,7 +161,7 @@ struct TabGridOverlay: View {
             }
             guard let card else { return }
             flight.fly(to: card, cornerRadius: TabGridCard.cornerRadius) {
-                withAnimation(Motion.spring) { cardsVisible = true; browser.tabGridCoversPage = true }
+                withAnimation(Motion.zoom) { cardsVisible = true; browser.tabGridCoversPage = true }
             } landed: {
                 instantly { heroID = nil }
                 flight.land()
@@ -196,7 +196,7 @@ struct TabGridOverlay: View {
         let picked = flight.generation
         instantly { heroID = tab.id }
         flight.fly(to: pageRect, cornerRadius: 0) {
-            withAnimation(Motion.spring) {
+            withAnimation(Motion.zoom) {
                 cardsVisible = false
                 browser.tabGridLandingTab = tab
                 browser.tabGridCoversPage = false
@@ -223,7 +223,7 @@ struct TabGridOverlay: View {
                 flight.fadeOut(generation: picked)
                 // The address bar comes in as the picture gives way to the page, rather than
                 // appearing the moment the picture goes.
-                withAnimation(Motion.spring) { browser.tabGridHidesAddressBar = false }
+                withAnimation(Motion.zoom) { browser.tabGridHidesAddressBar = false }
             }
         }
     }
