@@ -1,7 +1,10 @@
 # Privacy page: draft for Sync
 
-A draft for `website/public/privacy/index.html`, written 2 Dec 2026. Nothing on the website has been changed.
-It should go live with the release that turns Sync on, not before: until then the current page is accurate.
+The draft that became the Sync section of `website/public/privacy/index.html`, published 3 Dec 2026. Kept for
+the questions and the sources below. Josh's answers: accounts are for people aged 16 and over, synced data is
+kept until the account is deleted, and he is the only person with access. Encryption where it is kept was
+checked against Cloudflare's Durable Objects data security page on 3 Dec 2026. The legal read (question 5) has
+not been done.
 
 Sync is optional, and the page should keep saying what is true for someone who never signs in. So this draft
 adds one section and corrects the six sentences elsewhere that Sync makes untrue.
