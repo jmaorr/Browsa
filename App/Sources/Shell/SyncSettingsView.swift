@@ -37,7 +37,7 @@ struct SyncSettingsView: View {
                 }
             case .signedOut, .signedOutByChoice, .signedOutAccountDeleted:
                 Section {
-                    Button("Sign In") { signingIn = true }
+                    Button("Turn On Sync") { signingIn = true }
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Pick up where you left off on any of your devices.")
@@ -170,7 +170,9 @@ private struct SignInSheet: View {
                     Text(AccountError.unavailable.message).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Sign In to Sync")
+            // A returning address signs in and a new one makes an account, so the wording names neither.
+            // With an address already known (the sign-in lapsed), it really is signing in again.
+            .navigationTitle(email.isEmpty ? "Turn On Sync" : "Sign In Again")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -201,10 +203,10 @@ private struct SignInForm: View {
                         .autocorrectionDisabled()
                         .focused($focused)
                         .onSubmit(send)
-                    Button("Send Code", action: send)
+                    Button("Continue", action: send)
                         .disabled(flow.isWorking || flow.email.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
-                    Text("We'll send you a code. No password needed. A new address creates a new account.")
+                    Text("Enter your email and we'll send you a code. New here? This creates your account.")
                 }
             case .code, .done:
                 Section {
@@ -213,7 +215,7 @@ private struct SignInForm: View {
                         .keyboardType(.numberPad)
                         .focused($focused)
                         .onSubmit(verify)
-                    Button("Sign In", action: verify)
+                    Button("Continue", action: verify)
                         .disabled(flow.isWorking || flow.code.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
                     Text("Enter the code we sent to \(flow.email.trimmingCharacters(in: .whitespaces)).")

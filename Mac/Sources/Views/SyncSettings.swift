@@ -144,7 +144,7 @@ struct SyncSettings: View {
                 }
             }
             LabeledContent("Account") {
-                Button("Sign In…") { signingIn = true }
+                Button("Turn On Sync…") { signingIn = true }
             }
         }
     }
@@ -176,7 +176,9 @@ private struct SignInSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Sign In to Sync").font(.title2.weight(.semibold))
+            // A returning address signs in and a new one makes an account, so the wording names neither.
+            // With an address already known (the sign-in lapsed), it really is signing in again.
+            Text(email.isEmpty ? "Turn On Sync" : "Sign In Again").font(.title2.weight(.semibold))
             if let flow {
                 SignInForm(flow: flow, dismiss: { dismiss() })
             } else {
@@ -203,7 +205,7 @@ private struct SignInForm: View {
         VStack(alignment: .leading, spacing: 12) {
             switch flow.step {
             case .email:
-                Text("Enter your email address and we'll send you a code. No password needed. A new address creates a new account.")
+                Text("Enter your email and we'll send you a code. New here? This creates your account.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("Email address", text: $flow.email)
@@ -236,11 +238,11 @@ private struct SignInForm: View {
                 Spacer()
                 Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 if flow.step == .email {
-                    Button("Send Code", action: send)
+                    Button("Continue", action: send)
                         .keyboardShortcut(.defaultAction)
                         .disabled(flow.isWorking || flow.email.trimmingCharacters(in: .whitespaces).isEmpty)
                 } else {
-                    Button("Sign In", action: verify)
+                    Button("Continue", action: verify)
                         .keyboardShortcut(.defaultAction)
                         .disabled(flow.isWorking || flow.code.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
