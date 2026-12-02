@@ -25,16 +25,20 @@ Two build settings in `project.yml`, copied into each app's Info.plist (`BrowsaC
 | Build | `BROWSA_CLERK_PUBLISHABLE_KEY` | `BROWSA_SYNC_SERVER_URL` |
 |---|---|---|
 | Debug (Browsa Dev on Mac; the iOS app's Debug) | Clerk's development instance (`pk_test_…`) | `https://browsa-sync-staging.joshua-orr.workers.dev` |
-| Release | empty | empty |
+| Release | Clerk's production instance on `clerk.browsa.app` (`pk_live_…`) | `https://sync.browsa.app` |
 
 Empty or malformed values make Sync unavailable, and then there is no trace of it: no Sync pane on the Mac,
-no Sync row in iOS Settings, no self-check. When Clerk's production instance on `clerk.browsa.app` exists, put
-its `pk_live_…` key and the production sync server in the Release settings. Nothing built against the
-development instance may ship, and no data from it is kept.
+no Sync row in iOS Settings, no self-check. Release builds had empty values until 2 Dec 2026, when Clerk's
+production instance and the production sync server went live and Josh gave the go; from the next release of
+each app, Settings has Sync. Nothing built against the development instance may ship, and no data from it is
+kept: production accounts are separate from the development ones used in testing.
+
+To turn Sync off again in releases, empty the two Release values; signed-in devices then show no Sync and keep
+everything they have.
 
 Three guards keep the development instance out of a release:
 
-- Release's settings are empty.
+- Release's settings name the production instance and server only.
 - Outside Debug builds (each app passes its own `#if DEBUG` as `allowsDevelopment`), `AccountConfiguration`
   refuses a `pk_test_` key, any key whose instance is on `accounts.dev` (the key carries the instance's host in
   base64), a sync host with `staging` in its name, and plain `http`. Sync is then unavailable.
