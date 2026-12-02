@@ -154,6 +154,10 @@ favourites differently, would look broken. So iOS is brought into line first.
   (`GalleryLanding`), and fades as a last resort. A card in the first or last rows can't be centred, because a
   scroll view can't go past its ends; when the scroll view is at that end, landing on the card where it sits is
   the intended behaviour. A card merely on screen is not enough, since the scroll may not have arrived yet.
+  Changed on 3 Dec 2026: that check never passed on a phone, so the zoom timed out and the gallery snapped in.
+  SwiftUI's request to open on the card arrived late or a row out, and the scroll view's limits were read from
+  a size that leaves out the safe area. The gallery now scrolls the card into place itself, to an offset
+  `GalleryLanding` works out, and flies when the card has settled there.
 - A favourite tile's menu has Move to Pinned and Move to Today (`FavoriteRules.moveOut`): the tile goes and its
   tab in the current Space becomes a pinned tab (end of the pinned) or a Today tab (top of Today), opened first
   if the tile had none there.

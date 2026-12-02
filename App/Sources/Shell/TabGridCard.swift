@@ -10,19 +10,28 @@ import BrowserCore
     var scrollNumbers: ScrollNumbers?
 
     /// What a scroll view's geometry says about its offset and insets.
+    ///
+    /// The gallery's scroll view runs under the status bar and the home indicator, and insets its
+    /// content by them. SwiftUI reports its `containerSize`, and the frame measured into
+    /// `scrollFrame`, without those areas, and only `visibleRect` has the scroll view's real height.
+    /// Taking the limits from `containerSize` put the furthest offset the height of both insets too
+    /// far, which is an offset the scroll view never reaches.
     struct ScrollNumbers: Equatable {
         var offset: CGFloat
         var minOffset: CGFloat
         var maxOffset: CGFloat
         var insetTop: CGFloat
         var insetBottom: CGFloat
+        /// The measured frame is already the area inside the insets.
+        var frameLeavesOutInsets: Bool
 
         init(_ g: ScrollGeometry) {
             offset = g.contentOffset.y
             minOffset = -g.contentInsets.top
-            maxOffset = g.contentSize.height + g.contentInsets.bottom - g.containerSize.height
+            maxOffset = g.contentSize.height + g.contentInsets.bottom - g.visibleRect.height
             insetTop = g.contentInsets.top
             insetBottom = g.contentInsets.bottom
+            frameLeavesOutInsets = g.visibleRect.height > g.containerSize.height + 0.5
         }
     }
 
@@ -30,8 +39,10 @@ import BrowserCore
     var scroll: GalleryLanding.Scroll? {
         guard let n = scrollNumbers, scrollFrame != .zero else { return nil }
         var viewport = scrollFrame
-        viewport.origin.y += n.insetTop
-        viewport.size.height = max(0, viewport.height - n.insetTop - n.insetBottom)
+        if !n.frameLeavesOutInsets {
+            viewport.origin.y += n.insetTop
+            viewport.size.height = max(0, viewport.height - n.insetTop - n.insetBottom)
+        }
         return GalleryLanding.Scroll(viewport: viewport, offset: n.offset, minOffset: n.minOffset, maxOffset: n.maxOffset)
     }
 }
