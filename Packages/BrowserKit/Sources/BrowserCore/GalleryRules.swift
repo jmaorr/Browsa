@@ -19,24 +19,26 @@ public enum GalleryRules {
     }
 }
 
-/// When the gallery's zoom may take off for a card. The grid is laid out invisibly under the flying
-/// picture; each display frame the gallery reports where the target card is and where its scroll view
-/// stands, and this says what to do.
+/// When the gallery's zoom may take off for a card, and where the grid should be scrolled first. The
+/// grid is laid out invisibly under the flying picture; each display frame the gallery reports where
+/// the target card is and where its scroll view stands, and this says what to do.
 ///
-/// The picture flies only to a card whose frame has settled (the same on two frames running) and that
-/// is where the scroll will leave it: centred in the viewport, or, when it can't be centred because the
-/// scroll view is at an end of its range, wherever it sits. A card in the first or last rows is the
-/// second case. A card that is merely on screen and still isn't enough: the scroll may not have been
-/// applied yet, and the grid would move after the picture landed.
+/// The gallery asks SwiftUI to open scrolled to the card, but that request can arrive late, land a row
+/// out, or be applied again on the next redraw, which moved the grid after the picture had landed (and
+/// before that, left the picture waiting until it gave up and the gallery snapped in). So once the card
+/// has a frame, the gallery places it itself: this works out the offset that centres the card, or gets
+/// as near as the ends of the scroll view allow, the gallery scrolls there, and the picture flies when
+/// the card has settled at that offset.
 public enum GalleryLanding {
     public enum Step: Equatable, Sendable {
         /// Fly to this frame now.
         case fly(CGRect)
         /// Look again next frame.
         case wait
-        /// The card has settled somewhere it shouldn't stay, or hasn't appeared: ask the scroll view
-        /// again, once.
+        /// The card hasn't been laid out: ask the scroll view to bring it in, once.
         case rescroll
+        /// Scroll the grid to this vertical offset, which puts the card where it belongs.
+        case scroll(to: CGFloat)
         /// It isn't coming: fade the gallery in instead.
         case giveUp
     }
@@ -58,39 +60,38 @@ public enum GalleryLanding {
         }
     }
 
-    /// How long to wait for the card before fading instead, in seconds.
-    public static let timeLimit: TimeInterval = 0.25
-    /// Before this long, a card in the wrong place is given time for the scroll to arrive rather than
-    /// asked for again.
+    /// How long to wait for the card before giving up on placing it, in seconds.
+    public static let timeLimit: TimeInterval = 0.3
+    /// A card that hasn't been laid out by this long is asked for again.
     public static let rescrollAfter: TimeInterval = 0.06
     /// Frames this close (in points) count as the same.
     static let tolerance: CGFloat = 0.5
-    /// A card's centre this close to the viewport's (in points) counts as centred.
-    static let centreTolerance: CGFloat = 4
+    /// An offset this close (in points) to the one wanted counts as there.
+    static let offsetTolerance: CGFloat = 1
+
+    /// The offset that centres `frame` in the viewport, kept within what the scroll view can reach. A
+    /// card in the first or last rows can't be centred, and stays as near as the end allows.
+    public static func offset(centring frame: CGRect, in scroll: Scroll) -> CGFloat {
+        min(max(scroll.offset + frame.midY - scroll.viewport.midY, scroll.minOffset), scroll.maxOffset)
+    }
 
     /// `frame` is the card's frame this display frame (nil: not laid out), `previous` the last one's;
     /// `scroll` is the scroll view now (nil: not measured yet); `elapsed` is the time since the gallery
-    /// was shown; `rescrolled` says a rescroll was already asked for.
+    /// was shown; `rescrolled` says the card was already asked for again, and `placed` that the gallery
+    /// has scrolled to an offset this gave.
     public static func next(frame: CGRect?, previous: CGRect?, scroll: Scroll?, elapsed: TimeInterval,
-                            rescrolled: Bool) -> Step {
+                            rescrolled: Bool, placed: Bool) -> Step {
         let settled = frame.flatMap { f in previous.map { same(f, $0) } } ?? false
-        if let frame, let scroll, settled, isWhereItBelongs(frame, in: scroll) { return .fly(frame) }
+        if let frame, let scroll, settled, !frame.isEmpty {
+            let wanted = offset(centring: frame, in: scroll)
+            if placed, abs(wanted - scroll.offset) <= offsetTolerance { return .fly(frame) }
+            if elapsed < timeLimit { return .scroll(to: wanted) }
+            // Out of time and not quite where it was sent. A still card on screen is a fine place to land.
+            return scroll.viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) ? .fly(frame) : .giveUp
+        }
         if elapsed >= timeLimit { return .giveUp }
-        guard !rescrolled, elapsed >= rescrollAfter else { return .wait }
-        if settled { return .rescroll }                                 // settled in the wrong place
-        if frame == nil, elapsed >= timeLimit / 2 { return .rescroll }  // never laid out
+        if frame == nil, !rescrolled, elapsed >= rescrollAfter { return .rescroll }
         return .wait
-    }
-
-    /// On screen and either centred, or as near the centre as the scroll view's ends allow.
-    public static func isWhereItBelongs(_ frame: CGRect, in scroll: Scroll) -> Bool {
-        guard !frame.isEmpty, scroll.viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
-        let off = frame.midY - scroll.viewport.midY
-        if abs(off) <= centreTolerance { return true }
-        // Above the centre, centring needs a smaller offset: impossible at the top. Below it, a larger
-        // one: impossible at the bottom.
-        if off < 0 { return scroll.offset <= scroll.minOffset + tolerance }
-        return scroll.offset >= scroll.maxOffset - tolerance
     }
 
     private static func same(_ a: CGRect, _ b: CGRect) -> Bool {

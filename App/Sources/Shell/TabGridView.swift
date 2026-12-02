@@ -124,11 +124,13 @@ struct TabGridOverlay: View {
             cardsVisible = false
         }
         Task { @MainActor in
-            // The grid lays out and scrolls under the picture, unseen. Fly only once the card's frame
-            // has settled on screen (`GalleryLanding`), checked once per display frame.
+            // The grid lays out under the picture, unseen. Once the card has a frame the gallery scrolls
+            // it into place itself, and flies when it has settled there (`GalleryLanding`), checked
+            // once per display frame.
             let start = ContinuousClock.now
             var previous: CGRect?
             var rescrolled = false
+            var placed = false
             var card: CGRect?
             while card == nil {
                 await DisplayFrame.next()
@@ -136,12 +138,18 @@ struct TabGridOverlay: View {
                 let frame = cardFrames.byTab[tab.id]
                 let elapsed = (ContinuousClock.now - start) / .seconds(1)
                 switch GalleryLanding.next(frame: frame, previous: previous, scroll: cardFrames.scroll,
-                                           elapsed: elapsed, rescrolled: rescrolled) {
+                                           elapsed: elapsed, rescrolled: rescrolled, placed: placed) {
                 case .fly(let r): card = r
                 case .wait: break
                 case .rescroll:
                     rescrolled = true
                     instantly { position.scrollTo(id: tab.id, anchor: .center) }
+                case .scroll(let offset):
+                    placed = true
+                    // `scrollTo(y:)` counts from the grid's resting top, the content offset from above
+                    // the top inset.
+                    let inset = cardFrames.scrollNumbers?.insetTop ?? 0
+                    instantly { position.scrollTo(y: offset + inset) }
                 case .giveUp:
                     // Last resort: no zoom, the gallery fades in.
                     flight.land()
@@ -153,7 +161,7 @@ struct TabGridOverlay: View {
             }
             guard let card else { return }
             flight.fly(to: card, cornerRadius: TabGridCard.cornerRadius) {
-                withAnimation(Motion.spring) { cardsVisible = true; browser.tabGridCoversPage = true }
+                withAnimation(Motion.zoom) { cardsVisible = true; browser.tabGridCoversPage = true }
             } landed: {
                 instantly { heroID = nil }
                 flight.land()
@@ -188,7 +196,7 @@ struct TabGridOverlay: View {
         let picked = flight.generation
         instantly { heroID = tab.id }
         flight.fly(to: pageRect, cornerRadius: 0) {
-            withAnimation(Motion.spring) {
+            withAnimation(Motion.zoom) {
                 cardsVisible = false
                 browser.tabGridLandingTab = tab
                 browser.tabGridCoversPage = false
@@ -215,7 +223,7 @@ struct TabGridOverlay: View {
                 flight.fadeOut(generation: picked)
                 // The address bar comes in as the picture gives way to the page, rather than
                 // appearing the moment the picture goes.
-                withAnimation(Motion.spring) { browser.tabGridHidesAddressBar = false }
+                withAnimation(Motion.zoom) { browser.tabGridHidesAddressBar = false }
             }
         }
     }

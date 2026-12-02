@@ -3,7 +3,7 @@ import UIKit
 /// The tab gallery's zoom: one picture of a page flying between the page and its card, like
 /// Safari's. It's a plain image view on top of the window, positioned in window coordinates, so
 /// SwiftUI's safe areas and the system's bars can't nudge it, and it's the only thing that moves.
-/// The spring matches `Motion.spring`, so SwiftUI changes made alongside stay in step.
+/// The spring is `Motion.zoom`'s, so SwiftUI changes made alongside stay in step.
 @MainActor final class ZoomFlight {
     private var view: UIImageView?
     private var animator: UIViewPropertyAnimator?
@@ -60,7 +60,7 @@ import UIKit
         guard let v = view else { alongside(); landed(); return }
         let timing: UITimingCurveProvider = UIAccessibility.isReduceMotionEnabled
             ? UICubicTimingParameters(animationCurve: .easeInOut)
-            : UISpringTimingParameters(mass: 1, stiffness: 320, damping: 30, initialVelocity: .zero)
+            : UISpringTimingParameters(mass: 1, stiffness: Motion.zoomStiffness, damping: Motion.zoomDamping, initialVelocity: .zero)
         let a = UIViewPropertyAnimator(duration: 0.2, timingParameters: timing)
         a.addAnimations {
             v.frame = frame
