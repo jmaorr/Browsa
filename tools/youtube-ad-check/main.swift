@@ -318,14 +318,22 @@ func defaultAds() -> String? {
             result = await watch()
         }
     }
-    /// list-ok or list-lost on a playlist page (checked a little after play starts, as a person would see it).
+    /// list-ok or list-lost on a playlist page. Looked at from a little after play starts, as a person would
+    /// see it, and for up to 8 s more: on a page load YouTube draws the playlist's panel a few seconds after
+    /// the video starts, and one look at 1.5 s called a playlist that was on its way lost.
     func listState() async -> (String?, [String: Any]) {
         try? await Task.sleep(for: .milliseconds(1500))
-        guard let s = (try? await web.evaluateJavaScript(listJS)) as? String,
-              let o = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return ("list-lost", [:]) }
-        log("list: \(s)")
-        if o["list"] is NSNull || o["list"] == nil { return (nil, o) }
-        return (o["ok"] as? Bool == true ? "list-ok" : "list-lost", o)
+        var last: [String: Any] = [:]
+        for _ in 0..<17 {
+            guard let s = (try? await web.evaluateJavaScript(listJS)) as? String,
+                  let o = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return ("list-lost", [:]) }
+            log("list: \(s)")
+            if o["list"] is NSNull || o["list"] == nil { return (nil, o) }
+            if o["ok"] as? Bool == true { return ("list-ok", o) }
+            last = o
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return ("list-lost", last)
     }
     if result.0 != nil {
         let (state, first) = await listState()

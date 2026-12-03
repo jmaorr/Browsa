@@ -30,7 +30,7 @@ else the bundled starter list.
 | repeat | Loads it again in the same web view |
 | search-click | Clicks a search result (YouTube's in-page navigation) |
 | related-click | Clicks a related video on a watch page |
-| playlist-mix | Loads a Mix (`&list=`); the playlist must be kept |
+| playlist-mix | Loads a Mix (`&list=`); the playlist must be kept. YouTube serves ads here too (since December 2026 at least), and draws the playlist's panel a few seconds after the video starts, so the check looks for it for up to 8 s |
 | mix-next | Loads a Mix, then presses Next twice: each must open the Mix's next item quickly. Known: often waits 4 to 12 s, since YouTube gives the restarted stream a wait of its own |
 | playlist-next | The same with a user playlist (`list=PL…`) |
 | search-mix | Clicks a Mix in search results (in-page navigation into a Mix). Known: waits out the ad, since the page hands the player no playlist to give back |
