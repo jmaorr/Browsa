@@ -35,20 +35,114 @@ public struct MarginNote: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Where on the page the note points. All optional: a note can be about the whole page.
+    ///
+    /// Saved in `margin.json`, which is read with `try?`: a file that fails to decode would be replaced by an
+    /// empty list on the next save. So every field here, and in the types below, must stay optional, and a
+    /// file written by an older build (with only `quote`, `selector`, `x`, `y`) must keep decoding.
     public struct Anchor: Codable, Hashable, Sendable {
+        /// Plain facts about the element that tend to survive a redesign, and that an agent can search the
+        /// code for: its test id, its accessible name, its text.
+        public struct Hooks: Codable, Hashable, Sendable {
+            /// `data-testid` (or `data-test`, `data-cy`, `data-qa`).
+            public var testID: String?
+            public var id: String?
+            public var role: String?
+            public var ariaLabel: String?
+            public var name: String?
+            /// The start of the element's visible text, at most 80 characters.
+            public var text: String?
+            /// The tag name, lowercase ("button").
+            public var tag: String?
+            /// The start of its `class` attribute.
+            public var classes: String?
+
+            public init(testID: String? = nil, id: String? = nil, role: String? = nil, ariaLabel: String? = nil,
+                        name: String? = nil, text: String? = nil, tag: String? = nil, classes: String? = nil) {
+                self.testID = testID
+                self.id = id
+                self.role = role
+                self.ariaLabel = ariaLabel
+                self.name = name
+                self.text = text
+                self.tag = tag
+                self.classes = classes
+            }
+
+            public var isEmpty: Bool { self == Hooks() }
+        }
+
+        /// Where in the source code the element comes from.
+        public struct Source: Codable, Hashable, Sendable {
+            public var file: String?
+            public var line: Int?
+            public var column: Int?
+
+            public init(file: String? = nil, line: Int? = nil, column: Int? = nil) {
+                self.file = file
+                self.line = line
+                self.column = column
+            }
+
+            /// "src/Login.tsx:42:7", "src/Login.tsx:42" or "src/Login.tsx". Nil without a file.
+            public var description: String? {
+                guard let file else { return nil }
+                guard let line else { return file }
+                return column.map { "\(file):\(line):\($0)" } ?? "\(file):\(line)"
+            }
+        }
+
+        /// The framework component that drew the element, read from the page when the note was made.
+        /// A hint for finding the code: it comes from the page's own scripts, so it is never relied on
+        /// for anything but showing it and passing it to agents.
+        public struct Component: Codable, Hashable, Sendable {
+            /// "react", "vue", "svelte" or "angular". Nil when the name or source came from attributes
+            /// on the element (a build plugin's `data-source`, say) rather than from a framework.
+            public var framework: String?
+            /// The nearest component with a real name ("LoginForm").
+            public var name: String?
+            /// That component and the ones around it, nearest first, at most six.
+            public var chain: [String]?
+            public var source: Source?
+
+            public init(framework: String? = nil, name: String? = nil, chain: [String]? = nil, source: Source? = nil) {
+                self.framework = framework
+                self.name = name
+                self.chain = chain
+                self.source = source
+            }
+        }
+
         /// The text it's about, as selected.
         public var quote: String?
-        /// A CSS selector for the element, from the page's own picker.
+        /// A CSS selector for the element, from the page's own picker. The best of `selectors`; kept as
+        /// its own field because builds from before `selectors` read only this.
         public var selector: String?
         /// Where it was on screen when made, in page coordinates, for drawing a pin if the selector fails.
         public var x: Double?
         public var y: Double?
+        /// How the element reads to a person ("Sign in button").
+        public var label: String?
+        /// Its size when the note was made.
+        public var width: Double?
+        public var height: Double?
+        public var hooks: Hooks?
+        public var component: Component?
+        /// Several CSS selectors for the element, most reliable first (a test id before a path of tags).
+        public var selectors: [String]?
 
-        public init(quote: String? = nil, selector: String? = nil, x: Double? = nil, y: Double? = nil) {
+        public init(quote: String? = nil, selector: String? = nil, x: Double? = nil, y: Double? = nil,
+                    label: String? = nil, width: Double? = nil, height: Double? = nil, hooks: Hooks? = nil,
+                    component: Component? = nil, selectors: [String]? = nil) {
             self.quote = quote
             self.selector = selector
             self.x = x
             self.y = y
+            self.label = label
+            self.width = width
+            self.height = height
+            self.hooks = hooks
+            self.component = component
+            self.selectors = selectors
         }
 
         public var isEmpty: Bool { quote == nil && selector == nil && x == nil }

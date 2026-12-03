@@ -109,6 +109,126 @@ import Testing
         #expect(store.notes(on: url).first?.replies.first?.author == .agent("Claude Code"))
         #expect(store.markdown(for: url).contains("- [x] Card sits 14px low"))
     }
+
+    /// margin.json is read with `try?`: a note that failed to decode would take every note with it.
+    @Test func notesFromBeforeTheNewAnchorFieldsStillLoad() throws {
+        let old = """
+        [{"id":"7B0E4B1E-52C5-4F0B-9E57-0F6C3B1D2A11","page":"http://localhost:3000/login",
+          "url":"http://localhost:3000/login","pageTitle":"Login",
+          "anchor":{"selector":"form > button","x":120.5,"y":340},
+          "body":"Make this bigger","author":{"you":{}},"status":"open","replies":[],
+          "createdAt":"2026-11-01T10:00:00Z"}]
+        """
+        let file = FileManager.default.temporaryDirectory.appending(path: "margin-\(UUID().uuidString).json")
+        try Data(old.utf8).write(to: file)
+        let store = MarginStore(fileURL: file)
+        let note = try #require(store.notes.first)
+        #expect(note.anchor.selector == "form > button")
+        #expect(note.anchor.y == 340)
+        #expect(note.anchor.component == nil)
+        #expect(note.anchor.selectors == nil)
+        #expect(note.agentJSON["selector"]?.string == "form > button")
+        #expect(note.agentJSON["component"] == nil)
+    }
+
+    @Test func newAnchorFieldsSurviveSavingAndLoading() throws {
+        let anchor = MarginNote.Anchor(
+            selector: "[data-testid=\"sign-in\"]", x: 10, y: 20, label: "Sign in button", width: 96, height: 32,
+            hooks: .init(testID: "sign-in", role: "button", text: "Sign in", tag: "button", classes: "btn primary"),
+            component: .init(framework: "react", name: "LoginForm", chain: ["LoginForm", "AuthPage"],
+                             source: .init(file: "src/LoginForm.tsx", line: 42, column: 7)),
+            selectors: ["[data-testid=\"sign-in\"]", "form > button"])
+        let file = FileManager.default.temporaryDirectory.appending(path: "margin-\(UUID().uuidString).json")
+        let store = MarginStore(fileURL: file)
+        store.add(MarginNote(url: URL(string: "http://localhost:3000/login")!, pageTitle: "Login", anchor: anchor, body: "Bigger"))
+        store.saveNow()
+        #expect(MarginStore(fileURL: file).notes.first?.anchor == anchor)
+        #expect(anchor.targetLabel == "Sign in button · LoginForm")
+    }
+
+    @Test func agentsGetEveryWayToFindTheElement() {
+        let anchor = MarginNote.Anchor(
+            picked: [
+                "selector": "[data-testid=\"sign-in\"]", "selectors": ["[data-testid=\"sign-in\"]", "form > button"],
+                "label": "Sign in button", "x": 10, "y": 20, "width": 96, "height": 32,
+                "hooks": ["testID": "sign-in", "text": "Sign in", "tag": "BUTTON"], "token": "abc123def456",
+            ],
+            probe: ["framework": "react", "name": "LoginForm", "chain": ["LoginForm", "AuthPage"],
+                    "file": "src/LoginForm.tsx", "line": 42, "column": 7])
+        let json = MarginNote(url: URL(string: "http://localhost:3000/login")!, pageTitle: "Login", anchor: anchor, body: "Bigger").agentJSON
+        #expect(json["selector"]?.string == "[data-testid=\"sign-in\"]")
+        #expect(json["selectors"]?.array?.count == 2)
+        #expect(json["label"]?.string == "Sign in button")
+        #expect(json["component"] == ["framework": "react", "name": "LoginForm", "chain": ["LoginForm", "AuthPage"],
+                                      "source": "src/LoginForm.tsx:42:7"])
+        // Only the hooks that were found, not a key for each one that wasn't.
+        #expect(json["hooks"] == ["testID": "sign-in", "text": "Sign in", "tag": "button"])
+        #expect(json["quote"] == nil)
+    }
+
+    @Test func aTextSelectionIsOnlyItsQuote() {
+        let anchor = MarginNote.Anchor(picked: ["quote": "Featured this week", "selector": "main"], probe: nil)
+        #expect(anchor == MarginNote.Anchor(quote: "Featured this week"))
+    }
+
+    /// The probe runs among the page's own scripts, which can hand back anything.
+    @Test func junkFromThePageIsCutDownOrDropped() {
+        let long = String(repeating: "x", count: 5000)
+        let anchor = MarginNote.Anchor(
+            picked: [
+                "selectors": [.string(long), 7, "", "form > button", "form > button", "a", "b", "c", "d", "e", "f", "g"],
+                "label": .string(long), "x": .number(.infinity), "y": "12", "width": .number(1e12), "height": 32,
+                "hooks": ["testID": ["nested": true], "text": .string("  Sign\n\tin \u{0}now  " + long), "tag": 4],
+            ],
+            probe: [
+                "framework": "react", "name": .string(long), "file": .string("/src/" + long),
+                "chain": [.string(long), 3, nil, "A1", "A2", "A3", "A4", "A5", "A6", "A7"],
+                "line": -4, "column": 9,
+            ])
+        #expect(anchor.selectors == ["form > button", "a", "b", "c", "d", "e"])
+        #expect(anchor.selector == "form > button")
+        #expect(anchor.label?.count == 80)
+        #expect(anchor.x == nil)
+        #expect(anchor.y == nil)
+        #expect(anchor.width == nil)
+        #expect(anchor.height == 32)
+        #expect(anchor.hooks?.testID == nil)
+        #expect(anchor.hooks?.tag == nil)
+        #expect(anchor.hooks?.text?.hasPrefix("Sign in now x") == true)
+        #expect(anchor.hooks?.text?.count == 80)
+        #expect(anchor.component?.name?.count == 80)
+        #expect(anchor.component?.chain?.count == 6)
+        #expect(anchor.component?.chain?.allSatisfy { $0.count <= 80 } == true)
+        #expect(anchor.component?.source?.file?.count == 300)
+        // A column means nothing without its line.
+        #expect(anchor.component?.source?.line == nil)
+        #expect(anchor.component?.source?.column == nil)
+
+        // A framework Browsa doesn't know, or an answer of the wrong shape, is no answer.
+        #expect(MarginNote.Anchor.Component(probe: ["framework": "<script>", "name": "X"]) == nil)
+        #expect(MarginNote.Anchor.Component(probe: "react") == nil)
+        #expect(MarginNote.Anchor.Component(probe: ["framework": "vue", "name": 12]) == nil)
+        #expect(MarginNote.Anchor(picked: "nonsense", probe: nil) == MarginNote.Anchor())
+    }
+
+    /// Attributes a build plugin left on the element give the source when the framework doesn't (React 19).
+    @Test func sourceAttributesFillInForTheFramework() {
+        let picked: JSONValue = ["selector": "button", "source": ["file": "src/Login.tsx", "line": 12], "sourceComponent": "Login"]
+        let react19 = MarginNote.Anchor(picked: picked, probe: ["framework": "react", "name": "LoginForm", "chain": ["LoginForm"]])
+        #expect(react19.component?.name == "LoginForm")
+        #expect(react19.component?.source?.description == "src/Login.tsx:12")
+        let noFramework = MarginNote.Anchor(picked: picked, probe: nil)
+        #expect(noFramework.component == .init(name: "Login", source: .init(file: "src/Login.tsx", line: 12)))
+    }
+
+    /// The marker goes into a script that runs in the page, so only one the picker could have made is used.
+    @Test func onlyAPlainMarkerIsPutIntoTheProbe() {
+        #expect(MarginNote.Anchor.pickToken(["token": "k3j9x0aa71bq"]) == "k3j9x0aa71bq")
+        #expect(MarginNote.Anchor.pickToken(["token": "\"]; alert(1); //"]) == nil)
+        #expect(MarginNote.Anchor.pickToken(["token": "abc"]) == nil)
+        #expect(MarginNote.Anchor.pickToken(["token": 12345678]) == nil)
+        #expect(MarginNote.Anchor.pickToken(nil) == nil)
+    }
 }
 
 @MainActor @Suite struct ToolboxTests {
