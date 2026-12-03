@@ -49,6 +49,11 @@ fi
 commit=$(git -C "$repo" rev-parse --short "$ref^{commit}")
 # Sparkle compares CFBundleVersion, so it has to grow with every release: the commit count does.
 build=$(git -C "$repo" rev-list --count "$commit")
+# The notes come from the commit being built, never from this checkout's files, which can be on an
+# older commit. Without them Sparkle's update window is blank, so stop before the long build.
+notes_path="docs/release-notes/mac/$version.md"
+(( local_only )) || git -C "$repo" cat-file -e "$commit:$notes_path" 2>/dev/null \
+  || { echo "$ref ($commit) has no $notes_path; write the release notes and merge them first" >&2; exit 1; }
 
 echo "==> Exporting $ref ($commit) as $version ($build)"
 rm -rf "$src" "$archive" "$work/upload" "$work/notarized" "$work/export" && mkdir -p "$src"
@@ -130,6 +135,8 @@ xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$export_o
 { grep -v 'Progress [0-9]*%' "$work/upload.log" || true; } | tail -20
 if (( export_status != 0 )) || grep -q "EXPORT FAILED" "$work/upload.log" || ! grep -q "EXPORT SUCCEEDED" "$work/upload.log"; then
   echo "The upload to Apple's notary service failed (exit $export_status, log: $work/upload.log). Stopping." >&2
+  grep -q "No Accounts" "$work/upload.log" \
+    && echo "Xcode has no Apple account signed in: add it in Xcode > Settings > Accounts, then run this again." >&2
   exit 1
 fi
 
@@ -149,8 +156,7 @@ spctl --assess --type execute "$app" || { echo "Gatekeeper rejected the notarise
 echo "==> Zipping"
 zip="$releases/Browsa-$version.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-notes="$repo/docs/release-notes/mac/$version.md"
-[[ -f "$notes" ]] && cp "$notes" "$releases/Browsa-$version.md"
+cp "$src/$notes_path" "$releases/Browsa-$version.md"
 
 echo "==> Making the DMG for first downloads"
 # Drag-to-Applications window: background art in Mac/Distribution (600×360 pt, @1x and @2x in one
@@ -181,6 +187,9 @@ echo "==> Updating the appcast"
 sparkle_bin="$derived/SourcePackages/artifacts/sparkle/Sparkle/bin"
 "$sparkle_bin/generate_appcast" --download-url-prefix "$download_prefix" --embed-release-notes \
   --maximum-deltas 3 "$releases"
+# The newest item comes first in the appcast; its notes sit before the next item starts.
+awk '/<item>/ { n++ } n == 1' "$releases/appcast.xml" | grep -q "<description" \
+  || { echo "appcast.xml has no release notes for $version; don't publish it" >&2; exit 1; }
 
 echo
 echo "==> Browsa $version ($build, $commit) is ready in $releases"
