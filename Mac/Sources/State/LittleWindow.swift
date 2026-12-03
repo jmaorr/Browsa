@@ -52,6 +52,11 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         w.tabbingMode = .disallowed
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
+        // The main window's shape: the unified style is what gives it the rounder corners.
+        w.toolbarStyle = .unified
+        w.collectionBehavior.insert(.fullScreenNone)
+        // The bar draws the close, minimise and zoom buttons itself, in line with the address, as the sidebar does.
+        for button in WindowButtonsView.titleBarButtons(of: w) { button.isHidden = true }
         w.minSize = LittleWindowRules.minimumSize
         w.contentView = NSHostingView(rootView: LittleWindowView(little: self))
         w.setFrame(frame, display: false)
@@ -256,10 +261,19 @@ extension Library {
 
 // MARK: - View
 
-/// A slim bar (address, Open in Space) over the page. The traffic lights sit in the bar's left end.
+/// One row over the page, built from the main window's own parts so the two look like one app: the
+/// sidebar's window buttons and icon buttons (28 pt row), its address pill (32 pt high, 9 pt corners),
+/// the page card's 6 pt inset and 10 pt corners, and the Space's colour over the same window material.
 private struct LittleWindowView: View {
     let little: LittleWindow
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var addressFocused: Bool
+    @State private var hoveringAddress = false
+    @State private var hoveringOpen = false
+
+    private var surface: (color: NSColor, opacity: Double, isDark: Bool)? {
+        little.space.map { SpacePalette.surface(for: $0, dark: scheme == .dark) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -268,61 +282,97 @@ private struct LittleWindowView: View {
                 .overlay(alignment: .top) {
                     ProgressLine(isLoading: little.page.state.isLoading, progress: little.page.state.progress)
                 }
-                .padding([.horizontal, .bottom], 6)
+                .padding([.horizontal, .bottom], PageCard.inset)
         }
-        .background(PanelFill())
+        // Dark or light text to suit the Space's colour, as in the sidebar.
+        .environment(\.colorScheme, (surface?.isDark ?? (scheme == .dark)) ? .dark : .light)
+        .background {
+            ZStack {
+                WindowMaterial(material: .sidebar)
+                if let surface { Color(nsColor: surface.color).opacity(surface.opacity) }
+            }
+        }
         .ignoresSafeArea()
     }
 
     private var bar: some View {
-        @Bindable var little = little
-        return HStack(spacing: 8) {
-            // Room for the close, minimise and zoom buttons.
-            Color.clear.frame(width: 62, height: 1)
-            Group {
-                if little.isEditingAddress {
-                    TextField("Search or enter address", text: $little.typed)
-                        .textFieldStyle(.plain)
-                        .focused($addressFocused)
-                        .onSubmit { little.go() }
-                        .onExitCommand { if little.page.state.url != nil { little.isEditingAddress = false } }
-                        // A turn later: a field that asks for the keys while its window is still being put together doesn't get them.
-                        .onAppear { DispatchQueue.main.async { addressFocused = true } }
-                } else {
-                    Button { little.editAddress() } label: {
-                        HStack(spacing: 6) {
-                            if let url = little.page.state.url {
-                                FaviconView(url: url, size: 14)
-                                Text(URLNormalizer.displayHost(url)).lineLimit(1)
-                            } else {
-                                Text("Search or enter address").foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Edit Address (⌘L)")
-                }
+        let state = little.page.state
+        return HStack(spacing: 2) {
+            WindowButtons()
+                .frame(width: WindowButtons.width, height: 28)
+            SidebarIconButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: state.canGoBack) { little.page.goBack() }
+            SidebarIconButton(symbol: "chevron.right", help: "Forward (⌘])", enabled: state.canGoForward) { little.page.goForward() }
+            if state.isLoading {
+                SidebarIconButton(symbol: "xmark", help: "Stop") { little.page.stopLoading() }
+            } else {
+                SidebarIconButton(symbol: "arrow.clockwise", help: "Reload (⌘R)", enabled: state.url != nil) { little.page.reload() }
             }
-            .font(.callout)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 8, style: .continuous))
-
-            Button { little.openAsTab() } label: {
-                Label("Open in \(little.space?.name ?? "Browsa")", systemImage: "arrow.up.left.and.arrow.down.right")
-                    .lineLimit(1)
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            .disabled(little.page.state.url == nil)
-            .help("Open as a Tab (⌘O)")
+            address.padding(.leading, 6)
+            openButton.padding(.leading, 6)
         }
-        .padding(.horizontal, 8)
-        // 32 high from the window's top edge, so the field and button sit level with the close, minimise and zoom buttons.
+        // The sidebar's edges: 12 pt from the window's side, and the same gap above the pill as below it.
+        .padding(.leading, 12)
+        .padding(.trailing, PageCard.inset)
         .frame(height: 32)
-        .padding(.bottom, 6)
+        .padding(.vertical, PageCard.inset)
+        .contentShape(.rect)
+        .gesture(WindowDragGesture())
+    }
+
+    /// The sidebar's address pill, editable in place: there's no command bar here.
+    private var address: some View {
+        @Bindable var little = little
+        return Group {
+            if little.isEditingAddress {
+                TextField("Search or enter address", text: $little.typed)
+                    .textFieldStyle(.plain)
+                    .focused($addressFocused)
+                    .onSubmit { little.go() }
+                    .onExitCommand { if little.page.state.url != nil { little.isEditingAddress = false } }
+                    // A turn later: a field that asks for the keys while its window is still being put together doesn't get them.
+                    .onAppear { DispatchQueue.main.async { addressFocused = true } }
+            } else {
+                HStack(spacing: 8) {
+                    if let url = little.page.state.url {
+                        FaviconView(url: url, size: 16)
+                        Text(URLNormalizer.displayHost(url)).lineLimit(1)
+                    } else {
+                        Text("Search or enter address").foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+                .onTapGesture { little.editAddress() }
+                .help("Search or enter address (⌘L)")
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(.primary.opacity(hoveringAddress || little.isEditingAddress ? 0.09 : 0.06),
+                    in: .rect(cornerRadius: 9, style: .continuous))
+        .onHover { hoveringAddress = $0 }
+    }
+
+    /// Keeps the page: a pill like the address, saying which Space it goes to.
+    private var openButton: some View {
+        let enabled = little.page.state.url != nil
+        return Button { little.openAsTab() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .medium))
+                Text("Open in \(little.space?.name ?? "Browsa")").lineLimit(1)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(.primary.opacity(hoveringOpen && enabled ? 0.09 : 0.06), in: .rect(cornerRadius: 9, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(enabled ? .secondary : .quaternary)
+        .disabled(!enabled)
+        .onHover { hoveringOpen = $0 }
+        .help("Open as a Tab (⌘O)")
+        .fixedSize()
     }
 }
