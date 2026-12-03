@@ -112,9 +112,11 @@ struct SnapshotTour {
         await pause(1)
         save("7-sidebar-hidden")
         await savePage(browser, "7-page-content")
+        browser.isSidebarPeekHeld = true
         withAnimation(Motion.peek) { browser.isSidebarPeeking = true }
         await pause(1)
         save("8-sidebar-peeking")
+        browser.isSidebarPeekHeld = false
         browser.isSidebarPeeking = false
         browser.toggleSidebar()
         await pause(1)

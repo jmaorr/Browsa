@@ -48,6 +48,9 @@ final class Browser {
     var isSidebarDocked: Bool { didSet { Preferences.sidebarDocked = isSidebarDocked } }
     /// The undocked sidebar is showing over the page.
     var isSidebarPeeking = false
+    /// Browsa slid the sidebar out itself, to show something in it, and will slide it back. Until
+    /// then it stays out wherever the pointer is.
+    var isSidebarPeekHeld = false
     /// The window is in macOS full screen, where the traffic lights also drop down with the menu bar
     /// and minimise is greyed out.
     var isFullScreen = false

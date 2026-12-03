@@ -104,7 +104,10 @@ struct BoostHint: View {
         browser.library.boostHintsDone.insert(style.id)
         // With the sidebar hidden, slide it out so there's an icon to land on.
         let peeked = !browser.isSidebarDocked && !browser.isSidebarPeeking
-        if peeked { withAnimation(Motion.peek) { browser.isSidebarPeeking = true } }
+        if peeked {
+            browser.isSidebarPeekHeld = true
+            withAnimation(Motion.peek) { browser.isSidebarPeeking = true }
+        }
         Task { @MainActor in
             if peeked { try? await Task.sleep(for: .milliseconds(250)) }
             if !Motion.reduced, let icon = browser.siteIconView, let card = cardAnchor.view, icon.window === card.window {
@@ -124,7 +127,8 @@ struct BoostHint: View {
             flight = .zero
             if peeked {
                 try? await Task.sleep(for: .seconds(1.4))
-                withAnimation(Motion.peek) { browser.isSidebarPeeking = false }
+                // Let go of it. It slides back by itself unless the pointer is over it by now.
+                browser.isSidebarPeekHeld = false
             }
         }
     }
