@@ -286,7 +286,8 @@ private struct LittleWindowView: View {
                         .focused($addressFocused)
                         .onSubmit { little.go() }
                         .onExitCommand { if little.page.state.url != nil { little.isEditingAddress = false } }
-                        .onAppear { addressFocused = true }
+                        // A turn later: a field that asks for the keys while its window is still being put together doesn't get them.
+                        .onAppear { DispatchQueue.main.async { addressFocused = true } }
                 } else {
                     Button { little.editAddress() } label: {
                         HStack(spacing: 6) {
