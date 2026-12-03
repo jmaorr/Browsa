@@ -33,6 +33,57 @@ Don't release it without the onboarding for that step:
 - Releases are Developer ID signed, which 1Password requires; an Apple Development build is always refused.
 - Ask 1Password to list Browsa as a known browser (draft in ~/Developer/Browsa/outreach), which would remove the step.
 
+## Release checklist
+
+Every release, in this order. Each step ends with something to look at, so a miss shows before the next
+step. The sections below explain each tool. Merging, building, publishing and deploying each need Josh's go.
+
+**Before building**
+
+1. Write `docs/release-notes/mac/<version>.md` and the draft What's New entries, and merge them. If a fix
+   lands after the notes were written, add its line to both before you build.
+2. Run `tools/youtube-ad-check/run.sh`. Every case but the known ones should pass. A new failure is fixed, or
+   named in the conversation, before the build.
+3. Check Xcode is signed in: Xcode › Settings › Accounts shows the Apple account on team UAU4449Y7J. The
+   sign-in expires without warning, and the build only finds out at the notary step, several minutes in.
+4. Check both WebKit builds exist and are the ones you mean to ship (`WebKitBuild-release-26.0` and
+   `-27.0`; see the WebKit section).
+
+**Building**
+
+5. Run `tools/release-mac.sh` with `BROWSA_BUNDLE_WEBKIT` set, from the Terminal panel or a terminal of
+   your own. A sandboxed shell can't reach Xcode's account. Don't pipe the output through `tail` alone and
+   trust the exit code: read the last lines.
+6. Look for all of these at the end: `release checks passed`, a `WebKit-26` and a `WebKit-27` line with
+   the patch you expect, `Gatekeeper: … accepted source=Notarized Developer ID`, and
+   `==> Browsa <version> (<build>, <commit>) is ready`. The commit is the one you meant to release.
+7. Open `~/Developer/Browsa/releases/mac/appcast.xml`: the first item is this version and has a
+   `<description>` holding the notes. The script stops if it doesn't, but read them once: this is what
+   every user sees.
+
+**Publishing**
+
+8. Run `tools/publish-mac.sh <version>`. It ends by checking that browsa.app serves the same appcast and
+   that the zip and both DMGs load.
+9. In an installed copy of the last release, choose Check for Updates: the window offers this version and
+   shows the notes. Josh does this in his own Browsa; say so if nobody has.
+
+**After publishing**
+
+10. Open the follow-up pull request: date the What's New entries and take off `draft: true`, rebuild
+    `website/public/whats-new/index.html`, and update `docs/features.md` (the current release, and every
+    "not yet released" row), `website/public/llms.txt` and the table in `docs/release-notes/mac/README.md`.
+11. After it merges, deploy the website from a checkout that is at `origin/main` with nothing changed
+    (`git status` is clean, `git log -1` is the merge). The main checkout can be behind.
+12. Look at the live site: the new entries are on `/whats-new/`, their clips play, and `/llms.txt` names
+    the new version.
+13. Clear up: `tools/dev.sh done` in each merged worktree, and anything left in Browsa Dev from testing.
+
+What went wrong in 1.4.1, and which step now catches it: the notary step failed because Xcode had been
+signed out (3); the first attempt ran in a sandboxed shell, which hid that cause (5); and the update went
+out with no release notes, because the script read them from the main checkout's files while that checkout
+was still on the 1.4 commit (7, and the script now reads them from the commit it builds).
+
 ## Making a release
 
 Before you make one, run `tools/youtube-ad-check/run.sh` ([README](../tools/youtube-ad-check/README.md)):
@@ -63,7 +114,9 @@ The script builds a clean export of the ref, then:
    from the previous zips, and rewrites `appcast.xml`.
 
 It publishes nothing. Release notes go in `docs/release-notes/mac/<version>.md`; Sparkle shows them in
-its update window. Write them before you run the script: [docs/release-notes/mac/README.md](release-notes/mac/README.md)
+its update window. The script reads them from the commit it builds, not from the files in this checkout,
+and stops before building if that commit has none (a `--local` build doesn't need them). Write and merge
+them before you run the script: [docs/release-notes/mac/README.md](release-notes/mac/README.md)
 has the template, the tone, and `tools/mac-changelog.sh` to list what changed since the last release.
 
 Keep the old zips in the releases folder. `generate_appcast` reads them all to build the appcast's
@@ -172,6 +225,7 @@ uploads the release to the `browsa-releases` R2 bucket, under `mac/`. The websit
   Every Mac Download button on the site, and `/download/mac`, point here once it exists. Until
   the first release is published the buttons keep their "coming soon" state.
 
-The script uploads the zip, deltas and DMGs first and the appcast last, so the appcast never
-points at a file that isn't there. Publishing doesn't need a site deploy. Files stay in the
+The script refuses an appcast whose entry for this version has no release notes. It uploads the zip,
+deltas and DMGs first and the appcast last, so the appcast never points at a file that isn't there, then
+checks that browsa.app serves that appcast and that the zip and both DMGs load. Publishing doesn't need a site deploy. Files stay in the
 bucket, so an older version can still be downloaded by its versioned name.

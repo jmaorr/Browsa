@@ -19,6 +19,10 @@ for f in "$zip" "$dmg" "$releases/appcast.xml"; do
   [[ -f "$f" ]] || { echo "missing $f; run tools/release-mac.sh $version first" >&2; exit 1; }
 done
 grep -q "Browsa-$version.zip" "$releases/appcast.xml" || { echo "appcast.xml doesn't list $version" >&2; exit 1; }
+# An update with no notes shows a blank window to everyone who updates.
+awk -v v="$version" '/<item>/ { hit = 0 } index($0, "<sparkle:shortVersionString>" v "<") { hit = 1 } hit' \
+  "$releases/appcast.xml" | grep -q "<description" \
+  || { echo "appcast.xml has no release notes for $version; see docs/mac-releases.md" >&2; exit 1; }
 build=$(unzip -p "$zip" Browsa.app/Contents/Info.plist | plutil -extract CFBundleVersion raw -)
 
 put() {  # put <file> <key> <content-type>
@@ -34,4 +38,11 @@ put "$dmg" "mac/releases/Browsa-$version.dmg" application/x-apple-diskimage
 put "$dmg" "mac/releases/Browsa.dmg" application/x-apple-diskimage
 put "$releases/appcast.xml" "mac/appcast.xml" "application/rss+xml; charset=utf-8"
 
+echo "==> Checking what browsa.app serves"
+live=$(curl -fsS https://browsa.app/mac/appcast.xml)
+print -r -- "$live" | grep -q "<sparkle:shortVersionString>$version<" || { echo "the live appcast doesn't list $version" >&2; exit 1; }
+print -r -- "$live" | cmp -s - "$releases/appcast.xml" || { echo "the live appcast differs from $releases/appcast.xml" >&2; exit 1; }
+for f in "Browsa-$version.zip" "Browsa-$version.dmg" Browsa.dmg; do
+  curl -fsSI "https://browsa.app/mac/releases/$f" >/dev/null || { echo "https://browsa.app/mac/releases/$f doesn't load" >&2; exit 1; }
+done
 echo "==> Browsa $version ($build) is live: https://browsa.app/mac/appcast.xml"
