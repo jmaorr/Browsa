@@ -79,6 +79,8 @@ extension Browser {
                 out.append(BrowserCommand(id: "capture-full-page", title: "Capture Full Page", subtitle: "Top to bottom",
                                           keywords: captureWords + ["whole", "entire", "scrolling", "long", "pdf"]))
                 out.append(BrowserCommand(id: "tab-window", title: "Move Tab to New Window", keywords: ["window", "detach"]))
+                out.append(BrowserCommand(id: "tab-little-window", title: "Open Page in a Little Window", subtitle: "The tab stays where it is",
+                                          keywords: ["window", "small", "mini", "little arc"]))
                 if tab.media.hasVideo || tab.media.isPictureInPicture {
                     out.append(BrowserCommand(id: "picture-in-picture",
                                               title: tab.media.isPictureInPicture ? "Put Video Back in Page" : "Picture in Picture",
@@ -116,6 +118,8 @@ extension Browser {
         }
         out.append(BrowserCommand(id: "sidebar", title: isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", keywords: ["toggle"]))
         out.append(BrowserCommand(id: "new-window", title: "New Window", keywords: ["window"]))
+        out.append(BrowserCommand(id: "little-window", title: "New Little Window", subtitle: "One page, no sidebar",
+                                  keywords: ["window", "small", "mini", "little arc", "quick", "search"]))
         out.append(BrowserCommand(id: "private", title: "New Private Tab", keywords: ["incognito"]))
         if let p = privateSpace {
             out.append(BrowserCommand(id: "close-private", title: "Close Private Tabs", subtitle: "\(p.allTabs.count) tabs",
@@ -170,7 +174,7 @@ extension Browser {
     private static let commandSymbols: [String: String] = [
         "pin": "pin", "favourite": "star", "close": "xmark", "copy-link": "link", "copy-text": "equal.circle", "reload": "arrow.clockwise",
         "find": "text.magnifyingglass", "reader": "doc.plaintext", "picture-in-picture": "pip.enter", "screenshot": "camera.viewfinder",
-        "capture-area": "rectangle.dashed", "capture-visible": "camera.viewfinder", "capture-full-page": "arrow.up.and.down.square", "tab-window": "macwindow.badge.plus",
+        "capture-area": "rectangle.dashed", "capture-visible": "camera.viewfinder", "capture-full-page": "arrow.up.and.down.square", "tab-window": "macwindow.badge.plus", "little-window": "macwindow.on.rectangle", "tab-little-window": "macwindow.on.rectangle",
         "new-window": "macwindow", "zoom-in": "plus.magnifyingglass", "zoom-out": "minus.magnifyingglass",
         "zoom-reset": "1.magnifyingglass", "blockers": "shield", "share": "square.and.arrow.up",
         "close-others": "xmark.square", "reopen": "arrow.uturn.backward", "sidebar": "sidebar.left",
@@ -217,6 +221,8 @@ extension Browser {
         case "capture-full-page": captureFullPage()
         case "tab-window": if let t = currentTab { openInNewWindow(t) }
         case "new-window": library.openWindow()
+        case "little-window": library.openLittleWindow()
+        case "tab-little-window": if let url = currentTab?.url { library.openLittleWindow(url) }
         case "zoom-in": zoom(1)
         case "zoom-out": zoom(-1)
         case "zoom-reset": zoom(0)
@@ -320,6 +326,7 @@ extension Browser {
         case .openLocation: showCommandBar(.editCurrent, toggles: true)
         case .commands: showCommandBar(.commands, toggles: true)
         case .newWindow: library.openWindow()
+        case .littleWindow: library.openLittleWindow()
         case .privateTab: run(command: "private")
         case .close: if let t = currentTab { withAnimation(Motion.snappy) { close(t) } }
         case .reopen: reopenClosedTab()

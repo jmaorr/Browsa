@@ -99,6 +99,8 @@ final class Library {
     @ObservationIgnored private var placement = TabPlacement()
     /// Sign-in and other sized popups, each in a small window of its own.
     @ObservationIgnored private var popupWindows: [PopupWindow] = []
+    /// Little windows that are open (`LittleWindow`). They belong to no Space and aren't saved.
+    @ObservationIgnored var littleWindows: [LittleWindow] = []
     /// The open windows, most recently active first.
     private(set) var windows: [Browser] = []
     /// Live folders checking their source right now, by folder id.

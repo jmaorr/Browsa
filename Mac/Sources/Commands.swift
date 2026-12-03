@@ -28,6 +28,8 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(keys.shortcut(.newTab))
             Button("New Window") { library.openWindow() }
                 .keyboardShortcut(keys.shortcut(.newWindow))
+            Button("New Little Window") { library.openLittleWindow() }
+                .keyboardShortcut(keys.shortcut(.littleWindow))
             Button("New Private Tab") {
                 if let browser { browser.run(command: "private") } else { library.openWindow(.privateTab) }
             }

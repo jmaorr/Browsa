@@ -118,7 +118,7 @@ enum ShortcutPreset: String, CaseIterable, Identifiable, Sendable {
 enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     // Tabs and windows
     case newTab = "new-tab", openLocation = "open-location", commands = "commands"
-    case newWindow = "new-window", privateTab = "private"
+    case newWindow = "new-window", privateTab = "private", littleWindow = "little-window"
     case close, reopen, closeOthers = "close-others", clearToday = "clear-today"
     case nextTab = "next-tab", previousTab = "previous-tab"
     case pin, favourite, archive
@@ -143,7 +143,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
 
     var group: Group {
         switch self {
-        case .newTab, .openLocation, .commands, .newWindow, .privateTab, .close, .reopen, .closeOthers,
+        case .newTab, .openLocation, .commands, .newWindow, .privateTab, .littleWindow, .close, .reopen, .closeOthers,
              .clearToday, .nextTab, .previousTab, .pin, .favourite, .archive, .newFolder, .splitView: .tabs
         case .nextSpace, .previousSpace, .sidebar, .panel, .notes, .comment, .downloads: .spaces
         default: .page
@@ -156,6 +156,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .openLocation: "Open Location"
         case .commands: "Commands and Tools"
         case .newWindow: "New Window"
+        case .littleWindow: "New Little Window"
         case .privateTab: "New Private Tab"
         case .close: "Close Tab"
         case .reopen: "Reopen Closed Tab"
@@ -206,6 +207,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case (.openLocation, _): return [k("l")]
         case (.commands, _): return [k("k")]
         case (.newWindow, _): return [k("n")]
+        // No key until you give it one: Arc's ⌥⌘N is New Folder here.
+        case (.littleWindow, _): return []
         case (.privateTab, _): return [k("n", shiftCmd)]
         case (.close, _): return [k("w")]
         case (.reopen, _): return [k("t", shiftCmd)]

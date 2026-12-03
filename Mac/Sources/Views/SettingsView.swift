@@ -69,6 +69,7 @@ private struct GeneralSettings: View {
     @State private var importing = false
     @AppStorage(BrowsaAppearance.key) private var appearance = ""
     @AppStorage(VideoPiP.autoKey) private var videoPiPOnTabSwitch = true
+    @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
     @AppStorage(Browser.recentTabsKey) private var controlTabRecentOrder = true
     @AppStorage(Library.opensDownloadsKey) private var opensDownloadsWhenFinished = true
     @AppStorage(VideoPiP.spaceKey) private var videoPiPOnSpaceSwitch = true
@@ -130,6 +131,13 @@ private struct GeneralSettings: View {
                 Picker("Open links from other apps in", selection: $browser.settings.externalLinksSpaceID) {
                     Text("Current space").tag(UUID?.none)
                     ForEach(browser.regularSpaces) { s in Text(s.name).tag(UUID?.some(s.id)) }
+                }
+                Toggle(isOn: $linksInLittleWindow) {
+                    VStack(alignment: .leading) {
+                        Text("Open them in a little window")
+                        Text("A small window with just the page, instead of a tab. ⌘O keeps it as a tab in the Space above; closing it forgets it. Sites with a Space Routing rule still open in their Space.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             Section {
