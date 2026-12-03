@@ -225,9 +225,9 @@ final class CaptureEditors: NSObject, NSWindowDelegate {
     private var open: [(window: NSWindow, model: CaptureEditorModel)] = []
 
     /// The toolbar row's height, and the narrowest the window can be with every button showing.
-    static let barHeight: CGFloat = 46
-    // Wide enough that the export buttons keep their names beside the tools.
-    static let minimumSize = CGSize(width: 1060, height: 420)
+    static let barHeight: CGFloat = 56
+    // The controls fold away as the window narrows (see `CaptureToolbar`), so it can be quite small.
+    static let minimumSize = CGSize(width: 460, height: 360)
 
     func open(_ image: CGImage, scale: CGFloat, sourceURL: URL?, library: Library, browser: Browser?) {
         let model = CaptureEditorModel(image: image, scale: scale, sourceURL: sourceURL, library: library, browser: browser)
@@ -236,10 +236,15 @@ final class CaptureEditors: NSObject, NSWindowDelegate {
         let fit = Self.fit(model.pointSize, into: CGSize(width: room.width * 0.86, height: room.height * 0.86 - Self.barHeight))
 
         let window = CaptureEditorWindow(contentRect: CGRect(origin: .zero, size: CGSize(width: fit.window.width, height: fit.window.height + Self.barHeight)),
-                                         styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                          backing: .buffered, defer: false)
         window.model = model
         window.title = "Capture"
+        // No bar across the top: the title bar is see-through and the controls float in its place, on the
+        // same backdrop as the picture.
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.backgroundColor = .underPageBackgroundColor
         window.isReleasedWhenClosed = false
         window.contentMinSize = Self.minimumSize
         let content = NSHostingView(rootView: CaptureEditorView(model: model, initialZoom: fit.zoom))
@@ -333,94 +338,57 @@ struct CaptureEditorView: View {
         VStack(spacing: 0) {
             CaptureToolbar(model: model)
                 .frame(height: CaptureEditors.barHeight)
-            Divider()
             AnnotationCanvasHost(model: model, initialZoom: initialZoom,
                                  document: model.document, selection: model.selection, tool: model.tool)
         }
     }
 }
 
-/// The one row of controls: tools, colours and weights on the left; the ways out on the right.
+/// The controls, floating over the top of the window where its title bar would be: tools, colour and
+/// undo in one glass capsule on the left; the ways out as glass buttons on the right.
+///
+/// As the window narrows the row folds, least needed first. The spare tools go into a menu, then all
+/// the tools do; after that Share, Discard and Done go into a "more" menu, and last the save buttons
+/// lose their names. Copy, PDF and PNG are always there and always one click.
 private struct CaptureToolbar: View {
     @Bindable var model: CaptureEditorModel
     @State private var shareAnchor = AnchorBox()
+    @State private var showsStyle = false
+
+    private enum Tools { case all, few, menu }
+    private enum Exits { case all, saves, icons }
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(.all, .all)
+            row(.few, .all)
+            row(.menu, .all)
+            row(.menu, .saves)
+            row(.menu, .icons)
+        }
+        // Clear of the close, minimise and zoom buttons.
+        .padding(.leading, 82)
+        .padding(.trailing, 12)
+        .frame(maxWidth: .infinity)
+        // Where the share menu hangs from, whichever layout is showing.
+        .background(alignment: .trailing) { AnchorView(box: shareAnchor).frame(width: 60, height: 30).padding(.trailing, 12) }
+    }
+
+    private func row(_ tools: Tools, _ exits: Exits) -> some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
-                ForEach(CaptureTool.allCases) { tool in
-                    Button { model.tool = tool; if tool != .select { model.selection = nil } } label: {
-                        Image(systemName: tool.symbol)
-                            .frame(width: 26, height: 24)
-                            .background(model.tool == tool ? AnyShapeStyle(.tint.opacity(0.22)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
-                            .foregroundStyle(model.tool == tool ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help(tool.help)
-                    .accessibilityLabel(tool.title)
-                    .accessibilityAddTraits(model.tool == tool ? .isSelected : [])
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Tools")
-
-            Divider().frame(height: 20)
-
-            HStack(spacing: 5) {
-                ForEach(AnnotationColor.palette, id: \.color) { entry in
-                    Button { model.use(entry.color) } label: {
-                        Circle()
-                            .fill(Color(red: entry.color.red, green: entry.color.green, blue: entry.color.blue))
-                            .frame(width: 16, height: 16)
-                            .overlay(Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 0.5))
-                            .padding(2.5)
-                            .overlay(Circle().strokeBorder(.tint, lineWidth: model.color == entry.color ? 2 : 0))
-                            .contentShape(.circle)
-                    }
-                    .buttonStyle(.plain)
-                    .help(entry.name)
-                    .accessibilityLabel(entry.name)
-                    .accessibilityAddTraits(model.color == entry.color ? .isSelected : [])
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Colour")
-
-            Divider().frame(height: 20)
-
-            HStack(spacing: 2) {
-                ForEach(CaptureStroke.allCases) { stroke in
-                    Button { model.use(stroke) } label: {
-                        Capsule()
-                            .fill(model.stroke == stroke ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                            .frame(width: 16, height: max(1.5, stroke.lineWidth * 0.8))
-                            .frame(width: 26, height: 24)
-                            .background(model.stroke == stroke ? AnyShapeStyle(.tint.opacity(0.22)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("\(stroke.title) Line")
-                    .accessibilityLabel("\(stroke.title) line")
-                    .accessibilityAddTraits(model.stroke == stroke ? .isSelected : [])
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Line weight")
-
-            Divider().frame(height: 20)
-
-            HStack(spacing: 2) {
-                Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 26, height: 24).contentShape(.rect) }
+                toolButtons(tools)
+                separator
+                styleButton
+                separator
+                iconButton("arrow.uturn.backward", "Undo", help: "Undo (⌘Z)") { model.undo() }
                     .disabled(!model.document.canUndo)
-                    .help("Undo (⌘Z)")
-                    .accessibilityLabel("Undo")
-                Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 26, height: 24).contentShape(.rect) }
+                iconButton("arrow.uturn.forward", "Redo", help: "Redo (⇧⌘Z)") { model.redo() }
                     .disabled(!model.document.canRedo)
-                    .help("Redo (⇧⌘Z)")
-                    .accessibilityLabel("Redo")
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .frame(height: 38)
+            .glassEffect(.regular, in: .capsule)
 
             Spacer(minLength: 8)
 
@@ -428,40 +396,199 @@ private struct CaptureToolbar: View {
                 Text(message).font(.callout).foregroundStyle(.red).lineLimit(1)
             }
 
-            // The ways out, each one click. Glass buttons, as on Browsa's sheets.
-            Group {
-                Button { model.trash() } label: { Image(systemName: "trash") }
-                    .help("Discard This Capture (⌘⌫)")
-                    .accessibilityLabel("Discard capture")
-                Button { if let view = shareAnchor.view { model.share(from: view) } } label: { Image(systemName: "square.and.arrow.up") }
-                    .background(AnchorView(box: shareAnchor))
-                    .help("Share…")
-                    .accessibilityLabel("Share")
-                Button { model.copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
-                    .fixedSize()
-                    .help("Copy the Picture and Close (⌘C)")
-                Button { model.savePDF() } label: { Label("PDF", systemImage: "doc.richtext") }
-                    .fixedSize()
-                    .help("Save to Downloads as a PDF and Close (⌘P)")
-                    .accessibilityLabel("Save as PDF")
-                Button { model.savePNG() } label: { Label("PNG", systemImage: "photo") }
-                    .fixedSize()
-                    .help("Save to Downloads as a PNG and Close (⌘S)")
-                    .accessibilityLabel("Save as PNG")
+            HStack(spacing: 8) {
+                if exits == .all {
+                    Button { model.trash() } label: { Image(systemName: "trash") }
+                        .help("Discard This Capture (⌘⌫)")
+                        .accessibilityLabel("Discard capture")
+                    Button { share() } label: { Image(systemName: "square.and.arrow.up") }
+                        .help("Share…")
+                        .accessibilityLabel("Share")
+                }
+                Group {
+                    Button { model.copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        .help("Copy the Picture and Close (⌘C)")
+                        .accessibilityLabel("Copy")
+                    Button { model.savePDF() } label: { Label("PDF", systemImage: "doc.richtext") }
+                        .help("Save to Downloads as a PDF and Close (⌘P)")
+                        .accessibilityLabel("Save as PDF")
+                    Button { model.savePNG() } label: { Label("PNG", systemImage: "photo") }
+                        .help("Save to Downloads as a PNG and Close (⌘S)")
+                        .accessibilityLabel("Save as PNG")
+                }
+                .labelStyle(exits == .icons ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon))
+                if exits == .all {
+                    Button("Done") { model.close() }
+                        .buttonStyle(.glassProminent)
+                        .help("Save to Downloads and Close (Esc)")
+                        .accessibilityHint("Saves the capture to Downloads as a PNG and closes the window")
+                } else {
+                    Menu {
+                        Button("Share…", systemImage: "square.and.arrow.up") { share() }
+                        Button("Done", systemImage: "checkmark") { model.close() }
+                        Divider()
+                        Button("Discard This Capture", systemImage: "trash", role: .destructive) { model.trash() }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuIndicator(.hidden)
+                    .help("More")
+                    .accessibilityLabel("More")
+                }
             }
             .buttonStyle(.glass)
-            Button("Done") { model.close() }
-                .fixedSize()
-                .buttonStyle(.glassProminent)
-                .help("Save to Downloads and Close (Esc)")
-                .accessibilityLabel("Done")
-                .accessibilityHint("Saves the capture to Downloads as a PNG and closes the window")
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
+            .fixedSize()
         }
-        .labelStyle(.titleAndIcon)
-        .buttonBorderShape(.capsule)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity)
     }
+
+    private func share() {
+        if let view = shareAnchor.view { model.share(from: view) }
+    }
+
+    private var separator: some View {
+        Divider().frame(height: 18).padding(.horizontal, 4)
+    }
+
+    // MARK: Tools
+
+    @ViewBuilder private func toolButtons(_ tools: Tools) -> some View {
+        switch tools {
+        case .all:
+            ForEach(CaptureTool.allCases) { toolButton($0) }
+        case .few:
+            // The two used most, the one in hand if it's another, and the rest in a menu.
+            let shown = [CaptureTool.ellipse, .arrow] + ([.ellipse, .arrow].contains(model.tool) ? [] : [model.tool])
+            ForEach(shown) { toolButton($0) }
+            toolMenu(CaptureTool.allCases.filter { !shown.contains($0) }) {
+                Image(systemName: "ellipsis").frame(width: 28, height: 28).contentShape(.rect)
+            }
+            .help("More Tools")
+            .accessibilityLabel("More tools")
+        case .menu:
+            toolMenu(CaptureTool.allCases) {
+                HStack(spacing: 3) {
+                    Image(systemName: model.tool.symbol)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .frame(height: 28).padding(.horizontal, 6).contentShape(.rect)
+            }
+            .help("Tool: \(model.tool.title)")
+            .accessibilityLabel("Tool")
+            .accessibilityValue(model.tool.title)
+        }
+    }
+
+    private func pick(_ tool: CaptureTool) {
+        model.tool = tool
+        if tool != .select { model.selection = nil }
+    }
+
+    private func toolButton(_ tool: CaptureTool) -> some View {
+        Button { pick(tool) } label: {
+            Image(systemName: tool.symbol)
+                .frame(width: 28, height: 28)
+                .background(model.tool == tool ? AnyShapeStyle(.tint.opacity(0.22)) : AnyShapeStyle(.clear), in: .circle)
+                .foregroundStyle(model.tool == tool ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(tool.help)
+        .accessibilityLabel(tool.title)
+        .accessibilityAddTraits(model.tool == tool ? .isSelected : [])
+    }
+
+    private func toolMenu<L: View>(_ tools: [CaptureTool], @ViewBuilder label: () -> L) -> some View {
+        Menu {
+            ForEach(tools) { tool in
+                Toggle(isOn: Binding(get: { model.tool == tool }, set: { if $0 { pick(tool) } })) {
+                    Label(tool.title, systemImage: tool.symbol)
+                }
+            }
+        } label: {
+            label()
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func iconButton(_ symbol: String, _ name: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 28, height: 28).contentShape(.rect) }
+            .buttonStyle(.plain)
+            .help(help)
+            .accessibilityLabel(name)
+    }
+
+    // MARK: Colour and line
+
+    private func swatch(_ color: AnnotationColor) -> Color { Color(red: color.red, green: color.green, blue: color.blue) }
+
+    /// One button showing the colour in hand; the colours and line weights are in its popover.
+    private var styleButton: some View {
+        Button { showsStyle.toggle() } label: {
+            Circle()
+                .fill(swatch(model.color))
+                .frame(width: 18, height: 18)
+                .overlay(Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 0.5))
+                .frame(width: 28, height: 28)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Colour and Line")
+        .accessibilityLabel("Colour and line")
+        .popover(isPresented: $showsStyle, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 6) {
+                    ForEach(AnnotationColor.palette, id: \.color) { entry in
+                        Button { model.use(entry.color) } label: {
+                            Circle()
+                                .fill(swatch(entry.color))
+                                .frame(width: 22, height: 22)
+                                .overlay(Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 0.5))
+                                .padding(3)
+                                .overlay(Circle().strokeBorder(.tint, lineWidth: model.color == entry.color ? 2 : 0))
+                                .contentShape(.circle)
+                        }
+                        .buttonStyle(.plain)
+                        .help(entry.name)
+                        .accessibilityLabel(entry.name)
+                        .accessibilityAddTraits(model.color == entry.color ? .isSelected : [])
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Colour")
+                HStack(spacing: 6) {
+                    ForEach(CaptureStroke.allCases) { stroke in
+                        Button { model.use(stroke) } label: {
+                            Capsule()
+                                .fill(model.stroke == stroke ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                                .frame(width: 30, height: max(1.5, stroke.lineWidth))
+                                .frame(maxWidth: .infinity, minHeight: 28)
+                                .background(model.stroke == stroke ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary), in: .capsule)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(stroke.title) Line")
+                        .accessibilityLabel("\(stroke.title) line")
+                        .accessibilityAddTraits(model.stroke == stroke ? .isSelected : [])
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Line weight")
+            }
+            .padding(14)
+        }
+    }
+}
+
+/// Lets one expression choose between label styles.
+private struct AnyLabelStyle: LabelStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: LabelStyle>(_ style: S) { make = { c in AnyView(Label { c.title } icon: { c.icon }.labelStyle(style)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
 
 /// Holds on to the AppKit view behind a SwiftUI control, for things AppKit shows next to it (the share menu).
