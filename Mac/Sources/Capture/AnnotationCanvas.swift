@@ -18,7 +18,8 @@ struct AnnotationCanvasHost: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-        scroll.backgroundColor = .underPageBackgroundColor
+        // The window's own colour shows around the picture (see `CaptureEditors.open`).
+        scroll.drawsBackground = false
         scroll.allowsMagnification = true
         scroll.minMagnification = 0.05
         scroll.maxMagnification = 8

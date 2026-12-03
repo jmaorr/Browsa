@@ -244,7 +244,14 @@ final class CaptureEditors: NSObject, NSWindowDelegate {
         // same backdrop as the picture.
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.backgroundColor = .underPageBackgroundColor
+        // The window takes the colour of the picture's top edge, so a page's own background carries on up
+        // behind the controls and around the picture, and light or dark controls are chosen to suit it.
+        if let edge = Self.topEdgeColor(of: image) {
+            window.backgroundColor = edge.color
+            window.appearance = NSAppearance(named: edge.isDark ? .darkAqua : .aqua)
+        } else {
+            window.backgroundColor = .underPageBackgroundColor
+        }
         window.isReleasedWhenClosed = false
         window.contentMinSize = Self.minimumSize
         let content = NSHostingView(rootView: CaptureEditorView(model: model, initialZoom: fit.zoom))
@@ -259,6 +266,21 @@ final class CaptureEditors: NSObject, NSWindowDelegate {
         if let last = open.last?.window { window.setFrameTopLeftPoint(window.cascadeTopLeft(from: CGPoint(x: last.frame.minX, y: last.frame.maxY))) }
         open.append((window, model))
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// The colour along the top of a picture, a little in from the edge, and whether it's a dark one.
+    static func topEdgeColor(of image: CGImage) -> (color: NSColor, isDark: Bool)? {
+        guard image.width > 8, image.height > 8,
+              let strip = image.cropping(to: CGRect(x: 4, y: 2, width: image.width - 8, height: 2)) else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        // Drawn into one pixel, which averages the strip.
+        context.draw(strip, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let r = CGFloat(pixel[0]) / 255, g = CGFloat(pixel[1]) / 255, b = CGFloat(pixel[2]) / 255
+        return (NSColor(srgbRed: r, green: g, blue: b, alpha: 1), 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5)
     }
 
     /// How big to show a picture of `size` (points) in `room`: at full size if it fits; shrunk to fit if not;
