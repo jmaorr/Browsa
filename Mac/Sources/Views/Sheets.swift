@@ -29,15 +29,20 @@ struct PromptSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             fields
-            HStack {
-                Spacer()
+            // The same large glass buttons as the system's own alerts and `OpenAppSheet`, sharing the width.
+            HStack(spacing: 8) {
                 if showsCancel {
-                    Button(cancelTitle) { browser.answer(.cancel) }
+                    Button { browser.answer(.cancel) } label: { Text(cancelTitle).frame(maxWidth: .infinity) }
+                        .buttonStyle(.glass)
                         .keyboardShortcut(.cancelAction)
                 }
-                Button(okTitle) { browser.answer(okResponse) }
+                Button { browser.answer(okResponse) } label: { Text(okTitle).frame(maxWidth: .infinity) }
+                    .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
             }
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
+            .padding(.top, 4)
         }
         .padding(20)
         .frame(width: 380)
