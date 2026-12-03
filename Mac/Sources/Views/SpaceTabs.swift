@@ -906,9 +906,12 @@ struct DownloadsPanel: View {
                     ForEach(downloads.reversed()) { item in
                         DownloadRow(item: item).tag(item.id)
                             // A finished file drags out as the file itself: onto a page to upload it, or into another app.
+                            // The drag carries the file's address, as a drag from Finder does. A page only gets a
+                            // file from an address: `NSItemProvider(contentsOf:)` offers the contents alone, which a
+                            // page sees arrive and then finds empty on the drop.
                             .itemProvider {
                                 guard item.status == .finished, let url = item.fileURL else { return nil }
-                                return NSItemProvider(contentsOf: url)
+                                return NSItemProvider(object: url as NSURL)
                             }
                     }
                 }
