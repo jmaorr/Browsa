@@ -6,10 +6,9 @@ import BrowserCore
 struct BrowserWindow: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var colorScheme
-    /// Hides the peeking sidebar a moment after the pointer leaves it. Cancelled if the pointer comes
-    /// back first, so a brief exit (a tooltip, a menu, the full-screen menu bar dropping over it)
-    /// doesn't snap the sidebar away and back.
-    @State private var peekHide: Task<Void, Never>?
+    /// Slides the hidden sidebar out once the pointer has rested at the window's edge for a moment.
+    /// Cancelled if the pointer moves on first.
+    @State private var peekReveal: Task<Void, Never>?
 
     var body: some View {
         @Bindable var browser = browser
@@ -102,9 +101,14 @@ struct BrowserWindow: View {
                 .frame(width: 10)
                 .contentShape(.rect)
                 .onHover { inside in
-                    guard inside else { return }
-                    peekHide?.cancel()
-                    if !browser.isSidebarPeeking { withAnimation(Motion.peek) { browser.isSidebarPeeking = true } }
+                    peekReveal?.cancel()
+                    guard inside, !browser.isSidebarPeeking else { return }
+                    peekReveal = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(SidebarPeek.revealDwell))
+                        // Still at the edge, not just crossing it on the way somewhere else.
+                        guard !Task.isCancelled, !browser.isSidebarPeeking, pointerInLeftEdge(width: 10) else { return }
+                        withAnimation(Motion.peek) { browser.isSidebarPeeking = true }
+                    }
                 }
             if browser.isSidebarPeeking {
                 Sidebar(isFloating: true)
@@ -121,34 +125,44 @@ struct BrowserWindow: View {
                     .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
                     .padding(6)
                     .contentShape(.rect)
-                    .onHover { inside in
-                        peekHide?.cancel()
-                        guard !inside else { return }
-                        peekHide = Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(250))
-                            // Still over it (the event was stale), or one of its popovers is open: wait
-                            // until it really leaves, since no second "left" event will come.
-                            while !Task.isCancelled, pointerOverPeekingSidebar || sidebarPopoverOpen {
-                                try? await Task.sleep(for: .milliseconds(100))
-                            }
-                            guard !Task.isCancelled else { return }
-                            withAnimation(Motion.peek) { browser.isSidebarPeeking = false }
-                        }
-                    }
                     .transition(.move(edge: .leading))
             }
         }
         .frame(maxHeight: .infinity)
+        // While the sidebar is out, look at where the pointer is several times a second and slide the
+        // sidebar back once nothing has held it open for a moment. Hover events can't be trusted for
+        // this: the sidebar only hears "left" if the pointer went into it first, and a pointer that
+        // brushed the edge and moved on never did, which used to leave the sidebar stuck open.
+        .task(id: browser.isSidebarPeeking) {
+            guard browser.isSidebarPeeking else { return }
+            var away: TimeInterval = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(SidebarPeek.checkEvery))
+                guard !Task.isCancelled, browser.isSidebarPeeking else { return }
+                let holds = SidebarPeek.Holds(
+                    // The sidebar plus its margin.
+                    pointerInside: pointerInLeftEdge(width: browser.sidebarWidth + 12),
+                    popoverOpen: sidebarPopoverOpen,
+                    // A menu or a drag runs the main run loop in this mode until it ends.
+                    tracking: RunLoop.main.currentMode == .eventTracking,
+                    heldOpen: browser.isSidebarPeekHeld)
+                away = SidebarPeek.away(after: holds, previous: away, step: SidebarPeek.checkEvery)
+                if SidebarPeek.shouldHide(away: away) {
+                    withAnimation(Motion.peek) { browser.isSidebarPeeking = false }
+                    return
+                }
+            }
+        }
     }
 
-    /// Where the pointer really is, rather than what the last hover event said. In full screen the
-    /// pointer rests against the screen's edge, in the gap beside the floating sidebar, and a stale
-    /// "left" event there used to hide the sidebar, which the edge then opened again: a flicker.
-    private var pointerOverPeekingSidebar: Bool {
+    /// Whether the pointer is within `width` of the window's left edge, at any height. This is where
+    /// the pointer really is, rather than what the last hover event said. In full screen the pointer
+    /// rests against the screen's edge, in the gap beside the floating sidebar, so the edge itself
+    /// counts as inside.
+    private func pointerInLeftEdge(width: CGFloat) -> Bool {
         guard let window = browser.nsWindow, let content = window.contentView else { return false }
         let p = window.mouseLocationOutsideOfEventStream
-        // The sidebar plus its margin, from the window's left edge, full height.
-        return p.x >= -1 && p.x <= browser.sidebarWidth + 12 && p.y >= 0 && p.y <= content.bounds.height
+        return p.x >= -1 && p.x <= width && p.y >= 0 && p.y <= content.bounds.height
     }
 
     /// A popover from the sidebar (extensions, say) is open. It reaches past the sidebar, and hiding
