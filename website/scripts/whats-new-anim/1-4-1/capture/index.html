@@ -1,0 +1,181 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../../library/shared/library.css"><link rel="stylesheet" href="../../1-3/shared/scene.css"><link rel="stylesheet" href="../shared/mac.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../../library/shared/library.js"></script><script src="../../1-3/shared/scene.js"></script>
+<style>
+  /* Capture (Mac 1.4.1): the site icon menu's Capture › Capture Area, a drag over the page, the capture
+     editor with its glass toolbar (Mac/Sources/Capture/CaptureEditor.swift), a circle and an arrow, then PNG. */
+  .win { --tint:#0a84ff; }
+  .page .site { position:absolute; inset:0; }
+  #addr img { width:18px; height:18px; border-radius:4px; }
+  /* The site icon menu and its Capture submenu. */
+  .menu .hd { height:24px; font-size:13px; font-weight:600; color:#8a8782; }
+  .menu div em { margin-left:auto; padding-left:26px; font-style:normal; color:#8a8782; display:flex; align-items:center; gap:8px; }
+  .menu div.on em { color:#fff; }
+  .menu .ck { display:inline-block; width:18px; margin-left:-4px; }
+  /* The dimmed page while an area is chosen (CaptureAreaOverlay in Browser+Capture.swift). */
+  #veil { position:absolute; inset:0; overflow:hidden; z-index:6; border-radius:12px; }
+  #sel { position:absolute; box-shadow: 0 0 0 2400px rgb(0 0 0 / .35); }
+  #sel.drawn { outline:1.5px solid #fff; }
+  .lab { position:absolute; height:24px; padding:0 10px; border-radius:12px; background:rgb(0 0 0 / .75); color:#fff; font-size:13px; font-weight:500; line-height:24px; white-space:nowrap; transform:translateX(-50%); font-variant-numeric:tabular-nums; }
+  .ptr svg { position:absolute; left:0; top:0; }
+  #cross { margin:-14px 0 0 -14px; }
+  /* The capture editor: its window takes the colour of the picture's top edge, the title bar is see-through,
+     and the controls float under the window buttons. Sizes as ../shared/mac.css: 1.19 px per point, and the
+     picture at its real size, as the editor shows a capture that fits. */
+  #ed { position:absolute; z-index:35; border-radius:var(--mac-win-r); overflow:hidden; background:#f3f3f5; transform-origin:50% 45%;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / .14), 0 40px 80px -20px rgb(0 0 0 / .5), 0 12px 28px -8px rgb(0 0 0 / .25); }
+  #ed .tb { height:40px; }
+  #ed .lights { position:absolute; left:14px; top:16.5px; padding:0; }
+  #ed .bar { height:60px; padding:0 14px; background:none; border-radius:0; display:flex; align-items:center; gap:12px; box-sizing:border-box; }
+  .glass { background: rgb(255 255 255 / .78); box-shadow: 0 0 0 1px rgb(0 0 0 / .06), inset 0 1px 0 #fff, 0 3px 10px -3px rgb(0 0 0 / .16); }
+  .tools { display:flex; align-items:center; gap:2px; height:40px; padding:0 8px; border-radius:20px; }
+  .tools b { width:29px; height:29px; border-radius:50%; display:grid; place-items:center; color:#2b2a27; flex:none; }
+  .tools b.sel { background:rgb(10 132 255 / .22); color:#0a84ff; }
+  .tools b.off { color:rgb(43 42 39 / .3); }
+  .tools hr { width:1px; height:20px; margin:0 4px; border:0; background:rgb(0 0 0 / .14); flex:none; }
+  .tools .dot { width:19px; height:19px; border-radius:50%; background:#ff3b30; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .2); }
+  .exits { margin-left:auto; display:flex; gap:8px; flex:none; }
+  .exits span { display:flex; align-items:center; gap:6px; height:40px; padding:0 12px; border-radius:20px; font-size:15.5px; font-weight:500; color:#2b2a27; white-space:nowrap; }
+  .exits span.ico { padding:0 11px; }
+  .exits span.done { background:#0a84ff; color:#fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 3px 10px -3px rgb(10 132 255 / .6); }
+  .exits span.down { background:rgb(225 225 228 / .95); }
+  #pic { position:relative; overflow:hidden; background:#fff; }
+  #pic .shot { position:absolute; left:0; top:0; transform-origin:0 0; }
+  #marks { position:absolute; inset:0; }
+  /* Downloads beside the page, where a saved capture is listed (RightPanel, DownloadsPanel). */
+  #dl { position:absolute; top:var(--mac-inset); right:var(--mac-inset); bottom:var(--mac-inset); width:318px; border-radius:var(--mac-card-r); background:rgb(255 255 255 / .72); box-shadow: 0 0 0 1px rgb(22 21 19 / .06); overflow:hidden; display:flex; flex-direction:column; }
+  #dl .h { height:46px; display:flex; align-items:center; padding:0 14px; font-size:15.5px; font-weight:600; border-bottom:1px solid rgb(0 0 0 / .07); flex:none; }
+  #dl .h i { margin-left:auto; width:29px; height:29px; border-radius:8px; background:rgb(10 132 255 / .14); color:#0a84ff; display:grid; place-items:center; }
+  #dl .f { margin-top:auto; height:43px; display:flex; align-items:center; gap:7px; padding:0 14px; font-size:13px; color:#5d5a55; border-top:1px solid rgb(0 0 0 / .07); }
+  #dl .f span:last-child { margin-left:auto; }
+  .dlrow { display:flex; align-items:center; gap:12px; margin:8px; padding:9px 10px; border-radius:11px; }
+  .dlrow .th { width:38px; height:38px; border-radius:7px; flex:none; background:#fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .12), 0 2px 5px -1px rgb(0 0 0 / .18); overflow:hidden; position:relative; }
+  .dlrow .th i { position:absolute; left:6px; right:6px; height:3px; border-radius:2px; background:#dcdbd8; }
+  .dlrow .th u { position:absolute; left:7px; top:17px; width:18px; height:7px; border-radius:50%; border:1.5px solid #ff3b30; }
+  .dlrow p { margin:0; min-width:0; flex:1; }
+  .dlrow p b { display:block; font-size:15.5px; font-weight:500; white-space:nowrap; }
+  .dlrow p span { display:block; margin-top:3px; font-size:12.5px; color:#77736c; }
+  .cap2 kbd { font:inherit; color:#77736c; margin-left:2px; letter-spacing:.04em; }
+  .cap2 i { width:20px; height:20px; border-radius:50%; background:#30a46c; display:grid; place-items:center; }
+</style></head>
+<body><div class="stage" id="stage">
+  <div class="wall"></div>
+  <div class="win"><div class="side" id="side"></div><div class="page" id="page"></div><div id="dl"></div></div>
+  <div class="menu" id="menu"></div><div class="menu" id="sub"></div>
+  <div id="ed"></div>
+  <div class="cap2" id="cap" style="top:28px"><span id="capt" style="display:flex;align-items:center;gap:10px"></span></div>
+  <div class="ring" id="ring"></div><div class="ptr" id="ptr"></div>
+</div>
+<script>
+const RED = "#ff3b30", ZOOM = 1, LW = 5;
+const I = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+// The editor's symbols, in toolbar order: circle, arrow.up.right, rectangle, line.diagonal, scribble, textformat, cursorarrow.
+const TOOLS = {
+  ellipse: `<circle cx="10" cy="10" r="7"/>`, arrow: `<path d="M5 15L15 5M8 5h7v7"/>`, rectangle: `<rect x="2.5" y="4.5" width="15" height="11" rx="2"/>`,
+  line: `<path d="M4 16L16 4"/>`, pen: `<path d="M3 8c2-4 5-4 4 0s-2 7 1 6 3-7 5-6-1 6 1 6 2-1 3-2"/>`,
+  text: `<path d="M2.5 15l3.6-10h.8l3.6 10M3.8 11.6h5.4"/><path d="M17 15v-4.2c0-1.3-.9-2-2.2-2-1 0-1.8.4-2.2 1.1M17 12.2c-2.6-.3-4.6.1-4.6 1.6 0 .9.7 1.4 1.7 1.4 1.4 0 2.9-.9 2.9-2.4"/>`,
+  select: `<path d="M5 2.5v13l3.4-3.2 2.2 5 2-.9-2.2-4.9H15z" stroke-width="1.5"/>`,
+};
+const UNDO = `<path d="M7 4L3 8l4 4"/><path d="M3 8h8.5a4.5 4.5 0 010 9H9"/>`, REDO = `<path d="M13 4l4 4-4 4"/><path d="M17 8H8.500a4.500 4.500 0 000 9H11"/>`;
+const TRASH = `<path d="M3.500 5.500h13M8 5.500V3.500h4v2M5 5.500l.8 11h8.400l.8-11M8.300 8.500v5M11.700 8.500v5"/>`;
+const COPY = `<rect x="6.500" y="6" width="10" height="11.500" rx="2"/><path d="M13.500 6V4.500a2 2 0 00-2-2h-6a2 2 0 00-2 2V12a2 2 0 002 2h1"/>`;
+const PDF = `<path d="M5 2.500h7l3.500 3.500V17.500H5z"/><path d="M12 2.500V6h3.500M7.500 10h5M7.500 12.500h5M7.500 15h3"/>`;
+const PNG = `<rect x="2.500" y="4" width="15" height="12" rx="2"/><circle cx="7" cy="8.300" r="1.300"/><path d="M2.800 14l4-3.500 3 2.500 3-3.200 4.500 4.200"/>`;
+const DOWN = `<circle cx="10" cy="10" r="7.500"/><path d="M10 6v7.500M6.800 10.500l3.200 3.200 3.200-3.200"/>`;
+const CHEV = `<svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500L6 6l-4.500 4.500"/></svg>`;
+
+const LIN = img("linear.app");
+// A shorter first title, so the list still fits when Downloads opens beside it.
+const LINEAR = site("linear").replace("Mini-player keeps mute and leave in reach", "Mini-player keeps mute in reach");
+$("side").innerHTML = sidebar({
+  addr: `<span id="ico" style="display:flex">${LIN}</span>linear.app/browsa/my-issues`, space: 1, tint: "#0a84ff",
+  body: `<div class="sect">Pinned</div>${R(img("vercel.com"), "Deployments · Vercel")}${R(img("figma.com"), "Library · Figma")}
+    <div class="sect">Today</div>${R(LIN, "My issues · Linear", "sel")}${R(img("github.com"), "Browsa · GitHub")}${R(img("notion.so"), "Standup notes · Notion")}${R(img("youtube.com"), "lofi hip hop radio")}`,
+  foot: {},
+});
+$("page").innerHTML = `${LINEAR}<div id="veil"><div id="sel"></div><div class="lab" id="hint">Drag to capture an area&nbsp; · &nbsp;Esc to cancel</div><div class="lab" id="size"></div></div>`;
+// The site icon's menu, as in Sidebar.swift: the site, Zoom, Reader, Capture, the blocker, camera and microphone.
+$("menu").innerHTML = `<div class="hd">linear.app</div><div><span class="ck"></span>Zoom<em>100% ${CHEV}</em></div><div><span class="ck"></span>Reader<em>⇧⌘R</em></div>
+  <div id="mcap"><span class="ck"></span>Capture<em>${CHEV}</em></div><div><span class="ck">✓</span>Block Ads and Trackers</div><div><span class="ck"></span>Camera and Microphone<em>Ask ${CHEV}</em></div>`;
+$("sub").innerHTML = `<div id="marea">Capture Area</div><div>Capture Visible Page</div><div>Capture Full Page</div>`;
+$("sub").style.minWidth = "0";
+$("dl").innerHTML = `<div class="h">Downloads<i>${I(DOWN, 18)}</i></div>
+  <div class="dlrow"><div class="th"><i style="top:7px"></i><i style="top:13px;right:15px"></i><i style="top:19px"></i><i style="top:28px;right:11px"></i><u></u></div>
+  <p><b>Browsa Screensh…t 10.42.07.png</b><span>linear.app · 10:42 AM</span></p></div>
+  <div class="f">${I(`<path d="M2.500 6a1.500 1.500 0 011.500-1.500h3.500l1.800 2H16A1.500 1.500 0 0117.500 8v6.500A1.500 1.500 0 0116 16H4a1.500 1.500 0 01-1.500-1.500z"/>`, 16)}<span>Open Downloads Folder</span><span>Clear</span></div>`;
+$("ptr").innerHTML = `<span id="arrow">${POINTER("#161513")}</span><svg id="cross" width="28" height="28" viewBox="0 0 28 28"><path d="M14 2v24M2 14h24" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M14 2v24M2 14h24" stroke="#161513" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+
+const stage = $("stage"), pageBox = box($("page"), stage);
+// The area: the issue list under its heading, in the page's own coordinates.
+const A = { x: 191, y: 52, w: 772, h: 380 };
+const PW = Math.round(A.w * ZOOM), PH = Math.round(A.h * ZOOM);
+$("ed").innerHTML = `<div class="tb"><div class="lights"><i></i><i></i><i></i></div></div>
+  <div class="bar"><div class="tools glass">${Object.keys(TOOLS).map((k) => `<b id="t-${k}">${I(TOOLS[k])}</b>`).join("")}<hr><b><span class="dot"></span></b><hr><b id="undo" class="off">${I(UNDO)}</b><b class="off">${I(REDO)}</b></div>
+  <div class="exits"><span class="glass ico">${I(TRASH, 17)}</span><span class="glass">${I(COPY, 17)}Copy</span><span class="glass">${I(PDF, 17)}PDF</span><span class="glass" id="png">${I(PNG, 17)}PNG</span><span class="done">Done</span></div></div>
+  <div id="pic" style="width:${PW}px;height:${PH}px"><div class="shot" style="width:${pageBox.w}px;height:${pageBox.h}px;transform:scale(${ZOOM}) translate(${-A.x}px,${-A.y}px)">${LINEAR}</div>
+  <svg id="marks" width="${PW}" height="${PH}"><ellipse id="oval" fill="none" stroke="${RED}" stroke-width="${LW}"/><path id="shaft" fill="none" stroke="${RED}" stroke-width="${LW}"/><path id="head" fill="${RED}"/></svg></div>`;
+const edW = PW, edH = 40 + 60 + PH;
+const ED = { x: Math.round(150 + (1300 - edW) / 2), y: Math.round(96 + (808 - edH) / 2) };
+$("ed").style.cssText += `left:${ED.x}px;top:${ED.y}px;width:${edW}px;`;
+
+// Positions, measured once while nothing is transformed.
+const ICO = box($("ico"), stage), MCAP = () => box($("mcap"), stage), MAREA = () => box($("marea"), stage);
+$("menu").style.left = ICO.x - 8 + "px"; $("menu").style.top = ICO.y + 30 + "px";
+$("sub").style.left = ICO.x - 8 + $("menu").offsetWidth - 4 + "px"; $("sub").style.top = MCAP().y - 6 + "px";
+const PIC = box($("pic"), stage), TA = box($("t-arrow"), stage), BPNG = box($("png"), stage);
+// What gets circled: the title of the third issue in the picture.
+const row3 = $("pic").querySelectorAll(".it")[2], rng = document.createRange();
+rng.setStart(row3.childNodes[2], 0); rng.setEnd(row3.childNodes[2], row3.childNodes[2].length);
+const TXT = rng.getBoundingClientRect(), sb = stage.getBoundingClientRect();
+const O = { x1: TXT.left - sb.left - PIC.x - 11, y1: TXT.top - sb.top - PIC.y - 12, x2: TXT.right - sb.left - PIC.x + 18, y2: TXT.bottom - sb.top - PIC.y + 12 };
+const ocy = (O.y1 + O.y2) / 2;
+const AR = { x1: O.x2 + 190, y1: ocy + 96, x2: O.x2 + 20, y2: ocy + 18 };
+const S1 = [pageBox.x + A.x, pageBox.y + A.y], S2 = [S1[0] + A.w, S1[1] + A.h];
+const P = (x, y) => [PIC.x + x, PIC.y + y];
+const CAPS = [`Capture Area <kbd>⇧⌘2</kbd>`, `<i><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 6.300l2.300 2.300 4.700-5.200"/></svg></i>Saved to Downloads as a PNG`];
+
+window.TOTAL = 11.6;
+window.render = (t) => {
+  // 1. The site icon's menu, then Capture › Capture Area.
+  const m = shown(t, 1.4, 2.6, 0.15), sm = shown(t, 1.95, 2.6, 0.12);
+  $("menu").style.opacity = m; $("menu").style.transform = `scale(${0.96 + 0.04 * m})`;
+  $("sub").style.opacity = sm;
+  $("mcap").classList.toggle("on", t > 1.85 && t < 2.6); $("marea").classList.toggle("on", t > 2.35 && t < 2.6);
+  const [x, y] = pointer(t, [[0.5, [900, 640]], [1.3, [ICO.cx + 2, ICO.cy + 3]], [1.95, [MCAP().x + 90, MCAP().cy]], [2.45, [MAREA().x + 96, MAREA().cy]],
+    [3.3, S1], [4.3, S2], [4.7, S2], [5.5, P(O.x1, O.y1)], [6.45, P(O.x2, O.y2)], [7.0, [TA.cx + 3, TA.cy + 4]], [7.6, P(AR.x1, AR.y1)], [8.4, P(AR.x2, AR.y2)], [9.05, [BPNG.cx + 8, BPNG.cy + 4]], [10.1, [BPNG.cx + 60, BPNG.cy + 150]]],
+    [1.35, 2.5, 7.0, 9.1], 9.9);
+  // 2. The page dims and an area is dragged out.
+  const dim = shown(t, 2.6, 4.42, 0.18), dragging = t >= 3.4;
+  $("veil").style.opacity = dim;
+  const sx = dragging ? Math.min(Math.max(x, S1[0]), S2[0]) - S1[0] : 0, sy = dragging ? Math.min(Math.max(y, S1[1]), S2[1]) - S1[1] : 0;
+  $("sel").style.cssText = `left:${A.x}px;top:${A.y}px;width:${sx}px;height:${sy}px`; $("sel").classList.toggle("drawn", sx > 2);
+  $("hint").style.cssText = `left:${pageBox.w / 2}px;top:16px;opacity:${dragging ? 0 : 1}`;
+  $("size").textContent = `${Math.round(sx)} × ${Math.round(sy)}`;
+  $("size").style.cssText = `left:${A.x + sx / 2}px;top:${A.y + sy + 8}px;opacity:${sx > 60 ? 1 : 0}`;
+  const cross = t > 2.62 && t < 4.42; $("cross").style.opacity = +cross; $("arrow").style.opacity = +!cross;
+  // 3. The capture opens in its own window.
+  const e = eo(ph(t, 4.45, 0.45)) * (1 - eio(ph(t, 9.25, 0.3)));
+  $("ed").style.opacity = Math.min(1, e * 1.6); $("ed").style.transform = `scale(${0.9 + 0.1 * e})`;
+  // 4. A circle, with the ellipse tool the editor starts on, then the arrow tool and an arrow.
+  const od = t >= 5.6, oe = t >= 6.45, ox = oe ? O.x2 : od ? Math.max(x - PIC.x, O.x1) : O.x1, oy = oe ? O.y2 : od ? Math.max(y - PIC.y, O.y1) : O.y1;
+  const oval = $("oval"); oval.setAttribute("cx", (O.x1 + ox) / 2); oval.setAttribute("cy", (O.y1 + oy) / 2); oval.setAttribute("rx", (ox - O.x1) / 2); oval.setAttribute("ry", (oy - O.y1) / 2);
+  oval.style.opacity = +(ox - O.x1 > 3);
+  const arrowTool = t >= 7.0;
+  $("t-ellipse").classList.toggle("sel", !arrowTool); $("t-arrow").classList.toggle("sel", arrowTool);
+  $("undo").classList.toggle("off", t < 6.5);
+  const ad = t >= 7.7, ae = t >= 8.4, tx = ae ? AR.x2 : ad ? x - PIC.x : AR.x1, ty = ae ? AR.y2 : ad ? y - PIC.y : AR.y1;
+  const len = Math.hypot(tx - AR.x1, ty - AR.y1), ux = len ? (tx - AR.x1) / len : 0, uy = len ? (ty - AR.y1) / len : 0;
+  // ArrowGeometry.head: four line widths long (never most of the arrow), a little over half that to each side.
+  const hl = Math.min(Math.max(LW * 4, 10), len * 0.7), hw = hl * 0.55, bx = tx - ux * hl, by = ty - uy * hl;
+  $("shaft").setAttribute("d", `M${AR.x1} ${AR.y1}L${bx} ${by}`);
+  $("head").setAttribute("d", `M${tx} ${ty}L${bx - uy * hw} ${by + ux * hw}L${bx + uy * hw} ${by - ux * hw}Z`);
+  $("shaft").style.opacity = $("head").style.opacity = +(len > 6);
+  // 5. PNG: the window closes and Downloads opens beside the page with the file in it.
+  $("png").classList.toggle("down", t > 9.1 && t < 9.3);
+  const d = eo(ph(t, 9.45, 0.45)) * (1 - eio(ph(t, TOTAL - 0.8, 0.4)));
+  $("page").style.right = 7 + 325 * d + "px"; $("dl").style.opacity = d; $("dl").style.transform = `translateX(${(1 - d) * 40}px)`;
+  const c1 = shown(t, 0.9, 4.3), c2 = shown(t, 9.6, TOTAL - 0.8);
+  $("capt").innerHTML = CAPS[c2 > 0 ? 1 : 0]; $("cap").style.opacity = Math.max(c1, c2);
+  const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
+};
+render(0);
+</script></body></html>

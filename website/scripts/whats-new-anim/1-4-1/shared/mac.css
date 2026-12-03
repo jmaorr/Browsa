@@ -1,0 +1,24 @@
+/* The 1.4.1 clips' window, measured from Browsa 1.4 on macOS 26 (a screenshot of the real app, Dec 2026).
+   The clips draw at 1.19 px per point: the address pill is 32 pt in the app and 38 px here. Link this
+   after kit.css and library.css. Older clips don't use it, so they render as they always did.
+
+   In the app, in points:  window corners 16 · page card 6 from the window's top, right and bottom
+   edges, corners 10 · sidebar content 10 from the window's left edge and 10 from the card ·
+   window buttons 14 across, 9 apart, first one 12 from the left, centred 21 from the top ·
+   address pill 32 high, corners 9, its top 46 from the window's top. */
+:root { --mac-red:#ec6765; --mac-yellow:#f2ca43; --mac-green:#65c466; --mac-win-r:19px; --mac-inset:7px; --mac-card-r:12px; }
+
+.win { border-radius: var(--mac-win-r); }
+.win .side { width:314px; padding:16px 12px 18px; }
+.win .page { left:321px; top: var(--mac-inset); right: var(--mac-inset); bottom: var(--mac-inset); border-radius: var(--mac-card-r); }
+
+/* Close, minimise, zoom: flat discs, as macOS 26 draws them. Use .lights anywhere a window needs them. */
+.lights { gap:11px; padding:0 0 0 2px; height:17px; align-items:center; }
+.lights i { width:17px; height:17px; background: var(--mac-red); box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .12); }
+.lights i:nth-child(2) { background: var(--mac-yellow); }
+.lights i:nth-child(3) { background: var(--mac-green); }
+
+.addr { height:38px; margin:22px 0 0; border-radius:11px; }
+.favs { gap:8px; }
+.favs span { border-radius:14px; }
+.row.sel .in, .row .in { border-radius:10px; }
