@@ -363,6 +363,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 withAnimation(Motion.snappy) { _ = NotesUI.shared.picking.remove(browser.id) }
                 return true
             }
+            // Choosing an area to capture: Escape calls it off, wherever the keyboard is.
+            if browser.isSelectingCaptureArea { browser.isSelectingCaptureArea = false; return true }
             if browser.find != nil { browser.closeFind(); return true }
             if browser.isReaderShowing, browser.commandBar == nil { browser.closeReader(); return true }
             if browser.currentTab?.isLoading == true, browser.commandBar == nil { browser.stopLoading(); return false }
@@ -468,6 +470,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // A capture still open in its editor is saved to Downloads, as closing its window would have done.
+        CaptureEditors.shared.saveOpenCaptures()
         library.saveNow()
         library.margin.saveNow()
         library.agents.stop()

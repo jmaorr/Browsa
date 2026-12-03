@@ -108,6 +108,14 @@ struct PageCardView: View {
             }
         }
         .overlay(alignment: .top) { if isFront { AgentPageOverlay() } }
+        .overlay {
+            // Over everything else on the card, so the whole page can be dragged across.
+            if isFront, browser.isSelectingCaptureArea, tab != nil {
+                CaptureAreaOverlay()
+                    .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
+                    .transition(.opacity)
+            }
+        }
         .overlay(alignment: .top) {
             if let url = tab?.url, !reading { StoreInstallBanner(pageURL: url, pageTitle: tab?.title ?? "").padding(.top, 10) }
         }

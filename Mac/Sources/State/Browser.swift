@@ -61,6 +61,10 @@ final class Browser {
     /// Bumped to put the cursor in the find field.
     var findFocusRequest: UUID?
     var toast: String?
+    /// True while the page is dimmed for dragging out an area to capture (View › Capture › Capture Area).
+    var isSelectingCaptureArea = false
+    /// True while a capture is being taken, so a second one can't start scrolling the page under the first.
+    @ObservationIgnored var isCapturing = false
     /// Buttons on the toast, e.g. "Keep in Personal" after Space Routing moved a tab.
     var toastActions: [ToastAction] = []
     /// A link opened for a quick look over the page (Option-click), not yet a tab.
