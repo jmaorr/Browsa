@@ -176,15 +176,6 @@ final class CaptureEditorModel {
         finish(.exported)
     }
 
-    /// The system's share menu, under the Share button. The window stays open, and the capture is still
-    /// saved when it closes: sharing may have been called off, and there's no telling.
-    func share(from anchor: NSView) {
-        canvas?.endTextEditing()
-        guard let flat = AnnotationRenderer.flattened(image, annotations: document.annotations) else { return }
-        let picker = NSSharingServicePicker(items: [NSImage(cgImage: flat, size: pointSize)])
-        picker.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
-    }
-
     /// Throws the capture away: the window closes and nothing is written.
     func trash() {
         canvas?.cancelTextEditing()
@@ -225,7 +216,7 @@ final class CaptureEditors: NSObject, NSWindowDelegate {
     private var open: [(window: NSWindow, model: CaptureEditorModel)] = []
 
     /// The toolbar row's height, and the narrowest the window can be with every button showing.
-    static let barHeight: CGFloat = 56
+    static let barHeight: CGFloat = 50
     // The controls fold away as the window narrows (see `CaptureToolbar`), so it can be quite small.
     static let minimumSize = CGSize(width: 460, height: 360)
 
@@ -370,11 +361,10 @@ struct CaptureEditorView: View {
 /// undo in one glass capsule on the left; the ways out as glass buttons on the right.
 ///
 /// As the window narrows the row folds, least needed first. The spare tools go into a menu, then all
-/// the tools do; after that Share, Discard and Done go into a "more" menu, and last the save buttons
+/// the tools do; after that Discard and Done go into a "more" menu, and last the save buttons
 /// lose their names. Copy, PDF and PNG are always there and always one click.
 private struct CaptureToolbar: View {
     @Bindable var model: CaptureEditorModel
-    @State private var shareAnchor = AnchorBox()
     @State private var showsStyle = false
 
     private enum Tools { case all, few, menu }
@@ -388,12 +378,9 @@ private struct CaptureToolbar: View {
             row(.menu, .saves)
             row(.menu, .icons)
         }
-        // Clear of the close, minimise and zoom buttons.
-        .padding(.leading, 82)
-        .padding(.trailing, 12)
+        // The row sits under the close, minimise and zoom buttons, in line with them at the left.
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        // Where the share menu hangs from, whichever layout is showing.
-        .background(alignment: .trailing) { AnchorView(box: shareAnchor).frame(width: 60, height: 30).padding(.trailing, 12) }
     }
 
     private func row(_ tools: Tools, _ exits: Exits) -> some View {
@@ -423,9 +410,6 @@ private struct CaptureToolbar: View {
                     Button { model.trash() } label: { Image(systemName: "trash") }
                         .help("Discard This Capture (⌘⌫)")
                         .accessibilityLabel("Discard capture")
-                    Button { share() } label: { Image(systemName: "square.and.arrow.up") }
-                        .help("Share…")
-                        .accessibilityLabel("Share")
                 }
                 Group {
                     Button { model.copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
@@ -446,7 +430,6 @@ private struct CaptureToolbar: View {
                         .accessibilityHint("Saves the capture to Downloads as a PNG and closes the window")
                 } else {
                     Menu {
-                        Button("Share…", systemImage: "square.and.arrow.up") { share() }
                         Button("Done", systemImage: "checkmark") { model.close() }
                         Divider()
                         Button("Discard This Capture", systemImage: "trash", role: .destructive) { model.trash() }
@@ -463,10 +446,6 @@ private struct CaptureToolbar: View {
             .buttonBorderShape(.capsule)
             .fixedSize()
         }
-    }
-
-    private func share() {
-        if let view = shareAnchor.view { model.share(from: view) }
     }
 
     private var separator: some View {
@@ -611,19 +590,4 @@ private struct AnyLabelStyle: LabelStyle {
     private let make: (Configuration) -> AnyView
     init<S: LabelStyle>(_ style: S) { make = { c in AnyView(Label { c.title } icon: { c.icon }.labelStyle(style)) } }
     func makeBody(configuration: Configuration) -> some View { make(configuration) }
-}
-
-/// Holds on to the AppKit view behind a SwiftUI control, for things AppKit shows next to it (the share menu).
-@MainActor private final class AnchorBox {
-    weak var view: NSView?
-}
-
-private struct AnchorView: NSViewRepresentable {
-    let box: AnchorBox
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        box.view = view
-        return view
-    }
-    func updateNSView(_ view: NSView, context: Context) { box.view = view }
 }

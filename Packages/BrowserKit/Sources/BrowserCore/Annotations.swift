@@ -283,7 +283,7 @@ public struct AnnotationDocument: Equatable, Sendable {
 /// accident. Closing the window (the close button, ⌘W, Esc, Done, or quitting Browsa) saves it to
 /// Downloads as a PNG, unless it has already gone somewhere (copied, saved) or was thrown away on purpose.
 public enum CaptureFate: Equatable, Sendable {
-    /// Open in the editor; nothing has been done with it yet. Sharing leaves it here.
+    /// Open in the editor; nothing has been done with it yet.
     case untouched
     /// Copied, or saved as a PNG or PDF (including the save that closing does).
     case exported

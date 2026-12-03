@@ -5,7 +5,7 @@ import BrowserEngine
 
 /// View › Capture: a picture of part of the page, of the page as it's showing, or of the whole page from top
 /// to bottom. Every capture opens in the capture editor (`CaptureEditors`), where it can be marked up and then
-/// copied, saved or shared. Nothing is written to disk here.
+/// copied or saved. Nothing is written to disk here.
 extension Browser {
     /// The page a capture is of: Reader when it's showing, else the tab's own page. Nil where there's no web
     /// page to photograph (no tab, Welcome, the Library).

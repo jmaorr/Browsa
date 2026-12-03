@@ -97,7 +97,7 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut(keys.shortcut(.pictureInPicture))
             .disabled(browser?.pictureInPictureTab == nil)
-            // Each one opens the picture in the capture editor, to mark up and save, copy or share.
+            // Each one opens the picture in the capture editor, to mark up and save or copy.
             Menu("Capture") {
                 Button("Capture Area") { browser?.captureArea() }
                     .keyboardShortcut(keys.shortcut(.captureArea))
