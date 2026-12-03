@@ -137,6 +137,11 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         keys = nil
         page.close()
         library?.littleWindowClosed(self)
+        // The window's view holds this object and this object holds the window: let go once the close is over,
+        // or every closed little window would stay in memory.
+        let closed = window
+        window = nil
+        DispatchQueue.main.async { closed?.contentView = nil }
     }
 
     // MARK: NSWindowDelegate
@@ -301,7 +306,7 @@ private struct LittleWindowView: View {
             }
             .font(.callout)
             .padding(.horizontal, 10)
-            .frame(height: 28)
+            .frame(height: 26)
             .background(.primary.opacity(0.06), in: .rect(cornerRadius: 8, style: .continuous))
 
             Button { little.openAsTab() } label: {
@@ -310,10 +315,13 @@ private struct LittleWindowView: View {
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.capsule)
+            .controlSize(.small)
             .disabled(little.page.state.url == nil)
             .help("Open as a Tab (⌘O)")
         }
         .padding(.horizontal, 8)
-        .frame(height: 44)
+        // 32 high from the window's top edge, so the field and button sit level with the close, minimise and zoom buttons.
+        .frame(height: 32)
+        .padding(.bottom, 6)
     }
 }
