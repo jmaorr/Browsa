@@ -226,7 +226,8 @@ final class CaptureEditors: NSObject, NSWindowDelegate {
 
     /// The toolbar row's height, and the narrowest the window can be with every button showing.
     static let barHeight: CGFloat = 46
-    static let minimumSize = CGSize(width: 960, height: 420)
+    // Wide enough that the export buttons keep their names beside the tools.
+    static let minimumSize = CGSize(width: 1060, height: 420)
 
     func open(_ image: CGImage, scale: CGFloat, sourceURL: URL?, library: Library, browser: Browser?) {
         let model = CaptureEditorModel(image: image, scale: scale, sourceURL: sourceURL, library: library, browser: browser)
@@ -437,16 +438,20 @@ private struct CaptureToolbar: View {
                     .help("Share…")
                     .accessibilityLabel("Share")
                 Button { model.copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    .fixedSize()
                     .help("Copy the Picture and Close (⌘C)")
                 Button { model.savePDF() } label: { Label("PDF", systemImage: "doc.richtext") }
+                    .fixedSize()
                     .help("Save to Downloads as a PDF and Close (⌘P)")
                     .accessibilityLabel("Save as PDF")
                 Button { model.savePNG() } label: { Label("PNG", systemImage: "photo") }
+                    .fixedSize()
                     .help("Save to Downloads as a PNG and Close (⌘S)")
                     .accessibilityLabel("Save as PNG")
             }
             .buttonStyle(.glass)
             Button("Done") { model.close() }
+                .fixedSize()
                 .buttonStyle(.glassProminent)
                 .help("Save to Downloads and Close (Esc)")
                 .accessibilityLabel("Done")
