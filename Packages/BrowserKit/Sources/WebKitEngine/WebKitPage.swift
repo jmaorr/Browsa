@@ -293,9 +293,17 @@ public final class WebKitPage: NSObject, EnginePage {
         try await webView.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: world == "page" ? .page : .world(name: world))
     }
 
-    public func snapshot() async -> CGImage? {
+    public func snapshot(rect: CGRect?) async -> CGImage? {
         guard webView.window != nil else { return nil }
-        let image = try? await webView.takeSnapshot(configuration: nil)
+        var configuration: WKSnapshotConfiguration?
+        if let rect {
+            let visible = rect.intersection(webView.bounds)
+            guard !visible.isNull, visible.width >= 1, visible.height >= 1 else { return nil }
+            configuration = WKSnapshotConfiguration()
+            configuration?.rect = visible
+        }
+        // No snapshot width is set, so WebKit draws at the display's own scale (2x on Retina).
+        let image = try? await webView.takeSnapshot(configuration: configuration)
         return image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 

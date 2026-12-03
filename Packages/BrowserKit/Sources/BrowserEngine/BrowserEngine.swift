@@ -348,8 +348,14 @@ public protocol EnginePage: AnyObject {
     /// The world named "page" is the page's own, for developer tools on your own sites.
     func evaluate(_ body: String, inWorld world: String) async throws -> Any?
 
-    /// A picture of the visible page.
-    func snapshot() async -> CGImage?
+    /// A picture of the visible page, at the display's full resolution. `rect` picks out part of it,
+    /// in the page view's own coordinates (points); nil is everything showing.
+    func snapshot(rect: CGRect?) async -> CGImage?
+
+    /// One long picture of the whole page, top to bottom, however far it scrolls. The page is scrolled a
+    /// screenful at a time and put back where it was afterwards. `maxPixelHeight` is the tallest picture to
+    /// make; a longer page is cut off there. Nil when the page can't be captured.
+    func fullPageSnapshot(maxPixelHeight: Int) async -> FullPageSnapshot?
 
     /// Plays, pauses or pops out the page's main video or audio. `state.media` says what there is.
     func media(_ action: MediaAction)
@@ -505,7 +511,22 @@ public struct FindMatches: Sendable, Equatable {
     }
 }
 
+/// What `EnginePage.fullPageSnapshot` made.
+public struct FullPageSnapshot {
+    public var image: CGImage
+    /// True when the page was longer than the limit, so the picture stops before the page does.
+    public var isTruncated: Bool
+
+    public init(image: CGImage, isTruncated: Bool) {
+        self.image = image
+        self.isTruncated = isTruncated
+    }
+}
+
 public extension EnginePage {
+    /// A picture of the visible page.
+    func snapshot() async -> CGImage? { await snapshot(rect: nil) }
+
     func findMatches(_ text: String) async -> FindMatches? { nil }
     func media(_ action: MediaAction) {}
 }
