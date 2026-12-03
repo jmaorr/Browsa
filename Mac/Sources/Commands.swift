@@ -97,8 +97,16 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut(keys.shortcut(.pictureInPicture))
             .disabled(browser?.pictureInPictureTab == nil)
-            Button("Take Screenshot") { browser?.takeScreenshot() }
-                .disabled(!hasPage)
+            // Each one opens the picture in the capture editor, to mark up and save or copy.
+            Menu("Capture") {
+                Button("Capture Area") { browser?.captureArea() }
+                    .keyboardShortcut(keys.shortcut(.captureArea))
+                Button("Capture Visible Page") { browser?.captureVisiblePage() }
+                    .keyboardShortcut(keys.shortcut(.captureVisible))
+                Button("Capture Full Page") { browser?.captureFullPage() }
+                    .keyboardShortcut(keys.shortcut(.captureFullPage))
+            }
+            .disabled(!hasPage)
             Divider()
             Button("Reload Page") { browser?.reload() }
                 .keyboardShortcut(keys.shortcut(.reload))

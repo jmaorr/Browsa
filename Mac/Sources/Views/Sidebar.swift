@@ -268,6 +268,15 @@ private struct SiteMenu: View {
             reader.keyEquivalent = "r"
             reader.keyEquivalentModifierMask = [.command, .shift]
             menu.addItem(reader)
+            // The same three as View › Capture; each opens the picture in the capture editor.
+            let capture = NSMenuItem(title: "Capture", action: nil, keyEquivalent: "")
+            capture.image = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil)
+            let captureMenu = NSMenu()
+            captureMenu.addItem(actions.item("Capture Area") { browser.captureArea() })
+            captureMenu.addItem(actions.item("Capture Visible Page") { browser.captureVisiblePage() })
+            captureMenu.addItem(actions.item("Capture Full Page") { browser.captureFullPage() })
+            capture.submenu = captureMenu
+            menu.addItem(capture)
             // The one switch for this site's blockers: on YouTube it also turns the ad skipper off, since its
             // scripts skip the "don't block" sites.
             if browser.settings.blockContent {

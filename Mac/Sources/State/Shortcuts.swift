@@ -132,6 +132,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case find, findNext = "find-next", findPrevious = "find-previous"
     case copyLink = "copy-link", copyMarkdown = "copy-markdown"
     case reader, inspector, pictureInPicture = "picture-in-picture"
+    case captureArea = "capture-area", captureVisible = "capture-visible", captureFullPage = "capture-full-page"
 
     var id: String { rawValue }
 
@@ -187,6 +188,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .reader: "Show or Hide Reader"
         case .inspector: "Web Inspector"
         case .pictureInPicture: "Picture in Picture"
+        case .captureArea: "Capture Area"
+        case .captureVisible: "Capture Visible Page"
+        case .captureFullPage: "Capture Full Page"
         }
     }
 
@@ -248,6 +252,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case (.reader, _): return [k("r", shiftCmd)]
         case (.inspector, _): return [k("i", optCmd)]
         case (.pictureInPicture, _): return [k("p", optCmd)]
+        // Next to the Mac's own ⇧⌘3, 4 and 5 for screenshots. The other two captures have no key until you give them one.
+        case (.captureArea, _): return [k("2", shiftCmd)]
+        case (.captureVisible, _), (.captureFullPage, _): return []
         }
     }
 }

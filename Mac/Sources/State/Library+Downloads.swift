@@ -3,7 +3,7 @@ import BrowserCore
 import BrowserEngine
 
 /// Downloads beside the page: what happens when a file arrives and when it's finished, and
-/// screenshots, which are saved to the same folder and shown in the same list.
+/// captures from the capture editor, which are saved to the same folder and shown in the same list.
 extension Library {
     /// Settings › General: open Downloads beside the page when a download finishes. On unless turned off.
     nonisolated static let opensDownloadsKey = "openDownloadsWhenFinished"
@@ -46,35 +46,31 @@ extension Library {
         }
     }
 
-    /// Saves a picture of the page as it's showing to the Downloads folder and lists it with the downloads.
-    func saveScreenshot(of tab: BrowserTab, in window: Browser) async {
-        guard let image = await controller(for: tab).page.snapshot(),
-              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
-              let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
-            window.showToast("Couldn't take a screenshot of this page")
-            return
+    /// Writes a finished capture (a PNG or a PDF from the capture editor) to the Downloads folder as
+    /// "Browsa Screenshot <date> at <time>" and lists it with the downloads. `sourceURL` is the page it's of;
+    /// nil for a private tab, whose site isn't named in the list. Returns false when the file couldn't be written.
+    @discardableResult
+    func saveScreenshot(_ data: Data, fileExtension: String, sourceURL: URL?, in window: Browser?) -> Bool {
+        guard let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
+            (window ?? activeWindow)?.showToast("Couldn't save the screenshot")
+            return false
         }
-        let stamp = Date().formatted(Date.VerbatimFormatStyle(
-            format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
-            timeZone: .current, calendar: .current))
-        var file = folder.appending(path: "Browsa Screenshot \(stamp).png")
-        var n = 2
-        while FileManager.default.fileExists(atPath: file.path) {
-            file = folder.appending(path: "Browsa Screenshot \(stamp) \(n).png")
-            n += 1
+        let name = CaptureGeometry.filename(at: Date(), fileExtension: fileExtension) {
+            FileManager.default.fileExists(atPath: folder.appending(path: $0).path)
         }
+        let file = folder.appending(path: name)
         do {
-            try png.write(to: file)
+            try data.write(to: file)
         } catch {
-            window.showToast("Couldn't save the screenshot")
-            return
+            (window ?? activeWindow)?.showToast("Couldn't save the screenshot")
+            return false
         }
-        // A private tab's site isn't named in the list.
-        let item = EngineDownload(filename: file.lastPathComponent, sourceURL: tab.isPrivate ? nil : tab.url)
+        let item = EngineDownload(filename: name, sourceURL: sourceURL)
         item.fileURL = file
         item.progress = 1
         item.status = .finished
         downloads.insert(item, at: 0)
         reveal(item, in: window)
+        return true
     }
 }
