@@ -74,6 +74,25 @@ Tools: `tabs_list`, `tab_open`, `page_navigate`, `page_read`, `page_screenshot`,
 changes a page until resumed. The endpoint listens on 127.0.0.1 only, needs the bearer token, and
 refuses requests that carry a web page's Origin.
 
+**Where a note points.** A note on an element stores several ways to find it, and `notes_list` gives
+an agent all of them, to use in this order:
+
+1. `component.source`, a file and line (`src/LoginForm.tsx:42:7`). Known on development builds only:
+   from React 18 and earlier, Svelte, or attributes a build plugin leaves on elements (`data-source`,
+   react-dev-inspector, Vue's and Astro's inspectors, Sentry). Vue gives the file without a line.
+   React 19 gives no source unless such a plugin is in use.
+2. Things to search the code for: `component.name` and `component.chain` (the components around the
+   element, nearest first; React, Vue, Svelte, Angular), then `hooks` (test id, id, role, accessible
+   name, text, tag, classes).
+3. `selectors`, CSS selectors for the live page, most reliable first: a test id, a lasting id, an
+   accessible name, then a short path of tags. `selector` is the first of them.
+
+The component details are read by one fixed, read-only script in the page's own world when the note is
+made (`NoteProbe` in `Mac/Sources/Views/NotesPanel.swift`), since frameworks keep them where Browsa's
+own script world can't see. A page can put anything there, so they are checked and cut to size in
+`MarginAnchor.swift` and used only for display and as hints for agents. The same stored tag and text
+let the pins on the page tell when a selector has started matching a different element.
+
 ## WebKit limits to design around
 
 - **Extension frames.** When a page loads an extension's frame or file (an inline menu, an injected

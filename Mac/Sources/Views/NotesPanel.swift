@@ -14,14 +14,12 @@ enum NoteColor {
 /// A note being written, before it's added: what it points at on the page.
 struct NoteDraft: Equatable {
     var url: URL
-    var quote: String?
-    var selector: String?
-    /// How the element reads in the composer ("Pay $329 button").
-    var label: String?
-    var x: Double?
-    var y: Double?
+    /// What was picked: the selectors, the label for the composer ("Pay $329 button"), and the
+    /// component it belongs to when the page's framework said.
+    var anchor = MarginNote.Anchor()
 
-    var anchor: MarginNote.Anchor { .init(quote: quote, selector: selector, x: x, y: y) }
+    var quote: String? { anchor.quote }
+    var selector: String? { anchor.selector }
 }
 
 /// Notes state that outlives a panel view: drafts and the comment tool, per window.
@@ -59,7 +57,7 @@ final class NotesUI {
                     guard let page = browser.currentController?.page else { return }
                     let raw = try? await page.evaluate(NotePicker.script + "\nreturn window.__browsaDescribe(\(point.x), \(point.y));",
                                                        inWorld: "browsa.margin")
-                    shared.startDraft(from: raw as? [String: Any], url: url, in: browser)
+                    shared.startDraft(anchor: await anchor(for: raw, on: page), url: url, in: browser)
                 }
             }
             item.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
@@ -67,15 +65,21 @@ final class NotesUI {
         }
     }
 
-    /// Opens Notes with a draft pointing at what was picked on the page.
-    func startDraft(from picked: [String: Any]?, url: URL, in browser: Browser) {
-        var draft = NoteDraft(url: url)
-        if let q = picked?["quote"] as? String, !q.isEmpty { draft.quote = q } else {
-            draft.selector = picked?["selector"] as? String
-            draft.label = picked?["label"] as? String
-            draft.x = picked?["x"] as? Double
-            draft.y = picked?["y"] as? Double
+    /// The anchor for what the picker returned. For an element, this also asks the page's framework
+    /// which component drew it (see `NoteProbe`). Both the comment tool and "Add Note" come through here.
+    static func anchor(for picked: Any?, on page: any EnginePage) async -> MarginNote.Anchor {
+        let picked = JSONValue(any: picked)
+        var probe: JSONValue?
+        if let token = MarginNote.Anchor.pickToken(picked) {
+            probe = JSONValue(any: try? await page.evaluate(NoteProbe.script(token: token), inWorld: "page"))
         }
+        // Everything the page said is checked and cut to size in there.
+        return MarginNote.Anchor(picked: picked, probe: probe)
+    }
+
+    /// Opens Notes with a draft pointing at what was picked on the page.
+    func startDraft(anchor: MarginNote.Anchor, url: URL, in browser: Browser) {
+        let draft = NoteDraft(url: url, anchor: anchor)
         withAnimation(Motion.snappy) { drafts[browser.id] = draft }
         picking.remove(browser.id)
         if browser.panel != "notes" { browser.showPanel("notes") }
@@ -290,19 +294,25 @@ struct MarginPanel: View {
                                          inWorld: "browsa.margin")
             return
         }
+        // What the page script needs to find an anchor again: the quote, the selectors to try in
+        // order, and the tag and text to check a match against.
+        func mark(_ a: MarginNote.Anchor, n: Any, selected: Bool) -> [String: Any] {
+            var m: [String: Any] = ["n": n, "selected": selected]
+            if let q = a.quote { m["quote"] = q }
+            if let s = a.selector { m["selector"] = s }
+            if let list = a.selectors, !list.isEmpty { m["selectors"] = list }
+            if let tag = a.hooks?.tag { m["tag"] = tag }
+            if let text = a.hooks?.text { m["text"] = text }
+            return m
+        }
         var marks: [[String: Any]] = pinned.enumerated().map { i, n in
-            var m: [String: Any] = ["n": i + 1, "selected": n.id == selected]
-            if let q = n.anchor.quote { m["quote"] = q }
-            if let s = n.anchor.selector { m["selector"] = s }
+            var m = mark(n.anchor, n: i + 1, selected: n.id == selected)
             if let x = n.anchor.x, let y = n.anchor.y { m["x"] = x; m["y"] = y }
             return m
         }
         // The note being written shows too, as a pin with no number yet.
         if let d = ui.drafts[browser.id], d.url == url, d.quote != nil || d.selector != nil {
-            var m: [String: Any] = ["n": "+", "selected": true]
-            if let q = d.quote { m["quote"] = q }
-            if let s = d.selector { m["selector"] = s }
-            marks.append(m)
+            marks.append(mark(d.anchor, n: "+", selected: true))
         }
         guard let data = try? JSONSerialization.data(withJSONObject: marks), let json = String(data: data, encoding: .utf8) else { return }
         _ = try? await page.evaluate(MarginMarks.script + "\nreturn window.__browsaMarks(\(json));", inWorld: "browsa.margin")
@@ -353,7 +363,7 @@ struct MarginPanel: View {
             let raw = try? await page.evaluate(NotePicker.script + "\nreturn window.__browsaTakePick();", inWorld: "browsa.margin")
             guard let picked = raw as? [String: Any] else { continue }
             if picked["cancel"] != nil { withAnimation(Motion.snappy) { _ = ui.picking.remove(browser.id) }; break }
-            ui.startDraft(from: picked, url: url, in: browser)
+            ui.startDraft(anchor: await NotesUI.anchor(for: picked, on: page), url: url, in: browser)
             break
         }
         _ = try? await page.evaluate(NotePicker.script + "\nwindow.__browsaPickOff(); return true;", inWorld: "browsa.margin")
@@ -578,7 +588,7 @@ private struct AnchorChip: View {
                 .foregroundStyle(NoteColor.ink)
                 .frame(width: 18, height: 18)
                 .background(NoteColor.pin, in: .circle)
-            Text(draft.quote.map { "“\($0)”" } ?? draft.label ?? draft.selector ?? "")
+            Text(draft.quote.map { "“\($0)”" } ?? draft.anchor.targetLabel ?? draft.selector ?? "")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             Button(action: clear) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
@@ -631,7 +641,9 @@ private struct NoteCard: View {
                             .padding(.leading, 8)
                             .overlay(alignment: .leading) { Capsule().fill(NoteColor.pin.opacity(0.8)).frame(width: 2) }
                     } else if let s = note.anchor.selector {
-                        Label(s, systemImage: "scope").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        // "Sign in button · LoginForm" when the picker said; the selector for older notes.
+                        Label(note.anchor.targetLabel ?? s, systemImage: "scope").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .help(s)
                     }
                     Text(note.body).font(.system(size: 13)).lineSpacing(1.5)
                     ForEach(note.replies) { r in
@@ -893,13 +905,25 @@ enum NotePicker {
 
     static let script = #"""
     const root = document.documentElement;
+    // What a picked element is: several selectors for it (most reliable first), plain facts an agent can
+    // search the code for, and where a build plugin says it came from. The page's framework data
+    // (React, Vue and the rest) can't be seen from this world; `NoteProbe` reads that afterwards, finding
+    // the element by the marker left on it here.
     const describe = (el) => {
-      if (!el || el === document.body || el === root) return null;
-      const sel = (e) => {
-        if (e.id) return '#' + CSS.escape(e.id);
+      if (!el || el.nodeType !== 1 || el === document.body || el === root) return null;
+      const attr = (e, a) => { const v = e.getAttribute ? e.getAttribute(a) : null; return typeof v === 'string' ? v.trim() : ''; };
+      // Ids a framework made up for this page load (":r1:", "ember123", a long number or hash) won't be
+      // the same next time, so they aren't used.
+      const generated = (id) => typeof id !== 'string' || id.length > 50 ||
+        /\d{4,}|:|^\d|^(ember\d|radix-|headlessui-|mui-\d|react-aria|rc_)|(?=[0-9a-f-]*\d)[0-9a-f-]{12,}/i.test(id);
+      const count = (c) => { try { return document.querySelectorAll(c).length; } catch (e) { return 0; } };
+      const quoted = (a, v) => '[' + a + '="' + CSS.escape(v) + '"]';
+      const tag = el.tagName.toLowerCase();
+      // The short path of tags: up to five levels, starting from an ancestor with a lasting id if there is one.
+      const path = (e) => {
         const parts = [];
-        for (let n = e; n && n !== document.body && parts.length < 5; n = n.parentElement) {
-          if (n.id) { parts.unshift('#' + CSS.escape(n.id)); break; }
+        for (let n = e; n && n !== document.body && n !== root && parts.length < 5; n = n.parentElement) {
+          if (n.id && !generated(n.id)) { parts.unshift('#' + CSS.escape(n.id)); break; }
           let s = n.tagName.toLowerCase();
           const sib = n.parentElement ? [...n.parentElement.children].filter(c => c.tagName === n.tagName) : [];
           if (sib.length > 1) s += ':nth-of-type(' + (sib.indexOf(n) + 1) + ')';
@@ -907,10 +931,74 @@ enum NotePicker {
         }
         return parts.join(' > ');
       };
+      // Candidates are kept only if they match this element and nothing else. The path goes last
+      // whatever it matches: it is the one every element has.
+      const selectors = [];
+      const add = (c) => { if (c.length <= 300 && selectors.indexOf(c) < 0 && count(c) === 1) selectors.push(c); };
+      let testID = '';
+      for (const a of ['data-testid', 'data-test-id', 'data-test', 'data-cy', 'data-qa']) {
+        const v = attr(el, a);
+        if (!v) continue;
+        if (!testID) testID = v;
+        add(quoted(a, v));
+      }
+      const id = el.id && !generated(el.id) ? el.id : '';
+      if (id) add('#' + CSS.escape(id));
+      const aria = attr(el, 'aria-label'), name = attr(el, 'name');
+      if (aria) add(tag + quoted('aria-label', aria));
+      if (name) add(tag + quoted('name', name));
+      const structural = path(el);
+      if (structural && selectors.indexOf(structural) < 0) selectors.push(structural);
+
       const r = el.getBoundingClientRect();
-      const text = ((el.labels && el.labels[0] && el.labels[0].innerText) || el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      const full = ((el.labels && el.labels[0] && el.labels[0].innerText) || el.innerText || aria || attr(el, 'placeholder') || '').trim().replace(/\s+/g, ' ');
+      const text = full.slice(0, 40);
       const kind = { BUTTON: 'button', A: 'link', INPUT: 'field', TEXTAREA: 'field', SELECT: 'menu', IMG: 'image', H1: 'heading', H2: 'heading', H3: 'heading', LABEL: 'label' }[el.tagName] || 'element';
-      return { selector: sel(el), label: text ? text + ' ' + kind : kind, x: r.left + scrollX, y: r.top + scrollY };
+      const hooks = { tag };
+      const hook = (k, v, max) => { if (v) hooks[k] = v.slice(0, max); };
+      hook('testID', testID, 120); hook('id', id, 120); hook('role', attr(el, 'role'), 120);
+      hook('ariaLabel', aria, 120); hook('name', name, 120); hook('text', full, 80); hook('classes', attr(el, 'class'), 120);
+
+      // Where the element came from, when a development build stamped it on the element or one near
+      // above it: react-dev-inspector, Vue's inspector, Astro, Sentry's and other "file:line:column" attributes.
+      const loc = (v) => {
+        const m = /^(.+?):(\d+)(?::(\d+))?$/.exec(v);
+        if (!m || !/[a-z]/i.test(m[1]) || !/[.\/\\]/.test(m[1])) return null;
+        return { file: m[1].slice(0, 300), line: +m[2], column: m[3] ? +m[3] : undefined };
+      };
+      let source = null, sourceComponent = '';
+      for (let n = el, i = 0; n && n.getAttribute && i < 8 && !(source && sourceComponent); n = n.parentElement, i++) {
+        if (!source) {
+          const inspector = attr(n, 'data-inspector-relative-path'), astro = attr(n, 'data-astro-source-file');
+          if (inspector) {
+            source = { file: inspector.slice(0, 300), line: +attr(n, 'data-inspector-line') || undefined, column: +attr(n, 'data-inspector-column') || undefined };
+          } else if (astro) {
+            const at = /^(\d+)(?::(\d+))?$/.exec(attr(n, 'data-astro-source-loc'));
+            source = { file: astro.slice(0, 300), line: at ? +at[1] : undefined, column: at && at[2] ? +at[2] : undefined };
+          } else {
+            source = loc(attr(n, 'data-v-inspector')) || loc(attr(n, 'data-source')) || loc(attr(n, 'data-loc'));
+            const sentry = attr(n, 'data-sentry-source-file');
+            if (!source && sentry) source = { file: sentry.slice(0, 300) };
+          }
+        }
+        if (!sourceComponent) sourceComponent = (attr(n, 'data-sentry-component') || attr(n, 'data-component')).slice(0, 80);
+      }
+
+      // The marker for NoteProbe. It takes it off again; this timer is for when it never runs.
+      let token = '';
+      while (token.length < 12) token += Math.random().toString(36).slice(2);
+      token = token.slice(0, 16);
+      try {
+        el.setAttribute('data-browsa-pick', token);
+        setTimeout(() => { try { if (el.getAttribute('data-browsa-pick') === token) el.removeAttribute('data-browsa-pick'); } catch (e) {} }, 4000);
+      } catch (e) { token = ''; }
+
+      const out = { selector: selectors[0], selectors, label: text ? text + ' ' + kind : kind, x: r.left + scrollX, y: r.top + scrollY,
+        width: r.width, height: r.height, hooks };
+      if (source) out.source = source;
+      if (sourceComponent) out.sourceComponent = sourceComponent;
+      if (token) out.token = token;
+      return out;
     };
     window.__browsaDescribe = (x, y) => {
       const q = String(getSelection() || '').trim();
@@ -962,6 +1050,147 @@ enum NotePicker {
       delete root.dataset.browsaPicked;
       try { return JSON.parse(v); } catch (e) { return null; }
     };
+    """#
+}
+
+/// Asks the page's framework which component drew a picked element, and where its source is.
+///
+/// React, Vue, Svelte and Angular keep this on the DOM nodes as plain JavaScript properties, which only
+/// scripts in the page's own world can see. So this one script runs there, unlike the rest of Notes.
+/// It finds the element by the marker the picker left (`data-browsa-pick`), takes the marker off,
+/// and returns `{framework, name, chain, file, line, column}`, or null when no framework is found.
+///
+/// It runs on any site, which `page_eval` (an agent's own script) may not. That is deliberate: this
+/// is a fixed script that only reads, runs only when you pick something for a note, and changes
+/// nothing on the page but removing its own marker.
+///
+/// The page's scripts share this world and can change anything the probe touches, so its answer is
+/// treated as a hint and nothing more. Here: everything in try/catch, only strings and numbers are
+/// read, every string is cut short, the walk up the component tree stops after 60 steps and six
+/// names. Then `MarginNote.Anchor(picked:probe:)` checks all of it again, since a page could have
+/// replaced the very functions (`slice`, say) this script does its cutting with.
+///
+/// What each framework gives:
+/// - React: the fiber on the node. Component names always (minified ones in production builds are
+///   skipped); file and line only from React 18 and earlier in development (`_debugSource`). React 19
+///   dropped that, so there the source comes from build-plugin attributes, if any (see the picker).
+/// - Vue 3 and 2: component names, and the file in development (no line).
+/// - Svelte in development: file, line and column of the element.
+/// - Angular in development: component class names (`window.ng`).
+enum NoteProbe {
+    /// `token` must come from `MarginNote.Anchor.pickToken`, which lets through only letters and digits.
+    static func script(token: String) -> String { "const token = \"\(token)\";\n" + body }
+
+    private static let body = #"""
+    let el = null;
+    try { el = document.querySelector('[data-browsa-pick="' + token + '"]'); } catch (e) {}
+    if (!el) return null;
+    try { el.removeAttribute('data-browsa-pick'); } catch (e) {}
+    const out = { framework: null, name: null, chain: [], file: null, line: null, column: null };
+    try {
+      const str = (v, max) => (typeof v === 'string' && v.length > 0 && v.length < 5000) ? v.slice(0, max) : null;
+      const num = (v) => (typeof v === 'number' && isFinite(v) && v >= 0) ? Math.floor(v) : null;
+      // "LoginForm" from "/src/LoginForm.vue".
+      const base = (file) => { const m = /([^\/\\]+?)(\.[a-z0-9]+)?$/i.exec(file || ''); return m ? m[1] : null; };
+      // Names that say nothing about where the element is: framework plumbing, and the one- and
+      // two-letter names a minifier leaves.
+      const wrapper = /(Provider|Consumer|Context|Boundary|Router|Handler)$|^(Fragment|Suspense|StrictMode|Profiler|Routes?|Outlet|Transition|TransitionGroup|BaseTransition|KeepAlive|Teleport|RouterView|Anonymous|Unknown|default|_default)$/;
+      const push = (name) => {
+        const n = str(name, 80);
+        if (n && n.length > 2 && !wrapper.test(n) && out.chain.indexOf(n) < 0 && out.chain.length < 6) out.chain.push(n);
+      };
+      const attempt = (f) => { try { f(); } catch (e) {} };
+
+      const react = () => {
+        let fiber = null;
+        for (let n = el, i = 0; n && i < 15 && !fiber; n = n.parentElement, i++) {
+          const keys = Object.keys(n);
+          for (let k = 0; k < keys.length && k < 200; k++) {
+            if (keys[k].indexOf('__reactFiber$') === 0 || keys[k].indexOf('__reactInternalInstance$') === 0) { fiber = n[keys[k]]; break; }
+          }
+        }
+        if (!fiber || typeof fiber !== 'object') return;
+        out.framework = 'react';
+        for (let f = fiber, steps = 0; f && typeof f === 'object' && steps < 60; f = f.return, steps++) {
+          const s = f._debugSource;
+          if (!out.file && s && typeof s === 'object') {
+            out.file = str(s.fileName, 300);
+            if (out.file) { out.line = num(s.lineNumber); out.column = num(s.columnNumber); }
+          }
+          // A component's type is its function or class. forwardRef wraps it in an object that keeps it in
+          // `render`, memo in one that keeps it in `type`. Plain elements have a string, and are passed over.
+          let t = f.type, name = null;
+          for (let depth = 0; t && depth < 4 && !name; depth++) {
+            if (typeof t === 'function') { name = str(t.displayName, 80) || str(t.name, 80); break; }
+            if (typeof t !== 'object') break;
+            name = str(t.displayName, 80);
+            t = t.render || t.type;
+          }
+          push(name);
+        }
+      };
+
+      const vue = () => {
+        let c = null, old = null;
+        for (let n = el, i = 0; n && i < 15 && !c && !old; n = n.parentElement, i++) {
+          c = n.__vueParentComponent || null;
+          if (!c) old = n.__vue__ || null;
+        }
+        if (c && typeof c === 'object') {
+          out.framework = 'vue';
+          for (let steps = 0; c && typeof c === 'object' && steps < 60; c = c.parent, steps++) {
+            const t = c.type;
+            if (!t || (typeof t !== 'object' && typeof t !== 'function')) continue;
+            const file = str(t.__file, 300);
+            if (!out.file) out.file = file;
+            push(str(t.__name, 80) || str(t.name, 80) || base(file));
+          }
+        } else if (old && typeof old === 'object') {
+          out.framework = 'vue';
+          for (let steps = 0; old && typeof old === 'object' && steps < 60; old = old.$parent, steps++) {
+            const o = old.$options;
+            if (!o || typeof o !== 'object') continue;
+            const file = str(o.__file, 300);
+            if (!out.file) out.file = file;
+            push(str(o.name, 80) || str(o._componentTag, 80) || base(file));
+          }
+        }
+      };
+
+      const svelte = () => {
+        for (let n = el, i = 0; n && i < 15; n = n.parentElement, i++) {
+          const meta = n.__svelte_meta, loc = meta && typeof meta === 'object' ? meta.loc : null;
+          const file = loc && typeof loc === 'object' ? str(loc.file, 300) : null;
+          if (!file) continue;
+          out.framework = 'svelte';
+          out.file = file; out.line = num(loc.line); out.column = num(loc.column);
+          push(base(file));
+          return;
+        }
+      };
+
+      const angular = () => {
+        const ng = window.ng;
+        if (!ng || typeof ng.getComponent !== 'function') return;
+        const owner = (node) => typeof ng.getOwningComponent === 'function' ? ng.getOwningComponent(node) : null;
+        let c = ng.getComponent(el) || owner(el);
+        for (let steps = 0; c && typeof c === 'object' && steps < 8; steps++) {
+          out.framework = 'angular';
+          // Newer builds name the class "_LoginComponent".
+          const name = c.constructor ? str(c.constructor.name, 81) : null;
+          push(name ? name.replace(/^_/, '') : null);
+          const host = typeof ng.getHostElement === 'function' ? ng.getHostElement(c) : null;
+          c = host ? owner(host) : null;
+        }
+      };
+
+      attempt(react);
+      if (!out.framework) attempt(vue);
+      if (!out.framework) attempt(svelte);
+      if (!out.framework) attempt(angular);
+      out.name = out.chain[0] || null;
+    } catch (e) {}
+    return out.framework ? out : null;
     """#
 }
 
@@ -1031,6 +1260,64 @@ enum MarginMarks {
             r.setStart(nodes[at], offsets[at]); r.setEnd(nodes[last], offsets[last] + 1);
             return r;
           };
+          const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          // An element's text, read the way the picker read it when the note was made.
+          const textOf = (e) => norm((e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText ||
+            e.getAttribute('aria-label') || e.getAttribute('placeholder') || '');
+          const sameTag = (e, m) => !m.tag || e.tagName.toLowerCase() === m.tag;
+          // Whether the element still reads as it did: one text starts the other, or holds it. Notes
+          // made before the text was stored, and elements that had none, pass.
+          const sameText = (e, m) => {
+            const want = norm(m.text);
+            if (!want) return true;
+            const have = textOf(e);
+            return !!have && (have.indexOf(want) >= 0 || want.indexOf(have) === 0);
+          };
+          // The element a note is pinned to. A selector that still matches something is not proof it
+          // matches the same thing (a list reordered, a page rebuilt), so each match is checked against
+          // the tag and text stored with the note:
+          //  1. Each selector in turn, most reliable first. One built on a test id, an id or a name is taken
+          //     if it matches exactly one element with the same tag; its text may have changed (a count,
+          //     a price). The path of tags, which a changed page can point somewhere else, needs the
+          //     text to agree too, and may pick among several matches.
+          //  2. Failing those, an element with the same tag and text anywhere on the page: the one
+          //     nearest to where the note was made, if several.
+          // After that the caller falls back to a pin at the stored point.
+          const findElement = (m) => {
+            const list = Array.isArray(m.selectors) && m.selectors.length ? m.selectors.slice(0, 6) : (m.selector ? [m.selector] : []);
+            for (const c of list) {
+              if (typeof c !== 'string') continue;
+              let hits = [];
+              try { hits = document.querySelectorAll(c); } catch (e) { continue; }
+              // Nothing stored to check against (a note from an older build, or one an agent added):
+              // the first match, as it always was.
+              if (!m.tag && !m.text) { if (hits.length) return hits[0]; continue; }
+              const isPath = c.indexOf(' > ') >= 0 || c.indexOf(':nth-of-type(') >= 0 || /^[a-z][a-z0-9-]*$/i.test(c);
+              if (isPath) {
+                for (let i = 0; i < hits.length && i < 200; i++) if (sameTag(hits[i], m) && sameText(hits[i], m)) return hits[i];
+              } else if (hits.length === 1 && sameTag(hits[0], m)) return hits[0];
+            }
+            const want = norm(m.text);
+            if (!want || !m.tag) return null;
+            let all = [];
+            try { all = document.getElementsByTagName(m.tag); } catch (e) { return null; }
+            // textContent, not innerText: this runs over many elements, and innerText makes the page lay out.
+            const quick = (e) => norm((e.textContent || '').slice(0, 400)) || norm(e.getAttribute('aria-label') || e.getAttribute('placeholder'));
+            const found = [];
+            for (let i = 0; i < all.length && i < 1500 && found.length < 20; i++) {
+              const e = all[i];
+              if (e.closest('#__browsa-marks')) continue;
+              if (quick(e).indexOf(want) === 0) found.push(e);
+            }
+            if (found.length < 2 || typeof m.x !== 'number' || typeof m.y !== 'number') return found[0] || null;
+            let best = null, bestGap = Infinity;
+            for (const e of found) {
+              const r = e.getBoundingClientRect();
+              const gap = Math.abs(r.left + scrollX - m.x) + Math.abs(r.top + scrollY - m.y);
+              if (gap < bestGap) { best = e; bestGap = gap; }
+            }
+            return best;
+          };
           // A note whose quote or element isn't on the page keeps a pin where it was made, if that's known.
           const connected = (a) => a.range ? a.range.startContainer.isConnected && !a.range.collapsed
             : a.el ? a.el.isConnected : false;
@@ -1041,10 +1328,11 @@ enum MarginMarks {
             const old = anchors;
             anchors = marks.map((m, i) => {
               const was = old[i];
-              if (was && was.key === JSON.stringify([m.quote, m.selector]) && connected(was)) return Object.assign(was, { m });
-              const a = { m, key: JSON.stringify([m.quote, m.selector]), range: null, el: null };
+              const key = JSON.stringify([m.quote, m.selector, m.selectors]);
+              if (was && was.key === key && connected(was)) return Object.assign(was, { m });
+              const a = { m, key, range: null, el: null };
               if (m.quote) a.range = findText(m.quote);
-              if (!a.range && m.selector) { try { a.el = document.querySelector(m.selector); } catch (e) {} }
+              if (!a.range) a.el = findElement(m);
               if (!a.range && !a.el && typeof m.x === 'number' && typeof m.y === 'number') a.point = { x: m.x, y: m.y };
               return a;
             });

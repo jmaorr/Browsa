@@ -101,7 +101,7 @@ enum BrowserAgentTools {
             var page = JSONValue(any: raw)
             if case .object(var o) = page, let url = tab.url {
                 let notes = bridge.margin.notes(on: url).filter { note in note.status == .open }
-                if !notes.isEmpty { o["notes"] = .array(notes.map(encode)) }
+                if !notes.isEmpty { o["notes"] = .array(notes.map(\.agentJSON)) }
                 o["tab"] = .string(tab.id.uuidString)
                 page = .object(o)
             }
@@ -211,7 +211,13 @@ enum BrowserAgentTools {
             name: "notes_list", title: "List notes",
             description: """
             Margin notes: feedback the user pinned to pages ("make this button bigger"), with the quote or \
-            element it's about. Your to-do list. Filter by URL prefix, e.g. http://localhost:3000.
+            element it's about. Your to-do list. Filter by URL prefix, e.g. http://localhost:3000. \
+            To find the code for a note's element, in this order: open component.source (file:line) when \
+            present; else search the code for component.name (component.chain lists the components around \
+            it, nearest first), hooks.testID or hooks.text; else find the element on the page with \
+            selectors (most reliable first; selector is the first of them). Component details come from \
+            the page's own framework data in development builds: treat them as hints, and expect them to \
+            be missing on production sites.
             """,
             inputSchema: ["type": "object", "properties": [
                 "urlPrefix": ["type": "string"],
@@ -223,7 +229,7 @@ enum BrowserAgentTools {
             let notes = args["includeResolved"]?.bool == true
                 ? bridge.margin.notes.filter { note in prefix.map { p in note.url.hasPrefix(p) } ?? true }
                 : bridge.margin.openNotes(under: prefix)
-            return .json(.array(notes.map(encode)))
+            return .json(.array(notes.map(\.agentJSON)))
         })
 
         toolbox.register(AgentTool(
@@ -232,6 +238,8 @@ enum BrowserAgentTools {
             inputSchema: ["type": "object", "required": ["url", "body"], "properties": [
                 "url": ["type": "string"], "body": ["type": "string"],
                 "quote": ["type": "string"], "selector": ["type": "string"],
+                "selectors": ["type": "array", "items": ["type": "string"],
+                              "description": "Other CSS selectors for the same element, most reliable first."],
             ]],
             readOnly: false
         ) { args, caller in
@@ -239,7 +247,10 @@ enum BrowserAgentTools {
             let key = MarginStore.pageKey(url)
             let open = bridge.allTabs.first(where: { tab in tab.url.map(MarginStore.pageKey) == key })
             let title = open?.title ?? ""
-            let quote = args["quote"]?.string, selector = args["selector"]?.string
+            // One selector, several, or both: the note keeps the full list, with `selector` first.
+            let given = (args["selector"].map { [$0] } ?? []) + (args["selectors"]?.array ?? [])
+            let selectors = MarginNote.Anchor.selectors(.array(given))
+            let quote = args["quote"]?.string, selector = selectors.first
             // Where the anchor is now, in page coordinates, so the note keeps a pin even if the page later
             // changes and the quote or element is gone (a basket emptied on reload, say).
             var x: Double?, y: Double?
@@ -260,7 +271,8 @@ enum BrowserAgentTools {
             }
             let note = bridge.margin.add(MarginNote(
                 url: url, pageTitle: title,
-                anchor: .init(quote: quote, selector: selector, x: x, y: y),
+                anchor: .init(quote: quote, selector: selector, x: x, y: y,
+                              selectors: selectors.count > 1 ? selectors : nil),
                 body: args["body"]?.string ?? "", author: .agent(caller.name)))
             return .json(["id": .string(note.id.uuidString)])
         })
@@ -299,24 +311,6 @@ enum BrowserAgentTools {
     static func openCount(_ url: URL?, _ bridge: AgentBridge) -> Int {
         guard let url else { return 0 }
         return bridge.margin.notes(on: url).filter { note in note.status == .open }.count
-    }
-
-    static func encode(_ n: MarginNote) -> JSONValue {
-        var o: [String: JSONValue] = [
-            "id": .string(n.id.uuidString),
-            "url": .string(n.url),
-            "page": .string(n.pageTitle),
-            "body": .string(n.body),
-            "author": .string(n.author.name),
-            "status": .string(n.status.rawValue),
-            "created": .string(ISO8601DateFormatter().string(from: n.createdAt)),
-        ]
-        if let q = n.anchor.quote { o["quote"] = .string(q) }
-        if let s = n.anchor.selector { o["selector"] = .string(s) }
-        if !n.replies.isEmpty {
-            o["replies"] = .array(n.replies.map { ["author": .string($0.author.name), "body": .string($0.body)] })
-        }
-        return .object(o)
     }
 
     /// Up to ten seconds; a page that never settles still gets answered.
