@@ -1,0 +1,135 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../../library/shared/library.css"><link rel="stylesheet" href="../../1-3/shared/scene.css"><link rel="stylesheet" href="../shared/mac.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../../library/shared/library.js"></script><script src="../../1-3/shared/scene.js"></script>
+<style>
+  /* Little Window: a link clicked in another app opens in a little window; Open in Personal keeps it as a tab. */
+  .win { --tint:#5856d6; left:60px; top:110px; width:990px; height:730px; }
+  .addr { position:relative; }
+  .aw { position:absolute; left:12px; top:0; height:38px; display:flex; align-items:center; gap:10px; white-space:nowrap; }
+  .aw img { width:19px; height:19px; border-radius:4px; }
+  .spname { display:flex; align-items:center; gap:10px; margin:18px 8px 0; font-size:17px; font-weight:600; }
+  .spname i { width:12px; height:12px; border-radius:4px; background:#5856d6; }
+  #newrow { overflow:hidden; }
+  .page > div { position:absolute; inset:0; }
+  /* The other app: a plain chat window. */
+  .chat { position:absolute; left:1076px; top:250px; width:464px; height:590px; border-radius:19px; overflow:hidden; background:#f7f6f3;
+    box-shadow: 0 0 0 1px rgb(22 21 19 / .1), 0 34px 70px -26px rgb(30 25 20 / .32); }
+  .chat .hd { position:relative; height:58px; display:flex; align-items:center; justify-content:center; gap:10px; font-size:17px; font-weight:600; border-bottom:1px solid var(--line); }
+  .chat .hd .lights { position:absolute; left:14px; top:20px; padding:0; }
+  .chat .hd u { width:28px; height:28px; border-radius:50%; background:linear-gradient(135deg,#f2b56b,#e0764f); }
+  .chat .msgs { position:absolute; left:0; right:0; top:59px; bottom:74px; padding:0 18px; display:flex; flex-direction:column; justify-content:flex-end; gap:8px; }
+  .chat .when { align-self:center; font-size:13px; color:#8d8982; margin-bottom:4px; }
+  .chat .b { max-width:310px; padding:10px 16px; border-radius:20px; font-size:17px; line-height:1.3; }
+  .chat .b.in { align-self:flex-start; background:#e8e6e1; } .chat .b.out { align-self:flex-end; background:#2f7d6b; color:#fff; }
+  .chat .b a { color:#0a66d8; text-decoration:underline; border-radius:5px; padding:2px 3px; margin:-2px -3px; }
+  .chat .comp { position:absolute; left:16px; right:16px; bottom:16px; height:42px; border-radius:21px; box-sizing:border-box; padding:0 18px; display:flex; align-items:center; font-size:16px; color:#9a968f; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); background:#fff; }
+  /* The little window: one slim row, then the page in a card. */
+  .lw { position:absolute; z-index:20; }
+  .lwbg { position:absolute; inset:0; border-radius:19px; background: color-mix(in srgb, #5856d6 7%, #ecebe8);
+    box-shadow: 0 0 0 1px rgb(22 21 19 / .12), 0 40px 80px -24px rgb(30 25 20 / .5); }
+  .lwbar { position:absolute; left:14px; right:7px; top:7px; height:38px; display:flex; align-items:center; gap:2px; }
+  .lwbar .lights { padding:0; width:88px; flex:none; }
+  .ib { width:33px; height:31px; display:grid; place-items:center; flex:none; } .ib.off { opacity:.35; }
+  .lpill { height:38px; border-radius:11px; background: rgb(0 0 0 / .06); display:flex; align-items:center; gap:10px; padding:0 12px; box-sizing:border-box; font-size:16px; color:#2b2a27; white-space:nowrap; margin-left:7px; }
+  .lpill img { width:19px; height:19px; border-radius:4px; }
+  #lwaddr { flex:1; min-width:0; } #lwopen { color:#5d5a55; gap:7px; flex:none; }
+  .lwpage { position:absolute; left:7px; right:7px; top:52px; bottom:7px; border-radius:12px; background:#fff; overflow:hidden; box-shadow: 0 0 0 1px rgb(22 21 19 / .06); }
+  #prog { position:absolute; left:0; top:0; height:3px; background:#5856d6; z-index:2; }
+  /* A drawn encyclopedia article. */
+  .wk { position:absolute; inset:0; background:#fff; color:#202122; overflow:hidden; letter-spacing:0; }
+  .wk .top { height:54px; display:flex; align-items:center; gap:10px; padding:0 24px; border-bottom:1px solid #eaecf0; }
+  .wk .top img { width:30px; height:30px; } .wk .top b { font-family: Georgia, serif; font-weight:400; font-size:21px; }
+  .wk .q { margin-left:auto; width:210px; height:32px; border-radius:4px; box-sizing:border-box; padding:0 12px; display:flex; align-items:center; font-size:14px; color:#72777d; box-shadow: inset 0 0 0 1px #a2a9b1; }
+  .wk .art { padding:20px 26px 0; }
+  .wk h1 { margin:0; font-family: Georgia, serif; font-weight:400; font-size:33px; }
+  .wk .tabs { display:flex; gap:18px; margin-top:8px; font-size:14px; border-bottom:1px solid #a2a9b1; }
+  .wk .tabs span { padding-bottom:6px; color:#3366cc; } .wk .tabs span.on { color:#202122; box-shadow: 0 2px 0 #202122; }
+  .wk .from { margin:10px 0 12px; font-size:13px; color:#54595d; }
+  .wk .info { float:right; width:232px; margin:2px 0 12px 24px; padding:8px; box-sizing:border-box; border:1px solid #a2a9b1; background:#f8f9fa; font-size:13px; }
+  .wk .info b { display:block; text-align:center; font-size:15px; margin-bottom:7px; }
+  .wk .info .im { height:132px; background:url(../../library/shared/wallpaper.jpg) center 28%/cover; }
+  .wk .info p { display:flex; margin:7px 2px 0; } .wk .info p span:first-child { width:88px; flex:none; font-weight:600; }
+  .wk .tx { margin:0 0 12px; font-size:16px; line-height:1.55; } .wk .tx a { color:#3366cc; }
+  .wk h2 { margin:18px 0 10px; padding-bottom:4px; font-family: Georgia, serif; font-weight:400; font-size:23px; border-bottom:1px solid #a2a9b1; }
+</style></head>
+<body><div class="stage" id="stage">
+  <div class="wall"></div>
+  <div class="win" id="win"><div class="side" id="side"></div><div class="page" id="page"></div></div>
+  <div class="chat"><div class="hd"><div class="lights"><i></i><i></i><i></i></div><u></u>Grace</div>
+    <div class="msgs"><span class="when">Today 10:12</span>
+      <div class="b in">Booked my leave for June!</div><div class="b out">Same. So where are we going?</div>
+      <div class="b in">Here. Look at these mountains</div><div class="b in"><a id="lnk">en.wikipedia.org/wiki/Lofoten</a></div></div>
+    <div class="comp">Message</div></div>
+  <div class="lw" id="lw"><div class="lwbg" id="lwbg"></div>
+    <div class="lwbar" id="lwbar"><div class="lights"><i></i><i></i><i></i></div>
+      <span class="ib off"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5d5a55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></span>
+      <span class="ib off"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5d5a55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+      <span class="ib"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5d5a55" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 11-2.6-5.9M20 4v5h-5"/></svg></span>
+      <div class="lpill" id="lwaddr"></div>
+      <div class="lpill" id="lwopen"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5d5a55" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H4v6M4 4l7 7M14 20h6v-6M20 20l-7-7"/></svg>Open in Personal</div></div>
+    <div class="lwpage" id="lwpage"></div></div>
+  <div class="cap2" id="cap" style="top:36px"><span style="width:10px;height:10px;border-radius:50%;background:#5856d6"></span><span id="capt"></span></div>
+  <div class="ring" id="ring"></div><div class="ptr" id="ptr"></div>
+</div>
+<script>
+const WK = img("wikipedia.org"), NO = img("notion.so");
+const wiki = () => `<div class="wk"><div class="top">${WK}<b>Wikipedia</b><span class="q">Search Wikipedia</span></div>
+  <div class="art"><h1>Lofoten</h1><div class="tabs"><span class="on">Article</span><span>Talk</span></div><div class="from">From Wikipedia, the free encyclopedia</div>
+  <div class="info"><b>Lofoten</b><div class="im"></div><p><span>Country</span><span>Norway</span></p><p><span>County</span><span>Nordland</span></p><p><span>Area</span><span>1,227 km²</span></p></div>
+  <p class="tx"><b>Lofoten</b> is a chain of islands off the north-west coast of <a>Norway</a>, in <a>Nordland</a> county. It lies inside the <a>Arctic Circle</a>.</p>
+  <p class="tx">The islands are known for steep mountains that rise straight from the sea, sheltered bays, white beaches and small <a>fishing villages</a>.</p>
+  <h2>Geography</h2><p class="tx">The main islands are joined by bridges and tunnels along one road. The sea keeps winters milder than the latitude suggests, and in summer the sun does not set for several weeks.</p>
+  <h2>Getting there</h2><p class="tx">Ferries cross from <a>Bodø</a>, and there are small airports on two of the islands.</p></div></div>`;
+$("side").innerHTML = sidebar({
+  addr: `<div class="aw" id="a0">${NO}notion.so/june-trip</div><div class="aw" id="a1">${WK}en.wikipedia.org/wiki/Lofoten</div>`, space: 0, tint: "#5856d6",
+  body: `<div class="spname"><i></i>Personal</div>
+    <div class="sect">Pinned</div>${R(img("spotify.com"), "Discover Weekly · Spotify")}${R(img("youtube.com"), "Watch later · YouTube")}
+    <div class="sect">Today</div><div id="newrow">${R(WK, "Lofoten · Wikipedia", "", "rw")}</div>
+    ${R(NO, "June trip · Notion", "sel", "rn")}${R(img("airbnb.com"), "Cabins · Airbnb")}${R(img("bonappetit.com"), "Slow-roast tomatoes")}`,
+  foot: {},
+});
+$("page").innerHTML = `<div id="pold"><div class="site no"><div class="crumb">Travel / June trip</div><div class="emo">🏔️</div><h1>June trip</h1>
+    <div class="prop"><span>Dates</span><span>12 to 21 June</span></div><div class="prop"><span>With</span><span>Grace</span></div>
+    <h3>To do</h3><div class="todo done"><i></i><span>Book leave</span></div><div class="todo"><i></i><span>Pick where to go</span></div><div class="todo"><i></i><span>Find a cabin</span></div>
+    <h3>Ideas</h3><ul><li>Somewhere with mountains and sea.</li><li>Light until late.</li></ul></div></div><div id="pnew">${wiki()}</div>`;
+$("lwaddr").innerHTML = `${WK}en.wikipedia.org`;
+$("lwpage").innerHTML = `<div id="prog"></div><div id="lwsite" style="position:absolute;inset:0">${wiki()}</div>`;
+$("ptr").innerHTML = POINTER("#161513");
+const stage = $("stage"), lw = $("lw");
+// The little window opens at L; kept as a tab, its page card lands on the main window's page (T).
+const L = { x: 430, y: 180, w: 760, h: 520 };
+const P = box($("page"), stage);
+const T = { x: P.x - 7, y: P.y - 52, w: P.w + 14, h: P.h + 59 };
+const place = (r) => { lw.style.left = r.x + "px"; lw.style.top = r.y + "px"; lw.style.width = r.w + "px"; lw.style.height = r.h + "px"; };
+place(L);
+const LK = box($("lnk"), stage), OB = box($("lwopen"), stage);
+const back = (x) => 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * Math.pow(x - 1, 2);
+const CAPS = ["A link from another app opens in a little window", "Open in Personal keeps it as a tab"];
+window.TOTAL = 10.5;
+window.render = (t) => {
+  // The link is clicked at 1.8 and the little window springs open.
+  $("lnk").style.background = t > 1.8 && t < 2.15 ? "rgb(10 102 216 / .16)" : "";
+  const o = ph(t, 1.95, 0.5);
+  // Open in Personal is clicked at 5.6: the window's frame fades and its page docks into the main window.
+  const k = eio(ph(t, 5.75, 0.8)), reset = eio(ph(t, TOTAL - 0.4, 0.3));
+  place({ x: mix(L.x, T.x, k), y: mix(L.y, T.y, k), w: mix(L.w, T.w, k), h: mix(L.h, T.h, k) });
+  lw.style.transform = `scale(${mix(0.8, 1, back(o))})`;
+  lw.style.opacity = k >= 1 ? 0 : Math.min(1, o * 6);
+  const chrome = 1 - ph(k, 0.1, 0.6);
+  $("lwbg").style.opacity = chrome; $("lwbar").style.opacity = chrome;
+  $("lwopen").style.background = `rgb(0 0 0 / ${t > 5.3 && t < 5.6 ? 0.1 : t >= 5.6 ? 0.16 : 0.06})`;
+  $("prog").style.width = eo(ph(t, 2.0, 0.6)) * 100 + "%"; $("prog").style.opacity = 1 - ph(t, 2.6, 0.2);
+  $("lwsite").style.opacity = ph(t, 2.3, 0.35);
+  // The main window: a new tab at the top of Today, selected, and its page.
+  const kept = k * (1 - reset);
+  $("pnew").style.opacity = (k >= 1 ? 1 : 0) * (1 - reset);
+  $("newrow").style.height = eo(ph(k, 0.25, 0.6)) * (1 - reset) * 44 + "px"; $("newrow").style.opacity = ph(k, 0.4, 0.5) * (1 - reset);
+  $("rw").classList.toggle("sel", kept > 0.5); $("rn").classList.toggle("sel", kept <= 0.5);
+  $("a1").style.opacity = kept > 0.5 ? 1 : 0; $("a0").style.opacity = kept > 0.5 ? 0 : 1;
+  const c = t < 5.3 ? 0 : 1;
+  $("capt").textContent = CAPS[c]; $("cap").style.opacity = c ? shown(t, 5.5, 9.5) : shown(t, 0.7, 5.1);
+  const lk = [LK.cx + 30, LK.cy + 6], ob = [OB.cx + 20, OB.cy + 5];
+  pointer(t, [[0.5, [1010, 560]], [1.7, lk], [4.3, lk], [5.5, ob], [6.7, ob], [7.9, [1180, 690]]], [1.8, 5.6], 8.8);
+  const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
+};
+render(0);
+</script></body></html>
