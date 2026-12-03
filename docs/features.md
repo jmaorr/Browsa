@@ -5,12 +5,12 @@ feature, the version it arrived in, and where the evidence is: the source, a tes
 has a short clip on [browsa.app/whats-new](https://browsa.app/whats-new/)). The rows that say **No** are as
 deliberate as the ones that say Yes.
 
-Current release: **1.4** (3 December 2026). Release notes: [`docs/release-notes/mac`](release-notes/mac/). Paths are
+Current release: **1.4.1** (4 December 2026). Release notes: [`docs/release-notes/mac`](release-notes/mac/). Paths are
 from the repository root.
 
 ## Organising tabs
 
-| Feature | In 1.4 | Since | Evidence |
+| Feature | In 1.4.1 | Since | Evidence |
 |---|---|---|---|
 | Vertical sidebar, hideable | Yes | 1.0 | `Mac/Sources/Views/Sidebar.swift`, `Mac/Sources/Views/BrowserWindow.swift` |
 | Spaces, each with its own pinned and Today tabs | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `Mac/Sources/Views/SpaceTabs.swift` |
@@ -24,11 +24,11 @@ from the repository root.
 
 ## Browsing
 
-| Feature | In 1.4 | Since | Evidence |
+| Feature | In 1.4.1 | Since | Evidence |
 |---|---|---|---|
 | **Split View** (two or three tabs side by side, one row in the sidebar) | **Yes** | **1.3** | `Mac/Sources/State/SplitView.swift`, `Mac/Sources/Views/SplitPages.swift`; `website/whats-new/2026-11-25-split-view.md` |
 | Link preview (Glance, ⌥-click) | Yes | 1.1 | `Mac/Sources/Views/Glance.swift`, [`docs/glance.md`](glance.md) |
-| Little window: a small window with one page and no sidebar, for links from other apps or a quick look-up (Arc's Little Arc) | Yes, off until turned on | Unreleased | `Mac/Sources/State/LittleWindow.swift`, rules in `Packages/BrowserKit/Sources/BrowserCore/LittleWindowRules.swift`. Settings › General › "Open them in a little window" sends links from other apps there, unless a Space Routing rule claims the link ([`docs/space-routing.md`](space-routing.md)). File › New Little Window (or ⌘K) opens an empty one to type in; it has no key until given one in Settings › Shortcuts. In the window: ⌘O (or ⌘Return) keeps the page as a tab in the Space links go to, ⌘W closes and forgets it, ⌘L edits the address, ⌘R reloads, ⌘[ and ⌘] go back and forward. It uses that Space's sign-ins. What you look at there isn't added to history, synced or reopened at launch. A site asking for the camera, microphone or location for the first time is refused there: open it as a tab to be asked. |
+| Little window: a small window with one page and no sidebar, for links from other apps or a quick look-up (Arc's Little Arc) | **Yes**, off until turned on | **1.4.1** | `Mac/Sources/State/LittleWindow.swift`, rules in `Packages/BrowserKit/Sources/BrowserCore/LittleWindowRules.swift`. Settings › General › "Open them in a little window" sends links from other apps there, unless a Space Routing rule claims the link ([`docs/space-routing.md`](space-routing.md)). File › New Little Window (or ⌘K) opens an empty one to type in; it has no key until given one in Settings › Shortcuts. In the window: ⌘O (or ⌘Return) keeps the page as a tab in the Space links go to, ⌘W closes and forgets it, ⌘L edits the address, ⌘R reloads, ⌘[ and ⌘] go back and forward. It uses that Space's sign-ins. What you look at there isn't added to history, synced or reopened at launch. A site asking for the camera, microphone or location for the first time is refused there: open it as a tab to be asked. |
 | Command bar (⌘T, ⌘K) with sums and !bangs | Yes | 1.0, bangs 1.1 | `Mac/Sources/Views/CommandBar.swift`, `Packages/BrowserKit/Sources/Suggest/Bangs.swift`; tests `BangsAndCalculatorTests.swift` |
 | Rules that send links to a Space (Space Routing) | Yes | 1.1 | `Mac/Sources/State/SpaceRouting.swift`, [`docs/space-routing.md`](space-routing.md) |
 | **Boosts** (a site's font, colour and look; zap parts of a page; your own CSS and scripts) | **Yes** | **1.2.1, make your own 1.3** | `Packages/BrowserKit/Sources/BrowserEngine/Boosts.swift`, `Mac/Sources/State/UserBoosts.swift`, `Mac/Sources/Views/BoostPanel.swift`, [`docs/boosts.md`](boosts.md); `website/whats-new/2026-11-25-your-own-boosts.md` |
@@ -38,15 +38,15 @@ from the repository root.
 | **⌃Tab in recently used order** (hold Control and press Tab again to go further back) | **Yes** | **1.3.1** | `Mac/Sources/State/Browser.swift` (`// MARK: ⌃Tab`, `cycleRecentTab`); on by default, Settings › General turns it back to sidebar order; `website/whats-new/2026-11-26-improvements-1-3-1.md` |
 | Copy a clean link (⇧⌘C) | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/LinkCleaner.swift`; tests `LinkCleanerTests.swift` |
 | **Screenshot of the page as it's showing** (saved to Downloads and listed there) | **Yes** | **1.3.1** | `Mac/Sources/State/Library+Downloads.swift` (`saveScreenshot`); `website/whats-new/2026-11-26-screenshots.md`. View › Take Screenshot in 1.4; once the capture editor (next rows) is released it becomes View › Capture › Capture Visible Page and opens there first |
-| Capture a chosen area of the page (⇧⌘2), or the full length of a page | No (built, not yet released) | | View › Capture, ⌘K "Capture…". `Mac/Sources/Capture/Browser+Capture.swift` (the area overlay too), `Packages/BrowserKit/Sources/WebKitEngine/WebKitPage+FullPage.swift` (scrolls and joins screenfuls; stops at 20,000 pixels tall), `Packages/BrowserKit/Sources/BrowserCore/CaptureGeometry.swift`; tests `CaptureTests.swift`. A page that scrolls inside a panel of its own, not the window, is captured only as far as it shows |
-| Mark up a capture (ellipse, arrow, rectangle, line, pen, text; red by default), then copy it or save it as a PNG or PDF | No (built, not yet released) | | Every capture opens in its own editor window: `Mac/Sources/Capture/CaptureEditor.swift`, `AnnotationCanvas.swift`, `AnnotationRenderer.swift`; the marks and the rule for what closing does (it saves to Downloads unless copied, saved or discarded) are in `Packages/BrowserKit/Sources/BrowserCore/Annotations.swift`; tests `CaptureTests.swift` |
+| Capture a chosen area of the page (⇧⌘2), or the full length of a page | **Yes** | **1.4.1** | View › Capture, ⌘K "Capture…". `Mac/Sources/Capture/Browser+Capture.swift` (the area overlay too), `Packages/BrowserKit/Sources/WebKitEngine/WebKitPage+FullPage.swift` (scrolls and joins screenfuls; stops at 20,000 pixels tall), `Packages/BrowserKit/Sources/BrowserCore/CaptureGeometry.swift`; tests `CaptureTests.swift`. A page that scrolls inside a panel of its own, not the window, is captured only as far as it shows |
+| Mark up a capture (ellipse, arrow, rectangle, line, pen, text; red by default), then copy it or save it as a PNG or PDF | **Yes** | **1.4.1** | Every capture opens in its own editor window: `Mac/Sources/Capture/CaptureEditor.swift`, `AnnotationCanvas.swift`, `AnnotationRenderer.swift`; the marks and the rule for what closing does (it saves to Downloads unless copied, saved or discarded) are in `Packages/BrowserKit/Sources/BrowserCore/Annotations.swift`; tests `CaptureTests.swift` |
 | Screenshot of a chosen element | No | | Area, visible page and full page only |
 | **Drag a finished download out of the downloads list** (onto a page or into another app) | **Yes** | **1.3.1** | `Mac/Sources/Views/SpaceTabs.swift` (`DownloadsPanel`); Downloads also opens beside the page when a file finishes (`Mac/Sources/State/Library+Downloads.swift`) |
 | Performance Monitor (CPU and memory by tab; unload a stuck one) | Yes | 1.3 | `Mac/Sources/Performance/`; `website/whats-new/2026-11-25-performance.md` |
 
 ## Compatibility and moving in
 
-| Feature | In 1.4 | Since | Evidence |
+| Feature | In 1.4.1 | Since | Evidence |
 |---|---|---|---|
 | Import from Arc (Spaces, pinned and open tabs, favourites) | Yes | 1.0 | `Mac/Sources/Import/BrowserImport.swift` |
 | Chrome Web Store extensions | Yes | 1.0 | `Packages/BrowserKit/Sources/WebKitEngine/WebKitExtensions.swift`, `ExtensionCompat.swift`; tested extensions and results, failures included: [`docs/web-extensions.md`](web-extensions.md). 1Password, Grammarly, uBlock Origin Lite and Dark Reader work; Proton Pass doesn't. |
@@ -58,7 +58,7 @@ from the repository root.
 
 ## Extras
 
-| Feature | In 1.4 | Since | Evidence |
+| Feature | In 1.4.1 | Since | Evidence |
 |---|---|---|---|
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Change any keyboard shortcut; Arc, Chrome and Safari presets | Yes | 1.0 | `Mac/Sources/State/Shortcuts.swift` |
@@ -68,7 +68,7 @@ from the repository root.
 
 ## Extension formats
 
-| Format | In 1.4 | Evidence |
+| Format | In 1.4.1 | Evidence |
 |---|---|---|
 | Manifest V3 | Yes | [`docs/web-extensions.md`](web-extensions.md) |
 | Manifest V2 | Not tested | The manifest reader accepts it (`Packages/BrowserKit/Sources/Extensibility/ExtensionManifest.swift`); no MV2 extension has been tried |
