@@ -911,7 +911,19 @@ struct DownloadsPanel: View {
                             // page sees arrive and then finds empty on the drop.
                             .itemProvider {
                                 guard item.status == .finished, let url = item.fileURL else { return nil }
-                                return NSItemProvider(object: url as NSURL)
+                                let provider = NSItemProvider(object: url as NSURL)
+                                // WebKit lets a page read a dropped file only when the drag also lists it
+                                // the old way, as a list of paths (what Finder sends). Without this an
+                                // uploader sees the file arrive but can't open it.
+                                if let paths = try? PropertyListSerialization.data(fromPropertyList: [url.path],
+                                                                                   format: .xml, options: 0) {
+                                    provider.registerDataRepresentation(forTypeIdentifier: "NSFilenamesPboardType",
+                                                                        visibility: .all) { done in
+                                        done(paths, nil)
+                                        return nil
+                                    }
+                                }
+                                return provider
                             }
                     }
                 }
