@@ -888,6 +888,25 @@ struct DownloadsButton: View {
     }
 }
 
+/// Lets a row dragged out of the list it sits in be dropped as a copy inside Browsa.
+///
+/// A list offers its rows to the rest of its own app as a move only. An upload box on a page asks for a
+/// copy, so WebKit turned the drop down: the page showed its drop highlight and then got nothing. A file
+/// dragged from Finder is offered as a copy, which is why that worked.
+private struct DragsAsCopy: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Marker() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            var view = superview
+            while let current = view, !(current is NSTableView) { view = current.superview }
+            (view as? NSTableView)?.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
+        }
+    }
+}
+
 /// Downloads, as a panel tool beside the page: newest first, full height, with Finder actions.
 struct DownloadsPanel: View {
     @Environment(Browser.self) private var browser
@@ -906,10 +925,14 @@ struct DownloadsPanel: View {
                     ForEach(downloads.reversed()) { item in
                         DownloadRow(item: item).tag(item.id)
                             // A finished file drags out as the file itself: onto a page to upload it, or into another app.
+                            // The drag carries the file's address, as a drag from Finder does. A page only gets a
+                            // file from an address: `NSItemProvider(contentsOf:)` offers the contents alone, which a
+                            // page sees arrive and then finds empty on the drop.
                             .itemProvider {
                                 guard item.status == .finished, let url = item.fileURL else { return nil }
-                                return NSItemProvider(contentsOf: url)
+                                return NSItemProvider(object: url as NSURL)
                             }
+                            .background(DragsAsCopy())
                     }
                 }
                 .listStyle(.plain)
