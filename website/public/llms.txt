@@ -1,7 +1,7 @@
 # Browsa
 
 > A free, open source (MIT) web browser for Mac, written in Swift on WebKit, with Arc's way of working: a sidebar,
-> Spaces, Favourites, pinned tabs, Split View, Glance, Boosts and Arc's keyboard shortcuts. Current release: 1.4.1
+> Spaces, Favourites, pinned tabs, Split View, Glance, Boosts and Arc's keyboard shortcuts. Current release: 1.4.2
 > (26 November 2026), for macOS 26 or later.
 
 For a feature-by-feature account of the released Mac app, with the version each feature arrived in and the source
