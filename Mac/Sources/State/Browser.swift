@@ -21,7 +21,8 @@ final class Browser {
     /// window in use (see `WindowSizing`).
     let isNewWindow: Bool
     var selectedSpaceID: UUID
-    /// The tab this window shows in each space it has visited. Two windows never show the same tab.
+    /// The tab this window shows in each space it has visited. Two windows never show the same tab, unless
+    /// windows share tabs (`Library.windowsShareTabs`), where the page is in one and the other says so.
     private var tabSelection: [UUID: UUID] = [:]
     /// The tab each space showed before the current one, so closing a popup or link tab can go back to its opener.
     @ObservationIgnored private var previousSelection: [UUID: UUID] = [:]
@@ -206,9 +207,29 @@ final class Browser {
     }
 
     /// Whether this window's sidebar lists a tab: pinned and favourite tabs in every window,
-    /// Today tabs only in the window they belong to (see `Library.owner(of:)`).
+    /// Today tabs only in the window they belong to (see `Library.owner(of:)`), or in every window
+    /// when windows share tabs.
     func lists(_ tab: BrowserTab) -> Bool {
-        tab.isPinned || tab.favoriteID != nil || library.owner(of: tab) === self
+        library.windowsShareTabs || tab.isPinned || tab.favoriteID != nil || library.owner(of: tab) === self
+    }
+
+    /// The other window a tab's page is in, when this window has the tab picked too (windows sharing tabs).
+    func windowHolding(_ tab: BrowserTab) -> Browser? {
+        guard library.windowsShareTabs, let other = library.window(showing: tab), other !== self else { return nil }
+        return other
+    }
+
+    /// "Show the same tabs in every window" was turned off: a tab this window had picked that belongs to
+    /// another window gives way to one of its own.
+    func tabsStoppedBeingShared() {
+        changingShownTab {
+            for (spaceID, tabID) in tabSelection {
+                guard let space = spaces.first(where: { $0.id == spaceID }),
+                      let tab = space.allTabs.first(where: { $0.id == tabID }), !lists(tab) else { continue }
+                tabSelection[spaceID] = nil
+                resolveSelection(in: space)
+            }
+        }
     }
 
     /// This window's Today tabs in a space, without the ones favourite tiles hold.
@@ -282,8 +303,9 @@ final class Browser {
     func selectedTabID(in space: Space) -> UUID? { tabSelection[space.id] }
 
     /// Shows a tab. If another window already shows it, that window comes forward instead, like Arc.
+    /// When windows share tabs, the page comes to this window and the other one says where it went.
     func select(_ tab: BrowserTab) {
-        if let other = library.window(showing: tab), other !== self {
+        if !library.windowsShareTabs, let other = library.window(showing: tab), other !== self {
             other.nsWindow?.makeKeyAndOrderFront(nil)
             return
         }
@@ -300,6 +322,7 @@ final class Browser {
             if space.id != selectedSpaceID { selectSpace(space, resolving: false) }
             setSelection(tab, in: space)
         }
+        library.claimPages(of: shownTabs, for: self)
         tab.lastActive = .now
         // A split's panes are all on screen together.
         for t in splitTabs ?? [] { t.lastActive = .now }
@@ -332,9 +355,11 @@ final class Browser {
     private func resolveSelection(in space: Space) {
         guard tabSelection[space.id] == nil else { return }
         // The space's last tab if it's this window's, else this window's most recent one there.
-        let mine = { (t: BrowserTab) in t.isPinned || t.favoriteID != nil || t.windowKey == self.windowKey }
+        // When windows share tabs, any tab is this window's.
+        let shared = library.windowsShareTabs
+        let mine = { (t: BrowserTab) in shared || t.isPinned || t.favoriteID != nil || t.windowKey == self.windowKey }
         let candidates = [space.selectedTab].compactMap { $0 }.filter(mine)
-            + today(in: space).filter { $0.windowKey == windowKey }.sorted { $0.lastActive > $1.lastActive }
+            + today(in: space).filter { shared || $0.windowKey == windowKey }.sorted { $0.lastActive > $1.lastActive }
             + [space.selectedTab].compactMap { $0 }.filter(lists)
         guard let tab = candidates.first(where: { library.window(showing: $0) == nil }) else { return }
         tabSelection[space.id] = tab.id
@@ -631,6 +656,19 @@ final class Browser {
         }
     }
 
+    /// Moves a Today tab to another open window, page and all, and goes there with it.
+    func move(_ tab: BrowserTab, toWindow other: Browser) {
+        guard other !== self, !tab.isPinned, tab.favoriteID == nil, let space = space(containing: tab) else { return }
+        // It leaves any split it was in: a window shows its own tabs.
+        library.splits.remove(tab.id)
+        // Windows showing it move on first, while it's still in their list to measure from.
+        for w in library.windows where w !== other && w.currentTab?.id == tab.id { w.moveOff(tab, in: space) }
+        tab.windowKey = other.windowKey
+        other.select(tab)
+        other.nsWindow?.makeKeyAndOrderFront(nil)
+        scheduleSave()
+    }
+
     /// Moves a tab out into a window of its own.
     func openInNewWindow(_ tab: BrowserTab) {
         // It leaves any split it was in: a window shows its own tabs.
@@ -837,6 +875,10 @@ enum Preferences {
         set { d.set(newValue, forKey: "globalPrivacyControl") }
     }
 
+    static var windowsShareTabs: Bool {
+        get { d.bool(forKey: "windowsShareTabs") }
+        set { d.set(newValue, forKey: "windowsShareTabs") }
+    }
     static var clearDataOnQuit: Bool {
         get { d.bool(forKey: "clearDataOnQuit") }
         set { d.set(newValue, forKey: "clearDataOnQuit") }

@@ -128,6 +128,13 @@ private struct GeneralSettings: View {
                     Text("At the top").tag(false)
                     Text("Below the current tab").tag(true)
                 }
+                Toggle(isOn: $browser.windowsShareTabs) {
+                    VStack(alignment: .leading) {
+                        Text("Show the same tabs in every window")
+                        Text("Every window lists all your Today tabs. A tab already showing in one window can be brought to another. Turn off for each window to keep its own tabs.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Picker("Open links from other apps in", selection: $browser.settings.externalLinksSpaceID) {
                     Text("Current space").tag(UUID?.none)
                     ForEach(browser.regularSpaces) { s in Text(s.name).tag(UUID?.some(s.id)) }
