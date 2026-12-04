@@ -40,7 +40,7 @@ final class Library {
     var globalPrivacyControl: Bool { didSet { Preferences.globalPrivacyControl = globalPrivacyControl; applyBlocking() } }
     /// Forget history, cookies and site data when Browsa quits.
     var clearDataOnQuit: Bool { didSet { Preferences.clearDataOnQuit = clearDataOnQuit } }
-    /// Settings › General › "Show the same tabs in every window". Off, each window keeps its own Today tabs.
+    /// Settings › Tabs & Windows › "Share tabs across windows". Off, each window keeps its own Today tabs.
     /// On, every window lists them all, and a tab picked in two windows shows its page in the one that
     /// picked it last (see `window(showing:)`).
     var windowsShareTabs: Bool {

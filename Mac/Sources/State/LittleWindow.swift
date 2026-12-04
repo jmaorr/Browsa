@@ -7,7 +7,7 @@ import Suggest
 
 /// A little window: one page in a small window of its own, with no sidebar and no place in any
 /// Space's tab list. It's for a link from another app you only want to glance at (when "Open links
-/// from other apps in a little window" is on in Settings › General), or a quick look-up (File ›
+/// from other apps in a little window" is on in Settings › Tabs & Windows), or a quick look-up (File ›
 /// New Little Window). ⌘O moves what it shows into a Space as a tab; closing it forgets it.
 /// Like Arc's Little Arc. The rules it follows are `LittleWindowRules`.
 @MainActor @Observable

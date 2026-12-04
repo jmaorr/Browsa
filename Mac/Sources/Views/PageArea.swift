@@ -444,11 +444,12 @@ private struct ShownElsewherePage: View {
                 .lineLimit(1)
                 .frame(maxWidth: 420)
             HStack(spacing: 8) {
+                Button("Go to Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
+                    .buttonStyle(.glass)
                 Button("Show Here") { browser.select(tab) }
-                    .buttonStyle(.borderedProminent)
-                Button("Go to That Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glassProminent)
             }
+            .buttonBorderShape(.capsule)
             .controlSize(.large)
             .padding(.top, 4)
         }

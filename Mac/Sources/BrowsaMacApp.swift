@@ -417,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Links from other apps, when Browsa is the default browser. Handled here so they open as
     /// tabs in the window in use rather than in a new window.
     func application(_ application: NSApplication, open urls: [URL]) {
-        // With little windows on (Settings › General), a link opens in one unless a Space Routing rule claims it.
+        // With little windows on (Settings › Tabs & Windows), a link opens in one unless a Space Routing rule claims it.
         let asTabs = urls.filter { !library.openExternalInLittleWindow($0) }
         guard !asTabs.isEmpty else { return }
         for url in asTabs { library.openExternal(url) }

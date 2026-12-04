@@ -219,7 +219,7 @@ final class Browser {
         return other
     }
 
-    /// "Show the same tabs in every window" was turned off: a tab this window had picked that belongs to
+    /// "Share tabs across windows" was turned off: a tab this window had picked that belongs to
     /// another window gives way to one of its own.
     func tabsStoppedBeingShared() {
         changingShownTab {
@@ -504,7 +504,7 @@ final class Browser {
 
     // MARK: ⌃Tab
 
-    /// Settings › General: ⌃Tab goes to recently used tabs, as in Arc and other browsers. Off: down the sidebar.
+    /// Settings › Tabs & Windows: ⌃Tab goes to recently used tabs, as in Arc and other browsers. Off: down the sidebar.
     nonisolated static let recentTabsKey = "controlTabRecentOrder"
 
     private struct RecentCycle {
