@@ -888,6 +888,25 @@ struct DownloadsButton: View {
     }
 }
 
+/// Lets a row dragged out of the list it sits in be dropped as a copy inside Browsa.
+///
+/// A list offers its rows to the rest of its own app as a move only. An upload box on a page asks for a
+/// copy, so WebKit turned the drop down: the page showed its drop highlight and then got nothing. A file
+/// dragged from Finder is offered as a copy, which is why that worked.
+private struct DragsAsCopy: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Marker() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            var view = superview
+            while let current = view, !(current is NSTableView) { view = current.superview }
+            (view as? NSTableView)?.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
+        }
+    }
+}
+
 /// Downloads, as a panel tool beside the page: newest first, full height, with Finder actions.
 struct DownloadsPanel: View {
     @Environment(Browser.self) private var browser
@@ -911,20 +930,9 @@ struct DownloadsPanel: View {
                             // page sees arrive and then finds empty on the drop.
                             .itemProvider {
                                 guard item.status == .finished, let url = item.fileURL else { return nil }
-                                let provider = NSItemProvider(object: url as NSURL)
-                                // WebKit lets a page read a dropped file only when the drag also lists it
-                                // the old way, as a list of paths (what Finder sends). Without this an
-                                // uploader sees the file arrive but can't open it.
-                                if let paths = try? PropertyListSerialization.data(fromPropertyList: [url.path],
-                                                                                   format: .xml, options: 0) {
-                                    provider.registerDataRepresentation(forTypeIdentifier: "NSFilenamesPboardType",
-                                                                        visibility: .all) { done in
-                                        done(paths, nil)
-                                        return nil
-                                    }
-                                }
-                                return provider
+                                return NSItemProvider(object: url as NSURL)
                             }
+                            .background(DragsAsCopy())
                     }
                 }
                 .listStyle(.plain)
