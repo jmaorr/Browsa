@@ -10,4 +10,4 @@ alt: Clicking a Wikipedia link in a chat app opens the page in a small window wi
 ---
 A link you click in another app can open in a small window of its own, so you can read it and close it, or press ⌘O to keep it as a tab.
 
-*It's off until you turn it on in Settings › General. File › New Little Window opens an empty one to type an address or search in.*
+*It's off until you turn it on in Settings › Tabs & Windows. File › New Little Window opens an empty one to type an address or search in.*
