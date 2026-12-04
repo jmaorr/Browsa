@@ -153,7 +153,7 @@ struct BrowserCommands: Commands {
         }
 
         CommandMenu("Tabs") {
-            // Recently used order, or down the sidebar: Settings › General.
+            // Recently used order, or down the sidebar: Settings › Tabs & Windows.
             Button("Switch Tab") { browser?.controlTab(1) }
                 .keyboardShortcut(.tab, modifiers: .control)
             Button("Switch Tab Backwards") { browser?.controlTab(-1) }

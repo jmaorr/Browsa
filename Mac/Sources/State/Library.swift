@@ -40,6 +40,19 @@ final class Library {
     var globalPrivacyControl: Bool { didSet { Preferences.globalPrivacyControl = globalPrivacyControl; applyBlocking() } }
     /// Forget history, cookies and site data when Browsa quits.
     var clearDataOnQuit: Bool { didSet { Preferences.clearDataOnQuit = clearDataOnQuit } }
+    /// Settings › Tabs & Windows › "Share tabs across windows". Off, each window keeps its own Today tabs.
+    /// On, every window lists them all, and a tab picked in two windows shows its page in the one that
+    /// picked it last (see `window(showing:)`).
+    var windowsShareTabs: Bool {
+        didSet {
+            guard windowsShareTabs != oldValue else { return }
+            Preferences.windowsShareTabs = windowsShareTabs
+            pageClaims = [:]
+            if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
+        }
+    }
+    /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
+    private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
     var developerTools: Bool {
         didSet { Preferences.developerTools = developerTools; engine.developerToolsEnabled = developerTools }
@@ -211,6 +224,7 @@ final class Library {
         self.snapshotURL = snapshotURL
         globalPrivacyControl = Preferences.globalPrivacyControl
         clearDataOnQuit = Preferences.clearDataOnQuit
+        windowsShareTabs = Preferences.windowsShareTabs
         developerTools = Preferences.developerTools
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
@@ -332,7 +346,8 @@ final class Library {
         window.closeObserver = nil
         // Closing one of several windows archives its Today tabs, like Arc. The last window's tabs,
         // and every window's when quitting, stay put for the next window to pick up.
-        if !windows.isEmpty, !isTerminating {
+        // Not when windows share tabs: the tabs are still in the windows left open.
+        if !windows.isEmpty, !isTerminating, !windowsShareTabs {
             let count = archiveTabs(of: window)
             windowLog.debug("Closed a window: \(count) tabs to the archive")
         }
@@ -348,7 +363,7 @@ final class Library {
 
     /// Whether a tab belongs to another window that's open right now.
     func isOwnedElsewhere(_ tab: BrowserTab, than window: Browser) -> Bool {
-        guard !tab.isPinned, tab.favoriteID == nil, let key = tab.windowKey, key != window.windowKey else { return false }
+        guard !windowsShareTabs, !tab.isPinned, tab.favoriteID == nil, let key = tab.windowKey, key != window.windowKey else { return false }
         return windowsByAge.contains { $0.windowKey == key }
     }
 
@@ -384,9 +399,24 @@ final class Library {
         register(window)
     }
 
-    /// The window showing a tab right now, if any. A tab is on screen in one window at most.
+    /// The window showing a tab's page right now, if any. A page is on screen in one window at most.
+    ///
+    /// While windows share tabs, two of them can have the same tab picked. The page is in the one that picked it
+    /// last; the others show a note with a button to bring it over (`ShownElsewherePage`). When that window
+    /// moves on, the page goes back to the longest-open window still on the tab.
     func window(showing tab: BrowserTab) -> Browser? {
-        windows.first { $0.shownTabIDs.contains(tab.id) }
+        guard windowsShareTabs else { return windows.first { $0.shownTabIDs.contains(tab.id) } }
+        let showing = windowsByAge.filter { $0.shownTabIDs.contains(tab.id) }
+        if showing.count > 1, let claim = pageClaims[tab.id], let window = showing.first(where: { $0.id == claim }) {
+            return window
+        }
+        return showing.first
+    }
+
+    /// While windows share tabs: `window` picked these tabs, so their pages show there from now on.
+    func claimPages(of tabs: [BrowserTab], for window: Browser) {
+        guard windowsShareTabs else { return }
+        for tab in tabs where pageClaims[tab.id] != window.id { pageClaims[tab.id] = window.id }
     }
 
     /// Opens a window through SwiftUI. Set by the first window that appears.

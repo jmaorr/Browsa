@@ -12,7 +12,7 @@ private let videoPiPLog = Logger(subsystem: "com.orriginal.browsa", category: "v
 /// - ⌥⌘P, the command bar and the sidebar's button pop the video out or back in by hand, whatever tab it's in.
 /// - The video window's "back to tab" button brings its tab forward.
 ///
-/// Sites that switch picture in picture off for their player get it anyway. Settings › General can turn the
+/// Sites that switch picture in picture off for their player get it anyway. Settings › Media & Calls can turn the
 /// popping out on tab switches off (`videoPiPOnTabSwitch`), or only when the switch is to another space
 /// (`videoPiPOnSpaceSwitch`): the sidebar still shows what's playing there, with its picture in picture button.
 @MainActor

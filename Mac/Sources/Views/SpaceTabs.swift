@@ -812,6 +812,13 @@ private struct MoveToMenu: View {
     @Environment(Browser.self) private var browser
     let tab: BrowserTab
 
+    /// A window, named by the tab it shows, since windows have no names of their own.
+    private static func name(of window: Browser) -> String {
+        guard let shown = window.currentTab else { return "Window in \(window.currentSpace.name)" }
+        let title = shown.title.isEmpty ? (shown.url?.host() ?? "Untitled") : shown.title
+        return "Window Showing “\(title.count > 40 ? title.prefix(40) + "…" : title)”"
+    }
+
     var body: some View {
         Menu("Move to", systemImage: "arrow.right.square") {
             if !tab.isPrivate, let space = browser.space(containing: tab), !space.isPrivate {
@@ -847,6 +854,14 @@ private struct MoveToMenu: View {
                     }
                 }
                 Divider()
+            }
+            // Another open window, for a Today tab in the wrong one. Not when windows share tabs: it's in them all.
+            if !browser.library.windowsShareTabs, !tab.isPinned, tab.favoriteID == nil {
+                ForEach(browser.library.windows.filter { $0 !== browser }, id: \.id) { other in
+                    Button(Self.name(of: other), systemImage: "macwindow") {
+                        withAnimation(Motion.spring) { browser.move(tab, toWindow: other) }
+                    }
+                }
             }
             Button("New Window", systemImage: "macwindow.badge.plus") { browser.openInNewWindow(tab) }
         }

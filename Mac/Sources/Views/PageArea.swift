@@ -71,6 +71,8 @@ struct PageCardView: View {
                 WelcomePage()
             } else if tab.map({ LibraryPage.isLibrary($0.url) }) == true {
                 LibraryView()
+            } else if let tab, let other = browser.windowHolding(tab) {
+                ShownElsewherePage(tab: tab, other: other)
             } else if let tab {
                 let focuses = isFront && browser.commandBar == nil && browser.find == nil && browser.glance == nil
                 // In a split each pane keeps its own width while the sidebar moves; it can't borrow the window's.
@@ -420,6 +422,36 @@ private struct EmptyPage: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Stands in for a page that's showing in another window (windows sharing tabs): a page can only be in one place.
+private struct ShownElsewherePage: View {
+    @Environment(Browser.self) private var browser
+    let tab: BrowserTab
+    let other: Browser
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "macwindow.on.rectangle")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(SpacePalette.color(for: browser.currentSpace).opacity(0.6))
+            Text("This tab is showing in another window").font(.title3.weight(.semibold))
+            Text(tab.title.isEmpty ? (tab.url?.host() ?? "") : tab.title)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: 420)
+            HStack(spacing: 8) {
+                Button("Go to Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
+                    .buttonStyle(.glass)
+                Button("Show Here") { browser.select(tab) }
+                    .buttonStyle(.glassProminent)
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -2,10 +2,10 @@ import Foundation
 import CoreGraphics
 
 /// The little window: a small window with one page and no sidebar, for a link from another app or a
-/// quick look-up, like Arc's Little Arc. It's off until turned on in Settings › General, because
+/// quick look-up, like Arc's Little Arc. It's off until turned on in Settings › Tabs & Windows, because
 /// plenty of people would rather every link became a tab.
 public enum LittleWindowRules {
-    /// The switch in Settings › General (a preference of this Mac, not synced).
+    /// The switch in Settings › Tabs & Windows (a preference of this Mac, not synced).
     public static let enabledKey = "externalLinksLittleWindow"
 
     /// Whether a link from another app opens in a little window rather than as a tab. A Space Routing

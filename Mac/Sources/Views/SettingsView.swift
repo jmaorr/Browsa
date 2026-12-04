@@ -20,10 +20,12 @@ struct SettingsView: View {
 
     static let panes: [Pane] = [
         Pane(id: "general", title: "General", symbol: "gearshape"),
+        Pane(id: "tabs", title: "Tabs & Windows", symbol: "macwindow.on.rectangle"),
         Pane(id: "spaces", title: "Spaces", symbol: "square.stack"),
-        Pane(id: "shortcuts", title: "Shortcuts", symbol: "keyboard"),
         Pane(id: "privacy", title: "Privacy", symbol: "hand.raised"),
-        Pane(id: "audio", title: "Audio", symbol: "waveform"),
+        // Still "audio": the id is saved, and other places open the pane by it.
+        Pane(id: "audio", title: "Media & Calls", symbol: "waveform"),
+        Pane(id: "shortcuts", title: "Shortcuts", symbol: "keyboard"),
         Pane(id: "agents", title: "Agents", symbol: AgentIdentity.symbol),
         Pane(id: "sync", title: "Sync", symbol: "arrow.triangle.2.circlepath"),
         Pane(id: "engine", title: "Advanced", symbol: "gearshape.2"),
@@ -50,6 +52,7 @@ struct SettingsView: View {
 
     @ViewBuilder private func paneView(_ id: String) -> some View {
         switch id {
+        case "tabs": TabsSettings()
         case "spaces": SpacesSettings()
         case "shortcuts": ShortcutSettings()
         case "privacy": PrivacySettings()
@@ -68,11 +71,7 @@ private struct GeneralSettings: View {
     @State private var isDefault = false
     @State private var importing = false
     @AppStorage(BrowsaAppearance.key) private var appearance = ""
-    @AppStorage(VideoPiP.autoKey) private var videoPiPOnTabSwitch = true
-    @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
-    @AppStorage(Browser.recentTabsKey) private var controlTabRecentOrder = true
     @AppStorage(Library.opensDownloadsKey) private var opensDownloadsWhenFinished = true
-    @AppStorage(VideoPiP.spaceKey) private var videoPiPOnSpaceSwitch = true
 
     var body: some View {
         @Bindable var browser = browser
@@ -91,7 +90,7 @@ private struct GeneralSettings: View {
                         .sheet(isPresented: $importing) { ImportSheet().environment(browser) }
                 }
             }
-            Section {
+            Section("Appearance") {
                 LabeledContent("Appearance") { AppearanceTabs(value: $appearance) }
                 // After the pill has slid across: switching every window's appearance mid-slide (and the
                 // fade with it) redraws Settings too and cuts the slide short.
@@ -99,83 +98,34 @@ private struct GeneralSettings: View {
                     let value = appearance
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
                 }
-                Text("Auto follows your Mac. A space can keep to Light or Dark in its colour settings.")
+                Text("Auto follows your Mac. A Space can set its own.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section {
+            Section("Search") {
                 Picker("Search engine", selection: Binding(
                     get: { browser.settings.searchEngine == .duckDuckGo ? 1 : 0 },
                     set: { browser.settings.searchEngine = $0 == 1 ? .duckDuckGo : .google })) {
                     Text("Google").tag(0)
                     Text("DuckDuckGo").tag(1)
                 }
-                Toggle("Search suggestions as you type", isOn: $browser.settings.remoteSuggestions)
-                Text("Sends what you type to the search engine for suggestions. Private tabs never do.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section {
-                Picker("Archive Today tabs after", selection: $browser.settings.archiveAfterHours) {
-                    // The one list both apps offer (`ArchiveRules.periods`), so a synced choice is always one
-                    // this Mac could have made.
-                    ForEach(ArchiveRules.periods) { Text($0.title).tag($0.hours) }
-                    // A value the list doesn't have (an older build's, or a later one's) is shown as it is, and
-                    // left alone until another is picked.
-                    if let other = Self.unlistedArchivePeriod(browser.settings.archiveAfterHours) {
-                        Text(other).tag(browser.settings.archiveAfterHours)
-                    }
-                }
-                Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
-                    Text("At the top").tag(false)
-                    Text("Below the current tab").tag(true)
-                }
-                Picker("Open links from other apps in", selection: $browser.settings.externalLinksSpaceID) {
-                    Text("Current space").tag(UUID?.none)
-                    ForEach(browser.regularSpaces) { s in Text(s.name).tag(UUID?.some(s.id)) }
-                }
-                Toggle(isOn: $linksInLittleWindow) {
+                Toggle(isOn: $browser.settings.remoteSuggestions) {
                     VStack(alignment: .leading) {
-                        Text("Open them in a little window")
-                        Text("A small window with just the page, instead of a tab. ⌘O keeps it as a tab in the Space above; closing it forgets it. Sites with a Space Routing rule still open in their Space.")
+                        Text("Search suggestions")
+                        Text("Sends what you type to the search engine. Never in private tabs.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            Section {
-                Toggle(isOn: $videoPiPOnTabSwitch) {
-                    VStack(alignment: .leading) {
-                        Text("Pop out videos when you switch tabs")
-                        Text("A video playing with sound follows you in picture in picture, and goes back when you return to its tab. ⌥⌘P pops out any video.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Toggle(isOn: $videoPiPOnSpaceSwitch) {
-                    VStack(alignment: .leading) {
-                        Text("Also when you switch Space")
-                        Text("Turn off to leave a video in its Space when you go to another. It keeps playing, and the sidebar shows it with a button to pop it out.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!videoPiPOnTabSwitch)
-            }
-            Section {
+            Section("Downloads") {
                 Toggle(isOn: $opensDownloadsWhenFinished) {
                     VStack(alignment: .leading) {
-                        Text("Open Downloads when a download finishes")
-                        Text("The file appears beside the page, ready to open or drag somewhere. If another tool is open there, you get a note instead.")
+                        Text("Show finished downloads")
+                        Text("Opens Downloads beside the page.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            Section {
-                Toggle(isOn: $controlTabRecentOrder) {
-                    VStack(alignment: .leading) {
-                        Text("⌃Tab switches to recently used tabs")
-                        Text("Press once to go back to the tab you were on last. Keep Control down and press Tab again to go further back. Turn off to move down the sidebar instead.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Section {
+            Section("Library") {
                 LabeledContent {
                     Button("Open Library") {
                         guard let window = browser.windows.first(where: { $0.nsWindow?.isVisible == true }) ?? browser.windows.first else { return }
@@ -185,14 +135,14 @@ private struct GeneralSettings: View {
                         .buttonStyle(.glass).buttonBorderShape(.capsule)
                 } label: {
                     Text("Boosts and Space Routing")
-                    Text("Now in the Library, with Live Folders.").font(.caption).foregroundStyle(.secondary)
+                    Text("In the Library, with Live Folders and extensions.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if Updates.isEnabled {
                 @Bindable var updates = updates
-                Section {
-                    Toggle("Check for updates automatically", isOn: $updates.checksAutomatically)
-                    Toggle("Download and install updates automatically", isOn: $updates.installsAutomatically)
+                Section("Updates") {
+                    Toggle("Check automatically", isOn: $updates.checksAutomatically)
+                    Toggle("Install automatically", isOn: $updates.installsAutomatically)
                         .disabled(!updates.checksAutomatically)
                 }
             }
@@ -211,6 +161,65 @@ private struct GeneralSettings: View {
             try? await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "http")
             refreshDefault()
         }
+    }
+}
+
+/// Tabs & Windows: how tabs open, age and switch, what windows share, and where links from other apps go.
+private struct TabsSettings: View {
+    @Environment(Library.self) private var browser
+    @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
+    @AppStorage(Browser.recentTabsKey) private var controlTabRecentOrder = true
+
+    var body: some View {
+        @Bindable var browser = browser
+        Form {
+            Section("Tabs") {
+                Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
+                    Text("At the top").tag(false)
+                    Text("Below the current tab").tag(true)
+                }
+                Picker("Archive tabs after", selection: $browser.settings.archiveAfterHours) {
+                    // The one list both apps offer (`ArchiveRules.periods`), so a synced choice is always one
+                    // this Mac could have made.
+                    ForEach(ArchiveRules.periods) { Text($0.title).tag($0.hours) }
+                    // A value the list doesn't have (an older build's, or a later one's) is shown as it is, and
+                    // left alone until another is picked.
+                    if let other = GeneralSettings.unlistedArchivePeriod(browser.settings.archiveAfterHours) {
+                        Text(other).tag(browser.settings.archiveAfterHours)
+                    }
+                }
+                Toggle(isOn: $controlTabRecentOrder) {
+                    VStack(alignment: .leading) {
+                        Text("⌃Tab by recent use")
+                        Text("Off, ⌃Tab moves down the sidebar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section("Windows") {
+                Toggle(isOn: $browser.windowsShareTabs) {
+                    VStack(alignment: .leading) {
+                        Text("Share tabs across windows")
+                        Text("Every window lists the same Today tabs. A page shows in one window at a time.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section("Links from other apps") {
+                Picker("Open in", selection: $browser.settings.externalLinksSpaceID) {
+                    Text("Current space").tag(UUID?.none)
+                    ForEach(browser.regularSpaces) { s in Text(s.name).tag(UUID?.some(s.id)) }
+                }
+                Toggle(isOn: $linksInLittleWindow) {
+                    VStack(alignment: .leading) {
+                        Text("Use a little window")
+                        Text("A small window with just the page. ⌘O keeps it as a tab. Space Routing rules still apply.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -552,8 +561,8 @@ private struct PrivacySettings: View {
                 Toggle("Remove tracking from links", isOn: $browser.settings.cleanLinks)
                 Toggle(isOn: $browser.globalPrivacyControl) {
                     VStack(alignment: .leading) {
-                        Text("Ask sites not to sell or share my data")
-                        Text("Sends Global Privacy Control, which sites in California, Colorado and elsewhere must honour.")
+                        Text("Global Privacy Control")
+                        Text("Asks sites not to sell or share your data.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -575,7 +584,7 @@ private struct PrivacySettings: View {
             } header: {
                 Text("Notifications")
             } footer: {
-                Text("Sites ask before sending notifications. macOS also has to allow Browsa, and it only asks once.")
+                Text("Sites ask first. macOS must also allow Browsa.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !browser.settings.sitePermissions.isEmpty {
@@ -597,8 +606,8 @@ private struct PrivacySettings: View {
             Section {
                 Toggle(isOn: $browser.settings.allowLocalCertificateErrors) {
                     VStack(alignment: .leading) {
-                        Text("Allow local network sites with certificate errors")
-                        Text("For devices like routers and Home Assistant that use their own certificates. Covers private addresses (10.x.x.x, 172.16.x.x to 172.31.x.x, 192.168.x.x) and names ending in .local.")
+                        Text("Allow local certificate errors")
+                        Text("For routers and home devices with their own certificates: private addresses and .local names.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -618,7 +627,7 @@ private struct PrivacySettings: View {
                 Text("Certificates")
             }
             Section {
-                Toggle("Clear history and website data when Browsa quits", isOn: $browser.clearDataOnQuit)
+                Toggle("Clear data on quit", isOn: $browser.clearDataOnQuit)
                 Button("Clear History", role: .destructive) {
                     Task { await browser.clearHistory(bySettings: true); browser.activeWindow?.showToast("History cleared") }
                 }
@@ -632,7 +641,7 @@ private struct PrivacySettings: View {
                 }
                 .disabled(clearing)
             } footer: {
-                Text("Clearing website data signs you out of websites in your spaces. Private tabs keep nothing anyway.")
+                Text("History and website data. Clearing website data signs you out of sites.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -675,6 +684,8 @@ private struct PrivacySettings: View {
 /// reduction, a steady mic level), on by default where this Mac can run it (Mac/Sources/PatchedWebKit.swift). Off, or
 /// where it can't run, calls use WebKit's default audio engine (Apple's, as in Safari). The engine is chosen when Browsa starts.
 private struct AudioSettings: View {
+    @AppStorage(VideoPiP.autoKey) private var videoPiPOnTabSwitch = true
+    @AppStorage(VideoPiP.spaceKey) private var videoPiPOnSpaceSwitch = true
     /// What the next launch will do (the running one was decided at launch).
     @State private var engineOn = PatchedWebKit.enabled
     #if DEBUG || BROWSA_CALL_RECORDING
@@ -685,6 +696,23 @@ private struct AudioSettings: View {
 
     var body: some View {
         Form {
+            Section("Picture in picture") {
+                Toggle(isOn: $videoPiPOnTabSwitch) {
+                    VStack(alignment: .leading) {
+                        Text("Pop out on tab switch")
+                        Text("For video playing with sound. It goes back when you return. ⌥⌘P pops out any video.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $videoPiPOnSpaceSwitch) {
+                    VStack(alignment: .leading) {
+                        Text("Also on Space switch")
+                        Text("Off, the video stays in its Space and keeps playing.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!videoPiPOnTabSwitch)
+            }
             Section {
                 // Where it can't run, the switch shows off (greyed out) whatever the saved choice is.
                 Toggle(isOn: PatchedWebKit.engineAvailable ? $engineOn : .constant(false)) {
@@ -701,8 +729,10 @@ private struct AudioSettings: View {
                 if let note = PatchedWebKit.engineNote(wantsOn: engineOn) {
                     Text(note).foregroundStyle(.secondary)
                 }
+            } header: {
+                Text("Calls")
             } footer: {
-                Text("Improves echo and noise cancellation on meetings. Turn it off to use WebKit's default audio engine.")
+                Text("Better echo and noise cancellation on calls. Off uses WebKit's own audio.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             #if DEBUG || BROWSA_CALL_RECORDING
@@ -749,9 +779,9 @@ private struct EngineSettings: View {
             }
             if info.capabilities.contains(.webExtensions) {
                 Section {
-                    Toggle("Safari extensions from apps", isOn: Bindable(browser).useSafariExtensions)
+                    Toggle("Safari extensions", isOn: Bindable(browser).useSafariExtensions)
                 } footer: {
-                    Text("Experimental. Most Safari extensions need their app, which doesn't work in Browsa, so add the Chrome Web Store version from the Library instead.")
+                    Text("Experimental. Most need their app, which Browsa can't run. The Library has Chrome Web Store versions.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -759,7 +789,7 @@ private struct EngineSettings: View {
                 Section {
                     Toggle("Show Inspect Element", isOn: Bindable(browser).developerTools)
                 } footer: {
-                    Text("Adds Inspect Element to the right-click menu on pages, for web developers.")
+                    Text("In the right-click menu on pages.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -898,12 +928,12 @@ private struct AgentSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Let coding agents use Browsa", isOn: Bindable(agents).isEnabled)
+                Toggle("Allow coding agents", isOn: Bindable(agents).isEnabled)
                 if agents.isEnabled {
                     LabeledContent("Status", value: agents.problemDescription ?? (agents.isRunning ? "Ready on port \(AgentBridge.port)" : "Starting…"))
                 }
             } footer: {
-                Text("Agents such as Claude Code, Codex and Cursor connect over MCP from this Mac only. They open pages in an Agent space you can watch, read and resolve your notes, and ask in the Agents panel before they touch one of your own tabs.")
+                Text("Claude Code, Codex, Cursor and others connect over MCP, from this Mac only. They work in their own Agent space and ask before touching your tabs.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if agents.isEnabled {
@@ -913,7 +943,7 @@ private struct AgentSettings: View {
                 } header: {
                     Text("Connect your agent")
                 } footer: {
-                    Text("Add sets Browsa up in that agent for you, token and all. It ticks Connected once the agent starts a session.")
+                    Text("Add sets up the agent, token included. Connected ticks on its first session.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
