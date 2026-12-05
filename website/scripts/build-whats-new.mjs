@@ -101,12 +101,26 @@ function article(e) {
   </article>`;
 }
 
+// Compares two entries' version: fields number by number, so 1.4.10 is newer than 1.4.2.
+// Entries for different platforms, or without a version, are left to the next rule.
+function newerReleaseFirst(a, b) {
+  if (!a.version || !b.version || a.platform !== b.platform) return 0;
+  const x = a.version.split(".").map(Number), y = b.version.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (y[i] ?? 0) - (x[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
 const files = readdirSync(entriesDir).filter((f) => f.endsWith(".md") && !f.startsWith("_") && f !== "README.md");
 const entries = files.map(parse)
   .filter((e) => withDrafts || !e.draft)
   // Newest first; undated drafts sit at the top, where they'd land.
-  // Within a day, by order: (the release notes' order), then by name.
-  .sort((a, b) => (b.date ?? "9999").localeCompare(a.date ?? "9999") || (Number(a.order ?? 999) - Number(b.order ?? 999)) || a.slug.localeCompare(b.slug));
+  // Within a day, a platform's newer release goes above its older one (two can ship the same day),
+  // then by order: (the release notes' order), then by name.
+  .sort((a, b) => (b.date ?? "9999").localeCompare(a.date ?? "9999") || newerReleaseFirst(a, b)
+    || (Number(a.order ?? 999) - Number(b.order ?? 999)) || a.slug.localeCompare(b.slug));
 const needsWindow = entries.some((e) => e.scene && !e.video && !e.image);
 
 const html = `<!doctype html>
