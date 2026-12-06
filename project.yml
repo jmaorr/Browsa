@@ -54,6 +54,9 @@ targets:
         NSCameraUsageDescription: Websites you allow can use the camera, for example for video calls.
         NSMicrophoneUsageDescription: Websites you allow can use the microphone, for example for video calls.
         NSLocationWhenInUseUsageDescription: Websites you allow can see your location, for example to show nearby places.
+        # Touch and hold a picture, then Save to Photos (the web view's own menu). Without this
+        # iOS ends the app the moment it tries to save.
+        NSPhotoLibraryAddUsageDescription: Browsa saves pictures you choose from a web page to your photo library.
         # Pages may load over plain http, as in any browser: without this every http:// link fails
         # with "requires the use of a secure connection", even one that only redirects to https.
         # Browsa tries https first (preferredHTTPSNavigationPolicy in TabSession).
