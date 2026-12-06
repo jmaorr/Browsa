@@ -345,6 +345,8 @@ extension WebKitPage: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         PrivacySwitches.globalPrivacyControl(engine?.sendsGlobalPrivacyControl ?? false, in: preferences)
+        // An http:// address is tried over https first, and loaded as written only if that fails.
+        if #available(macOS 15.2, *) { preferences.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP }
         // Chrome's sign-in redirect for extensions (https://<id>.chromiumapp.org/…), which never loads.
         if #available(macOS 15.4, *), ExtensionAuth.redirectOwner(url) != nil, navigationAction.targetFrame?.isMainFrame ?? true {
             if ExtensionAuth.isSimulated(url) { return (.allow, preferences) }

@@ -324,6 +324,8 @@ extension TabSession: WKNavigationDelegate {
                 webView.load(request)
                 return (.cancel, preferences)
             }
+            // An http:// address is tried over https first, and loaded as written only if that fails.
+            if #available(iOS 18.2, macOS 15.2, *) { preferences.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP }
             // Desktop site on the inner display, mobile on the outer (per-site overrides win).
             if isMainFrame, let browser {
                 let desktop = browser.prefersDesktop(for: url)

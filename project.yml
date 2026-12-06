@@ -54,6 +54,11 @@ targets:
         NSCameraUsageDescription: Websites you allow can use the camera, for example for video calls.
         NSMicrophoneUsageDescription: Websites you allow can use the microphone, for example for video calls.
         NSLocationWhenInUseUsageDescription: Websites you allow can see your location, for example to show nearby places.
+        # Pages may load over plain http, as in any browser: without this every http:// link fails
+        # with "requires the use of a secure connection", even one that only redirects to https.
+        # Browsa tries https first (preferredHTTPSNavigationPolicy in TabSession).
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIApplicationSupportsMultipleScenes: true
@@ -154,8 +159,12 @@ targets:
         # Devices on the local network (routers, Home Assistant) often have self-signed
         # certificates; "Visit Anyway" and the local network setting need App Transport Security
         # to leave those connections to the app's own trust decision.
+        # Pages may also load over plain http, as in any browser: without the second key every
+        # http:// link fails with "requires the use of a secure connection", even one that only
+        # redirects to https. Browsa tries https first (preferredHTTPSNavigationPolicy).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoadsInWebContent: true
         # Lets Browsa be picked as the default web browser in System Settings > Desktop & Dock.
         CFBundleURLTypes:
           - CFBundleURLName: Web
