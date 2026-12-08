@@ -141,11 +141,14 @@ export const supper = `
 const VERIFIED = [
   ["1password", "1Password", "Passwords, passkeys and cards, filled for you."],
   ["proton-pass", "Proton Pass", "Passwords, passkeys and 2FA, filled for you."],
+  ["proton-vpn", "Proton VPN", "No-log VPN from Proton, in the toolbar."],
   ["ublock", "uBlock Origin Lite", "Blocks ads and trackers, with no setup."],
   ["dark-reader", "Dark Reader", "Dark mode for every website."],
   ["vimium", "Vimium", "Browse with the keyboard: press f to click any link."],
   ["json-formatter", "JSON Formatter", "Readable, collapsible JSON in the browser."],
   ["paper", "Paper Snapshot", "Copy any part of a site into Paper as editable layers."],
+  ["cosmos", "Save to Cosmos", "Save any page to your Cosmos space."],
+  ["lighthouse", "Lighthouse", "Page quality audits for any page."],
 ];
 const plug = (cls, icon) => `<i class="lb-pi ${cls}">${icon}</i>`;
 export const library = `

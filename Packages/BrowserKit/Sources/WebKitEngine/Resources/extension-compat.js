@@ -61,6 +61,29 @@
   };
   const unsupported = (name) => () => Promise.reject(new Error(`${name} isn't supported in Browsa`));
   const resolves = (value) => () => Promise.resolve(value);
+  // The MV2 action aliases (pageAction, browserAction) as views of the real chrome.action: the
+  // events are shared, the setters delegate with the tab id dropped (WebKit's action is per tab).
+  function actionAlias() {
+    const a = (globalThis.chrome && chrome.action) || {};
+    const call = (name) => (details, cb) => {
+      try {
+        const fn = a[name];
+        if (typeof fn === 'function') {
+          const r = cb ? fn.call(a, details, cb) : fn.call(a, details);
+          if (r && r.then) return r;
+        }
+      } catch (e) {}
+      if (typeof cb === 'function') { setTimeout(cb); return undefined; }
+      return Promise.resolve(undefined);
+    };
+    return {
+      onClicked: a.onClicked,
+      setTitle: call('setTitle'), setIcon: call('setIcon'), setPopup: call('setPopup'), setBadgeText: call('setBadgeText'),
+      enable: () => {}, disable: () => {}, show: () => {}, hide: () => {},
+      getTitle: (cb) => { if (typeof cb === 'function') cb(''); return Promise.resolve(''); },
+      isEnabled: (cb) => { const p = Promise.resolve(true); if (cb) p.then(cb); return p; },
+    };
+  }
 
   // Namespaces WebKit doesn't have. Events never fire; calls either answer the way a browser with
   // nothing to report would, or reject.
@@ -159,6 +182,64 @@
       return p;
     }, getRedirectURL: (p = '') => `https://${chrome.runtime.id}.chromiumapp.org/${p}`, onSignInChanged: event() }),
     contentSettings: () => ({}),
+    // chrome.proxy: WebKit has no extension proxy API, and an extension that finds it undefined can
+    // take that for success (Proton VPN guards with `chrome.proxy ?` and otherwise resolves its
+    // settings.set) — showing "connected" while traffic goes direct. Answer honestly instead: get
+    // reports the direct mode, set fails with lastError, clear succeeds (nothing was set).
+    proxy: () => {
+      const failSet = (details, cb) => {
+        const msg = 'Proxy settings are not controllable in Browsa';
+        if (typeof cb === 'function') {
+          try { chrome.runtime.lastError = { message: msg }; } catch (e) {}
+          try { cb(); } finally { try { chrome.runtime.lastError = undefined; } catch (e) {} }
+          return undefined;
+        }
+        return Promise.reject(new Error(msg));
+      };
+      const ok = (value) => (details, cb) => {
+        const p = Promise.resolve(value);
+        if (typeof cb === 'function') { p.then(cb); return undefined; }
+        return p;
+      };
+      return {
+        settings: {
+          get: ok({ value: { mode: 'direct' }, levelOfControl: 'not_controllable' }),
+          set: failSet,
+          clear: ok({}),
+          onChange: event(),
+        },
+        onChange: event(), onProxyError: event(),
+      };
+    },
+    // Keyboard shortcuts: Browsa has no UI for them. getAll answers none registered.
+    commands: () => ({
+      getAll: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; },
+      onCommand: event(),
+    }),
+    // System info (some extensions ask for displays when placing a window). Nothing to report.
+    system: () => ({
+      display: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onDisplayChanged: event() },
+      cpu: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
+      memory: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
+      storage: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onChange: event() },
+    }),
+    // Screen/tab capture, for meeting recorders. WebKit has none; refuse rather than hang.
+    tabCapture: () => ({
+      capture: unsupported('tabCapture.capture'), getCapturedTabs: resolves([]),
+      getMediaStreamId: unsupported('tabCapture.getMediaStreamId'), onStatusChanged: event(),
+    }),
+    desktopCapture: () => ({
+      chooseDesktopMedia: (sources, targetTab, cb) => {
+        if (typeof cb === 'function') { setTimeout(() => cb('')); return undefined; }
+        return Promise.reject(new Error('desktopCapture.chooseDesktopMedia isn\'t supported in Browsa'));
+      },
+      cancelChooseDesktopMedia: () => {},
+    }),
+    // The MV2-era action aliases, as aliases of the real action: pageAction.onClicked and
+    // browserAction.onClicked share the action's event, so a toolbar click on an extension with
+    // no popup (Save to Cosmos) still fires the handler it registered there.
+    pageAction: () => actionAlias(),
+    browserAction: () => actionAlias(),
   };
   // Events missing from namespaces WebKit does have.
   const events = {
@@ -259,6 +340,36 @@
             for (const fn of [...listeners]) { try { fn(changes); } catch (e) { setTimeout(() => { throw e; }); } }
           });
           missing.push(`storage.${area}.onChanged`);
+        } catch (e) {}
+      }
+    }
+    // webNavigation event details carry transitionType/transitionQualifiers in Chrome; WebKit
+    // omits both, and listeners that read them (some extensions' onCommitted, say) throw. Fill in the
+    // Chrome defaults as the event arrives.
+    if (root.webNavigation && typeof root.webNavigation.onCommitted !== 'undefined') {
+      keep(root.webNavigation);
+      const wrapped = new WeakMap();
+      for (const name of ['onBeforeNavigate', 'onCommitted', 'onDOMContentLoaded', 'onCompleted', 'onErrorOccurred', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated', 'onTabReplaced']) {
+        const ev = root.webNavigation[name];
+        if (!ev || typeof ev.addListener !== 'function' || ev.__browsaTransitions) continue;
+        const add = ev.addListener.bind(ev), remove = ev.removeListener.bind(ev);
+        const wrap = (fn) => function (details, ...rest) {
+          try {
+            if (details && typeof details === 'object') {
+              if (details.transitionType === undefined) details.transitionType = '';
+              if (details.transitionQualifiers === undefined) details.transitionQualifiers = [];
+            }
+          } catch (e) {}
+          return fn.call(this, details, ...rest);
+        };
+        try {
+          ev.addListener = function (fn, filter) {
+            if (typeof fn !== 'function') return add(fn, filter);
+            const w = wrap(fn); wrapped.set(fn, w); return add(w, filter);
+          };
+          ev.removeListener = function (fn) { return remove(wrapped.get(fn) || fn); };
+          ev.__browsaTransitions = true;
+          keep(ev);
         } catch (e) {}
       }
     }

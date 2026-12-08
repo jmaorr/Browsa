@@ -67,11 +67,23 @@ enum ExtensionCompat {
             if let worker = background["service_worker"] as? String, isSafePath(worker) {
                 // A module worker imports the compat script first; a classic one loads it with importScripts.
                 let module = (background["type"] as? String) == "module"
-                let entry = module
-                    ? (preludes + [worker]).map { "import './\($0)';\n" }.joined()
-                    : "importScripts(\((preludes + [worker]).map { "'/\($0)'" }.joined(separator: ", ")));\n"
-                try entry.write(to: target.appending(path: entryFile), atomically: true, encoding: .utf8)
-                background["service_worker"] = entryFile
+                if module {
+                    // Module specifiers resolve against the importing file, so the entry can sit at the root.
+                    let entry = (preludes + [worker]).map { "import './\($0)';\n" }.joined()
+                    try entry.write(to: target.appending(path: entryFile), atomically: true, encoding: .utf8)
+                    background["service_worker"] = entryFile
+                } else {
+                    // A classic worker's relative importScripts resolve against its own URL, not the
+                    // importing script's, so the entry must sit next to the original worker or the
+                    // extension's own relative imports break (Save to Cosmos's loader: "Load failed").
+                    let dir = (worker as NSString).deletingLastPathComponent
+                    let up = dir.isEmpty ? "" : String(repeating: "../", count: dir.components(separatedBy: "/").filter { !$0.isEmpty }.count)
+                    let entryDir = dir.isEmpty ? target : target.appending(path: dir)
+                    try fm.createDirectory(at: entryDir, withIntermediateDirectories: true)
+                    let entry = "importScripts(\((preludes.map { "\(up)\($0)" } + [worker]).map { "'\($0)'" }.joined(separator: ", ")));\n"
+                    try entry.write(to: entryDir.appending(path: entryFile), atomically: true, encoding: .utf8)
+                    background["service_worker"] = dir.isEmpty ? entryFile : dir + "/" + entryFile
+                }
             } else if let scripts = background["scripts"] as? [String] {
                 background["scripts"] = preludes + scripts
             }

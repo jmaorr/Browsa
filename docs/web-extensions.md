@@ -130,23 +130,45 @@ Open leads for the one that doesn't work yet:
   then waits. Next: attach Safari's Web Inspector to the popup and background (they're inspectable in
   Debug builds) and see what it's waiting on.
 
-### Third pass (2026-12-08): Proton Pass
+### Third pass (2026-12-08): the extensions from issue #167
 
-Proton Pass 1.45.0 (Chrome Web Store id `ghmbeldphafepmbegfdlkpapadhbakde`), loaded in a WebKit
-harness with Browsa's compat script in front of its background, boots fine: the worker runs, loads
-its crypto WASM (the streaming compile fails on WebKit's `extension` MIME type and Proton's own
-fallback to `WebAssembly.instantiate` works), and the popup's `ENDPOINT_INIT` message and its
-`popup-…` port reach it. What killed it in Browsa was liveness, not an API: WebKit stops a service
-worker that gets no events, and once stopped the worker's own timers never run again — the keep-alive
-page's first ping came 20 s after load, too late, so the worker logged "started" and was gone before
-its 10 s heartbeat. The popup then raced a cold background and showed "having difficulties activating"
-(first press only; the second found the restarted worker warm), and the in-page orchestrator had no
-background to ask for credentials. Fixes: the keep-alive page now pings on load and every 5 s (the
-Swift-side timer follows at 5 s), a repeating `chrome.alarms` alarm is set inside the worker, and the
-toolbar action pokes the keep-alive before the popup opens (`WebKitExtensions.pokeKeepAlive`).
-With the worker staying up, the popup's activation path and the in-page `orchestrator.js` (which
-asks the background for credentials) both have a live background; the extension is listed as
-verified (`verified-extensions.json`) — signed-in fill confirmed in Browsa Dev.
+All five were downloaded from the Chrome Web Store and run in a WebKit harness with Browsa's
+prepared copy (compat script in front of the background), then listed in `verified-extensions.json`.
+
+| Extension | Store id | Version | Result in the harness |
+|---|---|---|---|
+| Proton Pass | `ghmbeldphafepmbegfdlkpapadhbakde` | 1.45.0 | Background boots and stays up; popup's `ENDPOINT_INIT` and `popup-…` port arrive; no errors |
+| Proton VPN | `jplgfhpmjnbigmhklmmbgecoobifkmpa` | 1.3.14 | Background boots and stays up (10 s heartbeat); popup renders its onboarding |
+| Save to Cosmos | `mgjneceglphcpbbfbhjplkpgfapebmdg` | 6.15.10 | Background boots clean and stays up |
+| Lighthouse | `blipmdconlkpinefehnmjammfjpmpbjk` | 100.0.0.5 | No background; popup renders and reports via the PSI backend |
+
+Three root causes, all fixed:
+
+1. **Worker liveness (Proton Pass's "first press only" popup and missing autofill).** WebKit stops a
+   service worker that gets no events, and once stopped its own timers never run again — the
+   keep-alive page's first ping came 20 s after load, too late, so the worker logged "started" and
+   was gone before its 10 s heartbeat. The popup then raced a cold background ("having difficulties
+   activating"), and the in-page orchestrator had no background to ask for credentials. Fixes: the
+   keep-alive page pings on load and every 5 s (Swift-side timer too), a repeating `chrome.alarms`
+   alarm is set inside the worker, and the toolbar action pokes the keep-alive before the popup
+   opens (`WebKitExtensions.pokeKeepAlive`).
+2. **Classic workers in a subfolder (Save to Cosmos's "Load failed").** A classic worker's relative
+   `importScripts` resolve against its own URL, so the generated entry now sits next to the original
+   service worker (`js/_browsa_background.js`), not at the extension root (`ExtensionCompat.swift`).
+3. **Missing namespaces and event fields.** Added to the compat script: `proxy` (answers honestly —
+   `settings.set` fails with `lastError` rather than being undefined, which Proton VPN treats as
+   success and would show "connected" while traffic goes direct), `commands`, `system`,
+   `tabCapture`, `desktopCapture`, and the MV2 `pageAction`/`browserAction` aliases (their
+   `onClicked` shares `chrome.action.onClicked`, so a toolbar click on an extension with no popup
+   still fires — Save to Cosmos's save button). webNavigation event details now get Chrome's
+   `transitionType`/`transitionQualifiers` fields filled in (some extensions' `onCommitted` listeners threw
+   on them). WebKit has `cookies`, `contextMenus` and `declarativeNetRequest` natively once the
+   permissions are granted.
+
+Known limits in WebKit, documented rather than faked: Proton VPN can't route traffic (no extension
+proxy API with auth), screen recording can't work (`tabCapture`/`desktopCapture` refuse), extension
+context menus have no UI (WebKit has no delegate for them), and passkeys through extensions need the
+MAIN-world content script. Signed-in behaviour of each was confirmed in Browsa Dev.
 
 The first launch after installing can be slow (Dashlane's and Dark Reader's popups were still loading
 after 8 s on the first run, fine on the next).
