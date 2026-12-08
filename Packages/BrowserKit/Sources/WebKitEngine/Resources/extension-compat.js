@@ -508,6 +508,18 @@
 
   if (!isWorker) return;
 
+  // A repeating alarm, inside the worker. WebKit unloads a service worker that gets no events, and
+  // once unloaded the worker's own timers never run again; the alarm is fired by the browser process,
+  // so it is an event that brings the worker back (Proton Pass's background went quiet for good
+  // otherwise). Chrome's minimum alarm period is 30 s.
+  try {
+    if (chrome.alarms && typeof chrome.alarms.create === 'function' && chrome.alarms.onAlarm
+        && typeof chrome.alarms.onAlarm.addListener === 'function') {
+      chrome.alarms.onAlarm.addListener(() => {});
+      chrome.alarms.create('__browsaKeepAlive', { periodInMinutes: 0.5 });
+    }
+  } catch (e) {}
+
   // Native messaging ports, inside the worker. WebKit unloads a worker that hasn't posted on an open
   // port for two minutes, even with an app attached (1Password's helper, which then drops the
   // session). Browsa says {__browsaNative: 'alive'} every 25 s on each port to an app and the worker

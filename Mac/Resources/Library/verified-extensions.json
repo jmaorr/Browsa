@@ -10,6 +10,14 @@
       "tested": "2026-11-08"
     },
     {
+      "id": "ghmbeldphafepmbegfdlkpapadhbakde",
+      "name": "Proton Pass",
+      "blurb": "Passwords, passkeys and 2FA, filled for you.",
+      "category": "Passwords",
+      "tint": "#6d4aff",
+      "tested": "2026-12-08"
+    },
+    {
       "id": "ddkjiahejlhfcafbddmgiahcphecmpfh",
       "name": "uBlock Origin Lite",
       "blurb": "Blocks ads and trackers, with no setup.",

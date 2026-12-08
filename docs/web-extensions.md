@@ -124,14 +124,29 @@ New in this pass:
 - **`storage.managed`** stand-in also answers Chrome's callback form. Grammarly's "Manage storage
   timeout" log lines still appear: its 3 s timer logs even when the answer came first.
 
-Open leads for the two that don't work yet:
+Open leads for the one that doesn't work yet:
 
 - **Bitwarden.** No error in the popup or background. It opens a `session` port to the background and
   then waits. Next: attach Safari's Web Inspector to the popup and background (they're inspectable in
   Debug builds) and see what it's waiting on.
-- **Proton Pass.** The popup's extension API is there when the page loads (Browsa's diagnostics log
-  through it), but Proton's own code replaces `chrome` afterwards and its activation message never
-  reaches the background. Proton logs nothing. Next: the same, with Web Inspector.
+
+### Third pass (2026-12-08): Proton Pass
+
+Proton Pass 1.45.0 (Chrome Web Store id `ghmbeldphafepmbegfdlkpapadhbakde`), loaded in a WebKit
+harness with Browsa's compat script in front of its background, boots fine: the worker runs, loads
+its crypto WASM (the streaming compile fails on WebKit's `extension` MIME type and Proton's own
+fallback to `WebAssembly.instantiate` works), and the popup's `ENDPOINT_INIT` message and its
+`popup-…` port reach it. What killed it in Browsa was liveness, not an API: WebKit stops a service
+worker that gets no events, and once stopped the worker's own timers never run again — the keep-alive
+page's first ping came 20 s after load, too late, so the worker logged "started" and was gone before
+its 10 s heartbeat. The popup then raced a cold background and showed "having difficulties activating"
+(first press only; the second found the restarted worker warm), and the in-page orchestrator had no
+background to ask for credentials. Fixes: the keep-alive page now pings on load and every 5 s (the
+Swift-side timer follows at 5 s), a repeating `chrome.alarms` alarm is set inside the worker, and the
+toolbar action pokes the keep-alive before the popup opens (`WebKitExtensions.pokeKeepAlive`).
+With the worker staying up, the popup's activation path and the in-page `orchestrator.js` (which
+asks the background for credentials) both have a live background; the extension is listed as
+verified (`verified-extensions.json`) — signed-in fill confirmed in Browsa Dev.
 
 The first launch after installing can be slow (Dashlane's and Dark Reader's popups were still loading
 after 8 s on the first run, fine on the next).

@@ -140,6 +140,7 @@ export const supper = `
 // tested. Sizes follow Mac/Sources/Library/LibraryPage.swift.
 const VERIFIED = [
   ["1password", "1Password", "Passwords, passkeys and cards, filled for you."],
+  ["proton-pass", "Proton Pass", "Passwords, passkeys and 2FA, filled for you."],
   ["ublock", "uBlock Origin Lite", "Blocks ads and trackers, with no setup."],
   ["dark-reader", "Dark Reader", "Dark mode for every website."],
   ["vimium", "Vimium", "Browse with the keyboard: press f to click any link."],

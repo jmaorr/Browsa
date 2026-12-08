@@ -214,7 +214,9 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// its pages are in use. A service worker isn't a web view, so `inactiveSchedulingPolicy` doesn't
     /// cover it: 1Password's background froze for minutes after sign-in with the popup closed. A hidden
     /// extension page that's never paused keeps the process running. It also pings the background every
-    /// 20 s, since WebKit unloads a background that gets no events for 30 s (dropping its sync socket).
+    /// 5 s, since WebKit unloads a background that gets no events (dropping its sync socket) — and a
+    /// worker stopped that way never runs again on its own, which is why its first seconds count:
+    /// Proton Pass's background logged "started" and was then gone before its 10 s heartbeat.
     private func startKeepAlive(_ context: WKWebExtensionContext, folder: URL) {
         let id = context.uniqueIdentifier
         guard FileManager.default.fileExists(atPath: folder.appending(path: ExtensionCompat.keepAlivePage).path(percentEncoded: false)),
@@ -225,7 +227,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         keepAlives[id] = web
         keepAliveLastPing[id] = Date()
         keepAliveTimers[id]?.invalidate()
-        keepAliveTimers[id] = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self, weak web] _ in
+        keepAliveTimers[id] = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self, weak web] _ in
             MainActor.assumeIsolated {
                 guard let self, let web else { return }
                 // A slow answer means the extension's process was paused.
@@ -245,6 +247,14 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         #if DEBUG
         print("[ext] keep-alive page started for \(id)")
         #endif
+    }
+
+    /// The keep-alive page's ping, without waiting for the timer: wakes the background now. A popup
+    /// opened on a cold background talks to a worker that is only just starting (Proton Pass's
+    /// activation then times out, and its in-page fill never asks it anything).
+    private func pokeKeepAlive(_ extensionID: String) {
+        guard let id = contexts[extensionID]?.uniqueIdentifier else { return }
+        keepAlives[id]?.evaluateJavaScript("typeof ping === 'function' ? ping() : 0") { _, _ in }
     }
 
     /// Whether the extension's own manifest (not Browsa's prepared copy) asks for nativeMessaging,
@@ -339,6 +349,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         let hasPopup = context.action(for: page)?.presentsPopup ?? false
         if ExtensionBridges.opensPanelOnAction(extensionID) || (hasPanel && !hasPopup),
            host?.showExtensionPanel(extensionID: extensionID, url: ExtensionBridges.panelPages[extensionID]) == true { return }
+        pokeKeepAlive(extensionID)
         popupAnchor = anchor
         context.performAction(for: page)
     }
