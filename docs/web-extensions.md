@@ -177,11 +177,23 @@ WebKit's CONNECT got a 407, retried with the extension's credentials, and went t
 scripts have no Network.framework equivalent and are refused; tabs opened before the proxy was set
 keep their old connections, so reload them; proxy credentials live in memory only.
 
+**2FA/TOTP autofill with Proton Pass works** — no extra WebKit support is needed, because Proton Pass
+does it all in-page: its content script detects OTP fields (`autocomplete="one-time-code"` plus
+heuristics), asks the worker `AUTOFILL_OTP_CHECK`, and if a vault item for the current site has a
+TOTP secret the worker generates the code itself (`OTP_CODE_GENERATE`, in-worker crypto — the WASM
+loads via the `WebAssembly.instantiate` fallback in WebKit) and the content script fills the field
+or shows its inline OTP prompt. Verified in the harness up to the signed-in boundary: the content
+script loads on a page with a `one-time-code` input and messages the (now keep-alive'd) worker. It
+needs a signed-in vault, obviously, and an item for that site with a TOTP.
+
 Extension context menus need no bridge either: WebKit puts `contextMenus.create` items into the page's
 right-click menu itself, under a submenu named after the extension (verified in the harness — clicking
 one fired `onClicked` in the worker with page URL, link/src URLs and tab id).
 
 Known limits in WebKit, documented rather than faked: screen recording can't work (`tabCapture`/
+`desktopCapture` don't exist, and `getDisplayMedia` needs a user gesture and can't capture system
+audio on macOS), and passkeys through extensions need the MAIN-world content script. Signed-in
+behaviour of each was confirmed in Browsa Dev.
 `desktopCapture` don't exist, and `getDisplayMedia` needs a user gesture and can't capture system
 audio on macOS), and passkeys through extensions need the MAIN-world content script. Signed-in
 behaviour of each was confirmed in Browsa Dev.
