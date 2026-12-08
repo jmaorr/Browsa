@@ -59,8 +59,52 @@
       hasListeners() { return listeners.size > 0; },
     };
   };
+  // webRequest.onAuthRequired listeners, recorded so the proxy bridge can replay them (WebKit never
+  // fires the event itself, so an auth-requiring proxy's 407 could otherwise not be answered).
+  const authListeners = new Set();
+  const collectProxyCredentials = (value) => {
+    const single = (value.rules && value.rules.singleProxy) || {};
+    const details = {
+      isProxy: true, scheme: 'http', host: String(single.host || ''), port: Number(single.port || 0),
+      realm: 'proxy', challenger: { host: String(single.host || '') }, frameId: 0, tabId: -1,
+      timeStamp: Date.now(), url: '', method: '', statusCode: 407,
+    };
+    for (const fn of [...authListeners]) {
+      try {
+        const answer = fn(details, () => {});
+        const creds = answer && answer.authCredentials;
+        if (creds && creds.username) {
+          try { chrome.runtime.sendNativeMessage('browsa.proxy', { action: 'auth', username: String(creds.username), password: String(creds.password || '') }).catch(() => {}); } catch (e) {}
+          return;
+        }
+      } catch (e) {}
+    }
+  };
   const unsupported = (name) => () => Promise.reject(new Error(`${name} isn't supported in Browsa`));
   const resolves = (value) => () => Promise.resolve(value);
+  // The MV2 action aliases (pageAction, browserAction) as views of the real chrome.action: the
+  // events are shared, the setters delegate with the tab id dropped (WebKit's action is per tab).
+  function actionAlias() {
+    const a = (globalThis.chrome && chrome.action) || {};
+    const call = (name) => (details, cb) => {
+      try {
+        const fn = a[name];
+        if (typeof fn === 'function') {
+          const r = cb ? fn.call(a, details, cb) : fn.call(a, details);
+          if (r && r.then) return r;
+        }
+      } catch (e) {}
+      if (typeof cb === 'function') { setTimeout(cb); return undefined; }
+      return Promise.resolve(undefined);
+    };
+    return {
+      onClicked: a.onClicked,
+      setTitle: call('setTitle'), setIcon: call('setIcon'), setPopup: call('setPopup'), setBadgeText: call('setBadgeText'),
+      enable: () => {}, disable: () => {}, show: () => {}, hide: () => {},
+      getTitle: (cb) => { if (typeof cb === 'function') cb(''); return Promise.resolve(''); },
+      isEnabled: (cb) => { const p = Promise.resolve(true); if (cb) p.then(cb); return p; },
+    };
+  }
 
   // Namespaces WebKit doesn't have. Events never fire; calls either answer the way a browser with
   // nothing to report would, or reject.
@@ -159,6 +203,71 @@
       return p;
     }, getRedirectURL: (p = '') => `https://${chrome.runtime.id}.chromiumapp.org/${p}`, onSignInChanged: event() }),
     contentSettings: () => ({}),
+    // chrome.proxy, bridged for real: Browsa applies the configuration to its website data stores'
+    // proxyConfigurations (ExtensionProxy.swift), so a VPN extension genuinely routes traffic.
+    // WebKit never fires webRequest.onAuthRequired, so after a fixed_servers set we replay the
+    // extension's own auth listeners with a synthetic proxy challenge and hand the credentials to
+    // the bridge, which attaches them to the proxy configuration.
+    proxy: () => {
+      const call = (body) => chrome.runtime.sendNativeMessage('browsa.proxy', body);
+      const settings = {
+        get: (details, cb) => {
+          const p = call({ action: 'get' }).then((r) => (r && r.value) || { mode: 'direct' }, () => ({ mode: 'direct' }));
+          if (typeof cb === 'function') { p.then((v) => cb({ value: v, levelOfControl: 'controlled_by_extension' })); return undefined; }
+          return p.then((v) => ({ value: v, levelOfControl: 'controlled_by_extension' }));
+        },
+        set: (details, cb) => {
+          const value = (details && details.value) || {};
+          const p = call({ action: 'set', value })
+            .then((r) => { if (!r || !r.ok) throw new Error((r && r.error) || 'proxy.set failed in Browsa'); }, () => { throw new Error('proxy.set failed in Browsa'); });
+          if (value.mode === 'fixed_servers') collectProxyCredentials(value);
+          if (typeof cb === 'function') {
+            p.then(() => cb(), (e) => {
+              try { chrome.runtime.lastError = { message: e.message }; } catch (x) {}
+              try { cb(); } finally { try { chrome.runtime.lastError = undefined; } catch (x) {} }
+            });
+            return undefined;
+          }
+          return p;
+        },
+        clear: (details, cb) => {
+          const p = call({ action: 'clear' }).then(() => ({}), () => ({}));
+          if (typeof cb === 'function') { p.then(cb); return undefined; }
+          return p;
+        },
+        onChange: event(),
+      };
+      return { settings, onChange: event(), onProxyError: event() };
+    },
+    // Keyboard shortcuts: Browsa has no UI for them. getAll answers none registered.
+    commands: () => ({
+      getAll: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; },
+      onCommand: event(),
+    }),
+    // System info (some extensions ask for displays when placing a window). Nothing to report.
+    system: () => ({
+      display: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onDisplayChanged: event() },
+      cpu: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
+      memory: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
+      storage: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onChange: event() },
+    }),
+    // Screen/tab capture, for meeting recorders. WebKit has none; refuse rather than hang.
+    tabCapture: () => ({
+      capture: unsupported('tabCapture.capture'), getCapturedTabs: resolves([]),
+      getMediaStreamId: unsupported('tabCapture.getMediaStreamId'), onStatusChanged: event(),
+    }),
+    desktopCapture: () => ({
+      chooseDesktopMedia: (sources, targetTab, cb) => {
+        if (typeof cb === 'function') { setTimeout(() => cb('')); return undefined; }
+        return Promise.reject(new Error('desktopCapture.chooseDesktopMedia isn\'t supported in Browsa'));
+      },
+      cancelChooseDesktopMedia: () => {},
+    }),
+    // The MV2-era action aliases, as aliases of the real action: pageAction.onClicked and
+    // browserAction.onClicked share the action's event, so a toolbar click on an extension with
+    // no popup (Save to Cosmos) still fires the handler it registered there.
+    pageAction: () => actionAlias(),
+    browserAction: () => actionAlias(),
   };
   // Events missing from namespaces WebKit does have.
   const events = {
@@ -259,6 +368,51 @@
             for (const fn of [...listeners]) { try { fn(changes); } catch (e) { setTimeout(() => { throw e; }); } }
           });
           missing.push(`storage.${area}.onChanged`);
+        } catch (e) {}
+      }
+    }
+    // Record webRequest.onAuthRequired listeners for the proxy bridge (see collectProxyCredentials).
+    if (root.webRequest && root.webRequest.onAuthRequired && typeof root.webRequest.onAuthRequired.addListener === 'function'
+        && !root.webRequest.onAuthRequired.__browsaAuth) {
+      const auth = root.webRequest.onAuthRequired;
+      const add = auth.addListener.bind(auth), remove = auth.removeListener.bind(auth);
+      try {
+        auth.addListener = function (fn, filter, extra) {
+          if (typeof fn === 'function') authListeners.add(fn);
+          return add(fn, filter, extra);
+        };
+        auth.removeListener = function (fn) { authListeners.delete(fn); return remove(fn); };
+        auth.__browsaAuth = true;
+        keep(auth);
+      } catch (e) {}
+    }
+    // webNavigation event details carry transitionType/transitionQualifiers in Chrome; WebKit
+    // omits both, and listeners that read them (some extensions' onCommitted, say) throw. Fill in the
+    // Chrome defaults as the event arrives.
+    if (root.webNavigation && typeof root.webNavigation.onCommitted !== 'undefined') {
+      keep(root.webNavigation);
+      const wrapped = new WeakMap();
+      for (const name of ['onBeforeNavigate', 'onCommitted', 'onDOMContentLoaded', 'onCompleted', 'onErrorOccurred', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated', 'onTabReplaced']) {
+        const ev = root.webNavigation[name];
+        if (!ev || typeof ev.addListener !== 'function' || ev.__browsaTransitions) continue;
+        const add = ev.addListener.bind(ev), remove = ev.removeListener.bind(ev);
+        const wrap = (fn) => function (details, ...rest) {
+          try {
+            if (details && typeof details === 'object') {
+              if (details.transitionType === undefined) details.transitionType = '';
+              if (details.transitionQualifiers === undefined) details.transitionQualifiers = [];
+            }
+          } catch (e) {}
+          return fn.call(this, details, ...rest);
+        };
+        try {
+          ev.addListener = function (fn, filter) {
+            if (typeof fn !== 'function') return add(fn, filter);
+            const w = wrap(fn); wrapped.set(fn, w); return add(w, filter);
+          };
+          ev.removeListener = function (fn) { return remove(wrapped.get(fn) || fn); };
+          ev.__browsaTransitions = true;
+          keep(ev);
         } catch (e) {}
       }
     }
@@ -507,6 +661,18 @@
   }
 
   if (!isWorker) return;
+
+  // A repeating alarm, inside the worker. WebKit unloads a service worker that gets no events, and
+  // once unloaded the worker's own timers never run again; the alarm is fired by the browser process,
+  // so it is an event that brings the worker back (Proton Pass's background went quiet for good
+  // otherwise). Chrome's minimum alarm period is 30 s.
+  try {
+    if (chrome.alarms && typeof chrome.alarms.create === 'function' && chrome.alarms.onAlarm
+        && typeof chrome.alarms.onAlarm.addListener === 'function') {
+      chrome.alarms.onAlarm.addListener(() => {});
+      chrome.alarms.create('__browsaKeepAlive', { periodInMinutes: 0.5 });
+    }
+  } catch (e) {}
 
   // Native messaging ports, inside the worker. WebKit unloads a worker that hasn't posted on an open
   // port for two minutes, even with an app attached (1Password's helper, which then drops the

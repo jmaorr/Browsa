@@ -10,6 +10,22 @@
       "tested": "2026-11-08"
     },
     {
+      "id": "ghmbeldphafepmbegfdlkpapadhbakde",
+      "name": "Proton Pass",
+      "blurb": "Passwords, passkeys and 2FA, filled for you.",
+      "category": "Passwords",
+      "tint": "#6d4aff",
+      "tested": "2026-12-08"
+    },
+    {
+      "id": "jplgfhpmjnbigmhklmmbgecoobifkmpa",
+      "name": "Proton VPN",
+      "blurb": "No-log VPN; routes traffic through Browsa's proxy bridge.",
+      "category": "Privacy",
+      "tint": "#6d4aff",
+      "tested": "2026-12-08"
+    },
+    {
       "id": "ddkjiahejlhfcafbddmgiahcphecmpfh",
       "name": "uBlock Origin Lite",
       "blurb": "Blocks ads and trackers, with no setup.",
@@ -56,6 +72,22 @@
       "category": "Language",
       "tint": "#4285f4",
       "tested": "2026-11-11"
+    },
+    {
+      "id": "mgjneceglphcpbbfbhjplkpgfapebmdg",
+      "name": "Save to Cosmos",
+      "blurb": "Save any page to your Cosmos space from the toolbar.",
+      "category": "Productivity",
+      "tint": "#5b5bd6",
+      "tested": "2026-12-08"
+    },
+    {
+      "id": "blipmdconlkpinefehnmjammfjpmpbjk",
+      "name": "Lighthouse",
+      "blurb": "Page quality audits for any page, via PageSpeed Insights.",
+      "category": "Developers",
+      "tint": "#f9ab00",
+      "tested": "2026-12-08"
     }
   ]
 }

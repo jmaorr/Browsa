@@ -7,6 +7,10 @@ public enum VerifiedExtensions {
     /// By `ExtensionSource.key`.
     static let keys: Set<String> = [
         "chrome:aeblfdkhhhdcdjpifhhbdiojplfjncoa",  // 1Password
+        "chrome:ghmbeldphafepmbegfdlkpapadhbakde",  // Proton Pass
+        "chrome:jplgfhpmjnbigmhklmmbgecoobifkmpa",  // Proton VPN
+        "chrome:mgjneceglphcpbbfbhjplkpgfapebmdg",  // Save to Cosmos
+        "chrome:blipmdconlkpinefehnmjammfjpmpbjk",  // Lighthouse
         "chrome:hdokiejnpimakedhajhdlcegeplioahd",  // LastPass
         "chrome:fdjamakpfbbddfjaooikfcpapjohcfmg",  // Dashlane
         "chrome:kbfnbcaeplbcioakkpcpgfkobkghlhen",  // Grammarly
