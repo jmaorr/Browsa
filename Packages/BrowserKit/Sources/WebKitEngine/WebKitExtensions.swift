@@ -494,6 +494,11 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
                                     baseURL: extensionContext.baseURL, host: host, reply: replyHandler)
             return
         }
+        if applicationIdentifier == ExtensionProxy.bridgeName {
+            // chrome.proxy (Proton VPN): real proxying via the website data stores' proxyConfigurations.
+            ExtensionProxy.handle(message as? [String: Any] ?? [:], reply: replyHandler)
+            return
+        }
         // Anything else: an app on this Mac registered as a Chrome native messaging host.
         let id = catalogID(for: extensionContext)
         guard let name = applicationIdentifier, let origin = nativeOrigin(for: id) else {

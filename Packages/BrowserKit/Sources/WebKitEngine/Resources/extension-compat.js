@@ -59,6 +59,27 @@
       hasListeners() { return listeners.size > 0; },
     };
   };
+  // webRequest.onAuthRequired listeners, recorded so the proxy bridge can replay them (WebKit never
+  // fires the event itself, so an auth-requiring proxy's 407 could otherwise not be answered).
+  const authListeners = new Set();
+  const collectProxyCredentials = (value) => {
+    const single = (value.rules && value.rules.singleProxy) || {};
+    const details = {
+      isProxy: true, scheme: 'http', host: String(single.host || ''), port: Number(single.port || 0),
+      realm: 'proxy', challenger: { host: String(single.host || '') }, frameId: 0, tabId: -1,
+      timeStamp: Date.now(), url: '', method: '', statusCode: 407,
+    };
+    for (const fn of [...authListeners]) {
+      try {
+        const answer = fn(details, () => {});
+        const creds = answer && answer.authCredentials;
+        if (creds && creds.username) {
+          try { chrome.runtime.sendNativeMessage('browsa.proxy', { action: 'auth', username: String(creds.username), password: String(creds.password || '') }).catch(() => {}); } catch (e) {}
+          return;
+        }
+      } catch (e) {}
+    }
+  };
   const unsupported = (name) => () => Promise.reject(new Error(`${name} isn't supported in Browsa`));
   const resolves = (value) => () => Promise.resolve(value);
   // The MV2 action aliases (pageAction, browserAction) as views of the real chrome.action: the
@@ -182,34 +203,41 @@
       return p;
     }, getRedirectURL: (p = '') => `https://${chrome.runtime.id}.chromiumapp.org/${p}`, onSignInChanged: event() }),
     contentSettings: () => ({}),
-    // chrome.proxy: WebKit has no extension proxy API, and an extension that finds it undefined can
-    // take that for success (Proton VPN guards with `chrome.proxy ?` and otherwise resolves its
-    // settings.set) — showing "connected" while traffic goes direct. Answer honestly instead: get
-    // reports the direct mode, set fails with lastError, clear succeeds (nothing was set).
+    // chrome.proxy, bridged for real: Browsa applies the configuration to its website data stores'
+    // proxyConfigurations (ExtensionProxy.swift), so a VPN extension genuinely routes traffic.
+    // WebKit never fires webRequest.onAuthRequired, so after a fixed_servers set we replay the
+    // extension's own auth listeners with a synthetic proxy challenge and hand the credentials to
+    // the bridge, which attaches them to the proxy configuration.
     proxy: () => {
-      const failSet = (details, cb) => {
-        const msg = 'Proxy settings are not controllable in Browsa';
-        if (typeof cb === 'function') {
-          try { chrome.runtime.lastError = { message: msg }; } catch (e) {}
-          try { cb(); } finally { try { chrome.runtime.lastError = undefined; } catch (e) {} }
-          return undefined;
-        }
-        return Promise.reject(new Error(msg));
-      };
-      const ok = (value) => (details, cb) => {
-        const p = Promise.resolve(value);
-        if (typeof cb === 'function') { p.then(cb); return undefined; }
-        return p;
-      };
-      return {
-        settings: {
-          get: ok({ value: { mode: 'direct' }, levelOfControl: 'not_controllable' }),
-          set: failSet,
-          clear: ok({}),
-          onChange: event(),
+      const call = (body) => chrome.runtime.sendNativeMessage('browsa.proxy', body);
+      const settings = {
+        get: (details, cb) => {
+          const p = call({ action: 'get' }).then((r) => (r && r.value) || { mode: 'direct' }, () => ({ mode: 'direct' }));
+          if (typeof cb === 'function') { p.then((v) => cb({ value: v, levelOfControl: 'controlled_by_extension' })); return undefined; }
+          return p.then((v) => ({ value: v, levelOfControl: 'controlled_by_extension' }));
         },
-        onChange: event(), onProxyError: event(),
+        set: (details, cb) => {
+          const value = (details && details.value) || {};
+          const p = call({ action: 'set', value })
+            .then((r) => { if (!r || !r.ok) throw new Error((r && r.error) || 'proxy.set failed in Browsa'); }, () => { throw new Error('proxy.set failed in Browsa'); });
+          if (value.mode === 'fixed_servers') collectProxyCredentials(value);
+          if (typeof cb === 'function') {
+            p.then(() => cb(), (e) => {
+              try { chrome.runtime.lastError = { message: e.message }; } catch (x) {}
+              try { cb(); } finally { try { chrome.runtime.lastError = undefined; } catch (x) {} }
+            });
+            return undefined;
+          }
+          return p;
+        },
+        clear: (details, cb) => {
+          const p = call({ action: 'clear' }).then(() => ({}), () => ({}));
+          if (typeof cb === 'function') { p.then(cb); return undefined; }
+          return p;
+        },
+        onChange: event(),
       };
+      return { settings, onChange: event(), onProxyError: event() };
     },
     // Keyboard shortcuts: Browsa has no UI for them. getAll answers none registered.
     commands: () => ({
@@ -342,6 +370,21 @@
           missing.push(`storage.${area}.onChanged`);
         } catch (e) {}
       }
+    }
+    // Record webRequest.onAuthRequired listeners for the proxy bridge (see collectProxyCredentials).
+    if (root.webRequest && root.webRequest.onAuthRequired && typeof root.webRequest.onAuthRequired.addListener === 'function'
+        && !root.webRequest.onAuthRequired.__browsaAuth) {
+      const auth = root.webRequest.onAuthRequired;
+      const add = auth.addListener.bind(auth), remove = auth.removeListener.bind(auth);
+      try {
+        auth.addListener = function (fn, filter, extra) {
+          if (typeof fn === 'function') authListeners.add(fn);
+          return add(fn, filter, extra);
+        };
+        auth.removeListener = function (fn) { authListeners.delete(fn); return remove(fn); };
+        auth.__browsaAuth = true;
+        keep(auth);
+      } catch (e) {}
     }
     // webNavigation event details carry transitionType/transitionQualifiers in Chrome; WebKit
     // omits both, and listeners that read them (some extensions' onCommitted, say) throw. Fill in the

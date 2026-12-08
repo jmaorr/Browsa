@@ -165,10 +165,26 @@ Three root causes, all fixed:
    on them). WebKit has `cookies`, `contextMenus` and `declarativeNetRequest` natively once the
    permissions are granted.
 
-Known limits in WebKit, documented rather than faked: Proton VPN can't route traffic (no extension
-proxy API with auth), screen recording can't work (`tabCapture`/`desktopCapture` refuse), extension
-context menus have no UI (WebKit has no delegate for them), and passkeys through extensions need the
-MAIN-world content script. Signed-in behaviour of each was confirmed in Browsa Dev.
+**Proton VPN's proxy is bridged for real** (`ExtensionProxy.swift`, `browsa.proxy`): WebKit has no
+`chrome.proxy`, but it does have `WKWebsiteDataStore.proxyConfigurations`, so a `fixed_servers` set
+becomes a Network.framework proxy configuration on every data store. WebKit never fires
+`webRequest.onAuthRequired` (verified: the event exists but no proxy challenge reaches it, and the
+navigation delegate isn't called for them either), so the compat script records the extension's own
+`onAuthRequired` listeners and replays one with a synthetic proxy challenge when a proxy is set; the
+credentials come back over the bridge and are attached with
+`nw_proxy_config_set_username_and_password`. Proven end to end against a local auth-requiring proxy:
+WebKit's CONNECT got a 407, retried with the extension's credentials, and went through. Notes: PAC
+scripts have no Network.framework equivalent and are refused; tabs opened before the proxy was set
+keep their old connections, so reload them; proxy credentials live in memory only.
+
+Extension context menus need no bridge either: WebKit puts `contextMenus.create` items into the page's
+right-click menu itself, under a submenu named after the extension (verified in the harness — clicking
+one fired `onClicked` in the worker with page URL, link/src URLs and tab id).
+
+Known limits in WebKit, documented rather than faked: screen recording can't work (`tabCapture`/
+`desktopCapture` don't exist, and `getDisplayMedia` needs a user gesture and can't capture system
+audio on macOS), and passkeys through extensions need the MAIN-world content script. Signed-in
+behaviour of each was confirmed in Browsa Dev.
 
 The first launch after installing can be slow (Dashlane's and Dark Reader's popups were still loading
 after 8 s on the first run, fine on the next).

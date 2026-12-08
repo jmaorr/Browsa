@@ -2,6 +2,7 @@
 import AppKit
 import WebKit
 import OSLog
+import Network
 import BrowserEngine
 import BrowserCore
 
@@ -140,6 +141,8 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             ephemeralConfiguration.webExtensionController = ext.controller
             extensionSupport = ext
             caps.insert(.webExtensions)
+            // An extension's chrome.proxy (Proton VPN) lands here and is applied to every data store.
+            ExtensionProxy.apply = { [weak self] config in self?.applyExtensionProxy(config) }
         } else {
             extensionSupport = nil
         }
@@ -212,11 +215,25 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             if let c = profileConfigurations[id] { return c }
             let c = standardConfiguration.copy() as! WKWebViewConfiguration
             c.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
+            if #available(macOS 14.0, *) { c.websiteDataStore.proxyConfigurations = ExtensionProxy.configurations(for: pendingExtensionProxy) }
             if #available(macOS 15.4, *) { c.webExtensionController = webExtensions?.controller }
             Self.setDeveloperExtras(developerToolsEnabled, on: c)
             profileConfigurations[id] = c
             install(on: c.userContentController)
             return c
+        }
+    }
+
+    /// The proxy an extension set with chrome.proxy (ExtensionProxy), applied to every website data
+    /// store Browsa uses — a VPN routes all traffic — and remembered for stores made later.
+    private var pendingExtensionProxy: nw_proxy_config_t?
+    func applyExtensionProxy(_ config: nw_proxy_config_t?) {
+        guard #available(macOS 14.0, *) else { return }
+        pendingExtensionProxy = config
+        let configs = ExtensionProxy.configurations(for: config)
+        for store in [standardConfiguration.websiteDataStore, ephemeralConfiguration.websiteDataStore, staticConfiguration.websiteDataStore]
+            + profileConfigurations.values.map(\.websiteDataStore) {
+            store.proxyConfigurations = configs
         }
     }
 

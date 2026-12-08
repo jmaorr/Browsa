@@ -20,7 +20,7 @@
     {
       "id": "jplgfhpmjnbigmhklmmbgecoobifkmpa",
       "name": "Proton VPN",
-      "blurb": "No-log VPN. Popup and account work; connecting needs WebKit's proxy API.",
+      "blurb": "No-log VPN; routes traffic through Browsa's proxy bridge.",
       "category": "Privacy",
       "tint": "#6d4aff",
       "tested": "2026-12-08"
