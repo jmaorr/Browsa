@@ -296,6 +296,8 @@
     // Only the offscreen document is reported; other contexts aren't tracked.
     // The offscreen document and side panel pages; other contexts aren't tracked.
     runtime: {
+      // Compared with onInstalled's reason (DeepL reads it at startup).
+      OnInstalledReason: { INSTALL: 'install', UPDATE: 'update', CHROME_UPDATE: 'chrome_update', SHARED_MODULE_UPDATE: 'shared_module_update' },
       // Read by Claude's side panel to check where it is.
       ContextType: { TAB: 'TAB', POPUP: 'POPUP', BACKGROUND: 'BACKGROUND', OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT', SIDE_PANEL: 'SIDE_PANEL', DEVELOPER_TOOLS: 'DEVELOPER_TOOLS' },
       getContexts: (filter = {}) => {
@@ -318,6 +320,20 @@
     tabs: { TAB_ID_NONE: -1, TAB_INDEX_NONE: -1 },
     windows: { WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2 },
     offscreen: { Reason: offscreenReasons },
+    // Chrome's names for the strings rules are written with. WebKit takes the strings but has none of the
+    // names, and Mailtrack builds its rules from them at startup (RuleActionType.REDIRECT, ResourceType.IMAGE).
+    declarativeNetRequest: {
+      RuleActionType: { BLOCK: 'block', REDIRECT: 'redirect', ALLOW: 'allow', UPGRADE_SCHEME: 'upgradeScheme',
+        MODIFY_HEADERS: 'modifyHeaders', ALLOW_ALL_REQUESTS: 'allowAllRequests' },
+      ResourceType: { MAIN_FRAME: 'main_frame', SUB_FRAME: 'sub_frame', STYLESHEET: 'stylesheet', SCRIPT: 'script',
+        IMAGE: 'image', FONT: 'font', OBJECT: 'object', XMLHTTPREQUEST: 'xmlhttprequest', PING: 'ping',
+        CSP_REPORT: 'csp_report', MEDIA: 'media', WEBSOCKET: 'websocket', WEBTRANSPORT: 'webtransport',
+        WEBBUNDLE: 'webbundle', OTHER: 'other' },
+      RequestMethod: { CONNECT: 'connect', DELETE: 'delete', GET: 'get', HEAD: 'head', OPTIONS: 'options',
+        PATCH: 'patch', POST: 'post', PUT: 'put', OTHER: 'other' },
+      HeaderOperation: { APPEND: 'append', SET: 'set', REMOVE: 'remove' },
+      DomainType: { FIRST_PARTY: 'firstParty', THIRD_PARTY: 'thirdParty' },
+    },
   };
   const missing = [];
   for (const root of roots) {
