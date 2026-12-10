@@ -1,0 +1,200 @@
+import SwiftUI
+import AppKit
+import BrowserCore
+import BrowserEngine
+
+/// The window's tabs across the top of the page, when Settings › Tabs & Windows › Tabs is "Top bar".
+/// Pinned tabs first, then Today's, as chips: icon and title, a close button on hover, a preview of
+/// the page on a longer hover, and drag a chip onto another to regroup the list live.
+///
+/// The sidebar still exists — it peeks out from the window's left edge (the button at the bar's
+/// right end, or the pointer resting there) for spaces, favourites and folders.
+struct TopTabBar: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
+    /// The chip being dragged, and the one it would land before, for the insertion mark.
+    @State private var draggingID: UUID?
+    @State private var targetID: UUID?
+    /// The chip under the pointer, for its close button.
+    @State private var hovered: Set<UUID> = []
+
+    private var space: Space { browser.currentSpace }
+
+    /// The pinned tabs of the space, flat: folders stay in the peeking sidebar.
+    private var pinnedTabs: [BrowserTab] {
+        browser.pinnedRows(in: space).compactMap { row in
+            row.isFolder ? nil : space.pinned.first { $0.id == row.id }
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            // The window's traffic lights live at the bar's left end, as in the sidebar's top row.
+            WindowButtons(isFullScreen: browser.isFullScreen)
+                .frame(width: WindowButtons.width, height: 28)
+            SpaceMenu()
+            Divider().frame(height: 18)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(pinnedTabs) { chip($0) }
+                    if !pinnedTabs.isEmpty, !browser.todayRows(in: space).isEmpty {
+                        Divider().frame(height: 18).padding(.horizontal, 2)
+                    }
+                    ForEach(browser.todayRows(in: space)) { chip($0) }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+            }
+            .frame(maxWidth: .infinity)
+            Button { browser.showCommandBar(.newTab) } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 26, height: 24)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help(Shortcuts.shared.help("New Tab", .newTab))
+            Button {
+                withAnimation(Motion.peek) { browser.isSidebarPeeking.toggle() }
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 26, height: 24)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Show the sidebar (spaces, favourites, folders)")
+        }
+        .frame(height: 34)
+        .padding(.top, 6)
+        .padding(.horizontal, 10)
+        .background {
+            WindowMaterial(material: .sidebar)
+            let surface = SpacePalette.surface(for: space, dark: colorScheme == .dark)
+            Color(nsColor: surface.color).opacity(surface.opacity)
+        }
+        .overlay(alignment: .bottom) { Divider().opacity(0.6) }
+        // Swiping sideways across the bar changes space, as in the sidebar.
+        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+        .contentShape(.rect)
+        .gesture(WindowDragGesture())
+    }
+
+    /// One tab as a chip in the bar: icon and title, selected when its row is on screen, closed by
+    /// the button that comes in on hover. Dragging it onto another chip moves it before that one.
+    private func chip(_ tab: BrowserTab) -> some View {
+        let selected = browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) }
+        return TabChip(tab: tab, selected: selected, lifted: draggingID == tab.id, dropTargeted: targetID == tab.id,
+                       hovered: hovering(tab))
+            .onTapGesture { browser.select(tab) }
+            .onHover { h in
+                if h { hovered.insert(tab.id) } else { hovered.remove(tab.id) }
+            }
+            .contextMenu { TabMenu(tab: tab) }
+            .help(tab.url?.absoluteString ?? tab.displayTitle)
+            .onDrag {
+                draggingID = tab.id
+                return NSItemProvider(object: tab.id.uuidString as NSString)
+            }
+            .dropDestination(for: String.self, action: { items, _ in
+                defer { draggingID = nil }
+                guard let raw = items.first, let id = UUID(uuidString: raw),
+                      let dragged = browser.library.tab(id: id), dragged.id != tab.id,
+                      // Regrouping stays within a list: pinned chips among pinned, Today among Today.
+                      dragged.isPinned == tab.isPinned else { return false }
+                withAnimation(Motion.snappy) { browser.move(dragged, before: tab, pinned: dragged.isPinned) }
+                return true
+            }, isTargeted: { targeted in
+                if targeted { targetID = tab.id } else if targetID == tab.id { targetID = nil }
+            })
+            .tabHoverPreview(tab: tab, browser: browser)
+    }
+
+    private func hovering(_ tab: BrowserTab) -> Bool { hovered.contains(tab.id) }
+}
+
+/// A chip's look and its close button: icon and title, the selected fill, the insertion mark while
+/// another chip is dragged over it, dimmed while it's the one being dragged.
+private struct TabChip: View {
+    @Environment(Browser.self) private var browser
+    let tab: BrowserTab
+    let selected: Bool
+    let lifted: Bool
+    let dropTargeted: Bool
+    /// The chip under the pointer (set by the bar), for this chip's close button.
+    var hovered = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TabIcon(tab: tab, size: 14)
+                .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
+            Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? "New Tab") : tab.displayTitle)
+                .font(.system(size: 12))
+                .lineLimit(1)
+            if hovered {
+                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                    Image(systemName: tab.isPinned ? "minus" : "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .frame(width: 15, height: 15)
+                        .background(.primary.opacity(0.1), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(tab.isPinned ? "Unload Tab" : "Close Tab")
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .frame(maxWidth: 180)
+        .background {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.07 : 0)))
+            // The insertion mark while another chip is dragged over this one.
+            if dropTargeted, !lifted {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 1.5)
+            }
+        }
+        .opacity(lifted ? 0.35 : 1)
+        .contentShape(.rect)
+    }
+}
+
+/// The current space at the bar's left end; its menu switches space, as the sidebar's switcher does.
+private struct SpaceMenu: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        let space = browser.currentSpace
+        Menu {
+            ForEach(browser.shownSpaces) { s in
+                Button(s.name, systemImage: s.symbol) {
+                    withAnimation(Motion.spring) { browser.selectSpace(s) }
+                }
+            }
+            Divider()
+            Button("New Space", systemImage: "plus.rectangle.on.rectangle") {
+                withAnimation(Motion.spring) { browser.addSpace() }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: space.symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(space.name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 6, style: .continuous))
+            .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+}

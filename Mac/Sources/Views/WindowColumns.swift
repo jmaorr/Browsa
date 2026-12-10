@@ -217,13 +217,20 @@ final class ColumnsSplitView: NSSplitView {
 // MARK: - Columns
 
 /// The page, with the gap above and below it. The dividers make the gaps at its sides.
+/// With tabs across the top (Settings › Tabs & Windows), a tab bar sits above the page instead
+/// of the sidebar beside it.
 private struct PageColumn: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        PageArea()
-            .background(PageCardMarker(browser: browser))
-            .padding(.vertical, PageCard.inset)
+        VStack(spacing: 0) {
+            if browser.showsTopTabBar {
+                TopTabBar()
+            }
+            PageArea()
+                .background(PageCardMarker(browser: browser))
+                .padding(.vertical, PageCard.inset)
+        }
     }
 }
 

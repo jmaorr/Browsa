@@ -1,0 +1,94 @@
+import SwiftUI
+import AppKit
+import BrowserCore
+import BrowserEngine
+
+/// How long the pointer has to rest on a tab before its preview shows.
+private let hoverDelay: Duration = .milliseconds(350)
+
+extension View {
+    /// Shows a preview of `tab`'s page when the pointer rests on this view for a moment, if
+    /// Settings › Tabs & Windows › "Preview a tab on hover" is on. The page is only asked for a
+    /// snapshot when it's already loaded: hovering mustn't wake a tab (that would mark it used).
+    func tabHoverPreview(tab: BrowserTab, browser: Browser) -> some View {
+        TabPreviewAnchor(content: self, tab: tab, browser: browser)
+    }
+}
+
+/// Wraps a tab row or chip: a hover timer that opens the preview popover anchored to the view.
+private struct TabPreviewAnchor<Content: View>: View {
+    let content: Content
+    let tab: BrowserTab
+    let browser: Browser
+    @State private var hovering = false
+    @State private var preview = false
+    @State private var timer: Task<Void, Never>?
+
+    var body: some View {
+        content
+            .onHover { inside in
+                hovering = inside
+                timer?.cancel()
+                if inside, browser.tabHoverPreviews {
+                    timer = Task { @MainActor in
+                        try? await Task.sleep(for: hoverDelay)
+                        guard !Task.isCancelled, hovering else { return }
+                        preview = true
+                    }
+                } else {
+                    preview = false
+                }
+            }
+            .popover(isPresented: $preview, arrowEdge: .bottom) {
+                TabPreviewCard(tab: tab)
+                    .environment(browser)
+            }
+    }
+}
+
+/// A tab's preview: a snapshot of its page when loaded, with the title and address under it.
+struct TabPreviewCard: View {
+    @Environment(Browser.self) private var browser
+    let tab: BrowserTab
+    @State private var image: NSImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ZStack {
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    Color.primary.opacity(0.06)
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(width: 320, height: 200)
+            .background(Color.primary.opacity(0.04))
+            .clipShape(.rect(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? "New Tab") : tab.displayTitle)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                if let url = tab.url {
+                    Text(url.absoluteString)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: 340)
+        .task { await loadSnapshot() }
+    }
+
+    /// The page's own snapshot, when the tab is loaded. A tab that isn't loaded shows just its
+    /// title and address: taking a snapshot would load the page, which hovering must not do.
+    private func loadSnapshot() async {
+        guard let page = browser.library.existingController(for: tab)?.page else { return }
+        guard let cg = await page.snapshot() else { return }
+        image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+}

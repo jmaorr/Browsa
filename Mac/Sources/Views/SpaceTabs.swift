@@ -76,6 +76,11 @@ struct SpaceTabs: View {
     /// so a space switch reads as one sideways slide.
     private var slideDistance: CGFloat { listFrame.width > 0 ? listFrame.width : 240 }
 
+    /// Whether there are Today tabs besides the one on screen (or shown in a split) to clear.
+    private func canClearToday(in space: Space) -> Bool {
+        !space.isPrivate && browser.listedToday(in: space).contains { !browser.shownTabIDs.contains($0.id) }
+    }
+
     var body: some View {
         let space = browser.currentSpace
         // Dragging with nothing else pinned: a zone to drop on stands in for the Pinned section.
@@ -92,7 +97,7 @@ struct SpaceTabs: View {
                         SpaceHeader(space: space)
                             .padding(.bottom, 4)
                     } else {
-                        Color.clear.frame(height: 6)
+                        Color.clear.frame(height: browser.tabDensity == .compact ? 4 : 6)
                     }
 
                     // Dragging with nothing pinned yet: somewhere to pin, and what pinning means.
@@ -114,7 +119,7 @@ struct SpaceTabs: View {
 
                     // A little air between pinned and Today, rather than a rule.
                     if pinned.contains(where: { !$0.collapsed }) {
-                        Color.clear.frame(height: 8)
+                        Color.clear.frame(height: browser.tabDensity == .compact ? 6 : 8)
                     }
 
                     NewTabRow(space: space)
@@ -127,9 +132,9 @@ struct SpaceTabs: View {
                             .spaceCascade(index: i + pinned.count + 1, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
                     }
 
-                    Color.clear.frame(height: 40)
+                    Color.clear.frame(height: browser.tabDensity == .compact ? 24 : 40)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, browser.tabDensity == .compact ? 6 : 10)
             }
             // Right-click the sidebar's empty space to add to it; rows have their own menus.
             .contextMenu {
@@ -140,6 +145,15 @@ struct SpaceTabs: View {
                     }
                     Divider()
                     Button("Live Folders…", systemImage: "folder.fill.badge.gearshape") { browser.openLibrary("live-folders") }
+                }
+                // Clearing Today lives in menus, not beside New Tab: on hover next to it, it was
+                // one slip of the click away from closing every tab but this one.
+                if canClearToday(in: space) {
+                    Divider()
+                    Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
+                        withAnimation(Motion.spring) { browser.clearToday() }
+                    }
+                    .help("Close this space's other Today tabs")
                 }
             }
             .scrollIndicators(.never)
@@ -183,7 +197,7 @@ struct SpaceTabs: View {
             DraggableFolderRow(folder: folder, space: space, collapsed: slot.collapsed, inset: inset)
         case .gap:
             SunkenSlot(cornerRadius: 9, active: true)
-                .frame(height: 34)
+                .frame(height: browser.tabDensity.slotHeight)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                     dragging.gapFrame = $0
                 }
@@ -541,15 +555,17 @@ private struct SpaceHeader: View {
     }
 }
 
-/// New Tab, with Clear on hover: closes this space's Today tabs except the one you're on.
+/// The New Tab row. Clearing Today's tabs is on its right-click menu, not beside the click: on
+/// hover next to New Tab it was one slip away from closing every tab but the one on screen.
 private struct NewTabRow: View {
     @Environment(Browser.self) private var browser
     let space: Space
     @State private var hovering = false
-    @State private var clearHovering = false
+
+    private var compact: Bool { browser.tabDensity == .compact }
 
     private var canClear: Bool {
-        browser.listedToday(in: space).contains { $0.id != browser.currentTab?.id }
+        !space.isPrivate && browser.listedToday(in: space).contains { !browser.shownTabIDs.contains($0.id) }
     }
 
     var body: some View {
@@ -557,32 +573,30 @@ private struct NewTabRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 16, height: 16)
-            Text("New Tab")
-            Spacer()
-            if hovering, canClear, !space.isPrivate {
-                Button { withAnimation(Motion.spring) { browser.clearToday() } } label: {
-                    Text("Clear Tabs")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 8)
-                        .frame(height: 22)
-                        .background(.primary.opacity(clearHovering ? 0.12 : 0.07), in: .capsule)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .onHover { clearHovering = $0 }
-                .help("Close the other Today tabs in this space")
-                .transition(.opacity)
+            if !compact {
+                Text("New Tab")
+                Spacer()
             }
         }
         .font(.system(size: 13))
         .foregroundStyle(.secondary)
-        .padding(.leading, 8)
+        .padding(.leading, compact ? 0 : 8)
         .padding(.trailing, 6)
-        .frame(height: 34)
-        .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: 8, style: .continuous))
+        .frame(height: browser.tabDensity.rowHeight)
+        .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+        .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: compact ? 7 : 8, style: .continuous))
         .contentShape(.rect)
         .onTapGesture { browser.showCommandBar(.newTab) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .contextMenu {
+            Button("New Tab", systemImage: "plus") { browser.showCommandBar(.newTab) }
+            if canClear {
+                Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
+                    withAnimation(Motion.spring) { browser.clearToday() }
+                }
+                .help("Close this space's other Today tabs")
+            }
+        }
         .help(Shortcuts.shared.help("New Tab", .newTab))
     }
 }
@@ -600,6 +614,34 @@ struct TabRow: View {
     @FocusState private var nameFocused: Bool
 
     var body: some View {
+        let compact = browser.tabDensity == .compact
+        Group {
+            if compact { compactContent } else { fullContent }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, compact ? 4 : 8)
+        .frame(height: browser.tabDensity.rowHeight)
+        .background {
+            RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
+                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+        }
+        .contentShape(.rect)
+        .onTapGesture { browser.select(tab) }
+        // Alongside the single click, so selecting a tab never waits to see if a second click follows.
+        .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
+        // Moving to another tab, however it happens, finishes a rename left open (clicking a row
+        // doesn't take focus from the field, so its own focus change never comes).
+        .onChange(of: selected) { if !selected { commitRename() } }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .contextMenu { TabMenu(tab: tab, rename: compact ? nil : startRename) }
+        .help(tab.url?.absoluteString ?? tab.displayTitle)
+        // Resting the pointer on the row previews the page.
+        .tabHoverPreview(tab: tab, browser: browser)
+    }
+
+    /// Comfortable rows: icon, title, badges, and the close button that comes in on hover.
+    private var fullContent: some View {
         HStack(spacing: 10) {
             ZStack {
                 TabIcon(tab: tab, size: 16)
@@ -679,24 +721,35 @@ struct TabRow: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .font(.system(size: 13))
-        .padding(.horizontal, 8)
-        .frame(height: 34)
-        .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
-                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+    }
+
+    /// Compact rows: the icon alone, so more tabs fit on screen. The title is in the tooltip and
+    /// the hover preview; closing is the button that comes in on hover.
+    private var compactContent: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack {
+                TabIcon(tab: tab, size: 16)
+                    .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
+                if tab.isLoading && tab.estimatedProgress < 0.5 {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+            .frame(width: 16, height: 16)
+            if hovering, !isLifted {
+                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                    Image(systemName: tab.isPinned ? "minus" : "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .frame(width: 14, height: 14)
+                        .background(.primary.opacity(0.1), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(tab.isPinned ? "Unload Tab" : "Close Tab")
+                .transition(.scale.combined(with: .opacity))
+            }
+            Spacer(minLength: 0)
         }
-        .contentShape(.rect)
-        .onTapGesture { browser.select(tab) }
-        // Alongside the single click, so selecting a tab never waits to see if a second click follows.
-        .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
-        // Moving to another tab, however it happens, finishes a rename left open (clicking a row
-        // doesn't take focus from the field, so its own focus change never comes).
-        .onChange(of: selected) { if !selected { commitRename() } }
-        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .contextMenu { TabMenu(tab: tab, rename: startRename) }
-        .help(tab.url?.absoluteString ?? tab.displayTitle)
     }
 
     private func startRename() {

@@ -197,6 +197,17 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(.leftArrow, modifiers: [.control, .option, .command])
                 .disabled(browser?.isSplit != true)
             Divider()
+            Button(browser?.showsTopTabBar == true ? "Tabs in Sidebar" : "Tabs in Top Bar",
+                   systemImage: browser?.showsTopTabBar == true ? "sidebar.left" : "rectangle.topthird.inset.filled") {
+                if let browser { browser.tabLayout = browser.showsTopTabBar ? .sidebar : .top }
+            }
+            .disabled(browser == nil)
+            Button(browser?.tabDensity == .compact ? "Comfortable Sidebar Rows" : "Compact Sidebar Rows",
+                   systemImage: "line.3.horizontal.decrease") {
+                if let browser { browser.tabDensity = browser.tabDensity == .compact ? .comfortable : .compact }
+            }
+            .disabled(browser == nil)
+            Divider()
             ForEach(1...9, id: \.self) { n in
                 Button(n == 9 ? "Last Tab" : "Tab \(n)") { browser?.selectTab(number: n) }
                     .keyboardShortcut(KeyEquivalent(Character("\(n)")))

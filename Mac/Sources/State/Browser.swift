@@ -58,6 +58,27 @@ final class Browser {
     /// True while the sidebar docks or hides. The page keeps one size meanwhile and resizes once.
     private(set) var isSidebarMoving = false
     var sidebarWidth: CGFloat { didSet { Preferences.sidebarWidth = sidebarWidth } }
+    /// Where windows show their tabs: the sidebar, or a strip across the top of the page
+    /// (Settings › Tabs & Windows, kept in the Library so every window follows). In the top-bar
+    /// layout the sidebar stays hidden and peeks out from the window's left edge, so
+    /// `isSidebarDocked` keeps meaning "the sidebar column is there".
+    var tabLayout: TabLayout {
+        get { library.tabLayout }
+        set { library.tabLayout = newValue }
+    }
+    /// How much room a sidebar tab row takes: comfortable (icon and title) or compact (icon only,
+    /// with the title in the hover preview).
+    var tabDensity: TabDensity {
+        get { library.tabDensity }
+        set { library.tabDensity = newValue }
+    }
+    /// Hovering a tab shows a preview of its page.
+    var tabHoverPreviews: Bool {
+        get { library.tabHoverPreviews }
+        set { library.tabHoverPreviews = newValue }
+    }
+    /// The tabs sit in a bar across the top of the page rather than the sidebar.
+    var showsTopTabBar: Bool { tabLayout == .top }
     /// Find on page, when the find bar is open.
     var find: FindState?
     /// The page find last searched, so its marks can be cleared after a tab switch.
@@ -867,6 +888,12 @@ enum Preferences {
     static var sidebarWidth: CGFloat {
         get { (d.object(forKey: "sidebarWidth") as? Double).map { CGFloat($0) } ?? 260 }
         set { d.set(Double(newValue), forKey: "sidebarWidth") }
+    }
+
+    /// On by default: hovering a tab for a moment previews its page.
+    static var tabHoverPreviews: Bool {
+        get { d.object(forKey: "tabHoverPreviews") as? Bool ?? true }
+        set { d.set(newValue, forKey: "tabHoverPreviews") }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.

@@ -117,6 +117,10 @@ extension Browser {
             out.append(BrowserCommand(id: "reopen", title: "Reopen Closed Tab", subtitle: last.displayTitle, keywords: ["undo", "restore"]))
         }
         out.append(BrowserCommand(id: "sidebar", title: isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", keywords: ["toggle"]))
+        out.append(BrowserCommand(id: "tab-layout", title: showsTopTabBar ? "Tabs in Sidebar" : "Tabs in Top Bar",
+                                  subtitle: "Tab layout", keywords: ["tabs", "layout", "bar", "top", "sidebar"]))
+        out.append(BrowserCommand(id: "tab-density", title: tabDensity == .compact ? "Comfortable Sidebar Rows" : "Compact Sidebar Rows",
+                                  subtitle: "Sidebar", keywords: ["tabs", "sidebar", "compact", "density", "rows"]))
         out.append(BrowserCommand(id: "new-window", title: "New Window", keywords: ["window"]))
         out.append(BrowserCommand(id: "little-window", title: "New Little Window", subtitle: "One page, no sidebar",
                                   keywords: ["window", "small", "mini", "little arc", "quick", "search"]))
@@ -233,6 +237,8 @@ extension Browser {
         case "separate-split": if let t = currentTab { withAnimation(Motion.snappy) { separateSplit(containing: t) } }
         case "reopen": reopenClosedTab()
         case "sidebar": toggleSidebar()
+        case "tab-layout": tabLayout = showsTopTabBar ? .sidebar : .top
+        case "tab-density": tabDensity = tabDensity == .compact ? .comfortable : .compact
         case "private": newTab(url: nil, isPrivate: true); showCommandBar(.editCurrent)
         case "close-private": closePrivateSpace()
         case "new-space": addSpace()

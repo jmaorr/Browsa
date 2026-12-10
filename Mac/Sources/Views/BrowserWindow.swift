@@ -12,7 +12,9 @@ struct BrowserWindow: View {
 
     var body: some View {
         @Bindable var browser = browser
-        let docked = browser.isSidebarDocked
+        // With tabs across the top, the sidebar column stays hidden; it peeks over the page from
+        // the left edge (or the bar's button) for spaces, favourites and folders.
+        let docked = browser.isSidebarDocked && !browser.showsTopTabBar
         WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil)
         .background { background }
         .overlay(alignment: .leading) {

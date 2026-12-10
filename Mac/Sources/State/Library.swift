@@ -51,6 +51,13 @@ final class Library {
             if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
         }
     }
+    /// Where windows show their tabs: the sidebar, or a strip across the top of the page
+    /// (Settings › Tabs & Windows). Shared by every window, like the docked sidebar's width.
+    var tabLayout: TabLayout { didSet { TabLayout.store(tabLayout, in: .standard) } }
+    /// How much room a sidebar tab row takes: comfortable (icon and title) or compact (icon only).
+    var tabDensity: TabDensity { didSet { TabDensity.store(tabDensity, in: .standard) } }
+    /// Resting the pointer on a tab shows a preview of its page.
+    var tabHoverPreviews: Bool { didSet { Preferences.tabHoverPreviews = tabHoverPreviews } }
     /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
     private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
@@ -225,6 +232,9 @@ final class Library {
         globalPrivacyControl = Preferences.globalPrivacyControl
         clearDataOnQuit = Preferences.clearDataOnQuit
         windowsShareTabs = Preferences.windowsShareTabs
+        tabLayout = TabLayout.stored(.standard)
+        tabDensity = TabDensity.stored(.standard)
+        tabHoverPreviews = Preferences.tabHoverPreviews
         developerTools = Preferences.developerTools
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio

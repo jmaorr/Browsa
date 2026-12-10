@@ -173,6 +173,23 @@ private struct TabsSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
+            Section("Tab layout") {
+                Picker("Show tabs in", selection: $browser.tabLayout) {
+                    ForEach(TabLayout.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .help("Top bar: tabs across the top of the page, sidebar hidden. Sidebar: Arc-style list beside the page.")
+                Picker("Sidebar rows", selection: $browser.tabDensity) {
+                    ForEach(TabDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .help("Compact rows show just the site icon; the title appears in the tooltip and hover preview.")
+                Toggle(isOn: $browser.tabHoverPreviews) {
+                    VStack(alignment: .leading) {
+                        Text("Preview a tab on hover")
+                        Text("Rest the pointer on a tab to see its page.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section("Tabs") {
                 Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
                     Text("At the top").tag(false)

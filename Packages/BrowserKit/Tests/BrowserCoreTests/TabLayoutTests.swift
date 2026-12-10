@@ -1,0 +1,48 @@
+import Foundation
+import Testing
+@testable import BrowserCore
+
+@Suite struct TabLayoutTests {
+    private func defaults() -> UserDefaults {
+        let suite = "tabLayoutTests-\(UUID().uuidString)"
+        return UserDefaults(suiteName: suite)!
+    }
+
+    @Test func defaultsToSidebarAndComfortable() {
+        let d = defaults()
+        #expect(TabLayout.stored(d) == .sidebar)
+        #expect(TabDensity.stored(d) == .comfortable)
+    }
+
+    @Test func roundTripsThroughDefaults() {
+        let d = defaults()
+        TabLayout.store(.top, in: d)
+        TabDensity.store(.compact, in: d)
+        #expect(TabLayout.stored(d) == .top)
+        #expect(TabDensity.stored(d) == .compact)
+    }
+
+    @Test func unknownStoredValueFallsBackAndIsLeftAlone() {
+        let d = defaults()
+        d.set("bottom", forKey: TabLayout.preferencesKey)
+        d.set("cozy", forKey: TabDensity.preferencesKey)
+        #expect(TabLayout.stored(d) == .sidebar)
+        #expect(TabDensity.stored(d) == .comfortable)
+        // The unrecognised value stays put until a listed one is picked.
+        #expect(d.string(forKey: TabLayout.preferencesKey) == "bottom")
+        #expect(d.string(forKey: TabDensity.preferencesKey) == "cozy")
+    }
+
+    @Test func compactRowsAreShorterThanComfortable() {
+        #expect(TabDensity.compact.rowHeight < TabDensity.comfortable.rowHeight)
+        #expect(TabDensity.compact.slotHeight == TabDensity.compact.rowHeight)
+    }
+
+    @Test func everyCaseHasATitle() {
+        for layout in TabLayout.allCases {
+            #expect(!layout.title.isEmpty)
+            #expect(!layout.symbol.isEmpty)
+        }
+        for density in TabDensity.allCases { #expect(!density.title.isEmpty) }
+    }
+}
