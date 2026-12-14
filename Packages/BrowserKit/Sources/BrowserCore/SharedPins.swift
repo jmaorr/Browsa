@@ -194,9 +194,9 @@ public enum SharedPins {
             }
             let folders = folderIDs[s.id] ?? [:]
             var idTree = byID(tree, pin: { pinFor[$0]!.id }, folder: { folders[$0] ?? copyID(of: $0, in: s.id) })
-            // Its own Live Folders go back where they were.
-            for (index, node) in topLevelLiveFolders(in: input.tree) {
-                idTree.insert(node, at: min(index, idTree.count))
+            // Its own Live Folders go back where they were (the folders they're in keep their ids here).
+            for entry in liveFolders(in: input.tree) {
+                idTree = PinnedOutline.inserting(entry.node, at: entry.place, in: idTree)
             }
             var all = Dictionary(input.pins.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for p in pinFor.values { all[p.id] = p }
@@ -257,9 +257,18 @@ public enum SharedPins {
         return out
     }
 
-    private static func topLevelLiveFolders(in tree: [PinnedNode]) -> [(Int, PinnedNode)] {
-        var out: [(Int, PinnedNode)] = []
-        for (i, node) in tree.enumerated() where node.folder?.live != nil { out.append((i, node)) }
+    /// Every Live Folder that isn't inside another one, in sidebar order, with the folder it's in
+    /// (nil for the top level) and its index there.
+    private static func liveFolders(in tree: [PinnedNode], parent: UUID? = nil) -> [(place: PinnedPlace, node: PinnedNode)] {
+        var out: [(place: PinnedPlace, node: PinnedNode)] = []
+        for (i, node) in tree.enumerated() {
+            guard case .folder(let f) = node else { continue }
+            if f.live != nil {
+                out.append((PinnedPlace(parent: parent, index: i), node))
+            } else {
+                out += liveFolders(in: f.children, parent: f.id)
+            }
+        }
         return out
     }
 

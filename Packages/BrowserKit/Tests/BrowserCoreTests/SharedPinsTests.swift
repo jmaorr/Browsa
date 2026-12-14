@@ -125,6 +125,17 @@ import Testing
         #expect(output(r, home).pins.map(\.key) == [a])
     }
 
+    @Test func aLiveFolderInsideAFolderStaysPut() {
+        let a = UUID(), item = UUID(), f = UUID(), live = UUID()
+        let feed = PinnedFolder(id: live, name: "Pulls", children: [.tab(item)], live: LiveSource(kind: .githubPullRequests))
+        let tree: [PinnedNode] = [.folder(PinnedFolder(id: f, name: "Work", children: [.tab(a), .folder(feed)]))]
+        let r = SharedPins.reconcile([space(work, [pin(a, "https://a.com"), pin(item, "https://github.com/x/1")], tree: tree),
+                                      space(home, [])], shared: nil, active: work)
+        #expect(output(r, work).tree == tree)
+        #expect(output(r, work).removed.isEmpty)
+        #expect(PinnedOutline.tabIDs(output(r, home).tree) == [SharedPins.copyID(of: a, in: home)])
+    }
+
     @Test func renamesAreShared() {
         let a = UUID()
         var r = SharedPins.reconcile([space(work, [pin(a, "https://a.com")]), space(home, [])], shared: nil, active: work)
