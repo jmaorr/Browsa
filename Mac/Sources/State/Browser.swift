@@ -879,6 +879,10 @@ enum Preferences {
         get { d.bool(forKey: "windowsShareTabs") }
         set { d.set(newValue, forKey: "windowsShareTabs") }
     }
+    static var sharesPinnedTabs: Bool {
+        get { d.bool(forKey: "sharesPinnedTabs") }
+        set { d.set(newValue, forKey: "sharesPinnedTabs") }
+    }
     static var clearDataOnQuit: Bool {
         get { d.bool(forKey: "clearDataOnQuit") }
         set { d.set(newValue, forKey: "clearDataOnQuit") }

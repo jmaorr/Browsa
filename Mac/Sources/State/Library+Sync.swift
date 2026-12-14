@@ -68,6 +68,8 @@ extension Library: SyncWiringHost {
             guard let tab = tab(id: id), let had = profilesBefore[id], had != profile(for: tab) else { continue }
             reloadIfProfileChanged(tab)
         }
+        // A pin that came from another device, or went, while pins are shared here: every Space follows.
+        if sharePinnedTabs() { scheduleSave() }
         return result
     }
 

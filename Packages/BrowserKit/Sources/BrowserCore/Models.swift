@@ -25,6 +25,9 @@ public final class BrowserTab: Identifiable {
     /// The tab whose link or popup opened this one, while this session lasts (not saved). Closing this
     /// tab goes back there, if you came straight from it, like Chrome and Firefox.
     public var openerID: UUID?
+    /// Mac, while pinned tabs are shared across Spaces: the pin this tab stands for in its Space. Every
+    /// Space's copy of the pin has the same key (`SharedPins`). Kept on this device only, never synced.
+    public var pinKey: UUID?
 
     // Live state mirrored from the web view (not persisted).
     public var estimatedProgress: Double = 0
@@ -400,6 +403,8 @@ public struct TabRecord: Codable, Sendable {
     public var windowKey: UUID? = nil
     /// Missing in state saved before tabs could be renamed.
     public var customTitle: String? = nil
+    /// Missing unless pinned tabs are shared across Spaces (see `BrowserTab.pinKey`).
+    public var pinKey: UUID? = nil
 }
 
 public struct SpaceRecord: Codable, Sendable {
@@ -439,7 +444,8 @@ extension BrowserTab {
     public var record: TabRecord {
         TabRecord(id: id, url: url, title: title, isPinned: isPinned, lastActive: lastActive,
                   interactionState: interactionState, favoriteID: favoriteID,
-                  windowKey: isPinned || favoriteID != nil ? nil : windowKey, customTitle: customTitle)
+                  windowKey: isPinned || favoriteID != nil ? nil : windowKey, customTitle: customTitle,
+                  pinKey: isPinned ? pinKey : nil)
     }
     public convenience init(_ r: TabRecord) {
         self.init(id: r.id, url: r.url, title: r.title, isPinned: r.isPinned,
@@ -447,6 +453,7 @@ extension BrowserTab {
         favoriteID = r.favoriteID
         windowKey = r.windowKey
         customTitle = r.customTitle
+        pinKey = r.pinKey
     }
 }
 
