@@ -205,6 +205,15 @@ private struct TabsSettings: View {
                     }
                 }
             }
+            Section("Spaces") {
+                Toggle(isOn: $browser.sharesPinnedTabs) {
+                    VStack(alignment: .leading) {
+                        Text("Share pinned tabs across Spaces")
+                        Text("Every Space has the same pinned tabs and folders, signed in with that Space's profile. Live Folders stay in their own Space.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section("Links from other apps") {
                 Picker("Open in", selection: $browser.settings.externalLinksSpaceID) {
                     Text("Current space").tag(UUID?.none)
