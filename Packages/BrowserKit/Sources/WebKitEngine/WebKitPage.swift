@@ -19,6 +19,10 @@ public final class WebKitPage: NSObject, EnginePage {
     /// Set while a restored session hasn't shown a page yet. WebKit can sit on a restored history
     /// entry forever (reload just retries it), where a fresh load of the same address works.
     private var awaitingRestore = false
+    /// The last ⌘-click / middle-click whose new tab this page's `decidePolicyFor` already opened
+    /// (the navigation was cancelled there). WebKit on macOS 27 can still call `createWebViewWith`
+    /// for the same navigation afterwards; that call must not open a second, blank tab.
+    private var handledNewTab: (url: URL, at: Date)?
     /// The certificate each site ("host:port") last showed this page, so a certificate failure can
     /// say which one was refused. Cleared with each new document.
     private var seenCertificates: [String: String] = [:]
@@ -320,6 +324,21 @@ public final class WebKitPage: NSObject, EnginePage {
         let h = frame.securityOrigin.host
         return h.isEmpty ? (webView.url?.host() ?? "This page") : h
     }
+
+    /// Whether a navigation action is a ⌘-click or middle-click on a link: one whose new tab
+    /// `decidePolicyFor` opens itself, so `createWebViewWith` must not open another.
+    private static func isNewTabGesture(_ action: WKNavigationAction) -> Bool {
+        action.navigationType == .linkActivated
+            && (action.modifierFlags.contains(.command) || action.buttonNumber == 2)
+    }
+
+    /// Whether `url` is the link of a new-tab gesture `decidePolicyFor` just handled. Consumes the
+    /// record, so one gesture can't suppress two popups.
+    private func consumeHandledNewTab(_ url: URL) -> Bool {
+        guard let handled = handledNewTab, handled.url == url, Date().timeIntervalSince(handled.at) < 2 else { return false }
+        handledNewTab = nil
+        return true
+    }
 }
 
 // MARK: - Navigation
@@ -336,8 +355,20 @@ extension WebKitPage: WKNavigationDelegate {
         }
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
         guard let url = navigationAction.request.url else { return (.allow, preferences) }
+        let kind: NavigationRequest.Kind = switch navigationAction.navigationType {
+        case .linkActivated: .link
+        case .formSubmitted, .formResubmitted: .formSubmit
+        case .backForward: .backForward
+        case .reload: .reload
+        default: .other
+        }
+        let flags = navigationAction.modifierFlags
+        // A ⌘-click or middle-click on a link opens it in a new tab (decided below), not in this one.
+        var newTab = kind == .link && (flags.contains(.command) || navigationAction.buttonNumber == 2)
         // Click IDs (gclid, fbclid, msclkid…) off a page's address before it loads (PrivacySwitches).
-        if navigationAction.targetFrame?.isMainFrame ?? true, (navigationAction.request.httpMethod ?? "GET") == "GET",
+        // Not for a new-tab gesture: the link goes to its own tab, where the cleaning applies to that
+        // tab's load instead of navigating this one.
+        if !newTab, navigationAction.targetFrame?.isMainFrame ?? true, (navigationAction.request.httpMethod ?? "GET") == "GET",
            let clean = PrivacySwitches.withoutClickIDs(url) {
             var request = navigationAction.request
             request.url = clean
@@ -352,15 +383,6 @@ extension WebKitPage: WKNavigationDelegate {
             if ExtensionAuth.isSimulated(url) { return (.allow, preferences) }
             if ExtensionAuth.intercept(url, in: webView, page: self, host: engine?.webExtensions?.host) { return (.cancel, preferences) }
         }
-        let kind: NavigationRequest.Kind = switch navigationAction.navigationType {
-        case .linkActivated: .link
-        case .formSubmitted, .formResubmitted: .formSubmit
-        case .backForward: .backForward
-        case .reload: .reload
-        default: .other
-        }
-        let flags = navigationAction.modifierFlags
-        var newTab = kind == .link && (flags.contains(.command) || navigationAction.buttonNumber == 2)
         // An extension's page (its own web view setup) leaving for the web, e.g. 1Password's Sign In: the
         // web page goes in a normal tab, so it gets Browsa's usual web view.
         let fromExtension = ExtensionAddress.isExtensionPage(webView.url) && (navigationAction.targetFrame?.isMainFrame ?? true)
@@ -375,6 +397,10 @@ extension WebKitPage: WKNavigationDelegate {
         case .allow:
             return (.allow, preferences)
         case .cancel:
+            // The delegate opened a tab for a ⌘-click / middle-click. WebKit (macOS 27) can still ask
+            // `createWebViewWith` for a web view for the same navigation: remember it, so that call
+            // doesn't open a second, blank tab.
+            if request.wantsNewTab { handledNewTab = (url, .now) }
             return (.cancel, preferences)
         case .download:
             return (.download, preferences)
@@ -509,6 +535,11 @@ extension WebKitPage: WKUIDelegate {
 
     public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                         for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        // The same ⌘-click / middle-click that `decidePolicyFor` already opened a tab for can reach
+        // here too (macOS 27 delivers the gesture to both delegate methods): don't open a second,
+        // blank tab for it.
+        if Self.isNewTabGesture(navigationAction), let url = navigationAction.request.url,
+           consumeHandledNewTab(url) { return nil }
         guard let engine, let delegate else { return nil }
         let popup = engine.makePopup(configuration: configuration, opener: self)
         let features = PopupFeatures(width: windowFeatures.width?.doubleValue,
