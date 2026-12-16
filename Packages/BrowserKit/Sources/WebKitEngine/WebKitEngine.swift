@@ -141,8 +141,10 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             ephemeralConfiguration.webExtensionController = ext.controller
             extensionSupport = ext
             caps.insert(.webExtensions)
-            // An extension's chrome.proxy (Proton VPN) lands here and is applied to every data store.
-            ExtensionProxy.apply = { [weak self] config in self?.applyExtensionProxy(config) }
+            // An extension's chrome.proxy (Proton VPN) lands here and is applied to the data stores.
+            ExtensionProxy.apply = { [weak self] config, includePrivate in
+                self?.applyExtensionProxy(config, includePrivate: includePrivate)
+            }
         } else {
             extensionSupport = nil
         }
@@ -224,17 +226,21 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         }
     }
 
-    /// The proxy an extension set with chrome.proxy (ExtensionProxy), applied to every website data
-    /// store Browsa uses — a VPN routes all traffic — and remembered for stores made later.
+    /// The proxy an extension set with chrome.proxy (ExtensionProxy), applied to every profile's
+    /// website data store and remembered for stores made later. Private windows get it only when the
+    /// extension that set it is allowed in private windows; Browsa's own internal pages
+    /// (`staticConfiguration`) never do.
     private var pendingExtensionProxy: nw_proxy_config_t?
-    func applyExtensionProxy(_ config: nw_proxy_config_t?) {
+    private var extensionProxyInPrivate = false
+    func applyExtensionProxy(_ config: nw_proxy_config_t?, includePrivate: Bool) {
         guard #available(macOS 14.0, *) else { return }
         pendingExtensionProxy = config
+        extensionProxyInPrivate = includePrivate && config != nil
         let configs = ExtensionProxy.configurations(for: config)
-        for store in [standardConfiguration.websiteDataStore, ephemeralConfiguration.websiteDataStore, staticConfiguration.websiteDataStore]
-            + profileConfigurations.values.map(\.websiteDataStore) {
+        for store in [standardConfiguration.websiteDataStore] + profileConfigurations.values.map(\.websiteDataStore) {
             store.proxyConfigurations = configs
         }
+        ephemeralConfiguration.websiteDataStore.proxyConfigurations = extensionProxyInPrivate ? configs : []
     }
 
     /// A popup WebKit asked for. It must be built from WebKit's own configuration.
@@ -515,6 +521,9 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         // Web views copy their configuration when made, so the next private page gets a fresh
         // store and keeps the same rules and scripts.
         ephemeralConfiguration.websiteDataStore = .nonPersistent()
+        if #available(macOS 14.0, *), extensionProxyInPrivate {
+            ephemeralConfiguration.websiteDataStore.proxyConfigurations = ExtensionProxy.configurations(for: pendingExtensionProxy)
+        }
     }
 }
 

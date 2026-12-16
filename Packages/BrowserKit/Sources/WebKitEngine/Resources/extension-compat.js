@@ -212,9 +212,13 @@
       const call = (body) => chrome.runtime.sendNativeMessage('browsa.proxy', body);
       const settings = {
         get: (details, cb) => {
-          const p = call({ action: 'get' }).then((r) => (r && r.value) || { mode: 'direct' }, () => ({ mode: 'direct' }));
-          if (typeof cb === 'function') { p.then((v) => cb({ value: v, levelOfControl: 'controlled_by_extension' })); return undefined; }
-          return p.then((v) => ({ value: v, levelOfControl: 'controlled_by_extension' }));
+          // Browsa answers Chrome's levelOfControl: controllable_by_this_extension,
+          // controlled_by_this_extension or controlled_by_other_extensions.
+          const p = call({ action: 'get' }).then(
+            (r) => ({ value: (r && r.value) || { mode: 'direct' }, levelOfControl: (r && r.levelOfControl) || 'controllable_by_this_extension' }),
+            () => ({ value: { mode: 'direct' }, levelOfControl: 'not_controllable' }));
+          if (typeof cb === 'function') { p.then(cb); return undefined; }
+          return p;
         },
         set: (details, cb) => {
           const value = (details && details.value) || {};
@@ -661,18 +665,6 @@
   }
 
   if (!isWorker) return;
-
-  // A repeating alarm, inside the worker. WebKit unloads a service worker that gets no events, and
-  // once unloaded the worker's own timers never run again; the alarm is fired by the browser process,
-  // so it is an event that brings the worker back (Proton Pass's background went quiet for good
-  // otherwise). Chrome's minimum alarm period is 30 s.
-  try {
-    if (chrome.alarms && typeof chrome.alarms.create === 'function' && chrome.alarms.onAlarm
-        && typeof chrome.alarms.onAlarm.addListener === 'function') {
-      chrome.alarms.onAlarm.addListener(() => {});
-      chrome.alarms.create('__browsaKeepAlive', { periodInMinutes: 0.5 });
-    }
-  } catch (e) {}
 
   // Native messaging ports, inside the worker. WebKit unloads a worker that hasn't posted on an open
   // port for two minutes, even with an app attached (1Password's helper, which then drops the

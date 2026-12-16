@@ -132,7 +132,7 @@ Open leads for the one that doesn't work yet:
 
 ### Third pass (2026-12-08): the extensions from issue #167
 
-All five were downloaded from the Chrome Web Store and run in a WebKit harness with Browsa's
+All four were downloaded from the Chrome Web Store and run in a WebKit harness with Browsa's
 prepared copy (compat script in front of the background), then listed in `verified-extensions.json`.
 
 | Extension | Store id | Version | Result in the harness |
@@ -149,15 +149,15 @@ Three root causes, all fixed:
    keep-alive page's first ping came 20 s after load, too late, so the worker logged "started" and
    was gone before its 10 s heartbeat. The popup then raced a cold background ("having difficulties
    activating"), and the in-page orchestrator had no background to ask for credentials. Fixes: the
-   keep-alive page pings on load and every 5 s (Swift-side timer too), a repeating `chrome.alarms`
-   alarm is set inside the worker, and the toolbar action pokes the keep-alive before the popup
-   opens (`WebKitExtensions.pokeKeepAlive`).
+   keep-alive page pings at once and every 5 s for its first minute (then Browsa's 20 s timer
+   carries on), and the toolbar action pokes the keep-alive before the popup opens
+   (`WebKitExtensions.pokeKeepAlive`).
 2. **Classic workers in a subfolder (Save to Cosmos's "Load failed").** A classic worker's relative
    `importScripts` resolve against its own URL, so the generated entry now sits next to the original
    service worker (`js/_browsa_background.js`), not at the extension root (`ExtensionCompat.swift`).
-3. **Missing namespaces and event fields.** Added to the compat script: `proxy` (answers honestly —
-   `settings.set` fails with `lastError` rather than being undefined, which Proton VPN treats as
-   success and would show "connected" while traffic goes direct), `commands`, `system`,
+3. **Missing namespaces and event fields.** Added to the compat script: `proxy` (bridged, below;
+   when the bridge refuses, `settings.set` fails with `lastError` rather than being undefined,
+   which Proton VPN would treat as success and show "connected" while traffic goes direct), `commands`, `system`,
    `tabCapture`, `desktopCapture`, and the MV2 `pageAction`/`browserAction` aliases (their
    `onClicked` shares `chrome.action.onClicked`, so a toolbar click on an extension with no popup
    still fires — Save to Cosmos's save button). webNavigation event details now get Chrome's
@@ -177,6 +177,16 @@ WebKit's CONNECT got a 407, retried with the extension's credentials, and went t
 scripts have no Network.framework equivalent and are refused; tabs opened before the proxy was set
 keep their old connections, so reload them; proxy credentials live in memory only.
 
+Because a proxy sees every page you load, the bridge keeps Chrome's rules (`ExtensionProxy.swift`):
+
+- Only an extension whose own manifest asks for the `proxy` permission may use it. Browsa's prepared
+  copy gives every extension `nativeMessaging` for its own bridges, so that can't be the test.
+- One extension controls the proxy: the one that set it. Another's `set` or `clear` is refused, and
+  `proxy.settings.get` answers Chrome's `levelOfControl` so an extension can tell.
+- The proxy goes when that extension is turned off or removed, or the extensions are reloaded.
+- Private windows use it only when that extension is allowed in private windows (as Chrome does for
+  incognito), and Browsa's own internal pages never do.
+
 **2FA/TOTP autofill with Proton Pass works** — no extra WebKit support is needed, because Proton Pass
 does it all in-page: its content script detects OTP fields (`autocomplete="one-time-code"` plus
 heuristics), asks the worker `AUTOFILL_OTP_CHECK`, and if a vault item for the current site has a
@@ -193,10 +203,7 @@ one fired `onClicked` in the worker with page URL, link/src URLs and tab id).
 Known limits in WebKit, documented rather than faked: screen recording can't work (`tabCapture`/
 `desktopCapture` don't exist, and `getDisplayMedia` needs a user gesture and can't capture system
 audio on macOS), and passkeys through extensions need the MAIN-world content script. Signed-in
-behaviour of each was confirmed in Browsa Dev.
-`desktopCapture` don't exist, and `getDisplayMedia` needs a user gesture and can't capture system
-audio on macOS), and passkeys through extensions need the MAIN-world content script. Signed-in
-behaviour of each was confirmed in Browsa Dev.
+behaviour was reported by the contributor; check it signed in before a release.
 
 The first launch after installing can be slow (Dashlane's and Dark Reader's popups were still loading
 after 8 s on the first run, fine on the next).

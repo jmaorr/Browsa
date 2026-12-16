@@ -55,12 +55,15 @@ enum ExtensionCompat {
             <!doctype html><meta charset="utf-8"><title>Browsa keep-alive</title><script src="_browsa_keepalive.js"></script>
             """.write(to: target.appending(path: keepAlivePage), atomically: true, encoding: .utf8)
             try """
-            // Called by Browsa every few seconds, and on its own here: an incoming event keeps the
-            // background from being unloaded as idle (WebKit stops a service worker that gets no
-            // events, and once stopped its own timers never run again).
+            // Called by Browsa every 20 s, and on its own here: an incoming event keeps the background
+            // from being unloaded as idle (WebKit stops a service worker that gets no events, and once
+            // stopped its own timers never run again). A worker's first seconds are when it's likeliest
+            // to be stopped (Proton Pass's was, before its own 10 s heartbeat), so this page also pings
+            // at once and every 5 s for the first minute, then leaves it to Browsa's timer.
             function ping() { try { chrome.runtime.sendMessage({ name: 'browsa-keepalive' }).catch(() => {}); } catch (e) {} return Date.now(); }
-            setInterval(ping, 5000);
             ping();
+            const early = setInterval(ping, 5000);
+            setTimeout(() => clearInterval(early), 60000);
             """.write(to: target.appending(path: "_browsa_keepalive.js"), atomically: true, encoding: .utf8)
         }
         if var background = manifest["background"] as? [String: Any] {
