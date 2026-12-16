@@ -203,6 +203,12 @@ xcodegen && open Browsa.xcodeproj   # then pick the BrowsaMac scheme and Run
 - **Engine.** The Mac app is written against `BrowserEngine`, a small engine-neutral API, with
   WebKit as the only implementation. See [docs/engines.md](docs/engines.md) for what we learned
   trying Chromium and Chrome extensions.
+- **Extensions.** Chrome Web Store (and Firefox) extensions from the Library, with the tested ones
+  one click away. Password managers fill (1Password, Proton Pass), ad blockers and dark mode work,
+  and VPN extensions really route: `chrome.proxy` is bridged to WebKit's proxy configurations, with
+  the extension's proxy credentials attached in memory (Proton VPN). Extensions update themselves
+  from the store, at most once a day, and an update that asks for new permissions waits for your yes.
+  See [docs/web-extensions.md](docs/web-extensions.md).
 - **Passkeys.** WKWebView only runs passkeys and security keys in apps Apple has granted the web
   browser entitlement. Until then sites fall back to passwords and codes.
 

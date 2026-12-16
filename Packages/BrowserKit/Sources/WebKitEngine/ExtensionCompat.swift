@@ -55,19 +55,35 @@ enum ExtensionCompat {
             <!doctype html><meta charset="utf-8"><title>Browsa keep-alive</title><script src="_browsa_keepalive.js"></script>
             """.write(to: target.appending(path: keepAlivePage), atomically: true, encoding: .utf8)
             try """
-            // Called by Browsa every 20 s: an incoming event keeps the background from being unloaded as idle.
+            // Called by Browsa every few seconds, and on its own here: an incoming event keeps the
+            // background from being unloaded as idle (WebKit stops a service worker that gets no
+            // events, and once stopped its own timers never run again).
             function ping() { try { chrome.runtime.sendMessage({ name: 'browsa-keepalive' }).catch(() => {}); } catch (e) {} return Date.now(); }
+            setInterval(ping, 5000);
+            ping();
             """.write(to: target.appending(path: "_browsa_keepalive.js"), atomically: true, encoding: .utf8)
         }
         if var background = manifest["background"] as? [String: Any] {
             if let worker = background["service_worker"] as? String, isSafePath(worker) {
                 // A module worker imports the compat script first; a classic one loads it with importScripts.
                 let module = (background["type"] as? String) == "module"
-                let entry = module
-                    ? (preludes + [worker]).map { "import './\($0)';\n" }.joined()
-                    : "importScripts(\((preludes + [worker]).map { "'/\($0)'" }.joined(separator: ", ")));\n"
-                try entry.write(to: target.appending(path: entryFile), atomically: true, encoding: .utf8)
-                background["service_worker"] = entryFile
+                if module {
+                    // Module specifiers resolve against the importing file, so the entry can sit at the root.
+                    let entry = (preludes + [worker]).map { "import './\($0)';\n" }.joined()
+                    try entry.write(to: target.appending(path: entryFile), atomically: true, encoding: .utf8)
+                    background["service_worker"] = entryFile
+                } else {
+                    // A classic worker's relative importScripts resolve against its own URL, not the
+                    // importing script's, so the entry must sit next to the original worker or the
+                    // extension's own relative imports break (Save to Cosmos's loader: "Load failed").
+                    let dir = (worker as NSString).deletingLastPathComponent
+                    let up = dir.isEmpty ? "" : String(repeating: "../", count: dir.components(separatedBy: "/").filter { !$0.isEmpty }.count)
+                    let entryDir = dir.isEmpty ? target : target.appending(path: dir)
+                    try fm.createDirectory(at: entryDir, withIntermediateDirectories: true)
+                    let entry = "importScripts(\((preludes.map { "\(up)\($0)" } + [worker]).map { "'\($0)'" }.joined(separator: ", ")));\n"
+                    try entry.write(to: entryDir.appending(path: entryFile), atomically: true, encoding: .utf8)
+                    background["service_worker"] = dir.isEmpty ? entryFile : dir + "/" + entryFile
+                }
             } else if let scripts = background["scripts"] as? [String] {
                 background["scripts"] = preludes + scripts
             }
