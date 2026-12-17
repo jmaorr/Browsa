@@ -164,6 +164,20 @@ extension View {
     }
 }
 
+/// The density the sidebar's rows render at, which can differ from the window's: the floating
+/// (peeking) sidebar always shows comfortable rows, so no title or control hides while it peeks
+/// over the page in compact mode. Nil everywhere else, where the window's own density applies.
+private struct EffectiveTabDensityKey: EnvironmentKey {
+    static let defaultValue: TabDensity? = nil
+}
+
+extension EnvironmentValues {
+    var effectiveTabDensity: TabDensity? {
+        get { self[EffectiveTabDensityKey.self] }
+        set { self[EffectiveTabDensityKey.self] = newValue }
+    }
+}
+
 extension AnyTransition {
     /// The outgoing list slides all the way out the way the fingers went (toward the side away from
     /// the new space), fully opaque so the movement reads (the sidebar clips it), while the new rows

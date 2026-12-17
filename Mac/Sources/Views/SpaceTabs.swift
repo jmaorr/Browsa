@@ -8,6 +8,10 @@ import BrowserEngine
 struct SpaceTabs: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
+    @Environment(\.effectiveTabDensity) private var densityOverride
+    /// The density to render at: the sidebar's override (the peek always shows comfortable rows),
+    /// else the window's.
+    private var density: TabDensity { densityOverride ?? browser.tabDensity }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
     @State private var offset: CGFloat = 0
@@ -97,7 +101,7 @@ struct SpaceTabs: View {
                         SpaceHeader(space: space)
                             .padding(.bottom, 4)
                     } else {
-                        Color.clear.frame(height: browser.tabDensity == .compact ? 4 : 6)
+                        Color.clear.frame(height: density == .compact ? 4 : 6)
                     }
 
                     // Dragging with nothing pinned yet: somewhere to pin, and what pinning means.
@@ -119,7 +123,7 @@ struct SpaceTabs: View {
 
                     // A little air between pinned and Today, rather than a rule.
                     if pinned.contains(where: { !$0.collapsed }) {
-                        Color.clear.frame(height: browser.tabDensity == .compact ? 6 : 8)
+                        Color.clear.frame(height: density == .compact ? 6 : 8)
                     }
 
                     NewTabRow(space: space)
@@ -132,9 +136,9 @@ struct SpaceTabs: View {
                             .spaceCascade(index: i + pinned.count + 1, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
                     }
 
-                    Color.clear.frame(height: browser.tabDensity == .compact ? 24 : 40)
+                    Color.clear.frame(height: density == .compact ? 24 : 40)
                 }
-                .padding(.horizontal, browser.tabDensity == .compact ? 6 : 10)
+                .padding(.horizontal, density == .compact ? 6 : 10)
             }
             // Right-click the sidebar's empty space to add to it; rows have their own menus.
             .contextMenu {
@@ -197,7 +201,7 @@ struct SpaceTabs: View {
             DraggableFolderRow(folder: folder, space: space, collapsed: slot.collapsed, inset: inset)
         case .gap:
             SunkenSlot(cornerRadius: 9, active: true)
-                .frame(height: browser.tabDensity.slotHeight)
+                .frame(height: density.slotHeight)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                     dragging.gapFrame = $0
                 }
@@ -559,10 +563,12 @@ private struct SpaceHeader: View {
 /// hover next to New Tab it was one slip away from closing every tab but the one on screen.
 private struct NewTabRow: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.effectiveTabDensity) private var densityOverride
     let space: Space
     @State private var hovering = false
 
-    private var compact: Bool { browser.tabDensity == .compact }
+    private var density: TabDensity { densityOverride ?? browser.tabDensity }
+    private var compact: Bool { density == .compact }
 
     private var canClear: Bool {
         !space.isPrivate && browser.listedToday(in: space).contains { !browser.shownTabIDs.contains($0.id) }
@@ -582,7 +588,7 @@ private struct NewTabRow: View {
         .foregroundStyle(.secondary)
         .padding(.leading, compact ? 0 : 8)
         .padding(.trailing, 6)
-        .frame(height: browser.tabDensity.rowHeight)
+        .frame(height: density.rowHeight)
         .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
         .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: compact ? 7 : 8, style: .continuous))
         .contentShape(.rect)
@@ -604,6 +610,10 @@ private struct NewTabRow: View {
 /// One tab in the sidebar.
 struct TabRow: View {
     @Environment(Browser.self) private var browser
+    @Environment(\.effectiveTabDensity) private var densityOverride
+    /// The density to render at: the sidebar's override (the peek always shows comfortable rows),
+    /// else the window's.
+    private var density: TabDensity { densityOverride ?? browser.tabDensity }
     let tab: BrowserTab
     let selected: Bool
     /// Drawn under the pointer while dragged.
@@ -614,13 +624,13 @@ struct TabRow: View {
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        let compact = browser.tabDensity == .compact
+        let compact = density == .compact
         Group {
             if compact { compactContent } else { fullContent }
         }
         .font(.system(size: 13))
         .padding(.horizontal, compact ? 4 : 8)
-        .frame(height: browser.tabDensity.rowHeight)
+        .frame(height: density.rowHeight)
         .background {
             RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
                 .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
@@ -724,10 +734,12 @@ struct TabRow: View {
         }
     }
 
-    /// Compact rows: the icon alone, left-aligned in the narrow rail. The title is in the tooltip
-    /// and the hover preview; closing is the button that comes in on hover.
+    /// Compact rows: the icon alone, centred in the narrow rail. The title is in the tooltip and
+    /// the hover preview; closing is the button that comes in on hover, sliding the icon left as
+    /// the comfortable rows' badges do.
     private var compactContent: some View {
         HStack(spacing: 4) {
+            Spacer(minLength: 0)
             ZStack {
                 TabIcon(tab: tab, size: 16)
                     .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)

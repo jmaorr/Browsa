@@ -15,8 +15,13 @@ struct BrowserWindow: View {
         // With tabs across the top, the sidebar column stays hidden; it peeks over the page from
         // the left edge (or the bar's button) for spaces, favourites and folders.
         let docked = browser.isSidebarDocked && !browser.showsTopTabBar
-        WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
-                      sidebarCompact: browser.tabDensity == .compact)
+        VStack(spacing: 0) {
+            // Compact density's bar spans the whole window, traffic lights included, so the narrow
+            // rail below it never has to squeeze AppKit's window buttons.
+            if !browser.showsTopTabBar, browser.tabDensity == .compact { CompactTopBar() }
+            WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
+                          sidebarCompact: browser.tabDensity == .compact)
+        }
         .background { background }
         .overlay(alignment: .leading) {
             if !docked { peekingSidebar }

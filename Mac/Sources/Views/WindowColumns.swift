@@ -233,9 +233,11 @@ final class ColumnsSplitView: NSSplitView {
 // MARK: - Columns
 
 /// Compact density trades the sidebar's rows for the rail, but its navigation and address bar move
-/// above the page rather than disappearing, the way Zen's compact mode keeps its toolbar: a sidebar
-/// toggle, back, forward and reload, then the same AddressPill the full sidebar carries. The rail
-/// beside it keeps the traffic lights, so the bar spans only the page column.
+/// into a bar across the whole window rather than disappearing, the way Zen's compact mode keeps
+/// its toolbar. The bar carries the traffic lights too: AppKit's window buttons need 60 pt plus
+/// their gap (WindowButtons.width is 74), which the 52 pt rail could never fit — its copy of them
+/// spilled over the rail's edge — so they live here at the window's top-left, as in the top-bar
+/// layout, and the rail below starts with its New Tab button.
 struct CompactTopBar: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var colorScheme
@@ -245,6 +247,8 @@ struct CompactTopBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
+            WindowButtons(isFullScreen: browser.isFullScreen)
+                .frame(width: WindowButtons.width, height: 28)
             SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
                 browser.toggleSidebar()
             }
@@ -275,7 +279,8 @@ struct CompactTopBar: View {
 
 /// The page, with the gap above and below it. The dividers make the gaps at its sides.
 /// With tabs across the top (Settings › Tabs & Windows), a tab bar sits above the page instead
-/// of the sidebar beside it; in compact density the sidebar's navigation and address bar sit there.
+/// of the sidebar beside it. Compact density's bar lives at the window level (BrowserWindow), so
+/// it can span the rail as well as the page.
 private struct PageColumn: View {
     @Environment(Browser.self) private var browser
 
@@ -283,8 +288,6 @@ private struct PageColumn: View {
         VStack(spacing: 0) {
             if browser.showsTopTabBar {
                 TopTabBar()
-            } else if browser.tabDensity == .compact {
-                CompactTopBar()
             }
             PageArea()
                 .background(PageCardMarker(browser: browser))

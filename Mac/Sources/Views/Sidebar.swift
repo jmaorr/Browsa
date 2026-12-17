@@ -18,6 +18,8 @@ struct Sidebar: View {
             // the full one, so everything stays reachable however the sidebar is docked.
             if browser.tabDensity == .compact, !isFloating { CompactSidebarRail() } else { fullSidebar }
         }
+        // The peeking sidebar renders comfortable rows even in compact mode, titles included.
+        .environment(\.effectiveTabDensity, isFloating ? .comfortable : browser.tabDensity)
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
         .overlay(alignment: .topLeading) { LiftedTabRow() }
         .coordinateSpace(.named(SidebarDragging.coordinateSpace))
@@ -123,7 +125,8 @@ struct Sidebar: View {
 }
 
 
-/// Compact mode's sidebar: a narrow icon rail. Favicons stacked vertically (pinned, then Today),
+/// Compact mode's sidebar: a narrow icon rail below the compact top bar, which carries the
+/// window's traffic lights. Favicons stacked vertically (pinned, then Today), centred in the rail,
 /// New Tab at the top, the space menu and an expand button at the bottom. A tab's title and
 /// address live in the tooltip and the hover preview; right-click still gives the full tab menu,
 /// hovering shows its close button, and dragging an icon rearranges the list exactly as in the
@@ -192,8 +195,6 @@ struct CompactSidebarRail: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            WindowButtons(isFullScreen: browser.isFullScreen)
-                .frame(width: TabDensity.compactRailWidth, height: 28, alignment: .leading)
             railButton("plus", help: Shortcuts.shared.help("New Tab", .newTab)) { browser.showCommandBar(.newTab) }
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 2) {
