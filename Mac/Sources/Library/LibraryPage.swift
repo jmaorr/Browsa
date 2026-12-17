@@ -116,7 +116,7 @@ enum LibraryCatalog {
         .init(id: "live-folders", title: "Live Folders", symbol: "folder.fill.badge.gearshape", tint: .purple,
               blurb: "Sidebar folders that keep themselves up to date.",
               surfaces: ["Sidebar", "⌘K", "Site menu"],
-              about: "Your GitHub pull requests and review requests appear in a Pull Requests folder, read with the GitHub account you're signed in to. Follow a site and its new posts appear in a folder too. Nothing checks while Live Folders is off."),
+              about: "Your GitHub pull requests and GitLab merge requests appear in their own folders, read with the account you're signed in to in each Space. Follow a site and its new posts appear in a folder too. Nothing checks while Live Folders is off."),
         .init(id: "performance", title: "Performance Monitor", symbol: "gauge.with.dots.needle.33percent", tint: .red,
               blurb: "See which tabs are slowing Browsa down.",
               surfaces: ["Panel", "⌘K"],
@@ -259,7 +259,7 @@ struct LibraryView: View {
 
     private var packs: [PluginPack] { LibraryCatalog.packs.filter { matches($0.title, $0.blurb, "pack") } }
     private var tools: [PluginInfo] {
-        let extra = ["live-folders": "github pull requests rss feed follow", "boosts": "site styles css script zap font",
+        let extra = ["live-folders": "github gitlab pull requests merge requests rss feed follow", "boosts": "site styles css script zap font",
                      "space-routing": "routing rules work personal air traffic"]
         return LibraryCatalog.toolPlugins.filter { matches($0.title, $0.blurb, extra[$0.id] ?? "") }
     }

@@ -35,6 +35,22 @@ import Testing
         let url = Bangs.resolve("!g a&b=c")?.url.absoluteString
         #expect(url == "https://www.google.com/search?q=a%26b%3Dc")
     }
+
+    @Test func gitLabBangsCoverTheSearchAreas() {
+        #expect(Bangs.resolve("!gl browsa")?.url.absoluteString == "https://gitlab.com/search?search=browsa&scope=projects")
+        #expect(Bangs.resolve("!gli login bug")?.url.absoluteString == "https://gitlab.com/search?search=login%20bug&scope=issues")
+        #expect(Bangs.resolve("!glm fix bug")?.url.absoluteString == "https://gitlab.com/search?search=fix%20bug&scope=merge_requests")
+        #expect(Bangs.resolve("!glp memory leak")?.url.absoluteString == "https://gitlab.com/search?search=memory%20leak&scope=pipelines")
+        #expect(Bangs.resolve("!glc map")?.url.absoluteString == "https://gitlab.com/search?search=map&scope=blobs")
+        #expect(Bangs.resolve("!glr 1.4")?.url.absoluteString == "https://gitlab.com/search?search=1.4&scope=releases")
+    }
+
+    @Test func gitLabBangOnItsOwnOpensGitLab() {
+        #expect(Bangs.resolve("!gl")?.url.absoluteString == "https://gitlab.com")
+        #expect(Bangs.resolve("!gitlab")?.bang.name == "GitLab")
+        #expect(Bangs.resolve("swift actors !glm")?.bang.name == "GitLab Merge Requests")
+        #expect(Bangs.resolve("!glcode map")?.bang.name == "GitLab Code")
+    }
 }
 
 @Suite struct CalculatorTests {

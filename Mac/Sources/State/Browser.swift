@@ -294,6 +294,24 @@ final class Browser {
         }
     }
 
+    /// Shows or hides this space's Merge Requests folder.
+    func toggleMergeRequests() {
+        let space = currentSpace
+        guard !space.isPrivate else { return }
+        library.liveFoldersOn = true
+        if library.gitLabFolder(in: space) != nil {
+            withAnimation(Motion.snappy) { library.setMergeRequests(false, in: space) }
+            showToast("Merge Requests removed from the sidebar")
+        } else {
+            withAnimation(Motion.snappy) { library.setMergeRequests(true, in: space) }
+            showToast("Your merge requests are in the sidebar", actions: [
+                ToastAction(title: "Undo") { [weak self] in
+                    withAnimation(Motion.snappy) { self?.library.setMergeRequests(false, in: space) }
+                },
+            ])
+        }
+    }
+
     /// This window's Today tabs in a space, favourite tabs included.
     func today(in space: Space) -> [BrowserTab] { space.today.filter(lists) }
 
