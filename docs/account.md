@@ -130,6 +130,10 @@ In this order (from the account co-review):
 
 ## Open, for Josh
 
+- **The passkey entitlement request says "no accounts".** When Apple's passkey entitlement for websites is
+  requested (docs/mac-releases.md, "Passkeys for websites"), the request's wording should say Browsa has an
+  optional account (Settings › Sync, email-code sign-in), not that it has none: the account design predates
+  the request draft, and Apple's reviewers read what the request claims.
 - **The server doesn't check the fresh code.** The app re-verifies before deleting, but `DELETE /v1/account`
   accepts any valid token. Clerk puts the age of the last verification in the token (`fva`); the server could
   refuse a delete unless its first value is a few minutes or less, which would protect against a stolen token
