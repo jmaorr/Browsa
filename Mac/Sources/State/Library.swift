@@ -51,6 +51,16 @@ final class Library {
             if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
         }
     }
+    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
+    /// page is unloaded to free memory (`UnloadRules`, in minutes). Never (0) turns automatic
+    /// unloading off. An hour to start, like the archive's 12 hours: long enough that a tab you
+    /// left for lunch comes back as it was.
+    var unloadAfterMinutes: Double {
+        didSet {
+            guard unloadAfterMinutes != oldValue else { return }
+            Preferences.unloadAfterMinutes = unloadAfterMinutes
+        }
+    }
     /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
     private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
@@ -124,6 +134,8 @@ final class Library {
     /// Pinned tabs a live folder filled in that haven't been opened yet: they show a dot.
     var liveUnread: Set<UUID> = []
     @ObservationIgnored var liveTask: Task<Void, Never>?
+    /// The periodic check that unloads idle tabs' pages (`startTabUnloader`).
+    @ObservationIgnored private var unloadLoop: Task<Void, Never>?
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
     @ObservationIgnored var gitHubAutoChecking = false
@@ -225,6 +237,7 @@ final class Library {
         globalPrivacyControl = Preferences.globalPrivacyControl
         clearDataOnQuit = Preferences.clearDataOnQuit
         windowsShareTabs = Preferences.windowsShareTabs
+        unloadAfterMinutes = Preferences.unloadAfterMinutes
         developerTools = Preferences.developerTools
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
@@ -275,6 +288,7 @@ final class Library {
         SpaceRouter.register(in: workbench, library: self)
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
+        startTabUnloader()
         #if !SPIKE
         // SpikeBrowsa sets mock servers instead. Radar only looks at this Mac's ports while it's on
         // (it's in the Agent Pack, off for new installs).
@@ -581,6 +595,38 @@ final class Library {
         controllers[id] = nil
         controllerProfiles[id] = nil
         lru.removeAll { $0 == id }
+    }
+
+    /// Unloads the pages of tabs left unlooked-at for longer than `unloadAfterMinutes`: the
+    /// back/forward list and scroll position stay on the tab, and the page reloads when you go
+    /// back to it. Never a page on screen, nor a pinned tab's (a pinned tab is kept
+    /// alive on purpose), nor one with a video floated out, nor one a call runs on (another
+    /// engine), nor a busy one (a call, playing audio, a half-written message) — the same
+    /// protection the page limit gives.
+    func unloadIdleTabs(now: Date = .now) {
+        guard unloadAfterMinutes > UnloadRules.never else { return }
+        let onScreen = Set(windows.flatMap { $0.shownTabIDs })
+        let idle = controllers.values.filter { c in
+            !onScreen.contains(c.tab.id) && !c.tab.isPinned && !c.tab.media.isPictureInPicture
+                && c.engineID == engine.info.id && !c.page.state.isBusy
+                && UnloadRules.isIdle(lastActive: c.tab.lastActive, now: now, afterMinutes: unloadAfterMinutes)
+        }
+        guard !idle.isEmpty else { return }
+        for c in idle { unload(c.tab.id) }
+        scheduleSave()
+    }
+
+    /// Looks for idle tabs once a minute. The first look comes a minute after launch, so pages
+    /// restored at launch are never unloaded the moment they open, and while Browsa sleeps so
+    /// does the check: the first look after waking catches up.
+    private func startTabUnloader() {
+        unloadLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10))
+                guard let self, !Task.isCancelled else { return }
+                self.unloadIdleTabs()
+            }
+        }
     }
 
     // MARK: Opening tabs

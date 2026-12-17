@@ -1,9 +1,9 @@
 import Foundation
 
-// Where tabs go when they open, which tab follows a close, bringing closed tabs back, and the
-// archive. The Mac's rules, shared with iOS. Where the Mac has more than one window, its
-// per-window facts come in as arguments (which tabs a window lists, which are on screen anywhere),
-// so iOS, with one window, simply leaves them out.
+// Where tabs go when they open, which tab follows a close, bringing closed tabs back, the
+// archive, and when an inactive tab is unloaded. The Mac's rules, shared with iOS. Where the Mac
+// has more than one window, its per-window facts come in as arguments (which tabs a window lists,
+// which are on screen anywhere), so iOS, with one window, simply leaves them out.
 
 // MARK: - Opening
 
@@ -229,5 +229,59 @@ public enum ArchiveRules {
         }
         archive = Array(archive.prefix(limit))
         return moved
+    }
+}
+
+// MARK: - Unloading
+
+/// A choice for "Unload inactive tabs after".
+public struct UnloadPeriod: Identifiable, Equatable, Sendable {
+    public let minutes: Double
+    public let title: String
+    public var id: Double { minutes }
+}
+
+/// When a tab you haven't looked at for a while is unloaded to free memory (the Mac's Settings ›
+/// Tabs & Windows). Unloading lets a page go but keeps the tab: its back/forward list and scroll
+/// position stay on it, and the page reloads when the tab is shown again, so only the page's
+/// memory and its background work (timers, sockets, a paused video) are lost.
+///
+/// A preference of the device, not synced: how much memory it can spare is the device's own
+/// business, and the iPhone, which keeps six pages at most anyway, has no use for it.
+public enum UnloadRules {
+    /// "Never" (no automatic unloading): the value saved for it.
+    public static let never: Double = 0
+    /// What a fresh Mac starts with: an hour.
+    public static let defaultMinutes: Double = 60
+    /// The `UserDefaults` key the choice is stored under, in minutes.
+    public static let preferencesKey = "unloadAfterMinutes"
+
+    /// The one list of choices, shortest first and Never last.
+    public static let periods: [UnloadPeriod] = [
+        UnloadPeriod(minutes: 5, title: "5 minutes"),
+        UnloadPeriod(minutes: 15, title: "15 minutes"),
+        UnloadPeriod(minutes: 30, title: "30 minutes"),
+        UnloadPeriod(minutes: 60, title: "1 hour"),
+        UnloadPeriod(minutes: 120, title: "2 hours"),
+        UnloadPeriod(minutes: 360, title: "6 hours"),
+        UnloadPeriod(minutes: never, title: "Never"),
+    ]
+
+    /// Whether a tab last looked at at `lastActive` has been left alone too long. "Never" leaves
+    /// every tab alone, however long it's been.
+    public static func isIdle(lastActive: Date, now: Date, afterMinutes: Double) -> Bool {
+        afterMinutes > never && now.timeIntervalSince(lastActive) > afterMinutes * 60
+    }
+
+    /// Reads a stored choice, falling back to `defaultMinutes` when nothing is stored. Any number
+    /// is kept, even one this build's list doesn't offer (a later build's choice); a negative one,
+    /// which no picker can make, is read as Never.
+    public static func stored(_ defaults: UserDefaults) -> Double {
+        guard let minutes = defaults.object(forKey: preferencesKey) as? Double else { return defaultMinutes }
+        return minutes >= 0 ? minutes : never
+    }
+
+    public static func store(_ minutes: Double, in defaults: UserDefaults) {
+        defaults.set(minutes, forKey: preferencesKey)
     }
 }
