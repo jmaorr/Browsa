@@ -150,6 +150,11 @@ targets:
         # Sparkle. Only builds from tools/release-mac.sh switch updates on (BROWSA_UPDATES=YES), so
         # Xcode and install-mac.sh builds never replace themselves with a release.
         BrowsaUpdates: $(BROWSA_UPDATES)
+        # Passkeys for websites: YES only in a release built with BROWSA_PASSKEYS=1, where
+        # tools/mac-passkeys.sh also signs the com.apple.developer.web-browser.public-key-credential
+        # entitlement into every executable (docs/mac-releases.md, "Passkeys for websites").
+        # WebKitEngine reads this to report the engine's passkeys capability.
+        BrowsaHasBrowserEntitlement: $(BROWSA_PASSKEYS)
         NSHumanReadableCopyright: $(BROWSA_BUILD_NOTE)
         SUFeedURL: $(BROWSA_FEED_URL)
         SUPublicEDKey: AQ8Dht5/SdUhVZjYlAXjwRATTUdxol54BqhcjmyM2WM=
@@ -188,6 +193,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.orriginal.browsa
         BROWSA_APP_NAME: Browsa
         BROWSA_UPDATES: "NO"
+        # See BrowsaHasBrowserEntitlement in Info properties: release-mac.sh passes BROWSA_PASSKEYS=YES
+        # only when it also adds the passkey entitlement and its provisioning profile to the app.
+        BROWSA_PASSKEYS: "NO"
         # What a Dev build was made from (tools/dev.sh sets it); shown in the About panel. Empty in releases.
         BROWSA_BUILD_NOTE: ""
         # Overridden only by the update test (docs/mac-releases.md), which serves its own feed.

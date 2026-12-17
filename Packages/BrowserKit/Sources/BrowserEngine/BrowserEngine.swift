@@ -251,7 +251,8 @@ public struct EngineCapabilities: OptionSet, Sendable, Hashable {
     public static let findInPage = Self(rawValue: 1 << 4)
     /// The page can be inspected with developer tools.
     public static let developerTools = Self(rawValue: 1 << 5)
-    /// Passkeys and security keys (WebAuthn). WebKit needs Apple's browser entitlement for this.
+    /// Passkeys and security keys (WebAuthn). WebKit runs these for any site only in apps Apple has
+    /// granted the com.apple.developer.web-browser.public-key-credential entitlement (docs/mac-releases.md).
     public static let passkeys = Self(rawValue: 1 << 6)
     /// Chrome Web Store extensions. No engine offers this yet; a Chromium engine could.
     public static let chromeExtensions = Self(rawValue: 1 << 7)

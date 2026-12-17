@@ -203,8 +203,10 @@ xcodegen && open Browsa.xcodeproj   # then pick the BrowsaMac scheme and Run
 - **Engine.** The Mac app is written against `BrowserEngine`, a small engine-neutral API, with
   WebKit as the only implementation. See [docs/engines.md](docs/engines.md) for what we learned
   trying Chromium and Chrome extensions.
-- **Passkeys.** WKWebView only runs passkeys and security keys in apps Apple has granted the web
-  browser entitlement. Until then sites fall back to passwords and codes.
+- **Passkeys.** WKWebView runs passkeys and security keys only in apps Apple has granted the
+  `com.apple.developer.web-browser.public-key-credential` entitlement; a release carries it (with Apple's
+  provisioning profile, `tools/mac-passkeys.sh`) once the request is granted. Until then sites fall back to
+  passwords and codes, and 1Password's extension does passkeys on its own.
 
 ## UI tests
 

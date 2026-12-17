@@ -172,6 +172,41 @@ Still to do before shipping it: the first notarisation of a bundled app (does th
 does the WebContent service keep its JIT entitlement after Apple's checks), and runs on a Mac on macOS 26.0 and on
 macOS 27. Each major adds about 57 MB to the download.
 
+## Passkeys for websites
+
+A page's passkey or security-key sign-in (WebAuthn) only works in WKWebView when the app carries Apple's managed
+`com.apple.developer.web-browser.public-key-credential` entitlement — the system's authentication service checks for
+it on every request for a site that isn't the app's own (`docs/features.md`, Passkeys). Apple grants it on request,
+per team, only to apps that are genuinely browsers; the build can't take it early and must not ship it half-done:
+**with the entitlement but without the provisioning profile that provisions it, macOS refuses to launch the app.**
+
+1. **Request it** (Account Holder role): <https://developer.apple.com/contact/request/macos-browsers-passkeys/>.
+   Apple's published criteria — declare the `http`/`https` URL schemes in Info.plist, offer a URL field, search or
+   bookmarks on launch, and navigate directly to a destination when handed an `http(s)` URL — describe Browsa
+   already. If the request text says Browsa has no accounts, refresh that: the optional Sync account has existed
+   since 2 Dec 2026 (`docs/account.md`).
+2. **After the grant**, the capability appears under the team. Create a *Developer ID Application* provisioning
+   profile for `com.orriginal.browsa` with the capability and download it (a `.provisionprofile`).
+3. **Release with it**:
+   ```sh
+   BROWSA_PASSKEYS=1 BROWSA_PASSKEY_PROFILE=<profile>.provisionprofile tools/release-mac.sh <version>
+   ```
+   The build then says `BrowsaHasBrowserEntitlement` in its Info.plist (so the engine reports the passkeys
+   capability, `WebKitEngine.swift`), and `tools/mac-passkeys.sh` signs the entitlement onto every executable —
+   including the bundled-WebKit launchers, the processes that actually run pages — and embeds the profile as
+   `Contents/embedded.provisionprofile`. It runs before the WebKit bundling, which copies the app's entitlements
+   onto the executables it makes. `tools/mac-check-release.sh` then refuses a release where the entitlement, the
+   profile and the Info.plist flag disagree.
+
+Without `BROWSA_PASSKEYS=1` nothing changes: the app is signed without the entitlement, WebAuthn stays off for
+sites (they fall back to passwords and codes, as today), and 1Password's extension keeps doing passkeys on its own
+(`docs/web-extensions.md`).
+
+Still to do before shipping it: the first granted release end to end — that the Developer ID export keeps the
+entitlement and the embedded profile, that the notary service accepts the app, and passkeys seen working on
+webauthn.io, github.com and google.com, plus a security key over USB and a passkey on a phone nearby (the Bluetooth
+usage description is already in the Info.plist).
+
 ## Which builds update themselves
 
 Only builds from `release-mac.sh`. The `BrowsaUpdates` Info.plist key is `NO` everywhere else,
