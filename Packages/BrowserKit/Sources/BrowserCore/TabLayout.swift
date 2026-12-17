@@ -58,7 +58,7 @@ public enum TabDensity: String, Codable, CaseIterable, Sendable {
     public var rowHeight: CGFloat {
         switch self {
         case .comfortable: 34
-        case .compact: 26
+        case .compact: 30
         }
     }
 

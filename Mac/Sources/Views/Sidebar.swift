@@ -101,24 +101,7 @@ struct Sidebar: View {
             Spacer(minLength: 0)
             SpaceSwitcher()
             Spacer(minLength: 0)
-            Menu {
-                Button("New Space", systemImage: "plus.rectangle.on.rectangle") { withAnimation(Motion.spring) { browser.addSpace() } }
-                Button("New Private Tab", systemImage: "eye.slash") { browser.run(command: "private") }
-                Divider()
-                Button("Archived Tabs…", systemImage: "archivebox") { browser.isArchivePresented = true }
-                Button("Library", systemImage: "square.grid.2x2") { browser.openLibrary() }
-                Button("Settings…", systemImage: "gearshape") { browser.library.openSettings() }
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 28, height: 26)
-                    .contentShape(.rect)
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Spaces and more")
+            SidebarToolsMenu()
         }
         .frame(height: 30)
     }
@@ -234,21 +217,21 @@ struct CompactSidebarRail: View {
                 }
             }
             Spacer(minLength: 0)
-            spaceMenu
-            railButton("sidebar.left", help: "Expand the sidebar (comfortable rows)") {
-                browser.tabDensity = .comfortable
-            }
+            // The full sidebar's bottom row, in rail form: spaces to switch between (and drop tabs
+            // onto), downloads, and the tools menu. Nothing the full sidebar carries is missing.
+            RailSpaceSwitcher()
+            DownloadsButton()
+            SidebarToolsMenu(size: 26)
         }
         .padding(.top, 6)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            // Frames the full sidebar reported — the switcher's dots, the favourites grid, rows at
-            // their old positions — don't exist in the rail; drop them so drag targeting counts
-            // only the rows the rail shows. The full sidebar reports its own afresh on layout.
+            // Frames the full sidebar reported for rows and the favourites grid don't exist in
+            // the rail; drop them so drag targeting counts only what shows. The rail's own space
+            // dots report their frames, and the full sidebar reports its own afresh on layout.
             let visible = Set(browser.pinnedRows(in: space).map(\.id)).union(todayTabs.map(\.id))
             dragging.rowFrames = dragging.rowFrames.filter { visible.contains($0.key) }
-            dragging.spaceFrames = [:]
             dragging.favouritesFrame = .zero
             dragging.tileFrames = [:]
         }
@@ -307,29 +290,6 @@ struct CompactSidebarRail: View {
         .help(help)
     }
 
-    private var spaceMenu: some View {
-        Menu {
-            ForEach(browser.shownSpaces) { s in
-                Button(s.name, systemImage: s.symbol) {
-                    withAnimation(Motion.spring) { browser.selectSpace(s) }
-                }
-            }
-            Divider()
-            Button("New Space", systemImage: "plus.rectangle.on.rectangle") {
-                withAnimation(Motion.spring) { browser.addSpace() }
-            }
-        } label: {
-            Image(systemName: space.symbol)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 28, height: 26)
-                .contentShape(.rect)
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .help(space.name)
-    }
 }
 
 /// A rail icon that can be picked up and dragged around the list: the same gesture, frame
@@ -1145,6 +1105,100 @@ struct SpaceSwitcher: View {
                 .onDisappear { dragging.spaceFrames[s.id] = nil }
                 .help(i < 9 ? "\(s.name) (⌃\(i + 1))" : s.name)
                 .popover(isPresented: Binding(get: { theming == s.id }, set: { if !$0 { theming = nil } }), arrowEdge: .bottom) {
+                    SpaceThemeEditor(space: s) { browser.scheduleSave() }
+                }
+                .contextMenu {
+                    if s.isPrivate {
+                        Button("Close Private Tabs", systemImage: "xmark", role: .destructive) {
+                            withAnimation(Motion.spring) { browser.closePrivateSpace() }
+                        }
+                    } else {
+                        // After the menu has closed, so the popover has somewhere to anchor.
+                        Button("Colour and Appearance…", systemImage: "paintpalette") {
+                            DispatchQueue.main.async { theming = s.id }
+                        }
+                        Button("Edit Spaces…", systemImage: "pencil") { browser.library.openSettings(pane: "spaces") }
+                        if browser.regularSpaces.count > 1 {
+                            Button("Delete \(s.name)", systemImage: "trash", role: .destructive) {
+                                withAnimation(Motion.spring) { browser.deleteSpace(s) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .animation(Motion.snappy, value: browser.selectedSpaceID)
+    }
+}
+
+/// The sidebar's tools menu — new space, private tab, archive, library, settings — shared by the
+/// full sidebar's bottom row and the compact rail, so the same tools stay reachable in both.
+struct SidebarToolsMenu: View {
+    @Environment(Browser.self) private var browser
+    var size: CGFloat = 28
+
+    var body: some View {
+        Menu {
+            Button("New Space", systemImage: "plus.rectangle.on.rectangle") { withAnimation(Motion.spring) { browser.addSpace() } }
+            Button("New Private Tab", systemImage: "eye.slash") { browser.run(command: "private") }
+            Divider()
+            Button("Archived Tabs…", systemImage: "archivebox") { browser.isArchivePresented = true }
+            Button("Library", systemImage: "square.grid.2x2") { browser.openLibrary() }
+            Button("Settings…", systemImage: "gearshape") { browser.library.openSettings() }
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: size, height: 26)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help("Spaces and more")
+    }
+}
+
+/// The compact rail's space switcher: the full sidebar's dots stacked vertically to fit the narrow
+/// rail. Click a dot to switch space; drag a tab onto one to move it there, as in the full sidebar.
+struct RailSpaceSwitcher: View {
+    @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
+    /// The space whose theme popover is open, from its right-click menu.
+    @State private var theming: UUID?
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(browser.shownSpaces.enumerated()), id: \.element.id) { i, s in
+                let selected = s.id == browser.selectedSpaceID
+                Button { withAnimation(Motion.spring) { browser.selectSpace(s) } } label: {
+                    // Every space shows its icon, like Arc; the ones you're not in are dimmed.
+                    Image(systemName: s.symbol)
+                        .font(.system(size: 12))
+                        .frame(width: 22, height: 22)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .opacity(selected ? 1 : 0.45)
+                // A tab dragged over the dot: the space shows its icon, ready to take it.
+                .overlay {
+                    if dragging.target == .space(s.id) {
+                        Image(systemName: s.symbol)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26, height: 26)
+                            .background(Color.accentColor.opacity(0.14), in: .circle)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(Motion.bouncy, value: dragging.target == .space(s.id))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                    dragging.spaceFrames[s.id] = $0
+                }
+                .onDisappear { dragging.spaceFrames[s.id] = nil }
+                .help(i < 9 ? "\(s.name) (⌃\(i + 1))" : s.name)
+                .popover(isPresented: Binding(get: { theming == s.id }, set: { if !$0 { theming = nil } }), arrowEdge: .trailing) {
                     SpaceThemeEditor(space: s) { browser.scheduleSave() }
                 }
                 .contextMenu {

@@ -751,39 +751,42 @@ struct CompactTabRow: View {
     var isLifted = false
     @State private var hovering = false
 
+    /// The pill around the icon: nearly square, so a row reads as an icon tile rather than a
+    /// stretched rectangle. Wide enough on hover for the icon and its close button side by side.
+    private static let pillWidth: CGFloat = 36
+
     var body: some View {
-        HStack(spacing: 4) {
-            Spacer(minLength: 0)
-            ZStack {
-                TabIcon(tab: tab, size: 16)
-                    .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
-                if tab.isLoading && tab.estimatedProgress < 0.5 {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            .frame(width: 16, height: 16)
-            if hovering, !isLifted {
-                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
-                    Image(systemName: tab.isPinned ? "minus" : "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .frame(width: 14, height: 14)
-                        .background(.primary.opacity(0.1), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(tab.isPinned ? "Unload Tab" : "Close Tab")
-                .transition(.scale.combined(with: .opacity))
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, 4)
-        .frame(height: TabDensity.compact.rowHeight)
-        .background {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+                .frame(width: Self.pillWidth, height: TabDensity.compact.rowHeight)
+            HStack(spacing: 2) {
+                Spacer(minLength: 0)
+                ZStack {
+                    TabIcon(tab: tab, size: 18)
+                        .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
+                    if tab.isLoading && tab.estimatedProgress < 0.5 {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
+                .frame(width: 18, height: 18)
+                if hovering, !isLifted {
+                    Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                        Image(systemName: tab.isPinned ? "minus" : "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .frame(width: 13, height: 13)
+                            .background(.primary.opacity(0.1), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help(tab.isPinned ? "Unload Tab" : "Close Tab")
+                    .transition(.scale.combined(with: .opacity))
+                }
+                Spacer(minLength: 0)
+            }
         }
+        .frame(height: TabDensity.compact.rowHeight)
         .contentShape(.rect)
         .onTapGesture { browser.select(tab) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }

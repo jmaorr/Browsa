@@ -249,8 +249,11 @@ struct CompactTopBar: View {
         HStack(spacing: 2) {
             WindowButtons(isFullScreen: browser.isFullScreen)
                 .frame(width: WindowButtons.width, height: 28)
-            SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
-                browser.toggleSidebar()
+            // Peeks the full sidebar over the page, as the top tab bar's button does — a visible,
+            // reversible effect. (Undocking via ⌘S still works; the button deliberately doesn't
+            // duplicate it, and the two sidebar icons no longer do different things.)
+            SidebarIconButton(symbol: "sidebar.left", help: browser.isSidebarPeeking ? "Hide the sidebar" : "Show the sidebar (spaces, favourites, folders, tools)") {
+                withAnimation(Motion.peek) { browser.isSidebarPeeking.toggle() }
             }
             SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
             SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }

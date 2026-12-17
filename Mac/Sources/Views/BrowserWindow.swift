@@ -24,7 +24,9 @@ struct BrowserWindow: View {
         }
         .background { background }
         .overlay(alignment: .leading) {
-            if !docked { peekingSidebar }
+            // In compact mode the rail is docked, but the full sidebar still peeks over the page
+            // from the left edge (or the top bar's button), so nothing hides behind the rail.
+            if !docked || browser.tabDensity == .compact { peekingSidebar }
         }
         // Over the page's top-left corner, below any bar above the page, near the site icon it flies into.
         .overlay(alignment: .topLeading) {
