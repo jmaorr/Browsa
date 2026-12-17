@@ -119,7 +119,7 @@ extension Browser {
         out.append(BrowserCommand(id: "sidebar", title: isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", keywords: ["toggle"]))
         out.append(BrowserCommand(id: "tab-layout", title: showsTopTabBar ? "Tabs in Sidebar" : "Tabs in Top Bar",
                                   subtitle: "Tab layout", keywords: ["tabs", "layout", "bar", "top", "sidebar"]))
-        out.append(BrowserCommand(id: "tab-density", title: tabDensity == .compact ? "Comfortable Sidebar Rows" : "Compact Sidebar Rows",
+        out.append(BrowserCommand(id: "tab-density", title: tabDensity == .compact ? "Comfortable Sidebar" : "Compact Icon Rail",
                                   subtitle: "Sidebar", keywords: ["tabs", "sidebar", "compact", "density", "rows"]))
         out.append(BrowserCommand(id: "new-window", title: "New Window", keywords: ["window"]))
         out.append(BrowserCommand(id: "little-window", title: "New Little Window", subtitle: "One page, no sidebar",

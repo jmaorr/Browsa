@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import WebKit
+import BrowserCore
 
 /// The window's three columns, sidebar | page | panel, on AppKit's split view.
 ///
@@ -13,13 +14,15 @@ struct WindowColumns: NSViewControllerRepresentable {
     /// Passed in, rather than read inside, so a change reaches `updateNSViewController`.
     let sidebarDocked: Bool
     let panelOpen: Bool
+    /// Compact mode docks the narrow icon rail instead of the full-width sidebar.
+    let sidebarCompact: Bool
 
     func makeNSViewController(context: Context) -> ColumnsController {
-        ColumnsController(browser: browser, sidebarDocked: sidebarDocked, panelOpen: panelOpen)
+        ColumnsController(browser: browser, sidebarDocked: sidebarDocked, panelOpen: panelOpen, compact: sidebarCompact)
     }
 
     func updateNSViewController(_ controller: ColumnsController, context: Context) {
-        controller.setSidebar(docked: sidebarDocked)
+        controller.setSidebar(docked: sidebarDocked, compact: sidebarCompact)
         controller.setPanel(open: panelOpen)
     }
 }
@@ -31,20 +34,23 @@ final class ColumnsController: NSSplitViewController {
     private let panelItem: NSSplitViewItem
     private var startsDocked: Bool
     private var startsOpen: Bool
+    private var compact: Bool
     private var placed = false
 
-    init(browser: Browser, sidebarDocked: Bool, panelOpen: Bool) {
+    init(browser: Browser, sidebarDocked: Bool, panelOpen: Bool, compact: Bool) {
         self.browser = browser
         startsDocked = sidebarDocked
         startsOpen = panelOpen
+        self.compact = compact
         sidebarItem = NSSplitViewItem(viewController: Self.host(Sidebar().spaceContrast(), browser))
         pageItem = NSSplitViewItem(viewController: Self.host(PageColumn(), browser))
         panelItem = NSSplitViewItem(viewController: Self.host(PanelColumn(), browser))
         super.init(nibName: nil, bundle: nil)
 
         sidebarItem.canCollapse = true
-        sidebarItem.minimumThickness = Sidebar.minimumWidth
-        sidebarItem.maximumThickness = 420
+        // The rail is a fixed width: its divider can't drag it wider or narrower.
+        sidebarItem.minimumThickness = compact ? TabDensity.compactRailWidth : Sidebar.minimumWidth
+        sidebarItem.maximumThickness = compact ? TabDensity.compactRailWidth : 420
         // The page takes up a window resize; the side columns keep their widths.
         sidebarItem.holdingPriority = .init(260)
         pageItem.holdingPriority = .init(240)
@@ -96,14 +102,23 @@ final class ColumnsController: NSSplitViewController {
         super.viewDidLayout()
         guard !placed, splitView.bounds.width > 0 else { return }
         placed = true
-        splitView.setPosition(browser.sidebarWidth, ofDividerAt: 0)
+        splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
         splitView.setPosition(splitView.bounds.width - browser.panelWidth - splitView.dividerThickness, ofDividerAt: 1)
         sidebarItem.isCollapsed = !startsDocked
         panelItem.isCollapsed = !startsOpen
     }
 
-    func setSidebar(docked: Bool) {
+    func setSidebar(docked: Bool, compact: Bool) {
         startsDocked = docked
+        if compact != self.compact {
+            self.compact = compact
+            sidebarItem.minimumThickness = compact ? TabDensity.compactRailWidth : Sidebar.minimumWidth
+            sidebarItem.maximumThickness = compact ? TabDensity.compactRailWidth : 420
+            // Re-place the column at the width the new density wants (rail or saved width).
+            if placed, !sidebarItem.isCollapsed {
+                splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
+            }
+        }
         guard placed else { return }
         animate(sidebarItem, collapsed: !docked)
     }
@@ -121,8 +136,8 @@ final class ColumnsController: NSSplitViewController {
         for item in [sidebarItem, panelItem] where item.isCollapsed != wantsCollapsed(item) {
             item.isCollapsed = wantsCollapsed(item)
         }
-        if !sidebarItem.isCollapsed, abs(sidebarItem.viewController.view.frame.width - browser.sidebarWidth) > 1 {
-            splitView.setPosition(browser.sidebarWidth, ofDividerAt: 0)
+        if !sidebarItem.isCollapsed, abs(sidebarItem.viewController.view.frame.width - browser.effectiveSidebarWidth) > 1 {
+            splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
         }
         if !panelItem.isCollapsed, abs(panelItem.viewController.view.frame.width - browser.panelWidth) > 1 {
             splitView.setPosition(splitView.bounds.width - browser.panelWidth - splitView.dividerThickness, ofDividerAt: 1)
@@ -152,7 +167,8 @@ final class ColumnsController: NSSplitViewController {
     }
 
     private func saveWidths() {
-        if !sidebarItem.isCollapsed { browser.sidebarWidth = sidebarItem.viewController.view.frame.width }
+        // The rail is fixed-width; only a comfortable sidebar saves its dragged width.
+        if !compact, !sidebarItem.isCollapsed { browser.sidebarWidth = sidebarItem.viewController.view.frame.width }
         if !panelItem.isCollapsed { browser.panelWidth = panelItem.viewController.view.frame.width }
         // Dragged shut past the minimum: the app's state follows.
         if sidebarItem.isCollapsed == browser.isSidebarDocked { browser.toggleSidebar() }

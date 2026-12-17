@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Where a window shows its tabs: a sidebar beside the page, or a strip across the top of it.
 /// A preference of the device (not synced), stored as the raw value under `preferencesKey`.
@@ -71,4 +72,9 @@ public enum TabDensity: String, Codable, CaseIterable, Sendable {
     public static func store(_ density: TabDensity, in defaults: UserDefaults) {
         defaults.set(density.rawValue, forKey: preferencesKey)
     }
+
+    /// The sidebar's width in compact mode: a narrow icon rail of stacked favicons, with each
+    /// tab's title and address in the tooltip and hover preview. Comfortable mode keeps the
+    /// saved sidebar width instead.
+    public static let compactRailWidth: CGFloat = 52
 }

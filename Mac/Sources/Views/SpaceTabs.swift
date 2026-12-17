@@ -629,7 +629,8 @@ struct TabRow: View {
         .contentShape(.rect)
         .onTapGesture { browser.select(tab) }
         // Alongside the single click, so selecting a tab never waits to see if a second click follows.
-        .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
+        // Compact rows are icon-only, with no room for the rename field, so double-click doesn't rename there.
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if !compact { startRename() } })
         // Moving to another tab, however it happens, finishes a rename left open (clicking a row
         // doesn't take focus from the field, so its own focus change never comes).
         .onChange(of: selected) { if !selected { commitRename() } }
@@ -723,11 +724,10 @@ struct TabRow: View {
         }
     }
 
-    /// Compact rows: the icon alone, so more tabs fit on screen. The title is in the tooltip and
-    /// the hover preview; closing is the button that comes in on hover.
+    /// Compact rows: the icon alone, left-aligned in the narrow rail. The title is in the tooltip
+    /// and the hover preview; closing is the button that comes in on hover.
     private var compactContent: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 0)
+        HStack(spacing: 4) {
             ZStack {
                 TabIcon(tab: tab, size: 16)
                     .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)

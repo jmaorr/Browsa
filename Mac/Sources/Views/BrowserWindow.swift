@@ -15,7 +15,8 @@ struct BrowserWindow: View {
         // With tabs across the top, the sidebar column stays hidden; it peeks over the page from
         // the left edge (or the bar's button) for spaces, favourites and folders.
         let docked = browser.isSidebarDocked && !browser.showsTopTabBar
-        WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil)
+        WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
+                      sidebarCompact: browser.tabDensity == .compact)
         .background { background }
         .overlay(alignment: .leading) {
             if !docked { peekingSidebar }
@@ -23,7 +24,7 @@ struct BrowserWindow: View {
         // Over the page's top-left corner, near the site icon it flies into.
         .overlay(alignment: .topLeading) {
             BoostHint()
-                .padding(.leading, (docked ? browser.sidebarWidth : 0) + PageCard.inset + 12)
+                .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
                 .padding(.top, PageCard.inset + 12)
         }
         .overlay {

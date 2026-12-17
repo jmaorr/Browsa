@@ -13,6 +13,23 @@ struct Sidebar: View {
     @State private var dragging = SidebarDragging()
 
     var body: some View {
+        Group {
+            // Compact mode docks a narrow icon rail; the floating (peeking) sidebar always shows
+            // the full one, so everything stays reachable however the sidebar is docked.
+            if browser.tabDensity == .compact, !isFloating { CompactSidebarRail() } else { fullSidebar }
+        }
+        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+        .overlay(alignment: .topLeading) { LiftedTabRow() }
+        .coordinateSpace(.named(SidebarDragging.coordinateSpace))
+        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { dragging.originInWindow = $0 }
+        .environment(dragging)
+        #if SPIKE
+        .onAppear { SidebarDragging.latest = dragging }
+        #endif
+    }
+
+    /// The full sidebar: navigation, address, favourites, the space's tabs, tools.
+    private var fullSidebar: some View {
         VStack(spacing: 10) {
             topRow
                 .introArrival(0)
@@ -38,14 +55,6 @@ struct Sidebar: View {
                 .padding(.bottom, 8)
                 .introArrival(5)
         }
-        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
-        .overlay(alignment: .topLeading) { LiftedTabRow() }
-        .coordinateSpace(.named(SidebarDragging.coordinateSpace))
-        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { dragging.originInWindow = $0 }
-        .environment(dragging)
-        #if SPIKE
-        .onAppear { SidebarDragging.latest = dragging }
-        #endif
     }
 
     /// As narrow as the sidebar goes: the top row's own width (window buttons, five 28 pt buttons, spacing and
@@ -110,6 +119,83 @@ struct Sidebar: View {
             .help("Spaces and more")
         }
         .frame(height: 30)
+    }
+}
+
+
+/// Compact mode's sidebar: a narrow icon rail. Favicons stacked vertically (pinned, then Today),
+/// New Tab at the top, the space menu and an expand button at the bottom. A tab's title and
+/// address live in the tooltip and the hover preview; right-click still gives the full tab menu.
+/// The full sidebar is one click away (expand), or by undocking (⌘S), which peeks it over the page.
+struct CompactSidebarRail: View {
+    @Environment(Browser.self) private var browser
+    private var space: Space { browser.currentSpace }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            WindowButtons(isFullScreen: browser.isFullScreen)
+                .frame(width: TabDensity.compactRailWidth, height: 28, alignment: .leading)
+            railButton("plus", help: Shortcuts.shared.help("New Tab", .newTab)) { browser.showCommandBar(.newTab) }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 2) {
+                    ForEach(space.pinned) { tab in row(tab) }
+                    if !space.pinned.isEmpty, !browser.todayRows(in: space).isEmpty {
+                        Divider().padding(.vertical, 2)
+                    }
+                    ForEach(browser.todayRows(in: space)) { tab in row(tab) }
+                }
+                .padding(.vertical, 4)
+            }
+            Spacer(minLength: 0)
+            spaceMenu
+            railButton("sidebar.left", help: "Expand the sidebar (comfortable rows)") {
+                browser.tabDensity = .comfortable
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func row(_ tab: BrowserTab) -> some View {
+        TabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
+            .frame(width: TabDensity.compactRailWidth - 8)
+    }
+
+    private func railButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 26)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help(help)
+    }
+
+    private var spaceMenu: some View {
+        Menu {
+            ForEach(browser.shownSpaces) { s in
+                Button(s.name, systemImage: s.symbol) {
+                    withAnimation(Motion.spring) { browser.selectSpace(s) }
+                }
+            }
+            Divider()
+            Button("New Space", systemImage: "plus.rectangle.on.rectangle") {
+                withAnimation(Motion.spring) { browser.addSpace() }
+            }
+        } label: {
+            Image(systemName: space.symbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 26)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help(space.name)
     }
 }
 

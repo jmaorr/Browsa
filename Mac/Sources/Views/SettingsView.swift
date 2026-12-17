@@ -181,7 +181,7 @@ private struct TabsSettings: View {
                 Picker("Sidebar rows", selection: $browser.tabDensity) {
                     ForEach(TabDensity.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .help("Compact rows show just the site icon; the title appears in the tooltip and hover preview.")
+                .help("Compact narrows the sidebar to an icon rail; each tab's title and address appear in the tooltip and hover preview.")
                 Toggle(isOn: $browser.tabHoverPreviews) {
                     VStack(alignment: .leading) {
                         Text("Preview a tab on hover")

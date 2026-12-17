@@ -202,7 +202,7 @@ struct BrowserCommands: Commands {
                 if let browser { browser.tabLayout = browser.showsTopTabBar ? .sidebar : .top }
             }
             .disabled(browser == nil)
-            Button(browser?.tabDensity == .compact ? "Comfortable Sidebar Rows" : "Compact Sidebar Rows",
+            Button(browser?.tabDensity == .compact ? "Comfortable Sidebar" : "Compact Icon Rail",
                    systemImage: "line.3.horizontal.decrease") {
                 if let browser { browser.tabDensity = browser.tabDensity == .compact ? .comfortable : .compact }
             }

@@ -38,6 +38,12 @@ import Testing
         #expect(TabDensity.compact.slotHeight == TabDensity.compact.rowHeight)
     }
 
+    @Test func compactRailIsNarrow() {
+        // A rail, not a shrunk sidebar: wide enough for a favicon and its hover close button.
+        #expect(TabDensity.compactRailWidth >= 44)
+        #expect(TabDensity.compactRailWidth <= 64)
+    }
+
     @Test func everyCaseHasATitle() {
         for layout in TabLayout.allCases {
             #expect(!layout.title.isEmpty)

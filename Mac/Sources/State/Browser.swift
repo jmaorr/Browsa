@@ -79,6 +79,8 @@ final class Browser {
     }
     /// The tabs sit in a bar across the top of the page rather than the sidebar.
     var showsTopTabBar: Bool { tabLayout == .top }
+    /// The sidebar column's width: the narrow icon rail in compact mode, the saved width otherwise.
+    var effectiveSidebarWidth: CGFloat { tabDensity == .compact ? TabDensity.compactRailWidth : sidebarWidth }
     /// Find on page, when the find bar is open.
     var find: FindState?
     /// The page find last searched, so its marks can be cleared after a tab switch.
