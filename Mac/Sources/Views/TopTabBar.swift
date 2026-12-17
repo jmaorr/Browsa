@@ -12,6 +12,8 @@ import BrowserEngine
 struct TopTabBar: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var colorScheme
+    /// The bar's full height including its top padding (34 + 6), for overlays that must clear it.
+    static let outerHeight: CGFloat = 40
     /// The chip being dragged, and the one it would land before, for the insertion mark.
     @State private var draggingID: UUID?
     @State private var targetID: UUID?

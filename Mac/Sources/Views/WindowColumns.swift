@@ -232,9 +232,50 @@ final class ColumnsSplitView: NSSplitView {
 
 // MARK: - Columns
 
+/// Compact density trades the sidebar's rows for the rail, but its navigation and address bar move
+/// above the page rather than disappearing, the way Zen's compact mode keeps its toolbar: a sidebar
+/// toggle, back, forward and reload, then the same AddressPill the full sidebar carries. The rail
+/// beside it keeps the traffic lights, so the bar spans only the page column.
+struct CompactTopBar: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// The bar's full height including its top padding, for overlays that must clear it.
+    static let outerHeight: CGFloat = 38
+
+    var body: some View {
+        HStack(spacing: 2) {
+            SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
+                browser.toggleSidebar()
+            }
+            SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+            SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+            if browser.currentTab?.isLoading == true {
+                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+            } else {
+                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+            }
+            AddressPill()
+                .frame(maxWidth: .infinity)
+                .padding(.leading, 6)
+        }
+        .frame(height: Self.outerHeight - 6)
+        .padding(.top, 6)
+        .padding(.horizontal, 10)
+        .background {
+            WindowMaterial(material: .sidebar)
+            let surface = SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
+            Color(nsColor: surface.color).opacity(surface.opacity)
+        }
+        .overlay(alignment: .bottom) { Divider().opacity(0.6) }
+        // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
+        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+    }
+}
+
 /// The page, with the gap above and below it. The dividers make the gaps at its sides.
 /// With tabs across the top (Settings › Tabs & Windows), a tab bar sits above the page instead
-/// of the sidebar beside it.
+/// of the sidebar beside it; in compact density the sidebar's navigation and address bar sit there.
 private struct PageColumn: View {
     @Environment(Browser.self) private var browser
 
@@ -242,6 +283,8 @@ private struct PageColumn: View {
         VStack(spacing: 0) {
             if browser.showsTopTabBar {
                 TopTabBar()
+            } else if browser.tabDensity == .compact {
+                CompactTopBar()
             }
             PageArea()
                 .background(PageCardMarker(browser: browser))

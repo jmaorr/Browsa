@@ -21,11 +21,13 @@ struct BrowserWindow: View {
         .overlay(alignment: .leading) {
             if !docked { peekingSidebar }
         }
-        // Over the page's top-left corner, near the site icon it flies into.
+        // Over the page's top-left corner, below any bar above the page, near the site icon it flies into.
         .overlay(alignment: .topLeading) {
+            let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
+                : (browser.tabDensity == .compact ? CompactTopBar.outerHeight : 0)
             BoostHint()
                 .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
-                .padding(.top, PageCard.inset + 12)
+                .padding(.top, barHeight + PageCard.inset + 12)
         }
         .overlay {
             if let mode = browser.commandBar {

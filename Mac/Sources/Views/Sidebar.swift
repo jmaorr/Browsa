@@ -125,11 +125,70 @@ struct Sidebar: View {
 
 /// Compact mode's sidebar: a narrow icon rail. Favicons stacked vertically (pinned, then Today),
 /// New Tab at the top, the space menu and an expand button at the bottom. A tab's title and
-/// address live in the tooltip and the hover preview; right-click still gives the full tab menu.
-/// The full sidebar is one click away (expand), or by undocking (⌘S), which peeks it over the page.
+/// address live in the tooltip and the hover preview; right-click still gives the full tab menu,
+/// hovering shows its close button, and dragging an icon rearranges the list exactly as in the
+/// full sidebar — the same drag session, gap and autoscroll, with the rows the rail shows
+/// reporting their frames so the shared targeting counts them. A pinned folder shows as a folder
+/// icon: drop an icon on it to file the tab inside, click it for the full sidebar, where the
+/// folder's own controls live. The full sidebar is one click away (expand), or by undocking (⌘S),
+/// which peeks it over the page.
 struct CompactSidebarRail: View {
     @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
     private var space: Space { browser.currentSpace }
+    @State private var scroll = ScrollPosition()
+    @State private var listFrame: CGRect = .zero
+    @State private var offset: CGFloat = 0
+    @State private var maxOffset: CGFloat = 0
+
+    /// One entry per row the rail shows, in the order the shared drag targeting counts them.
+    private enum RailSlot: Identifiable {
+        case tab(BrowserTab, collapsed: Bool)
+        case folder(PinnedRow)
+        case gap
+
+        var id: String {
+            switch self {
+            case .tab(let tab, _): return "tab-\(tab.id)"
+            case .folder(let row): return "folder-\(row.id)"
+            case .gap: return "gap"
+            }
+        }
+    }
+
+    private var todayTabs: [BrowserTab] { browser.todayRows(in: space) }
+
+    /// The pinned rows as laid out while a drag is under way: the lifted icon folded away and a
+    /// sunken gap where it would land, counted among the other rows exactly as the full sidebar
+    /// does, so a drop commits to the same place the gap shows.
+    private var pinnedSlots: [RailSlot] {
+        let tabs = Dictionary(space.pinned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func slot(_ row: PinnedRow, collapsed: Bool = false) -> RailSlot? {
+            if row.isFolder { return .folder(row) }
+            return tabs[row.id].map { .tab($0, collapsed: collapsed) }
+        }
+        let lifted = dragging.liftedID
+        var slots = browser.pinnedRows(in: space, hiding: lifted).compactMap { slot($0) }
+        if case .pinned(let i, _)? = dragging.target {
+            slots.insert(.gap, at: min(i, slots.count))
+        }
+        let all = browser.pinnedRows(in: space)
+        if let lifted, let i = all.firstIndex(where: { $0.id == lifted }), let s = slot(all[i], collapsed: true) {
+            slots.insert(s, at: min(i, slots.count))
+        }
+        return slots
+    }
+
+    private func todaySlots(_ tabs: [BrowserTab]) -> [RailSlot] {
+        var slots = tabs.filter { !dragging.isLifted($0.id) }.map { RailSlot.tab($0, collapsed: false) }
+        if let target = dragging.target, target.isToday {
+            slots.insert(.gap, at: min(target.index, slots.count))
+        }
+        if let i = tabs.firstIndex(where: { dragging.isLifted($0.id) }) {
+            slots.insert(.tab(tabs[i], collapsed: true), at: min(i, slots.count))
+        }
+        return slots
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -138,13 +197,39 @@ struct CompactSidebarRail: View {
             railButton("plus", help: Shortcuts.shared.help("New Tab", .newTab)) { browser.showCommandBar(.newTab) }
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 2) {
-                    ForEach(space.pinned) { tab in row(tab) }
-                    if !space.pinned.isEmpty, !browser.todayRows(in: space).isEmpty {
-                        Divider().padding(.vertical, 2)
-                    }
-                    ForEach(browser.todayRows(in: space)) { tab in row(tab) }
+                    ForEach(pinnedSlots) { slot in railSlot(slot) }
+                    // The section break does the New Tab row's job in drag targeting: above its
+                    // middle a drop pins, below it joins Today. Hidden when a section is empty,
+                    // but still measured, so the boundary is always where the rows meet.
+                    Divider()
+                        .opacity(space.pinned.isEmpty || todayTabs.isEmpty ? 0 : 1)
+                        .padding(.vertical, 2)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                            dragging.newTabFrame = $0
+                        }
+                    ForEach(todaySlots(todayTabs)) { slot in railSlot(slot) }
                 }
                 .padding(.vertical, 4)
+            }
+            .scrollPosition($scroll)
+            .onScrollGeometryChange(for: [CGFloat].self) { g in
+                [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
+            } action: { _, v in offset = v[0]; maxOffset = v[1] }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { listFrame = $0 }
+            // Dragging near the top or bottom edge scrolls the rail, so any slot can be reached.
+            .task(id: dragging.lift != nil) {
+                guard dragging.lift != nil else { return }
+                while !Task.isCancelled {
+                    let speed = dragging.autoscrollSpeed(in: listFrame)
+                    if speed != 0, maxOffset > 0 {
+                        let next = min(max(offset + speed, 0), maxOffset)
+                        if next != offset {
+                            scroll.scrollTo(y: next)
+                            dragging.retarget?()
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
             }
             Spacer(minLength: 0)
             spaceMenu
@@ -155,11 +240,57 @@ struct CompactSidebarRail: View {
         .padding(.top, 6)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            // Frames the full sidebar reported — the switcher's dots, the favourites grid, rows at
+            // their old positions — don't exist in the rail; drop them so drag targeting counts
+            // only the rows the rail shows. The full sidebar reports its own afresh on layout.
+            let visible = Set(browser.pinnedRows(in: space).map(\.id)).union(todayTabs.map(\.id))
+            dragging.rowFrames = dragging.rowFrames.filter { visible.contains($0.key) }
+            dragging.spaceFrames = [:]
+            dragging.favouritesFrame = .zero
+            dragging.tileFrames = [:]
+        }
     }
 
-    private func row(_ tab: BrowserTab) -> some View {
-        TabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
-            .frame(width: TabDensity.compactRailWidth - 8)
+    @ViewBuilder private func railSlot(_ slot: RailSlot) -> some View {
+        switch slot {
+        case .tab(let tab, let collapsed):
+            DraggableRailRow(tab: tab, space: space, collapsed: collapsed)
+        case .folder(let row):
+            folderIcon(row)
+        case .gap:
+            gap()
+        }
+    }
+
+    /// A pinned folder's icon in the rail. Dropping a dragged icon on it files the tab inside,
+    /// as dropping on the folder's line does in the full sidebar; clicking opens the full sidebar,
+    /// where the folder's rename, collapse and live-feed controls live.
+    private func folderIcon(_ row: PinnedRow) -> some View {
+        let folder = PinnedOutline.folder(row.id, in: space.pinnedTree)
+        Image(systemName: "folder")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 28, height: 26)
+            .contentShape(.rect)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                dragging.rowFrames[row.id] = $0
+            }
+            .onTapGesture { browser.tabDensity = .comfortable }
+            .help(folder.map { "\($0.name) — click for the full sidebar" } ?? "Folder")
+    }
+
+    /// The sunken slot a drag opens where the icon would land; the lifted row glides into it.
+    private func gap() -> some View {
+        SunkenSlot(cornerRadius: 7, active: true)
+            .frame(width: TabDensity.compactRailWidth - 8, height: browser.tabDensity.rowHeight)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                dragging.gapFrame = $0
+                // The first pin lands where the full sidebar's drop zone stands in for it.
+                if browser.pinnedRows(in: space, hiding: dragging.liftedID).isEmpty {
+                    dragging.pinZoneFrame = $0
+                }
+            }
     }
 
     private func railButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -196,6 +327,40 @@ struct CompactSidebarRail: View {
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .help(space.name)
+    }
+}
+
+/// A rail icon that can be picked up and dragged around the list: the same gesture, frame
+/// reporting and fold-away as the full sidebar's rows, so the shared drag session targets and
+/// commits exactly as it does there.
+private struct DraggableRailRow: View {
+    @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
+    let tab: BrowserTab
+    let space: Space
+    /// Being dragged: folded to nothing, but kept so its gesture lives on.
+    let collapsed: Bool
+    @GestureState private var held = false
+
+    var body: some View {
+        TabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
+            .frame(width: TabDensity.compactRailWidth - 8)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                if !collapsed { dragging.rowFrames[tab.id] = $0 }
+            }
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
+                .updating($held) { _, held, _ in held = true }
+                .onChanged { dragging.changed(tab, $0, in: space, browser: browser) }
+                .onEnded { _ in dragging.ended(tab, in: space, browser: browser) })
+            // A drag the system cancels (no onEnded) still puts the tab down.
+            .onChange(of: held) { _, now in
+                if !now, dragging.isLifted(tab.id) { dragging.ended(tab, in: space, browser: browser) }
+            }
+            .frame(height: collapsed ? 0 : nil, alignment: .top)
+            .opacity(collapsed ? 0 : 1)
+            .clipped()
+            // Cancels the stack's spacing, so the folded row takes no room at all.
+            .padding(.bottom, collapsed ? -2 : 0)
     }
 }
 
