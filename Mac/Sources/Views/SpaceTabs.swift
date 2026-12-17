@@ -610,10 +610,6 @@ private struct NewTabRow: View {
 /// One tab in the sidebar.
 struct TabRow: View {
     @Environment(Browser.self) private var browser
-    @Environment(\.effectiveTabDensity) private var densityOverride
-    /// The density to render at: the sidebar's override (the peek always shows comfortable rows),
-    /// else the window's.
-    private var density: TabDensity { densityOverride ?? browser.tabDensity }
     let tab: BrowserTab
     let selected: Bool
     /// Drawn under the pointer while dragged.
@@ -624,35 +620,6 @@ struct TabRow: View {
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        let compact = density == .compact
-        Group {
-            if compact { compactContent } else { fullContent }
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, compact ? 4 : 8)
-        .frame(height: density.rowHeight)
-        .background {
-            RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
-                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
-        }
-        .contentShape(.rect)
-        .onTapGesture { browser.select(tab) }
-        // Alongside the single click, so selecting a tab never waits to see if a second click follows.
-        // Compact rows are icon-only, with no room for the rename field, so double-click doesn't rename there.
-        .simultaneousGesture(TapGesture(count: 2).onEnded { if !compact { startRename() } })
-        // Moving to another tab, however it happens, finishes a rename left open (clicking a row
-        // doesn't take focus from the field, so its own focus change never comes).
-        .onChange(of: selected) { if !selected { commitRename() } }
-        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .contextMenu { TabMenu(tab: tab, rename: compact ? nil : startRename) }
-        .help(tab.url?.absoluteString ?? tab.displayTitle)
-        // Resting the pointer on the row previews the page.
-        .tabHoverPreview(tab: tab, browser: browser)
-    }
-
-    /// Comfortable rows: icon, title, badges, and the close button that comes in on hover.
-    private var fullContent: some View {
         HStack(spacing: 10) {
             ZStack {
                 TabIcon(tab: tab, size: 16)
@@ -732,12 +699,59 @@ struct TabRow: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .font(.system(size: 13))
+        .padding(.horizontal, 8)
+        .frame(height: 34)
+        .background {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
+                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+        }
+        .contentShape(.rect)
+        .onTapGesture { browser.select(tab) }
+        // Alongside the single click, so selecting a tab never waits to see if a second click follows.
+        .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
+        // Moving to another tab, however it happens, finishes a rename left open (clicking a row
+        // doesn't take focus from the field, so its own focus change never comes).
+        .onChange(of: selected) { if !selected { commitRename() } }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .contextMenu { TabMenu(tab: tab, rename: startRename) }
+        .help(tab.url?.absoluteString ?? tab.displayTitle)
+        // Resting the pointer on the row previews the page.
+        .tabHoverPreview(tab: tab, browser: browser)
     }
 
-    /// Compact rows: the icon alone, centred in the narrow rail. The title is in the tooltip and
-    /// the hover preview; closing is the button that comes in on hover, sliding the icon left as
-    /// the comfortable rows' badges do.
-    private var compactContent: some View {
+    private func startRename() {
+        guard draft == nil else { return }
+        draft = tab.displayTitle
+        DispatchQueue.main.async {
+            nameFocused = true
+            // The whole name selected, so typing replaces it, as when renaming in Finder.
+            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+        }
+    }
+
+    /// Keeps the new name, or goes back to the page's own title when the field is left empty.
+    private func commitRename() {
+        guard let name = draft?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        draft = nil
+        tab.customTitle = name.isEmpty || name == tab.title ? nil : name
+        browser.library.scheduleSave()
+    }
+}
+/// Compact density's row: the icon alone, centred in the narrow rail, with the close button that
+/// comes in on hover (a minus for pinned tabs). The title and address live in the tooltip and the
+/// hover preview; renaming stays in the full sidebar, which has room for the field. Kept as its
+/// own small struct: a second density branch inside TabRow's body blew up the type checker.
+struct CompactTabRow: View {
+    @Environment(Browser.self) private var browser
+    let tab: BrowserTab
+    let selected: Bool
+    /// Drawn under the pointer while dragged.
+    var isLifted = false
+    @State private var hovering = false
+
+    var body: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
             ZStack {
@@ -762,26 +776,24 @@ struct TabRow: View {
             }
             Spacer(minLength: 0)
         }
-    }
-
-    private func startRename() {
-        guard draft == nil else { return }
-        draft = tab.displayTitle
-        DispatchQueue.main.async {
-            nameFocused = true
-            // The whole name selected, so typing replaces it, as when renaming in Finder.
-            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+        .font(.system(size: 13))
+        .padding(.horizontal, 4)
+        .frame(height: TabDensity.compact.rowHeight)
+        .background {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
+                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
         }
-    }
-
-    /// Keeps the new name, or goes back to the page's own title when the field is left empty.
-    private func commitRename() {
-        guard let name = draft?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-        draft = nil
-        tab.customTitle = name.isEmpty || name == tab.title ? nil : name
-        browser.library.scheduleSave()
+        .contentShape(.rect)
+        .onTapGesture { browser.select(tab) }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .contextMenu { TabMenu(tab: tab, rename: nil) }
+        .help(tab.url?.absoluteString ?? tab.displayTitle)
+        // Resting the pointer on the row previews the page.
+        .tabHoverPreview(tab: tab, browser: browser)
     }
 }
+
 
 /// Marks a tab that's in a call, so it's easy to find your way back. Green while the camera is on and
 /// orange with just the microphone, the colours macOS uses for the same thing; grey when muted.

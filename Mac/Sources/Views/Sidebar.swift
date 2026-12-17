@@ -145,15 +145,16 @@ struct CompactSidebarRail: View {
     @State private var maxOffset: CGFloat = 0
 
     /// One entry per row the rail shows, in the order the shared drag targeting counts them.
+    /// The id is computed where the slot is built (on the main actor): BrowserTab is @MainActor,
+    /// so its id can't be read from this enum's own getter.
     private enum RailSlot: Identifiable {
-        case tab(BrowserTab, collapsed: Bool)
-        case folder(PinnedRow)
+        case tab(id: String, tab: BrowserTab, collapsed: Bool)
+        case folder(id: String, row: PinnedRow)
         case gap
 
         var id: String {
             switch self {
-            case .tab(let tab, _): return "tab-\(tab.id)"
-            case .folder(let row): return "folder-\(row.id)"
+            case .tab(let id, _, _), .folder(let id, _): return id
             case .gap: return "gap"
             }
         }
@@ -167,8 +168,8 @@ struct CompactSidebarRail: View {
     private var pinnedSlots: [RailSlot] {
         let tabs = Dictionary(space.pinned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func slot(_ row: PinnedRow, collapsed: Bool = false) -> RailSlot? {
-            if row.isFolder { return .folder(row) }
-            return tabs[row.id].map { .tab($0, collapsed: collapsed) }
+            if row.isFolder { return .folder(id: "folder-\(row.id)", row: row) }
+            return tabs[row.id].map { .tab(id: "tab-\($0.id)", tab: $0, collapsed: collapsed) }
         }
         let lifted = dragging.liftedID
         var slots = browser.pinnedRows(in: space, hiding: lifted).compactMap { slot($0) }
@@ -183,12 +184,12 @@ struct CompactSidebarRail: View {
     }
 
     private func todaySlots(_ tabs: [BrowserTab]) -> [RailSlot] {
-        var slots = tabs.filter { !dragging.isLifted($0.id) }.map { RailSlot.tab($0, collapsed: false) }
+        var slots = tabs.filter { !dragging.isLifted($0.id) }.map { RailSlot.tab(id: "tab-\($0.id)", tab: $0, collapsed: false) }
         if let target = dragging.target, target.isToday {
             slots.insert(.gap, at: min(target.index, slots.count))
         }
         if let i = tabs.firstIndex(where: { dragging.isLifted($0.id) }) {
-            slots.insert(.tab(tabs[i], collapsed: true), at: min(i, slots.count))
+            slots.insert(.tab(id: "tab-\(tabs[i].id)", tab: tabs[i], collapsed: true), at: min(i, slots.count))
         }
         return slots
     }
@@ -255,9 +256,9 @@ struct CompactSidebarRail: View {
 
     @ViewBuilder private func railSlot(_ slot: RailSlot) -> some View {
         switch slot {
-        case .tab(let tab, let collapsed):
+        case .tab(_, let tab, let collapsed):
             DraggableRailRow(tab: tab, space: space, collapsed: collapsed)
-        case .folder(let row):
+        case .folder(_, let row):
             folderIcon(row)
         case .gap:
             gap()
@@ -269,7 +270,7 @@ struct CompactSidebarRail: View {
     /// where the folder's rename, collapse and live-feed controls live.
     private func folderIcon(_ row: PinnedRow) -> some View {
         let folder = PinnedOutline.folder(row.id, in: space.pinnedTree)
-        Image(systemName: "folder")
+        return Image(systemName: "folder")
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.secondary)
             .frame(width: 28, height: 26)
@@ -344,7 +345,7 @@ private struct DraggableRailRow: View {
     @GestureState private var held = false
 
     var body: some View {
-        TabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
+        CompactTabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
             .frame(width: TabDensity.compactRailWidth - 8)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                 if !collapsed { dragging.rowFrames[tab.id] = $0 }

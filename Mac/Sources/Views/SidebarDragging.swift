@@ -510,6 +510,7 @@ final class SidebarDragging {
 struct LiftedTabRow: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
+    @Environment(\.effectiveTabDensity) private var densityOverride
 
     var body: some View {
         if let lift = dragging.lift, lift.isFavourite, let fav = browser.favorites.first(where: { $0.id == lift.tabID }) {
@@ -541,9 +542,17 @@ struct LiftedTabRow: View {
             // Raised on a card while it moves; settles back to how the row really looks as it lands.
             let selected = tab.id == browser.selectedTabID(in: browser.currentSpace)
             ZStack {
-                SidebarRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
-                    .frame(width: lift.size.width, height: lift.size.height)
-                    .opacity(asTile ? 0 : 1)
+                // A drag that started in the compact rail lifts the rail's icon row, not the
+                // full sidebar row (the sidebar's density override says which is showing).
+                if (densityOverride ?? browser.tabDensity) == .compact {
+                    CompactTabRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
+                        .frame(width: lift.size.width, height: lift.size.height)
+                        .opacity(asTile ? 0 : 1)
+                } else {
+                    SidebarRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
+                        .frame(width: lift.size.width, height: lift.size.height)
+                        .opacity(asTile ? 0 : 1)
+                }
                 if let url = tab.url {
                     FaviconView(url: url, size: overSpace ? 18 : 26, chip: true, letter: tab.displayTitle, isPrivate: tab.isPrivate)
                         .frame(width: size.width, height: size.height)
