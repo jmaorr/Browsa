@@ -23,10 +23,10 @@ struct PageFeed: Equatable {
 /// moving and unloading work as they do for any pinned tab. You turn them on rather than build
 /// them: Pull Requests from the Library or the Command Bar, a site from its own page ("Follow in
 /// Sidebar", offered only where the page lists a feed) or by its address in the Library.
-/// GitHub folders check every 2 minutes while Browsa is in front; feeds every 15 minutes.
+/// GitHub and GitLab folders check every 2 minutes while Browsa is in front; feeds every 15 minutes.
 extension Library {
-    /// How often the loop wakes. GitHub folders check this often while Browsa is in front (Dia's
-    /// 2 minutes); feeds every 15 minutes.
+    /// How often the loop wakes. Signed-in folders (GitHub, GitLab) check this often while Browsa
+    /// is in front (Dia's 2 minutes); feeds every 15 minutes.
     static let liveTick: Duration = .seconds(120)
     static let feedInterval: TimeInterval = 15 * 60
 
@@ -55,7 +55,7 @@ extension Library {
         updateLiveUnread()
     }
 
-    /// `dueOnly`: feeds that checked within 15 minutes, and GitHub folders within 2 (or while
+    /// `dueOnly`: feeds that checked within 15 minutes, and signed-in folders within 2 (or while
     /// Browsa is in the background), wait.
     func refreshAllLiveFolders(dueOnly: Bool = false) async {
         guard liveFoldersOn else { return }
@@ -64,7 +64,7 @@ extension Library {
                 guard let live = folder.live else { continue }
                 if dueOnly {
                     let age = lastChecked(live, folder: folder.id).map { Date.now.timeIntervalSince($0) } ?? .infinity
-                    if live.kind.usesGitHubLogin {
+                    if live.kind.usesSignedInLogin {
                         guard NSApp.isActive, age >= 110 else { continue }
                     } else if age < Self.feedInterval { continue }
                 }
@@ -77,8 +77,9 @@ extension Library {
     @discardableResult
     func newLiveFolder(_ kind: LiveSourceKind, name: String, in space: Space) -> UUID? {
         guard !space.isPrivate else { return nil }
-        // One GitHub folder per space: asking again shows the one it has.
+        // One folder of each signed-in kind per space: asking again shows the one it has.
         if kind == .githubPullRequests, let existing = gitHubFolder(in: space) { return existing.id }
+        if kind == .gitlabMergeRequests, let existing = gitLabFolder(in: space) { return existing.id }
         let folder = PinnedFolder(name: name, isOpen: true, live: LiveSource(kind: kind))
         setPinnedLayout(PinnedOutline.inserting(.folder(folder), at: PinnedPlace(parent: nil, index: 0), in: space.pinnedTree), in: space)
         Task { await refreshLiveFolder(folder.id, in: space) }
@@ -119,13 +120,14 @@ extension Library {
         guard liveFoldersOn, !liveRefreshing.contains(id), let kind = PinnedOutline.folder(id, in: space.pinnedTree)?.live?.kind else { return }
         liveRefreshing.insert(id)
         defer { liveRefreshing.remove(id) }
-        // GitHub is read as you: the space's own github.com login goes along, as in a tab.
+        // GitHub and GitLab are read as you: the space's own login goes along, as in a tab.
         var cookies: [String: String] = [:]
-        if kind.usesGitHubLogin {
-            let jar = await engine.cookies(for: profile(for: space), url: URL(string: "https://github.com/pulls")!)
+        if let page = kind.signedInPage {
+            let jar = await engine.cookies(for: profile(for: space), url: page)
             cookies = HTTPCookie.requestHeaderFields(with: jar)
         }
-        let result = await Self.fetchLive(kind, cookies: cookies, pullQueries: GitHubPulls.queries(for: gitHubFilters))
+        let result = await Self.fetchLive(kind, cookies: cookies, pullQueries: GitHubPulls.queries(for: gitHubFilters),
+                                          mergeRequestFilters: gitLabFilters)
         // The folder may have changed (or gone) while that was in flight.
         guard let folder = PinnedOutline.folder(id, in: space.pinnedTree), let live = folder.live, live.kind == kind else { return }
         switch result {
@@ -288,6 +290,43 @@ extension Library {
         }
     }
 
+    // MARK: GitLab folder
+
+    /// The space's GitLab merge requests folder, if it has one.
+    func gitLabFolder(in space: Space) -> PinnedFolder? {
+        LiveFolders.liveFolders(in: space.pinnedTree).first { $0.live?.kind == .gitlabMergeRequests }
+    }
+
+    /// Turns the space's Merge Requests folder on or off. Off takes it away with its items.
+    func setMergeRequests(_ on: Bool, in space: Space) {
+        if on {
+            if gitLabFolder(in: space) == nil { newLiveFolder(.gitlabMergeRequests, name: "Merge Requests", in: space) }
+        } else if let folder = gitLabFolder(in: space) {
+            removeLiveFolder(folder.id, in: space)
+        }
+    }
+
+    nonisolated static let gitLabFiltersKey = "liveFolders.gitLabFilters"
+
+    nonisolated static func savedGitLabFilters() -> Set<GitLabMergeRequests.Filter> {
+        guard let saved = UserDefaults.standard.stringArray(forKey: gitLabFiltersKey) else { return Set(GitLabMergeRequests.Filter.allCases) }
+        let filters = Set(saved.compactMap(GitLabMergeRequests.Filter.init(rawValue:)))
+        return filters.isEmpty ? Set(GitLabMergeRequests.Filter.allCases) : filters
+    }
+
+    /// Shows or hides one kind of merge request in every Merge Requests folder, straight away. The
+    /// last one stays on: a folder that shows nothing would just look broken.
+    func setGitLabFilter(_ filter: GitLabMergeRequests.Filter, on: Bool) {
+        var next = gitLabFilters
+        if on { next.insert(filter) } else { next.remove(filter) }
+        guard !next.isEmpty, next != gitLabFilters else { return }
+        gitLabFilters = next
+        for space in regularSpaces {
+            guard let folder = gitLabFolder(in: space) else { continue }
+            Task { await refreshLiveFolder(folder.id, in: space) }
+        }
+    }
+
     // MARK: Following a site
 
     /// The space's folder for a feed, if it follows it already.
@@ -365,9 +404,22 @@ extension Library {
 
     /// A page finished loading. On github.com: offer the GitHub folder once, and check the space's
     /// GitHub folders soon after you open or review a pull request (as Dia does), so it shows up
-    /// without waiting for the next check.
+    /// without waiting for the next check. On gitlab.com: the same soon-after check for the
+    /// space's Merge Requests folders when a merge request page opens.
     func liveFolderPageFinished(_ url: URL, in tab: BrowserTab) {
-        guard liveFoldersOn, !tab.isPrivate, url.host()?.lowercased() == "github.com", let space = space(containing: tab), !space.isPrivate else { return }
+        guard liveFoldersOn, !tab.isPrivate, let host = url.host()?.lowercased(),
+              let space = space(containing: tab), !space.isPrivate else { return }
+        if host == "gitlab.com" {
+            guard GitLabMergeRequests.mergeRequestPath(url.path()) != nil else { return }
+            for folder in LiveFolders.liveFolders(in: space.pinnedTree) where folder.live?.kind == .gitlabMergeRequests {
+                Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    await refreshLiveFolderIfStale(folder.id, in: space)
+                }
+            }
+            return
+        }
+        guard host == "github.com" else { return }
         let path = url.path()
         let isPull = GitHubPulls.pullPath(path) != nil
         if isPull, url.fragment()?.hasPrefix("pullrequestreview-") == true || lastGitHubPage[tab.id]?.contains("/compare") == true {
@@ -506,12 +558,55 @@ extension Library {
         return .success(GitHubPulls.unique(items))
     }
 
+    /// Reads gitlab.com as the signed-in person, through GitLab's API with the space's session
+    /// cookie. The username comes first (that call is also the sign-in check), then one search
+    /// per filter; results from all filters are merged.
+    nonisolated static func fetchGitLabMergeRequests(_ filters: Set<GitLabMergeRequests.Filter>, cookies: [String: String]) async throws -> Result<[FetchedItem], GitLabMergeRequests.Failure> {
+        guard cookies["Cookie"]?.contains("_gitlab_session=") == true else { return .failure(.notSignedIn) }
+        func send(_ request: URLRequest) async throws -> (Data, Int) {
+            var r = request
+            for (k, v) in cookies { r.setValue(v, forHTTPHeaderField: k) }
+            let (data, response) = try await liveSession.data(for: r)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        let (userData, userStatus) = try await send(GitLabMergeRequests.userRequest())
+        let username: String
+        switch GitLabMergeRequests.readUser(userData, status: userStatus) {
+        case .success(let name): username = name
+        case .failure(let f): return .failure(f)
+        }
+        var items: [FetchedItem] = []
+        var failure: GitLabMergeRequests.Failure?
+        var answered = false
+        for filter in GitLabMergeRequests.chosen(filters) {
+            guard let request = GitLabMergeRequests.request(for: filter, reviewer: username) else { continue }
+            let (data, status) = try await send(request)
+            switch GitLabMergeRequests.read(data, status: status) {
+            case .success(let found):
+                items += found
+                answered = true
+            case .failure(let f):
+                // One filter's odd answer doesn't sink the others; sign-in and rate limits do.
+                if f != .unexpectedResponse { return .failure(f) }
+                failure = f
+            }
+        }
+        if !answered, let failure { return .failure(failure) }
+        return .success(GitLabMergeRequests.unique(items))
+    }
+
     nonisolated static func fetchLive(_ kind: LiveSourceKind, cookies: [String: String] = [:],
-                                      pullQueries: [String] = GitHubPulls.arcQueries) async -> Result<[FetchedItem], LiveError> {
+                                      pullQueries: [String] = GitHubPulls.arcQueries,
+                                      mergeRequestFilters: Set<GitLabMergeRequests.Filter> = Set(GitLabMergeRequests.Filter.allCases)) async -> Result<[FetchedItem], LiveError> {
         do {
             switch kind {
             case .githubPullRequests:
                 switch try await fetchGitHubPulls(pullQueries, cookies: cookies) {
+                case .success(let items): return .success(items)
+                case .failure(let f): return .failure(LiveError(message: f.message))
+                }
+            case .gitlabMergeRequests:
+                switch try await fetchGitLabMergeRequests(mergeRequestFilters, cookies: cookies) {
                 case .success(let items): return .success(items)
                 case .failure(let f): return .failure(LiveError(message: f.message))
                 }

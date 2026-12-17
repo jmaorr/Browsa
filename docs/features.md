@@ -18,7 +18,7 @@ from the repository root.
 | **A profile for each Space** (separate cookies and logins; several Spaces can share one) | **Yes** | **1.3** | `Mac/Sources/State/Library.swift` (`// MARK: Profiles`, `profile(for:)`), Settings › Spaces; `website/whats-new/2026-11-25-space-profiles.md`. History, site permissions and extensions are shared by every profile. |
 | Favourites shared by every Space (20 at most, since 1.4) | Yes | 1.0 | `Mac/Sources/Views/Sidebar.swift`, `Packages/BrowserKit/Sources/BrowserCore/FavoriteRules.swift` |
 | **Pinned tabs in folders, and folders in folders** | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/PinnedFolders.swift`, `Mac/Sources/State/Library+PinnedFolders.swift`; tests `PinnedFoldersTests.swift`; `website/whats-new/2026-11-25-pinned-folders.md` |
-| **Live Folders** (GitHub pull requests and review requests; a site's feed) | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/LiveFolders.swift`, `Mac/Sources/State/Library+LiveFolders.swift`; tests `LiveFoldersTests.swift`; `website/whats-new/2026-11-25-live-folders.md`. Off until turned on in the Library. |
+| **Live Folders** (GitHub pull requests and review requests; GitLab merge requests; a site's feed) | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/LiveFolders.swift`, `Packages/BrowserKit/Sources/BrowserCore/GitLab.swift`, `Mac/Sources/State/Library+LiveFolders.swift`; tests `LiveFoldersTests.swift`; `website/whats-new/2026-11-25-live-folders.md`. Off until turned on in the Library. |
 | Tabs archive themselves and can be brought back | Yes | 1.0 | `Mac/Sources/State/Library.swift` |
 | A colour and shade for each Space | Yes | 1.2 | `Mac/Sources/Views/SpaceTheme.swift` |
 
