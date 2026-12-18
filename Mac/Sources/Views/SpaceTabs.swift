@@ -787,16 +787,16 @@ struct CompactTabRow: View {
     /// How far the close badge overhangs the tile's top and trailing edges — a nudge inwards
     /// from dead-on the corner, and exactly the rail's tile gap, so the overhang fills the gap
     /// without touching the tile above. The hover catcher covers exactly the badge's footprint.
-    private var badgeOverhang: CGFloat { 6 }
+    /// Shared with the rail row, which expands its frame by the same amount (see the body).
+    static let badgeOverhang: CGFloat = 6
     /// The rail's scroll view clips at its top edge, which would slice the badge's upward
     /// overhang whenever the rail is scrolled. A tile near that edge tucks the badge flush with
     /// its own top edge instead (the trailing overhang never clips), so the box is only ever cut
     /// together with the tile itself, the way any scrolled content is.
     private var badgeTucked: Bool {
         guard let tileFrame else { return false }
-        return tileFrame.minY < dragging.railListTop + badgeOverhang
+        return tileFrame.minY < dragging.railListTop + Self.badgeOverhang
     }
-    private var badgeYOffset: CGFloat { badgeTucked ? 0 : -badgeOverhang }
 
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
     /// stretched rectangle.
@@ -807,9 +807,10 @@ struct CompactTabRow: View {
     private var iconSize: CGFloat { 22 }
 
     var body: some View {
-        // Centred stack for the tile and icon; only the badge takes the corner (an alignment on
-        // this stack would shove the icon into the corner too, off-centre under the badge).
-        ZStack {
+        // The tile itself: the icon centred in a square, with the row's own hit area, tap and
+        // hover claim. Only the badge takes the corner (an alignment on this stack would shove
+        // the icon into the corner too, off-centre under the badge).
+        let tileStack = ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 // With Liquid Glass on, the active and pinned tiles are drawn by the glass
                 // modifier below instead of the fill.
@@ -835,57 +836,65 @@ struct CompactTabRow: View {
                 .frame(width: tile, height: tile)
                 .allowsHitTesting(false)
         }
-        // The badge keeps the positioning that already worked live: a topTrailing overlay plus
-        // an offset — nudged 1.5pt inwards from the tile's corner, so it straddles the top-right
-        // edge with a 6pt overhang that exactly fills the tile gap (the safe zone: no clipping,
-        // no overlap with the tile above), the same 6pt on both edges. Rounded square, bold
-        // glyph, solid fill (see the button below).
-        //
-        // The hover catcher below is always mounted (never inside `if showHover`): reaching for
-        // the badge used to drop the row's hover a moment before the badge's own hover arrived,
-        // and since the badge only exists while hovered it was deleted mid-reach and never came
-        // back — which also reset the preview's hover timer. The catcher covers exactly the
-        // badge's footprint, so the pointer never leaves a hover region while moving between
-        // tile and badge. Overflowing overlay content is positioned by frame + offset only;
-        // alignment of overflowing content centres instead, which is what misplaced the badge.
-        .overlay(alignment: .topTrailing) {
-            Color.clear
-                .frame(width: 15, height: 15)
-                .offset(x: badgeOverhang, y: badgeYOffset)
-                .contentShape(.rect)
-                .onHover { h in if h { claimHover() } }
-        }
-        .overlay(alignment: .topTrailing) {
-            if showHover {
-                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
-                    Image(systemName: tab.isPinned ? "minus" : "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .frame(width: 15, height: 15)
-                        // A solid fill, not a blurred material: the material sampled whatever was
-                        // behind each side of the badge — the tile, the gap above, the divider —
-                        // so the box blended into the tile on one side and read as a different
-                        // size on each side. Solid grey stands clear of both the rail and the
-                        // tile in either appearance, and hides the tile's edge line under it.
-                        .background(Color(nsColor: .systemGray), in: .rect(cornerRadius: 4.5, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                .strokeBorder(.primary.opacity(0.25), lineWidth: 0.5)
-                        }
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                .onHover { h in if h { claimHover() } }
-                .offset(x: badgeOverhang, y: badgeYOffset)
-                .animation(Motion.snappy, value: badgeTucked)
-                .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .frame(width: tile, height: tile)
         .contentShape(.rect)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { tileFrame = $0 }
         .onTapGesture { browser.select(tab) }
         .onHover { h in if h { claimHover() } }
+
+        // The close badge straddles the tile's top-right corner, overhanging 6pt up and
+        // trailing — but hit-testing clips at every ancestor's frame, so while the badge
+        // overhung the tile's own frame only its inner corner was clickable and presses on
+        // the glyph's outer half fell straight through (found by clicking a point grid across
+        // the badge in SpikeBrowsa). The frame is therefore expanded by the overhang on those
+        // two edges, tile kept at the bottom-leading, and the badge is positioned by alignment
+        // inside it — no offset, so the button's hit area is exactly its drawn position. The
+        // negative padding hands the extra room back to the layout: the rail's pitch, the
+        // tile's position and every reported frame are unchanged.
+        tileStack
+            .frame(width: tile + Self.badgeOverhang, height: tile + Self.badgeOverhang, alignment: .bottomLeading)
+            // The hover catcher is always mounted (never inside `if showHover`): reaching for
+            // the badge used to drop the row's hover a moment before the badge's own hover
+            // arrived, and since the badge only exists while hovered it was deleted mid-reach
+            // and never came back. It covers exactly the badge's footprint; the top padding is
+            // the tuck (below), keeping the catcher on the badge in both positions.
+            .overlay(alignment: .topTrailing) {
+                Color.clear
+                    .frame(width: 15, height: 15)
+                    .contentShape(.rect)
+                    .onHover { h in if h { claimHover() } }
+                    .padding(.top, badgeTucked ? Self.badgeOverhang : 0)
+            }
+            .overlay(alignment: .topTrailing) {
+                if showHover {
+                    Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                        Image(systemName: tab.isPinned ? "minus" : "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .frame(width: 15, height: 15)
+                            // A solid fill, not a blurred material: the material sampled whatever was
+                            // behind each side of the badge — the tile, the gap above, the divider —
+                            // so the box blended into the tile on one side and read as a different
+                            // size on each side. Solid grey stands clear of both the rail and the
+                            // tile in either appearance, and hides the tile's edge line under it.
+                            .background(Color(nsColor: .systemGray), in: .rect(cornerRadius: 4.5, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .strokeBorder(.primary.opacity(0.25), lineWidth: 0.5)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                    .onHover { h in if h { claimHover() } }
+                    // The tuck: when the rail's scroll clip would reach the badge's upward
+                    // overhang, the badge sits flush with the tile's top instead. Padding
+                    // rather than offset, so the hit area follows the drawn position.
+                    .padding(.top, badgeTucked ? Self.badgeOverhang : 0)
+                    .animation(Motion.snappy, value: badgeTucked)
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .padding(.top, -Self.badgeOverhang)
+            .padding(.trailing, -Self.badgeOverhang)
         // While hovered, poll the pointer against the tile ∪ badge rects and drop the hover
         // only after it has been continuously outside both. Enter/exit events can't be trusted
         // here: the badge overhangs the row's frame and the button occludes the catcher, so

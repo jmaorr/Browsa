@@ -371,7 +371,18 @@ private struct DraggableRailRow: View {
         // Only the folded-away row is clipped: a live row lets its hover close button cross the
         // tile's top edge into the gap above.
         Group {
-            if collapsed { row.clipped() } else { row }
+            if collapsed { row.clipped() } else {
+                // Hit-testing clips at every ancestor's frame (see CompactTabRow's body), so the
+                // live row's frame is expanded by the badge's overhang on the top and trailing
+                // edges too; the negative padding hands the room back to the layout, leaving the
+                // rail's pitch, the tile's position and the reported drag frames unchanged.
+                row
+                    .frame(width: TabDensity.compactRailWidth - 8 + CompactTabRow.badgeOverhang,
+                           height: TabDensity.compact.rowHeight + CompactTabRow.badgeOverhang,
+                           alignment: .bottomLeading)
+                    .padding(.top, -CompactTabRow.badgeOverhang)
+                    .padding(.trailing, -CompactTabRow.badgeOverhang)
+            }
         }
         // Cancels the stack's spacing, so the folded row takes no room at all.
         .padding(.bottom, collapsed ? -6 : 0)
