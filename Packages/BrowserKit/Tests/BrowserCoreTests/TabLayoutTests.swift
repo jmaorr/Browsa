@@ -33,9 +33,14 @@ import Testing
         #expect(d.string(forKey: TabDensity.preferencesKey) == "cozy")
     }
 
-    @Test func compactRowsAreShorterThanComfortable() {
-        #expect(TabDensity.compact.rowHeight < TabDensity.comfortable.rowHeight)
-        #expect(TabDensity.compact.slotHeight == TabDensity.compact.rowHeight)
+    @Test func compactTileFillsMostOfTheRailWithEvenMargins() {
+        // The rail's tab is a square tile that takes most of the rail's width, with the same
+        // margin either side; the drag gap matches the tile.
+        let tile = TabDensity.compact.rowHeight
+        #expect(tile < TabDensity.compactRailWidth)
+        #expect((TabDensity.compactRailWidth - tile) / 2 >= 4)
+        #expect(tile >= 40)
+        #expect(TabDensity.compact.slotHeight == tile)
     }
 
     @Test func compactRailIsNarrow() {

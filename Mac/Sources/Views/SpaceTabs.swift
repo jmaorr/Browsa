@@ -748,6 +748,9 @@ struct CompactTabRow: View {
     /// Drawn under the pointer while dragged.
     var isLifted = false
     @State private var hovering = false
+    /// The close badge's own hover: it crosses the tile's top edge, outside the tile's hover
+    /// region, so it holds the hover open itself while the pointer rests on it.
+    @State private var badgeHovering = false
     /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
     /// posted events), so DEBUG builds can force the hover state — same trick as
     /// `WindowButtonsForceHover` in WindowButtons.swift.
@@ -755,24 +758,23 @@ struct CompactTabRow: View {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "CompactRowForceHover") { return true }
         #endif
-        return hovering && !isLifted
+        return (hovering || badgeHovering) && !isLifted
     }
 
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
     /// stretched rectangle.
     private var tile: CGFloat { TabDensity.compact.rowHeight }
 
-    /// The icon inside the tile. At 18 pt in a 32 pt tile it keeps Zen's proportion — the icon
-    /// fills a little over half the tile — which leaves the corners room for the hover close
-    /// badge instead of the badge landing on top of a 22 pt icon.
-    private var iconSize: CGFloat { 18 }
+    /// The icon inside the tile: a little over half the tile, Zen's proportion, which leaves
+    /// the corners room for the hover close badge.
+    private var iconSize: CGFloat { 22 }
 
     var body: some View {
         // Centred stack for the tile and icon; only the badge takes the corner (an alignment on
         // this stack would shove the icon into the corner too, off-centre under the badge).
         ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.06 : 0)))
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.09 : 0.05)))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
                 .frame(width: tile, height: tile)
             ZStack {
@@ -783,26 +785,28 @@ struct CompactTabRow: View {
                 }
             }
         }
-        // Hovering keeps the icon and adds a small close badge inside the tile's top-right
-        // corner. It stays within the tile so the rail's left and right padding read equal
-        // hovering or not (an overhanging badge made the right side look tighter), within
-        // the tile's hover region so the pointer can rest on it without flicker, and clear
-        // of the smaller icon so the two never collide.
+        // Hovering keeps the icon and adds the close button on the tile's top-right corner
+        // edge: flush with the tile's right side so the rail's left and right padding stay
+        // equal, crossing the top edge into the gap between tabs. Same recipe as the sidebar
+        // row's close button — rounded square, subtle fill, bold glyph. It crosses outside the
+        // tile's hover region, so it carries its own hover (above) to keep the hover alive
+        // while the pointer rests on it, and clears it on disappear so a removed badge can
+        // never leave the hover stuck on.
         .overlay(alignment: .topTrailing) {
             if showHover {
                 Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
-                        .font(.system(size: 7, weight: .bold))
-                        .frame(width: 12, height: 12)
-                        .background(.regularMaterial, in: .circle)
-                        .overlay(Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
+                        .font(.system(size: 8, weight: .bold))
+                        .frame(width: 15, height: 15)
+                        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 4.5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                // Inset from the corner so the badge sits fully inside the tile.
-                .offset(x: -1.5, y: 1.5)
+                .onHover { badgeHovering = $0 }
+                .onDisappear { badgeHovering = false }
+                // Flush with the tile's right edge, crossing its top edge into the gap.
+                .offset(x: 0, y: -4)
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -901,8 +905,17 @@ struct TabMenu: View {
         if !tab.isPinned {
             Button("Close Other Tabs") { withAnimation(Motion.spring) { browser.closeOtherTabs(than: tab) } }
         }
-        Button(tab.isPinned ? "Unload Tab" : "Close Tab", systemImage: "xmark", role: .destructive) {
-            withAnimation(Motion.snappy) { browser.close(tab) }
+        if tab.isPinned {
+            Button("Unload Tab", systemImage: "minus") {
+                withAnimation(Motion.snappy) { browser.close(tab) }
+            }
+            Button("Close Tab", systemImage: "xmark", role: .destructive) {
+                withAnimation(Motion.snappy) { browser.close(tab, removingPinned: true) }
+            }
+        } else {
+            Button("Close Tab", systemImage: "xmark", role: .destructive) {
+                withAnimation(Motion.snappy) { browser.close(tab) }
+            }
         }
     }
 }

@@ -689,7 +689,9 @@ final class Library {
 
     // MARK: Closing
 
-    func close(_ tab: BrowserTab) {
+    /// Closes a tab. A pinned tab is only unloaded (like Arc) unless `removingPinned` asks to
+    /// take it out of the pinned section altogether.
+    func close(_ tab: BrowserTab, removingPinned: Bool = false) {
         if let closeGuard, !closeGuard(tab) { return }
         for w in windows { w.cancelPrompts(for: tab.id) }
         let space = space(containing: tab)
@@ -701,8 +703,12 @@ final class Library {
         for w in windows where w.currentTab?.id == tab.id { w.moveOff(tab, in: space) }
         closingTabID = nil
         space.today.removeAll { $0.id == tab.id }
+        if removingPinned, tab.isPinned {
+            space.pinned.removeAll { $0.id == tab.id }
+            tab.isPinned = false
+        }
         if space.selectedTabID == tab.id { space.selectedTabID = nil }
-        // Closing a pinned tab only unloads it, like Arc.
+        // Closing a pinned tab only unloads it, like Arc, unless it was asked to remove it.
         unload(tab.id)
         syncCoordinator?.tabClosed(tabID: tab.id)
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }

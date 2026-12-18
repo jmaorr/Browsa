@@ -39,16 +39,17 @@ final class SplitStore {
     }
 
     /// Adds `tabID` to `anchorID`'s split, making one if there isn't one yet. It leaves any split it was in.
-    func join(_ tabID: UUID, to anchorID: UUID) {
+    /// `atFront` puts the new pane on the left instead of the right (a drag to the left edge).
+    func join(_ tabID: UUID, to anchorID: UUID, atFront: Bool = false) {
         guard tabID != anchorID else { return }
         remove(tabID)
         if let i = groups.firstIndex(where: { $0.tabIDs.contains(anchorID) }) {
             guard groups[i].tabIDs.count < Self.maxPanes else { return }
-            groups[i].tabIDs.append(tabID)
+            if atFront { groups[i].tabIDs.insert(tabID, at: 0) } else { groups[i].tabIDs.append(tabID) }
             // The new pane takes an equal share; the others give it up in proportion.
             groups[i].widths = [:]
         } else {
-            groups.append(Group(tabIDs: [anchorID, tabID]))
+            groups.append(Group(tabIDs: atFront ? [tabID, anchorID] : [anchorID, tabID]))
         }
     }
 
@@ -160,9 +161,10 @@ extension Browser {
         return shown.count < SplitStore.maxPanes && !shown.contains { $0.id == tab.id }
     }
 
-    /// Puts `tab` beside what's on screen, as a new pane on the right, and moves to it. Its row joins
-    /// the split's in the sidebar: the tab moves next to the others, into their list and space.
-    func openInSplit(_ tab: BrowserTab) {
+    /// Puts `tab` beside what's on screen as a new pane — on the right by default, on the left
+    /// when `left` asks (a drag to the left edge) — and moves to it. Its row joins the split's in
+    /// the sidebar: the tab moves next to the others, into their list and space.
+    func openInSplit(_ tab: BrowserTab, left: Bool = false) {
         guard canSplit(with: tab), let current = currentTab, let space = space(containing: current) else { return }
         let panes = shownTabs
         // A favourite's own tab leaves its tile to join: a split lives in the tab list.
@@ -170,12 +172,16 @@ extension Browser {
         library.splits.remove(tab.id)
         // A split that only lived in this window's eyes (its other tabs elsewhere) starts again from what's shown.
         if panes.count == 1 { library.splits.remove(current.id) }
-        let last = panes.last ?? current
-        let list = last.isPinned ? space.pinned : today(in: space)
-        let after = list.firstIndex { $0.id == last.id }.flatMap { i in list[(i + 1)...].first { $0.id != tab.id } }
-        library.move(tab, before: after, pinned: last.isPinned, fallback: space)
+        let anchor = left ? (panes.first ?? current) : (panes.last ?? current)
+        let list = anchor.isPinned ? space.pinned : today(in: space)
+        if left {
+            library.move(tab, before: anchor, pinned: anchor.isPinned, fallback: space)
+        } else {
+            let after = list.firstIndex { $0.id == anchor.id }.flatMap { i in list[(i + 1)...].first { $0.id != tab.id } }
+            library.move(tab, before: after, pinned: anchor.isPinned, fallback: space)
+        }
         if !tab.isPinned { tab.windowKey = windowKey }
-        library.splits.join(tab.id, to: current.id)
+        library.splits.join(tab.id, to: current.id, atFront: left)
         // Every pane of a split is shown together, so they all count as used now.
         for t in shownTabs { t.lastActive = .now }
         select(tab)

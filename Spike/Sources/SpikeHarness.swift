@@ -297,6 +297,27 @@ enum SpikeHarness {
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
         case "toggleSidebar":
             browser.toggleSidebar()
+        case "spikeDrag":
+            // {"from":[x,y],"to":[x,y],"duration":0.4,"hold":1.5} — sidebar-space points (origin
+            // at the sidebar's top-left); holds before dropping so screenshots catch the lift.
+            guard let dragging = SidebarDragging.latest else { return .error("No sidebar") }
+            guard let f = j["from"] as? [Double], let t = j["to"] as? [Double], f.count == 2, t.count == 2 else {
+                return .error("Give from: [x, y] and to: [x, y] in sidebar points")
+            }
+            let ok = await dragging.spikeDrag(from: CGPoint(x: f[0], y: f[1]), to: CGPoint(x: t[0], y: t[1]),
+                                              duration: (j["duration"] as? Double) ?? 0.4,
+                                              hold: (j["hold"] as? Double) ?? 0, browser: browser)
+            return ok ? .ok : .error("No tab under from")
+        case "closeTab":
+            // {"index":n,"removingPinned":true} — closes the current space's nth tab (pinned
+            // first, then Today), as the tab menu's Close Tab does.
+            let pinned = browser.currentSpace.pinned
+            let today = browser.listedToday(in: browser.currentSpace)
+            let all = pinned + today
+            guard let i = j["index"] as? Int, all.indices.contains(i) else {
+                return .error("Give index into pinned+Today (\(all.count) there)")
+            }
+            browser.close(all[i], removingPinned: (j["removingPinned"] as? Bool) ?? false)
         case "pin":
             // {"index":n}: pin the current space's nth Today tab via the same togglePinned the
             // tab menu's Pin Tab calls.

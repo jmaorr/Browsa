@@ -709,7 +709,7 @@ final class Browser {
 
     // MARK: Closing
 
-    func close(_ tab: BrowserTab) { library.close(tab) }
+    func close(_ tab: BrowserTab, removingPinned: Bool = false) { library.close(tab, removingPinned: removingPinned) }
 
     func closeOtherTabs(than keep: BrowserTab) {
         let kept = Set(rowTabs(keep).map(\.id))

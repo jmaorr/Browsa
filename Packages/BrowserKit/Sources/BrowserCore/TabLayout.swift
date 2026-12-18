@@ -54,12 +54,13 @@ public enum TabDensity: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// A tab row's height in the sidebar. Compact rows are square icon tiles, so the rail's tabs
-    /// read as tiles rather than stretched rectangles.
+    /// A tab row's height in the sidebar. Comfortable rows show the icon and title; in compact
+    /// mode the row is the rail's square icon tile, sized to fill most of the rail's width with
+    /// an even margin either side.
     public var rowHeight: CGFloat {
         switch self {
         case .comfortable: 34
-        case .compact: 32
+        case .compact: 42
         }
     }
 

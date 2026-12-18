@@ -81,15 +81,23 @@ final class SidebarDragging {
     var pinZoneFrame: CGRect = .zero
     /// The sidebar's top-left corner in the window, for tools that think in window points.
     var originInWindow: CGPoint = .zero
+    /// The sidebar's size in its own coordinate space, so a lifted row can be kept whole inside it.
+    var containerSize: CGSize = .zero
+    /// A drag that reached a window edge and opened a split: the gesture is over until released.
+    private(set) var edgeSplit = false
+    private var edgeTask: Task<Void, Never>?
+    private var edgeSide: Int?
 
     #if SPIKE
     /// The most recently shown sidebar, for SpikeBrowsa's drag hook.
     static weak var latest: SidebarDragging?
 
-    /// Drags the tab under `from` to `to` (window points) as a person would, over `duration`.
+    /// Drags the tab under `from` to `to` — both in the sidebar's coordinate space — as a person
+    /// would, over `duration`, holding `hold` seconds before dropping (so a screenshot can catch
+    /// the lift mid-drag).
     func spikeDrag(from: CGPoint, to: CGPoint, duration: Double, hold: Double = 0, browser: Browser) async -> Bool {
-        let a = CGPoint(x: from.x - originInWindow.x, y: from.y - originInWindow.y)
-        let b = CGPoint(x: to.x - originInWindow.x, y: to.y - originInWindow.y)
+        let a = from
+        let b = to
         let space = browser.currentSpace
         let steps = max(2, Int(duration * 60))
         if let fav = browser.favorites.first(where: { tileFrames[$0.id]?.contains(a) == true }) {
@@ -129,6 +137,19 @@ final class SidebarDragging {
         return CGPoint(x: location.x - lift.grab.width, y: location.y - lift.grab.height)
     }
 
+    /// Keeps a lifted card whole inside the sidebar: never cut off at the top (where the compact
+    /// bar would slice it) or at the bottom.
+    func clampedY(_ y: CGFloat, cardHeight: CGFloat) -> CGFloat {
+        guard containerSize.height > 0 else { return y }
+        return min(max(y, 0), max(0, containerSize.height - cardHeight))
+    }
+
+    /// Same horizontally, for the rail's square lift card, which is wider than the rail.
+    func clampedX(_ x: CGFloat, cardWidth: CGFloat) -> CGFloat {
+        guard containerSize.width > 0 else { return x }
+        return min(max(x, 0), max(0, containerSize.width - cardWidth))
+    }
+
     // MARK: Gesture
 
     func changed(_ tab: BrowserTab, _ value: DragGesture.Value, in space: Space, browser: Browser) {
@@ -136,7 +157,7 @@ final class SidebarDragging {
     }
 
     func changed(_ tab: BrowserTab, from start: CGPoint, to point: CGPoint, in space: Space, browser: Browser) {
-        guard !settling else { return }
+        guard !settling, !edgeSplit else { return }
         self.browser = browser
         if lift == nil {
             guard let frame = rowFrames[tab.id] else { return }
@@ -161,6 +182,47 @@ final class SidebarDragging {
         guard lift != nil, !settling else { return }
         let next = resolveTarget(for: tab, in: space)
         if next != target { withAnimation(Motion.snappy) { target = next } }
+        guard let browser else { return }
+        trackEdge(for: tab, browser: browser)
+    }
+
+    /// Dragging a tab to the page's left edge or the window's right edge and holding it there
+    /// opens a split view on that side, the way Arc's drag-to-edge does. The zone just right of
+    /// the sidebar is the page's left edge; the rail itself never triggers it, so rearranging
+    /// tabs inside the rail is unaffected.
+    private func trackEdge(for tab: BrowserTab, browser: Browser) {
+        guard lift != nil, !settling, !edgeSplit else {
+            edgeTask?.cancel(); edgeTask = nil; edgeSide = nil; return
+        }
+        // The sidebar sits at the window's left edge, so its x coordinate is the window's x.
+        let windowWidth = browser.nsWindow?.frame.width ?? 0
+        let pageLeft = containerSize.width
+        let side: Int? = {
+            if windowWidth > 0, location.x > windowWidth - 48 { return 1 }
+            if location.x > pageLeft + 2, location.x < pageLeft + 48 { return -1 }
+            return nil
+        }()
+        guard side != edgeSide else { return }
+        edgeSide = side
+        edgeTask?.cancel()
+        guard let side else { edgeTask = nil; return }
+        edgeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(550))
+            guard let self, !Task.isCancelled, self.edgeSide == side,
+                  self.lift != nil, !self.settling, !self.edgeSplit else { return }
+            self.performEdgeSplit(side, tab: tab, browser: browser)
+        }
+    }
+
+    private func performEdgeSplit(_ side: Int, tab: BrowserTab, browser: Browser) {
+        guard browser.canSplit(with: tab) else { edgeSide = nil; return }
+        edgeSplit = true
+        edgeTask = nil
+        withAnimation(Motion.snappy) {
+            browser.openInSplit(tab, left: side < 0)
+            lift = nil
+            target = nil
+        }
     }
 
     /// Picks the slot again with the pointer where it is, after the list scrolled under it.
@@ -383,6 +445,13 @@ final class SidebarDragging {
     // MARK: Ending a tab's drag
 
     func ended(_ tab: BrowserTab, in space: Space, browser: Browser) {
+        if edgeSplit {
+            edgeSplit = false
+            edgeSide = nil
+            edgeTask?.cancel(); edgeTask = nil
+            lift = nil; target = nil; settling = false
+            return
+        }
         guard let lift, !lift.isFavourite, !settling else { return }
         // Nowhere useful: it goes home.
         if target == nil { withAnimation(Motion.snappy) { target = lift.origin } }
@@ -525,7 +594,8 @@ struct LiftedTabRow: View {
                 .scaleEffect(dragging.leaving ? 0.15 : dragging.settling ? 1 : 1.03, anchor: .init(
                     x: lift.grab.width / max(lift.size.width, 1), y: lift.grab.height / max(lift.size.height, 1)))
                 .opacity(dragging.leaving ? 0 : 1)
-                .offset(x: dragging.liftedOrigin.x, y: dragging.liftedOrigin.y)
+                .offset(x: dragging.liftedOrigin.x,
+                        y: dragging.clampedY(dragging.liftedOrigin.y, cardHeight: lift.size.height))
                 .allowsHitTesting(false)
                 .transition(.identity)
         } else if let lift = dragging.lift, !lift.isFavourite,
@@ -533,11 +603,20 @@ struct LiftedTabRow: View {
             // Over the favourites it's a tile; over a space's dot, a small chip that leaves the dot in view.
             let overSpace = if case .space? = dragging.target { true } else { false }
             let asTile = dragging.target?.isFavourite == true || overSpace
-            let size = overSpace ? CGSize(width: 34, height: 30) : asTile ? dragging.tileSize : lift.size
+            // A rail tab lifts as a square card with the same padding on every side, not
+            // stretched to the row's frame (which padded the sides but not the top and bottom).
+            let compactCard = browser.tabDensity == .compact && !asTile && !overSpace
+            // Tile + 8: a 4 pt margin a side, and still narrow enough to stay whole inside the rail.
+            let cardSide = TabDensity.compact.rowHeight + 8
+            let size = overSpace ? CGSize(width: 34, height: 30) : asTile ? dragging.tileSize
+                : compactCard ? CGSize(width: cardSide, height: cardSide) : lift.size
             let origin = asTile
                 ? CGPoint(x: dragging.location.x - size.width / 2,
                           y: dragging.location.y - size.height / 2 - (overSpace ? 30 : 0))
-                : dragging.liftedOrigin
+                : compactCard
+                    ? CGPoint(x: dragging.liftedOrigin.x - (cardSide - lift.size.width) / 2,
+                              y: dragging.liftedOrigin.y - (cardSide - lift.size.height) / 2)
+                    : dragging.liftedOrigin
             // Raised on a card while it moves; settles back to how the row really looks as it lands.
             let selected = tab.id == browser.selectedTabID(in: browser.currentSpace)
             ZStack {
@@ -545,7 +624,8 @@ struct LiftedTabRow: View {
                 // full sidebar row.
                 if browser.tabDensity == .compact {
                     CompactTabRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
-                        .frame(width: lift.size.width, height: lift.size.height)
+                        .frame(width: compactCard ? TabDensity.compact.rowHeight : lift.size.width,
+                               height: compactCard ? TabDensity.compact.rowHeight : lift.size.height)
                         .opacity(asTile ? 0 : 1)
                 } else {
                     SidebarRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
@@ -561,14 +641,15 @@ struct LiftedTabRow: View {
             }
             .frame(width: size.width, height: size.height)
             // Solid underneath, so the rows it passes over don't show through.
-            .background(PanelFill(), in: .rect(cornerRadius: asTile ? 12 : 9, style: .continuous))
-            .clipShape(.rect(cornerRadius: asTile ? 12 : 9, style: .continuous))
+            .background(PanelFill(), in: .rect(cornerRadius: (asTile || compactCard) ? 12 : 9, style: .continuous))
+            .clipShape(.rect(cornerRadius: (asTile || compactCard) ? 12 : 9, style: .continuous))
             .shadow(color: .black.opacity(dragging.settling ? 0.06 : 0.16), radius: dragging.settling ? 2 : 10,
                     y: dragging.settling ? 1 : 5)
             .scaleEffect(dragging.leaving ? 0.15 : dragging.settling ? 1 : 1.03, anchor: .init(
                 x: lift.grab.width / max(lift.size.width, 1), y: lift.grab.height / max(lift.size.height, 1)))
             .opacity(dragging.leaving ? 0 : 1)
-            .offset(x: origin.x, y: origin.y)
+            .offset(x: compactCard ? dragging.clampedX(origin.x, cardWidth: size.width) : origin.x,
+                    y: dragging.clampedY(origin.y, cardHeight: size.height))
             .allowsHitTesting(false)
             .transition(.identity)
         }

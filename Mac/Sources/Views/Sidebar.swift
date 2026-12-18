@@ -29,6 +29,8 @@ struct Sidebar: View {
         }
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
         .overlay(alignment: .topLeading) { LiftedTabRow() }
+        // Inside the named space (before the coordinateSpace modifier), so the frame resolves in it.
+        .onGeometryChange(for: CGSize.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)).size } action: { dragging.containerSize = $0 }
         .coordinateSpace(.named(SidebarDragging.coordinateSpace))
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { dragging.originInWindow = $0 }
         .environment(dragging)
@@ -189,22 +191,27 @@ struct CompactSidebarRail: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
+            // With no pinned tabs the New Tab button is the pin-drop zone (above its middle a
+            // drop pins, below it joins Today), so the list keeps no dead space under the +.
             railButton("plus", help: Shortcuts.shared.help("New Tab", .newTab)) { browser.showCommandBar(.newTab) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                    if space.pinned.isEmpty { dragging.newTabFrame = $0 }
+                }
             ScrollView(.vertical, showsIndicators: false) {
-                // A roomier gap than the full sidebar's rows: bare icons need air between them
-                // to read as separate tabs, the way Zen's compact rail spaces its icons.
-                VStack(spacing: 12) {
+                VStack(spacing: 8) {
                     ForEach(pinnedSlots) { slot in railSlot(slot) }
                     // The section break does the New Tab row's job in drag targeting: above its
-                    // middle a drop pins, below it joins Today. Hidden when a section is empty,
-                    // but still measured, so the boundary is always where the rows meet.
-                    Divider()
-                        .opacity(space.pinned.isEmpty || todayTabs.isEmpty ? 0 : 1)
-                        .padding(.vertical, 2)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
-                            dragging.newTabFrame = $0
-                        }
+                    // middle a drop pins, below it joins Today. Only present when there are
+                    // pinned tabs — with none, the + button above is the zone instead.
+                    if !space.pinned.isEmpty {
+                        Divider()
+                            .opacity(todayTabs.isEmpty ? 0 : 1)
+                            .padding(.vertical, 2)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                                dragging.newTabFrame = $0
+                            }
+                    }
                     ForEach(todaySlots(todayTabs)) { slot in railSlot(slot) }
                 }
                 .padding(.vertical, 4)
@@ -291,15 +298,20 @@ struct CompactSidebarRail: View {
             }
     }
 
+    @State private var plusHovering = false
+
     private func railButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 28, height: 26)
+                .background(plusHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                            in: .rect(cornerRadius: 6, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
+        .onHover { plusHovering = $0 }
         .help(help)
     }
 
@@ -318,7 +330,7 @@ private struct DraggableRailRow: View {
     @GestureState private var held = false
 
     var body: some View {
-        CompactTabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
+        let row = CompactTabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
             .frame(width: TabDensity.compactRailWidth - 8)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                 if !collapsed { dragging.rowFrames[tab.id] = $0 }
@@ -333,9 +345,13 @@ private struct DraggableRailRow: View {
             }
             .frame(height: collapsed ? 0 : nil, alignment: .top)
             .opacity(collapsed ? 0 : 1)
-            .clipped()
-            // Cancels the stack's spacing, so the folded row takes no room at all.
-            .padding(.bottom, collapsed ? -12 : 0)
+        // Only the folded-away row is clipped: a live row lets its hover close button cross the
+        // tile's top edge into the gap above.
+        Group {
+            if collapsed { row.clipped() } else { row }
+        }
+        // Cancels the stack's spacing, so the folded row takes no room at all.
+        .padding(.bottom, collapsed ? -8 : 0)
     }
 }
 
@@ -1234,6 +1250,10 @@ struct RailSpaceSwitcher: View {
                 }
             }
         }
+        // A vertical pill behind the dots, so the switcher reads as one control in the rail.
+        .padding(.vertical, 5)
+        .padding(.horizontal, 4)
+        .background(.primary.opacity(0.06), in: .capsule)
         .animation(Motion.snappy, value: browser.selectedSpaceID)
     }
 }
