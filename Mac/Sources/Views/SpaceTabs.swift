@@ -796,9 +796,8 @@ struct CompactTabRow: View {
         // The badge keeps the positioning that already worked live: a topTrailing overlay plus
         // an offset — nudged 1.5pt inwards from the tile's corner, so it straddles the top-right
         // edge with a 6pt overhang that exactly fills the tile gap (the safe zone: no clipping,
-        // no overlap with the tile above). Same recipe as the sidebar row's close button —
-        // rounded square, bold glyph — over a blurred background so the tile's edge doesn't
-        // show through the badge.
+        // no overlap with the tile above), the same 6pt on both edges. Rounded square, bold
+        // glyph, solid fill (see the button below).
         //
         // The hover catcher below is always mounted (never inside `if showHover`): reaching for
         // the badge used to drop the row's hover a moment before the badge's own hover arrived,
@@ -820,13 +819,19 @@ struct CompactTabRow: View {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
                         .font(.system(size: 8, weight: .bold))
                         .frame(width: 15, height: 15)
-                        // Blurred so the tile's edge line doesn't show through the badge,
-                        // plus the same subtle tint as the sidebar row's close button.
-                        .background(.regularMaterial, in: .rect(cornerRadius: 4.5, style: .continuous))
-                        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 4.5, style: .continuous))
+                        // A solid fill, not a blurred material: the material sampled whatever was
+                        // behind each side of the badge — the tile, the gap above, the divider —
+                        // so the box blended into the tile on one side and read as a different
+                        // size on each side. Solid grey stands clear of both the rail and the
+                        // tile in either appearance, and hides the tile's edge line under it.
+                        .background(Color(nsColor: .systemGray), in: .rect(cornerRadius: 4.5, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                .strokeBorder(.primary.opacity(0.25), lineWidth: 0.5)
+                        }
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
                 .offset(x: badgeOverhang, y: -badgeOverhang)
                 .transition(.scale.combined(with: .opacity))
