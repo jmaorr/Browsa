@@ -46,6 +46,19 @@ private struct TabPreviewAnchor<Content: View>: View {
                 TabPreviewCard(tab: tab)
                     .environment(browser)
             }
+            #if DEBUG
+            // SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas
+            // ignore posted events), so DEBUG builds can force the selected tab's preview —
+            // same trick as `CompactRowForceHover` in SpaceTabs.swift.
+            .onAppear {
+                guard UserDefaults.standard.bool(forKey: "TabPreviewForceShow"),
+                      browser.selectedTabID(in: browser.currentSpace) == tab.id else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(800))
+                    preview = true
+                }
+            }
+            #endif
     }
 }
 
