@@ -145,6 +145,13 @@ private struct TabChip: View {
     /// The chip under the pointer (set by the bar), for this chip's close button.
     var hovered = false
     @State private var closeHovering = false
+    /// Whether the close button shows: on hover, or forced for harness screenshots (DEBUG).
+    private var showClose: Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "ChipForceClose") { return true }
+        #endif
+        return hovered
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -159,22 +166,25 @@ private struct TabChip: View {
             Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? "New Tab") : tab.displayTitle)
                 .font(.system(size: 13))
                 .lineLimit(1)
-            // The close button comes in on hover exactly as the sidebar row's does: same size,
-            // same rounded square, same slide-and-fade, and the title makes room for it.
-            if hovered {
-                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
-                    Image(systemName: tab.isPinned ? "minus" : "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .frame(width: 18, height: 18)
-                        .background(.primary.opacity(closeHovering ? 0.16 : 0.08),
-                                    in: .rect(cornerRadius: 5, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                .onHover { closeHovering = $0 }
-                .transition(.scale.combined(with: .opacity))
+            // The close button always holds its slot and only pops in on hover: mounting it on
+            // hover grew the chip by 28pt and shoved the whole strip sideways mid-reach. Same
+            // size, rounded square and pop as the sidebar row's, in a slot that is always there,
+            // so the chip's width never changes.
+            Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                Image(systemName: tab.isPinned ? "minus" : "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .frame(width: 18, height: 18)
+                    .background(.primary.opacity(closeHovering ? 0.16 : 0.08),
+                                in: .rect(cornerRadius: 5, style: .continuous))
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+            .onHover { closeHovering = $0 }
+            .opacity(showClose ? 1 : 0)
+            .scaleEffect(showClose ? 1 : 0.5)
+            .allowsHitTesting(showClose)
+            .onChange(of: hovered) { if !hovered { closeHovering = false } }
         }
         .padding(.horizontal, 8)
         .frame(height: 34)
