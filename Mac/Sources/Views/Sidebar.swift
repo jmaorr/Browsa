@@ -69,8 +69,12 @@ struct Sidebar: View {
         HStack(spacing: 2) {
             // The window's buttons are part of the sidebar, so they come and go with it, docked or
             // floating. In full screen they're here too, as well as dropping down with the menu bar.
-            WindowButtons(isFullScreen: browser.isFullScreen)
-                .frame(width: WindowButtons.width, height: 28)
+            // Under the top-bar layout's window-level bar, though, the bar carries them — docked or
+            // peeking below it — so this row leaves them out rather than showing a second set.
+            if !browser.showsTopTabBar {
+                WindowButtons(isFullScreen: browser.isFullScreen)
+                    .frame(width: WindowButtons.width, height: 28)
+            }
             SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
                 browser.toggleSidebar()
             }

@@ -46,7 +46,14 @@ final class Browser {
     /// The floating command bar, when it's open.
     var commandBar: CommandBarMode?
     /// Sidebar docked beside the page. Off, it slides over the page when the pointer reaches the edge.
-    var isSidebarDocked: Bool { didSet { Preferences.sidebarDocked = isSidebarDocked } }
+    /// Each tab layout keeps its own docked choice (Preferences), so the top-bar layout can pin the
+    /// sidebar open without disturbing the sidebar layout's.
+    var isSidebarDocked: Bool {
+        didSet {
+            if showsTopTabBar { Preferences.topBarSidebarDocked = isSidebarDocked }
+            else { Preferences.sidebarDocked = isSidebarDocked }
+        }
+    }
     /// The undocked sidebar is showing over the page.
     var isSidebarPeeking = false
     /// Browsa slid the sidebar out itself, to show something in it, and will slide it back. Until
@@ -60,8 +67,9 @@ final class Browser {
     var sidebarWidth: CGFloat { didSet { Preferences.sidebarWidth = sidebarWidth } }
     /// Where windows show their tabs: the sidebar, or a strip across the top of the page
     /// (Settings › Tabs & Windows, kept in the Library so every window follows). In the top-bar
-    /// layout the sidebar stays hidden and peeks out from the window's left edge, so
-    /// `isSidebarDocked` keeps meaning "the sidebar column is there".
+    /// layout the sidebar starts hidden and peeks out from the window's left edge, but its button
+    /// (or ⌘S) docks it beside the page like any other layout — `isSidebarDocked` keeps meaning
+    /// "the sidebar column is there", and each layout remembers its own choice.
     var tabLayout: TabLayout {
         get { library.tabLayout }
         set { library.tabLayout = newValue }
@@ -132,7 +140,7 @@ final class Browser {
         self.library = library
         self.windowKey = windowKey
         self.isNewWindow = isNewWindow
-        isSidebarDocked = Preferences.sidebarDocked
+        isSidebarDocked = library.tabLayout == .top ? Preferences.topBarSidebarDocked : Preferences.sidebarDocked
         sidebarWidth = max(Preferences.sidebarWidth, Sidebar.minimumWidth)
         panelWidth = Preferences.panelWidth
         let request = library.takeWindowRequest()
@@ -759,6 +767,14 @@ final class Browser {
         isSidebarPeeking = false
     }
 
+    /// The tab layout changed under this window (Settings › Tabs & Windows, shared by every window):
+    /// pick up the new layout's own docked choice, so a pin in one layout is never lost by visiting
+    /// the other. Call it without `withAnimation`, as `toggleSidebar` asks.
+    func adoptLayoutDockState() {
+        isSidebarDocked = showsTopTabBar ? Preferences.topBarSidebarDocked : Preferences.sidebarDocked
+        isSidebarPeeking = false
+    }
+
     // MARK: Toast
 
     func showToast(_ text: String, actions: [ToastAction] = []) {
@@ -885,6 +901,13 @@ enum Preferences {
     static var sidebarDocked: Bool {
         get { d.object(forKey: "sidebarDocked") as? Bool ?? true }
         set { d.set(newValue, forKey: "sidebarDocked") }
+    }
+
+    /// The sidebar column in the top-bar layout, kept apart from the sidebar layout's own choice:
+    /// each layout remembers whether its sidebar is docked, so switching layouts never loses a pin.
+    static var topBarSidebarDocked: Bool {
+        get { d.object(forKey: "topBarSidebarDocked") as? Bool ?? false }
+        set { d.set(newValue, forKey: "topBarSidebarDocked") }
     }
 
     static var sidebarWidth: CGFloat {

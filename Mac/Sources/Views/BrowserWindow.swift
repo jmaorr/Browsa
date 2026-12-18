@@ -12,21 +12,29 @@ struct BrowserWindow: View {
 
     var body: some View {
         @Bindable var browser = browser
-        // With tabs across the top, the sidebar column stays hidden; it peeks over the page from
-        // the left edge (or the bar's button) for spaces, favourites and folders.
-        let docked = browser.isSidebarDocked && !browser.showsTopTabBar
+        // The sidebar column follows the window's own docked choice in every layout. In the top-bar
+        // layout it starts hidden (that layout's saved choice) and peeks over the page from the left
+        // edge; the bar's button or ⌘S docks it beside the page, where it stays until toggled back.
+        let docked = browser.isSidebarDocked
         VStack(spacing: 0) {
             // Compact density's bar spans the whole window, traffic lights included, so the narrow
-            // rail below it never has to squeeze AppKit's window buttons.
+            // rail below it never has to squeeze AppKit's window buttons. The top-bar layout's bar
+            // lives at the window level too, so a docked sidebar sits below it rather than beside it.
             if !browser.showsTopTabBar, browser.tabDensity == .compact { CompactTopBar() }
+            if browser.showsTopTabBar { TopTabBar() }
             WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
                           sidebarCompact: browser.tabDensity == .compact)
         }
         .background { background }
         .overlay(alignment: .leading) {
-            // In compact mode the rail is docked, but the full sidebar still peeks over the page
-            // from the left edge (or the top bar's button), so nothing hides behind the rail.
-            if !docked || browser.tabDensity == .compact { peekingSidebar }
+            // While the sidebar is undocked it peeks over the page from the left edge; in compact
+            // mode the rail is docked, but the full sidebar still peeks, so nothing hides behind it.
+            // Under the top-bar layout's window-level bar the peek starts below the bar, so the
+            // card never covers the bar's traffic lights.
+            if !docked || browser.tabDensity == .compact {
+                peekingSidebar
+                    .padding(.top, browser.showsTopTabBar ? TopTabBar.outerHeight : 0)
+            }
         }
         // Over the page's top-left corner, below any bar above the page, near the site icon it flies into.
         .overlay(alignment: .topLeading) {
@@ -82,6 +90,8 @@ struct BrowserWindow: View {
             ArchiveSheet().environment(browser)
         }
         .onChange(of: browser.selectedSpaceID) { browser.isSidebarPeeking = false }
+        // The layout is shared by every window; each picks up its new layout's own docked choice.
+        .onChange(of: browser.showsTopTabBar) { browser.adoptLayoutDockState() }
         // A space set to Light or Dark switches the window as you move to it, or as you change its theme.
         .onChange(of: SpacePalette.appearance(for: browser.currentSpace)?.name) {
             if let window = browser.nsWindow { configure(window) }

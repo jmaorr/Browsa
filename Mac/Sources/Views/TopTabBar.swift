@@ -7,8 +7,9 @@ import BrowserEngine
 /// Pinned tabs first, then Today's, as chips: icon and title, a close button on hover, a preview of
 /// the page on a longer hover, and drag a chip onto another to regroup the list live.
 ///
-/// The sidebar still exists — it peeks out from the window's left edge (the button at the bar's
-/// right end, or the pointer resting there) for spaces, favourites and folders.
+/// The sidebar still exists — undocked, it peeks out from the window's left edge for spaces,
+/// favourites and folders; the button at the bar's right end (or ⌘S) docks it beside the page,
+/// where it stays until toggled back, as Dia's sidebar toggle does.
 struct TopTabBar: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var colorScheme
@@ -58,7 +59,10 @@ struct TopTabBar: View {
             .foregroundStyle(.secondary)
             .help(Shortcuts.shared.help("New Tab", .newTab))
             Button {
-                withAnimation(Motion.peek) { browser.isSidebarPeeking.toggle() }
+                // Docks the sidebar beside the page (or hides it again), as ⌘S does — a persistent
+                // toggle, not the transient edge peek, which would slide shut once the pointer
+                // left the sidebar's hold area.
+                browser.toggleSidebar()
             } label: {
                 Image(systemName: "sidebar.left")
                     .font(.system(size: 13, weight: .medium))
@@ -67,7 +71,7 @@ struct TopTabBar: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Show the sidebar (spaces, favourites, folders)")
+            .help(Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", .sidebar))
         }
         .frame(height: 34)
         .padding(.top, 6)

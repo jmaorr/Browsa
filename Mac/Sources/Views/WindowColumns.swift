@@ -281,21 +281,15 @@ struct CompactTopBar: View {
 }
 
 /// The page, with the gap above and below it. The dividers make the gaps at its sides.
-/// With tabs across the top (Settings › Tabs & Windows), a tab bar sits above the page instead
-/// of the sidebar beside it. Compact density's bar lives at the window level (BrowserWindow), so
-/// it can span the rail as well as the page.
+/// Both tab bars live at the window level (BrowserWindow), so they can span the sidebar column as
+/// well as the page; this column is the page alone.
 private struct PageColumn: View {
     @Environment(Browser.self) private var browser
 
     var body: some View {
-        VStack(spacing: 0) {
-            if browser.showsTopTabBar {
-                TopTabBar()
-            }
-            PageArea()
-                .background(PageCardMarker(browser: browser))
-                .padding(.vertical, PageCard.inset)
-        }
+        PageArea()
+            .background(PageCardMarker(browser: browser))
+            .padding(.vertical, PageCard.inset)
     }
 }
 
