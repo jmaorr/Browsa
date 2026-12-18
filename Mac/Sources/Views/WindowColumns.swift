@@ -100,6 +100,19 @@ final class ColumnsController: NSSplitViewController {
     /// Collapsed columns come back at the width they had, so both are placed open first.
     override func viewDidLayout() {
         super.viewDidLayout()
+        // The compact rail's hover close badge overhangs its tile's top-right corner, past the
+        // column's edge into the divider strip — and the split view clips each item's content to
+        // the column, which sliced the badge in half. Lift that clip up the item's view chain
+        // (compact only). Safe because the page column paints over anything past the divider,
+        // and the sidebar's own lists clip their space-switch animations themselves.
+        if compact {
+            var view: NSView? = sidebarItem.viewController.view
+            while let v = view {
+                v.layer?.masksToBounds = false
+                if v == splitView { break }
+                view = v.superview
+            }
+        }
         guard !placed, splitView.bounds.width > 0 else { return }
         placed = true
         splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)

@@ -214,13 +214,23 @@ struct CompactSidebarRail: View {
                     }
                     ForEach(todaySlots(todayTabs)) { slot in railSlot(slot) }
                 }
-                .padding(.vertical, 4)
+                .padding(.top, 8).padding(.bottom, 4)
+                // Horizontal room for the hover close badge, which overhangs the tile's
+                // top-right corner: the scroll view shrink-wraps its content's width, so the
+                // padding widens its frame symmetrically and the rows stay centred where they
+                // were, while the badge's overhang lands inside the frame instead of being
+                // clipped at the row's edge.
+                .padding(.horizontal, 8)
             }
             .scrollPosition($scroll)
             .onScrollGeometryChange(for: [CGFloat].self) { g in
                 [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
             } action: { _, v in offset = v[0]; maxOffset = v[1] }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { listFrame = $0 }
+            // Net-zero vertical padding that slides the scroll view's frame 4pt up, so the
+            // first row's hover close badge — which overhangs the tile's top edge — clears the
+            // frame's top clip; the content's matching top pad keeps every row where it was.
+            .padding(.top, -4).padding(.bottom, 4)
             // Dragging near the top or bottom edge scrolls the rail, so any slot can be reached.
             .task(id: dragging.lift != nil) {
                 guard dragging.lift != nil else { return }

@@ -785,19 +785,22 @@ struct CompactTabRow: View {
                 }
             }
         }
-        // Hovering keeps the icon and adds the close button on the tile's top-right corner
-        // edge: flush with the tile's right side so the rail's left and right padding stay
-        // equal, crossing the top edge into the gap between tabs. Same recipe as the sidebar
-        // row's close button — rounded square, subtle fill, bold glyph. It crosses outside the
-        // tile's hover region, so it carries its own hover (above) to keep the hover alive
-        // while the pointer rests on it, and clears it on disappear so a removed badge can
-        // never leave the hover stuck on.
+        // Hovering keeps the icon and adds the close button centred on the tile's very
+        // top-right corner, half overhanging the tile into the gap above and the rail's
+        // trailing margin. Same recipe as the sidebar row's close button — rounded square,
+        // bold glyph — over a blurred background so the tile's edge doesn't show through the
+        // badge. It crosses outside the tile's hover region, so it carries its own hover
+        // (above) to keep the hover alive while the pointer rests on it, and clears it on
+        // disappear so a removed badge can never leave the hover stuck on.
         .overlay(alignment: .topTrailing) {
             if showHover {
                 Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
                         .font(.system(size: 8, weight: .bold))
                         .frame(width: 15, height: 15)
+                        // Blurred so the tile's edge line doesn't show through the badge,
+                        // plus the same subtle tint as the sidebar row's close button.
+                        .background(.regularMaterial, in: .rect(cornerRadius: 4.5, style: .continuous))
                         .background(.primary.opacity(0.08), in: .rect(cornerRadius: 4.5, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -805,8 +808,8 @@ struct CompactTabRow: View {
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
                 .onHover { badgeHovering = $0 }
                 .onDisappear { badgeHovering = false }
-                // Flush with the tile's right edge, crossing its top edge into the gap.
-                .offset(x: 0, y: -4)
+                // Centred on the tile's very top-right corner: half the badge overhangs.
+                .offset(x: 7.5, y: -7.5)
                 .transition(.scale.combined(with: .opacity))
             }
         }
