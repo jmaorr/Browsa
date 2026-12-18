@@ -297,6 +297,11 @@ enum SpikeHarness {
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
         case "toggleSidebar":
             browser.toggleSidebar()
+        case "peek":
+            // {"on":true}: hold the left-edge peek open, as resting the pointer at the edge
+            // would. Posted events can't fire SwiftUI's onHover, so screenshots drive it here.
+            browser.isSidebarPeekHeld = j["on"] as? Bool ?? true
+            withAnimation(Motion.peek) { browser.isSidebarPeeking = browser.isSidebarPeekHeld }
         case "toast":
             browser.showToast(j["text"] as? String ?? "Hello from SpikeBrowsa")
         case "appearance":

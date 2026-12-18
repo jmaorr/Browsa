@@ -8,10 +8,7 @@ import BrowserEngine
 struct SpaceTabs: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
-    @Environment(\.effectiveTabDensity) private var densityOverride
-    /// The density to render at: the sidebar's override (the peek always shows comfortable rows),
-    /// else the window's.
-    private var density: TabDensity { densityOverride ?? browser.tabDensity }
+    private var density: TabDensity { browser.tabDensity }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
     @State private var offset: CGFloat = 0
@@ -563,11 +560,10 @@ private struct SpaceHeader: View {
 /// hover next to New Tab it was one slip away from closing every tab but the one on screen.
 private struct NewTabRow: View {
     @Environment(Browser.self) private var browser
-    @Environment(\.effectiveTabDensity) private var densityOverride
     let space: Space
     @State private var hovering = false
 
-    private var density: TabDensity { densityOverride ?? browser.tabDensity }
+    private var density: TabDensity { browser.tabDensity }
     private var compact: Bool { density == .compact }
 
     private var canClear: Bool {

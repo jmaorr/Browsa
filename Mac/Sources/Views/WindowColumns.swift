@@ -249,8 +249,12 @@ struct CompactTopBar: View {
         HStack(spacing: 2) {
             WindowButtons(isFullScreen: browser.isFullScreen)
                 .frame(width: WindowButtons.width, height: 28)
-            // No sidebar button here: in compact mode the rail is the sidebar, and a button that
-            // opened the full sidebar over it just looked like compact mode had been cancelled.
+            // Like Zen's compact mode: the button hides and shows the rail itself, and with the
+            // rail hidden the left edge peeks it back over the page. It never opens the full
+            // sidebar — that was what made the button read as cancelling compact mode.
+            SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
+                browser.toggleSidebar()
+            }
             SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
             SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
             if browser.currentTab?.isLoading == true {

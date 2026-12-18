@@ -14,12 +14,19 @@ struct Sidebar: View {
 
     var body: some View {
         Group {
-            // Compact mode docks a narrow icon rail; the floating (peeking) sidebar always shows
-            // the full one, so everything stays reachable however the sidebar is docked.
-            if browser.tabDensity == .compact, !isFloating { CompactSidebarRail() } else { fullSidebar }
+            // Compact mode's sidebar is the narrow icon rail, docked or peeking: with the rail
+            // hidden, the left edge slides the same rail back out over the page, never the full
+            // sidebar (which read as compact mode breaking).
+            if browser.tabDensity == .compact {
+                CompactSidebarRail()
+                    // The split view's divider (PageCard.inset wide) paints in the rail's colour
+                    // just right of the rail's column, so the strip you see is wider than the
+                    // column; a leading pad of the same width centres the icons in the visible
+                    // strip, with equal room on both sides. Floating over the page there is no
+                    // divider, so no pad.
+                    .padding(.leading, isFloating ? 0 : PageCard.inset)
+            } else { fullSidebar }
         }
-        // The peeking sidebar renders comfortable rows even in compact mode, titles included.
-        .environment(\.effectiveTabDensity, isFloating ? .comfortable : browser.tabDensity)
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
         .overlay(alignment: .topLeading) { LiftedTabRow() }
         .coordinateSpace(.named(SidebarDragging.coordinateSpace))
@@ -120,8 +127,8 @@ struct Sidebar: View {
 /// full sidebar — the same drag session, gap and autoscroll, with the rows the rail shows
 /// reporting their frames so the shared targeting counts them. A pinned folder shows as a folder
 /// icon: drop an icon on it to file the tab inside, click it for the full sidebar, where the
-/// folder's own controls live. The full sidebar is one click away (expand), or by undocking (⌘S),
-/// which peeks it over the page.
+/// folder's own controls live. The bar's sidebar button (or ⌘S) hides the rail; with it hidden,
+/// hovering the window's left edge peeks the same rail back out over the page, like Zen.
 struct CompactSidebarRail: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
@@ -185,7 +192,9 @@ struct CompactSidebarRail: View {
         VStack(spacing: 6) {
             railButton("plus", help: Shortcuts.shared.help("New Tab", .newTab)) { browser.showCommandBar(.newTab) }
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 2) {
+                // A roomier gap than the full sidebar's rows: bare icons need air between them
+                // to read as separate tabs, the way Zen's compact rail spaces its icons.
+                VStack(spacing: 8) {
                     ForEach(pinnedSlots) { slot in railSlot(slot) }
                     // The section break does the New Tab row's job in drag targeting: above its
                     // middle a drop pins, below it joins Today. Hidden when a section is empty,
@@ -326,7 +335,7 @@ private struct DraggableRailRow: View {
             .opacity(collapsed ? 0 : 1)
             .clipped()
             // Cancels the stack's spacing, so the folded row takes no room at all.
-            .padding(.bottom, collapsed ? -2 : 0)
+            .padding(.bottom, collapsed ? -8 : 0)
     }
 }
 

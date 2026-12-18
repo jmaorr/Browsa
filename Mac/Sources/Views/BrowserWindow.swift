@@ -29,14 +29,16 @@ struct BrowserWindow: View {
         // Two-finger swipes at the screen's right edge open and close the right-hand panel.
         .overlay { PanelEdgeSwipe() }
         .overlay(alignment: .leading) {
-            // While the sidebar is undocked it peeks over the page from the left edge — except in
-            // compact mode, where the rail is the sidebar: hovering the left edge there used to
-            // slide the full sidebar out over it, which read as compact mode breaking.
-            // Under the top-bar layout's window-level bar the peek starts below the bar, so the
-            // card never covers the bar's traffic lights.
-            if !docked, browser.tabDensity != .compact {
+            // While the sidebar is undocked it peeks over the page from the left edge. In compact
+            // mode the rail is the sidebar, so the peek slides the rail itself out — the same
+            // strip the bar's button hides, never the full sidebar over it.
+            // Under a window-level bar (the top-bar layout's, or compact density's) the peek
+            // starts below the bar, so the card never covers the bar's traffic lights.
+            if !docked {
+                let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
+                    : (browser.tabDensity == .compact ? CompactTopBar.outerHeight : 0)
                 peekingSidebar
-                    .padding(.top, browser.showsTopTabBar ? TopTabBar.outerHeight : 0)
+                    .padding(.top, barHeight)
             }
         }
         // Over the page's top-left corner, below any bar above the page, near the site icon it flies into.
@@ -138,7 +140,8 @@ struct BrowserWindow: View {
             if browser.isSidebarPeeking {
                 Sidebar(isFloating: true)
                     .spaceContrast()
-                    .frame(width: browser.sidebarWidth)
+                    // The rail peeks at the rail's width, the full sidebar at its own.
+                    .frame(width: browser.effectiveSidebarWidth)
                     .background {
                         ZStack {
                             WindowMaterial(material: .popover)
@@ -165,8 +168,8 @@ struct BrowserWindow: View {
                 try? await Task.sleep(for: .seconds(SidebarPeek.checkEvery))
                 guard !Task.isCancelled, browser.isSidebarPeeking else { return }
                 let holds = SidebarPeek.Holds(
-                    // The sidebar plus its margin.
-                    pointerInside: pointerInLeftEdge(width: browser.sidebarWidth + 12),
+                    // The sidebar (or rail) plus its margin.
+                    pointerInside: pointerInLeftEdge(width: browser.effectiveSidebarWidth + 12),
                     popoverOpen: sidebarPopoverOpen,
                     // A menu or a drag runs the main run loop in this mode until it ends.
                     tracking: RunLoop.main.currentMode == .eventTracking,
