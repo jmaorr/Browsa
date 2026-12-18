@@ -748,9 +748,6 @@ struct CompactTabRow: View {
     /// Drawn under the pointer while dragged.
     var isLifted = false
     @State private var hovering = false
-    /// The close badge's own hover: it hangs over the tile's corner, outside the tile's hover
-    /// region, so it must hold the hover open itself while the pointer rests on it.
-    @State private var badgeHovering = false
     /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
     /// posted events), so DEBUG builds can force the hover state — same trick as
     /// `WindowButtonsForceHover` in WindowButtons.swift.
@@ -758,7 +755,7 @@ struct CompactTabRow: View {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "CompactRowForceHover") { return true }
         #endif
-        return (hovering || badgeHovering) && !isLifted
+        return hovering && !isLifted
     }
 
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
@@ -778,16 +775,18 @@ struct CompactTabRow: View {
                     ProgressView().controlSize(.mini)
                 }
             }
-            // Hovering keeps the icon and adds a small close badge centred on the tile's
-            // top-right corner, half over its edge — the tile never changes size. The badge
-            // hangs outside the tile's hover region, so it carries its own hover (above) to
-            // keep the hover alive while the pointer rests on it, and clears it on disappear
-            // so a removed badge can never leave the hover stuck on.
+            // Dimmed while hovered so the close badge reads as an overlay on top of the icon,
+            // which stays visible underneath.
+            .opacity(showHover ? 0.45 : 1)
+            // Hovering keeps the icon and adds a small close badge inside the tile's top-right
+            // corner. It stays within the tile so the rail's left and right padding read equal
+            // hovering or not (an overhanging badge made the right side look tighter), and
+            // within the tile's hover region, so the pointer can rest on it without flicker.
             if showHover {
                 Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .frame(width: 14, height: 14)
+                        .font(.system(size: 7.5, weight: .bold))
+                        .frame(width: 13, height: 13)
                         .background(.regularMaterial, in: .circle)
                         .overlay(Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 0.5))
                         .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
@@ -795,10 +794,8 @@ struct CompactTabRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                .onHover { badgeHovering = $0 }
-                .onDisappear { badgeHovering = false }
-                // Centred on the corner, a point inside it so the badge stays within the row.
-                .offset(x: 6, y: -6)
+                // Inset from the corner so the badge sits fully inside the tile.
+                .offset(x: -1.5, y: 1.5)
                 .transition(.scale.combined(with: .opacity))
             }
         }
