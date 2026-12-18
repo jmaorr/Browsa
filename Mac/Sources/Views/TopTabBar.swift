@@ -73,10 +73,14 @@ struct TopTabBar: View {
         .padding(.top, 6)
         .padding(.horizontal, 10)
         .background {
-            WindowMaterial(material: .sidebar)
-            let surface = SpacePalette.surface(for: space, dark: colorScheme == .dark)
-            Color(nsColor: surface.color).opacity(surface.opacity)
+            // With Liquid Glass on, the glass modifier below draws the bar instead of the material.
+            if !browser.liquidGlass {
+                WindowMaterial(material: .sidebar)
+                let surface = SpacePalette.surface(for: space, dark: colorScheme == .dark)
+                Color(nsColor: surface.color).opacity(surface.opacity)
+            }
         }
+        .liquidGlass(browser.liquidGlass, in: Rectangle())
         // No divider under the bar: the bar and the page share one surface.
         // Swiping sideways across the bar changes space, as in the sidebar.
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
@@ -169,22 +173,28 @@ private struct TabChip: View {
                 .foregroundStyle(.secondary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
                 .onHover { closeHovering = $0 }
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .transition(.scale.combined(with: .opacity))
             }
         }
         .padding(.horizontal, 8)
         .frame(height: 34)
         .frame(maxWidth: 180)
         .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.06 : 0)))
-                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+            // With Liquid Glass on, the active and pinned chips are drawn by the glass modifier
+            // below instead of the fill; the insertion mark still shows over the glass.
+            if !(browser.liquidGlass && (selected || tab.isPinned)) {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.06 : 0)))
+                    .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+            }
             // The insertion mark while another chip is dragged over this one.
             if dropTargeted, !lifted {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }
+        .liquidGlass(browser.liquidGlass && (selected || tab.isPinned),
+                     in: .rect(cornerRadius: 9, style: .continuous))
         .opacity(lifted ? 0.35 : 1)
         .contentShape(.rect)
     }

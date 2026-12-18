@@ -58,6 +58,8 @@ final class Library {
     var tabDensity: TabDensity { didSet { TabDensity.store(tabDensity, in: .standard) } }
     /// Resting the pointer on a tab shows a preview of its page.
     var tabHoverPreviews: Bool { didSet { Preferences.tabHoverPreviews = tabHoverPreviews } }
+    /// Liquid Glass (macOS 26) on the tab bar, the active and pinned tabs, and the URL bar.
+    var liquidGlass: Bool { didSet { Preferences.liquidGlass = liquidGlass } }
     /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
     private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
@@ -235,6 +237,7 @@ final class Library {
         tabLayout = TabLayout.stored(.standard)
         tabDensity = TabDensity.stored(.standard)
         tabHoverPreviews = Preferences.tabHoverPreviews
+        liquidGlass = Preferences.liquidGlass
         developerTools = Preferences.developerTools
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio

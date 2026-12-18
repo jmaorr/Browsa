@@ -692,7 +692,7 @@ struct TabRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .transition(.scale.combined(with: .opacity))
             }
         }
         .font(.system(size: 13))
@@ -776,9 +776,15 @@ struct CompactTabRow: View {
         // this stack would shove the icon into the corner too, off-centre under the badge).
         ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.09 : 0)))
-                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+                // With Liquid Glass on, the active and pinned tiles are drawn by the glass
+                // modifier below instead of the fill.
+                .fill(browser.liquidGlass && (selected || tab.isPinned)
+                    ? AnyShapeStyle(.clear)
+                    : (selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.09 : 0))))
                 .frame(width: tile, height: tile)
+                .liquidGlass(browser.liquidGlass && (selected || tab.isPinned),
+                             in: .rect(cornerRadius: 9, style: .continuous))
+                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
             ZStack {
                 TabIcon(tab: tab, size: iconSize)
                     .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)

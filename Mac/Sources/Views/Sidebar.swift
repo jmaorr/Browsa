@@ -445,10 +445,12 @@ struct AddressPill: View {
             if inPanel {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(PaneControls.solidFill)
-            } else {
+            } else if !browser.liquidGlass {
+                // With Liquid Glass on, the glass modifier below draws the pill instead of the fill.
                 RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(hovering ? 0.09 : 0.06))
             }
         }
+        .liquidGlass(browser.liquidGlass && !inPanel, in: .rect(cornerRadius: 9, style: .continuous))
         .contentShape(.rect)
         .onTapGesture { browser.showCommandBar(.editCurrent) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }

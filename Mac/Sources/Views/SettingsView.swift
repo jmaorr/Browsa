@@ -189,6 +189,13 @@ private struct TabsSettings: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                Toggle(isOn: $browser.liquidGlass) {
+                    VStack(alignment: .leading) {
+                        Text("Liquid Glass")
+                        Text("macOS 26 glass on the tab bar, the active and pinned tabs, and the URL bar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
             Section("Tabs") {
                 Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {

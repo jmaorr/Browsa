@@ -616,7 +616,7 @@ private struct SplitTabSegment: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .transition(.scale.combined(with: .opacity))
             }
         }
         .padding(.leading, 6)

@@ -413,3 +413,16 @@ struct RowDisclosureStyle: DisclosureGroupStyle {
 extension DisclosureGroupStyle where Self == RowDisclosureStyle {
     static var row: RowDisclosureStyle { RowDisclosureStyle() }
 }
+
+extension View {
+    /// Liquid Glass (macOS 26) when `enabled`, otherwise the view unchanged. The glass draws in
+    /// `shape`, fitted to the view's bounds, behind the view's own content — so callers skip
+    /// their usual fill when this is on, or the fill would hide the glass.
+    @ViewBuilder func liquidGlass(_ enabled: Bool, in shape: some Shape = Capsule()) -> some View {
+        if enabled {
+            glassEffect(.regular, in: shape)
+        } else {
+            self
+        }
+    }
+}

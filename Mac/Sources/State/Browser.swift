@@ -85,6 +85,11 @@ final class Browser {
         get { library.tabHoverPreviews }
         set { library.tabHoverPreviews = newValue }
     }
+    /// Liquid Glass on the tab bar, the active and pinned tabs, and the URL bar.
+    var liquidGlass: Bool {
+        get { library.liquidGlass }
+        set { library.liquidGlass = newValue }
+    }
     /// The tabs sit in a bar across the top of the page rather than the sidebar.
     var showsTopTabBar: Bool { tabLayout == .top }
     /// The sidebar column's width: the narrow icon rail in compact mode, the saved width otherwise.
@@ -920,6 +925,13 @@ enum Preferences {
     static var tabHoverPreviews: Bool {
         get { d.object(forKey: "tabHoverPreviews") as? Bool ?? false }
         set { d.set(newValue, forKey: "tabHoverPreviews") }
+    }
+
+    /// Off by default: macOS 26's Liquid Glass on the tab bar, the active and pinned tabs, and
+    /// the URL bar, turned on in Settings › Tabs & Windows.
+    static var liquidGlass: Bool {
+        get { d.object(forKey: "liquidGlass") as? Bool ?? false }
+        set { d.set(newValue, forKey: "liquidGlass") }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.

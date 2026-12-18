@@ -283,10 +283,14 @@ struct CompactTopBar: View {
         .padding(.top, 6)
         .padding(.horizontal, 10)
         .background {
-            WindowMaterial(material: .sidebar)
-            let surface = SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
-            Color(nsColor: surface.color).opacity(surface.opacity)
+            // With Liquid Glass on, the glass modifier below draws the bar instead of the material.
+            if !browser.liquidGlass {
+                WindowMaterial(material: .sidebar)
+                let surface = SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
+                Color(nsColor: surface.color).opacity(surface.opacity)
+            }
         }
+        .liquidGlass(browser.liquidGlass, in: Rectangle())
         // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
     }
