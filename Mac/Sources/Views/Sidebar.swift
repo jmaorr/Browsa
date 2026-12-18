@@ -199,7 +199,7 @@ struct CompactSidebarRail: View {
                     if space.pinned.isEmpty { dragging.newTabFrame = $0 }
                 }
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
                     ForEach(pinnedSlots) { slot in railSlot(slot) }
                     // The section break does the New Tab row's job in drag targeting: above its
                     // middle a drop pins, below it joins Today. Only present when there are
@@ -361,7 +361,7 @@ private struct DraggableRailRow: View {
             if collapsed { row.clipped() } else { row }
         }
         // Cancels the stack's spacing, so the folded row takes no room at all.
-        .padding(.bottom, collapsed ? -8 : 0)
+        .padding(.bottom, collapsed ? -6 : 0)
     }
 }
 
