@@ -193,8 +193,9 @@ struct CompactSidebarRail: View {
             railButton("plus", help: Shortcuts.shared.help("New Tab", .newTab)) { browser.showCommandBar(.newTab) }
             ScrollView(.vertical, showsIndicators: false) {
                 // A roomier gap than the full sidebar's rows: bare icons need air between them
-                // to read as separate tabs, the way Zen's compact rail spaces its icons.
-                VStack(spacing: 8) {
+                // to read as separate tabs, the way Zen's compact rail spaces its icons. The gap
+                // also clears the hover close badge, which hangs over each tile's top corner.
+                VStack(spacing: 12) {
                     ForEach(pinnedSlots) { slot in railSlot(slot) }
                     // The section break does the New Tab row's job in drag targeting: above its
                     // middle a drop pins, below it joins Today. Hidden when a section is empty,
@@ -207,7 +208,9 @@ struct CompactSidebarRail: View {
                         }
                     ForEach(todaySlots(todayTabs)) { slot in railSlot(slot) }
                 }
-                .padding(.vertical, 4)
+                // Room at the top for the first row's hover close badge, which hangs over
+                // the tile's corner above the list's first tile.
+                .padding(.vertical, 8)
             }
             .scrollPosition($scroll)
             .onScrollGeometryChange(for: [CGFloat].self) { g in
@@ -318,7 +321,7 @@ private struct DraggableRailRow: View {
     @GestureState private var held = false
 
     var body: some View {
-        CompactTabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
+        let row = CompactTabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
             .frame(width: TabDensity.compactRailWidth - 8)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                 if !collapsed { dragging.rowFrames[tab.id] = $0 }
@@ -333,9 +336,13 @@ private struct DraggableRailRow: View {
             }
             .frame(height: collapsed ? 0 : nil, alignment: .top)
             .opacity(collapsed ? 0 : 1)
-            .clipped()
-            // Cancels the stack's spacing, so the folded row takes no room at all.
-            .padding(.bottom, collapsed ? -8 : 0)
+        // Only the folded-away row is clipped: a live row lets its hover close badge hang
+        // over the tile's top-right corner.
+        Group {
+            if collapsed { row.clipped() } else { row }
+        }
+        // Cancels the stack's spacing, so the folded row takes no room at all.
+        .padding(.bottom, collapsed ? -12 : 0)
     }
 }
 

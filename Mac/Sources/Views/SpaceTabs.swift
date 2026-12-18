@@ -748,6 +748,9 @@ struct CompactTabRow: View {
     /// Drawn under the pointer while dragged.
     var isLifted = false
     @State private var hovering = false
+    /// The close badge's own hover: it hangs over the tile's corner, outside the tile's hover
+    /// region, so it must hold the hover open itself while the pointer rests on it.
+    @State private var badgeHovering = false
     /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
     /// posted events), so DEBUG builds can force the hover state — same trick as
     /// `WindowButtonsForceHover` in WindowButtons.swift.
@@ -755,7 +758,7 @@ struct CompactTabRow: View {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "CompactRowForceHover") { return true }
         #endif
-        return hovering && !isLifted
+        return (hovering || badgeHovering) && !isLifted
     }
 
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
@@ -763,34 +766,40 @@ struct CompactTabRow: View {
     private var tile: CGFloat { TabDensity.compact.rowHeight }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topTrailing) {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.06 : 0)))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
                 .frame(width: tile, height: tile)
             ZStack {
-                ZStack {
-                    TabIcon(tab: tab, size: 22)
-                        .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
-                    if tab.isLoading && tab.estimatedProgress < 0.5 {
-                        ProgressView().controlSize(.mini)
-                    }
+                TabIcon(tab: tab, size: 22)
+                    .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
+                if tab.isLoading && tab.estimatedProgress < 0.5 {
+                    ProgressView().controlSize(.mini)
                 }
-                .opacity(showHover ? 0 : 1)
-                // Hovering replaces the icon with the close button in the same spot, so the tile
-                // never changes size and nothing spills over its sides.
-                if showHover {
-                    Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
-                        Image(systemName: tab.isPinned ? "minus" : "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .frame(width: 18, height: 18)
-                            .background(.primary.opacity(0.08), in: .rect(cornerRadius: 5, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                    .transition(.scale.combined(with: .opacity))
+            }
+            // Hovering keeps the icon and adds a small close badge centred on the tile's
+            // top-right corner, half over its edge — the tile never changes size. The badge
+            // hangs outside the tile's hover region, so it carries its own hover (above) to
+            // keep the hover alive while the pointer rests on it, and clears it on disappear
+            // so a removed badge can never leave the hover stuck on.
+            if showHover {
+                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                    Image(systemName: tab.isPinned ? "minus" : "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .frame(width: 14, height: 14)
+                        .background(.regularMaterial, in: .circle)
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                .onHover { badgeHovering = $0 }
+                .onDisappear { badgeHovering = false }
+                // Centred on the corner, a point inside it so the badge stays within the row.
+                .offset(x: 6, y: -6)
+                .transition(.scale.combined(with: .opacity))
             }
         }
         .frame(width: tile, height: tile)
