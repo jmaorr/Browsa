@@ -100,7 +100,7 @@ struct TabPreviewCard: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            .frame(width: 320, height: 200)
+            .frame(width: 280, height: 175)
             .background(Color.primary.opacity(0.04))
             .clipShape(.rect(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
@@ -116,7 +116,7 @@ struct TabPreviewCard: View {
             }
         }
         .padding(10)
-        .frame(width: 340)
+        .frame(width: 300)
         .task { await loadSnapshot() }
     }
 
@@ -133,9 +133,9 @@ struct TabPreviewCard: View {
         }
         defer { settled = true }
         guard let page = browser.library.existingController(for: tab)?.page else { return }
-        // A bounded rect: the card shows 320×200 pt, so a 640×400 pt capture is plenty, and a
+        // A bounded rect: the card shows 280×175 pt, so a 560×350 pt capture is plenty, and a
         // smaller capture comes back sooner than a full-page one.
-        let rect = CGRect(x: 0, y: 0, width: 640, height: 400)
+        let rect = CGRect(x: 0, y: 0, width: 560, height: 350)
         // WebKit's takeSnapshot can wait indefinitely for a paint that never comes — an
         // occluded or hidden web view never produces one — which left the card spinning
         // forever. Poll a bounded wait on a box instead, so the card always settles on the
