@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import WebKit
+import BrowserCore
 
 /// The window's three columns, sidebar | page | panel, on AppKit's split view.
 ///
@@ -13,13 +14,15 @@ struct WindowColumns: NSViewControllerRepresentable {
     /// Passed in, rather than read inside, so a change reaches `updateNSViewController`.
     let sidebarDocked: Bool
     let panelOpen: Bool
+    /// Compact mode docks the narrow icon rail instead of the full-width sidebar.
+    let sidebarCompact: Bool
 
     func makeNSViewController(context: Context) -> ColumnsController {
-        ColumnsController(browser: browser, sidebarDocked: sidebarDocked, panelOpen: panelOpen)
+        ColumnsController(browser: browser, sidebarDocked: sidebarDocked, panelOpen: panelOpen, compact: sidebarCompact)
     }
 
     func updateNSViewController(_ controller: ColumnsController, context: Context) {
-        controller.setSidebar(docked: sidebarDocked)
+        controller.setSidebar(docked: sidebarDocked, compact: sidebarCompact)
         controller.setPanel(open: panelOpen)
     }
 }
@@ -31,20 +34,23 @@ final class ColumnsController: NSSplitViewController {
     private let panelItem: NSSplitViewItem
     private var startsDocked: Bool
     private var startsOpen: Bool
+    private var compact: Bool
     private var placed = false
 
-    init(browser: Browser, sidebarDocked: Bool, panelOpen: Bool) {
+    init(browser: Browser, sidebarDocked: Bool, panelOpen: Bool, compact: Bool) {
         self.browser = browser
         startsDocked = sidebarDocked
         startsOpen = panelOpen
+        self.compact = compact
         sidebarItem = NSSplitViewItem(viewController: Self.host(Sidebar().spaceContrast(), browser))
         pageItem = NSSplitViewItem(viewController: Self.host(PageColumn(), browser))
         panelItem = NSSplitViewItem(viewController: Self.host(PanelColumn(), browser))
         super.init(nibName: nil, bundle: nil)
 
         sidebarItem.canCollapse = true
-        sidebarItem.minimumThickness = Sidebar.minimumWidth
-        sidebarItem.maximumThickness = 420
+        // The rail is a fixed width: its divider can't drag it wider or narrower.
+        sidebarItem.minimumThickness = compact ? TabDensity.compactRailWidth : Sidebar.minimumWidth
+        sidebarItem.maximumThickness = compact ? TabDensity.compactRailWidth : 420
         // The page takes up a window resize; the side columns keep their widths.
         sidebarItem.holdingPriority = .init(260)
         pageItem.holdingPriority = .init(240)
@@ -94,16 +100,47 @@ final class ColumnsController: NSSplitViewController {
     /// Collapsed columns come back at the width they had, so both are placed open first.
     override func viewDidLayout() {
         super.viewDidLayout()
+        // The compact rail's hover close badge overhangs its tile's top-right corner, past the
+        // column's edge into the divider strip — and the split view clips each item's content to
+        // the column, which sliced the badge in half. Lift that clip up the item's view chain
+        // (compact only). The rail's own scroll and list clips still handle scrolling and
+        // space-switch animations.
+        if compact {
+            let sidebarView = sidebarItem.viewController.view
+            var view: NSView? = sidebarView
+            while let v = view {
+                v.layer?.masksToBounds = false
+                if v == splitView { break }
+                view = v.superview
+            }
+            // The badge overhangs the wrapper's 52pt frame into the divider strip. Disabling
+            // masks alone doesn't change the wrapper's compositing order against the adjacent
+            // column, which can still paint over that overhang at x52. Keep the compact rail's
+            // wrapper above its neighbours so the whole badge stays visible; its frame and the
+            // split positions are unchanged.
+            sidebarView.superview?.layer?.zPosition = 1
+        } else {
+            sidebarItem.viewController.view.superview?.layer?.zPosition = 0
+        }
         guard !placed, splitView.bounds.width > 0 else { return }
         placed = true
-        splitView.setPosition(browser.sidebarWidth, ofDividerAt: 0)
+        splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
         splitView.setPosition(splitView.bounds.width - browser.panelWidth - splitView.dividerThickness, ofDividerAt: 1)
         sidebarItem.isCollapsed = !startsDocked
         panelItem.isCollapsed = !startsOpen
     }
 
-    func setSidebar(docked: Bool) {
+    func setSidebar(docked: Bool, compact: Bool) {
         startsDocked = docked
+        if compact != self.compact {
+            self.compact = compact
+            sidebarItem.minimumThickness = compact ? TabDensity.compactRailWidth : Sidebar.minimumWidth
+            sidebarItem.maximumThickness = compact ? TabDensity.compactRailWidth : 420
+            // Re-place the column at the width the new density wants (rail or saved width).
+            if placed, !sidebarItem.isCollapsed {
+                splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
+            }
+        }
         guard placed else { return }
         animate(sidebarItem, collapsed: !docked)
     }
@@ -121,8 +158,8 @@ final class ColumnsController: NSSplitViewController {
         for item in [sidebarItem, panelItem] where item.isCollapsed != wantsCollapsed(item) {
             item.isCollapsed = wantsCollapsed(item)
         }
-        if !sidebarItem.isCollapsed, abs(sidebarItem.viewController.view.frame.width - browser.sidebarWidth) > 1 {
-            splitView.setPosition(browser.sidebarWidth, ofDividerAt: 0)
+        if !sidebarItem.isCollapsed, abs(sidebarItem.viewController.view.frame.width - browser.effectiveSidebarWidth) > 1 {
+            splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
         }
         if !panelItem.isCollapsed, abs(panelItem.viewController.view.frame.width - browser.panelWidth) > 1 {
             splitView.setPosition(splitView.bounds.width - browser.panelWidth - splitView.dividerThickness, ofDividerAt: 1)
@@ -152,7 +189,8 @@ final class ColumnsController: NSSplitViewController {
     }
 
     private func saveWidths() {
-        if !sidebarItem.isCollapsed { browser.sidebarWidth = sidebarItem.viewController.view.frame.width }
+        // The rail is fixed-width; only a comfortable sidebar saves its dragged width.
+        if !compact, !sidebarItem.isCollapsed { browser.sidebarWidth = sidebarItem.viewController.view.frame.width }
         if !panelItem.isCollapsed { browser.panelWidth = panelItem.viewController.view.frame.width }
         // Dragged shut past the minimum: the app's state follows.
         if sidebarItem.isCollapsed == browser.isSidebarDocked { browser.toggleSidebar() }
@@ -216,7 +254,56 @@ final class ColumnsSplitView: NSSplitView {
 
 // MARK: - Columns
 
+/// Compact density trades the sidebar's rows for the rail, but its navigation and address bar move
+/// into a bar across the whole window rather than disappearing, the way Zen's compact mode keeps
+/// its toolbar. The bar carries the traffic lights too: AppKit's window buttons need 60 pt plus
+/// their gap (WindowButtons.width is 74), which the 52 pt rail could never fit — its copy of them
+/// spilled over the rail's edge — so they live here at the window's top-left, as in the top-bar
+/// layout, and the rail below starts with its New Tab button.
+struct CompactTopBar: View {
+    @Environment(Browser.self) private var browser
+
+    /// The bar's full height including its top padding, for overlays that must clear it.
+    static let outerHeight: CGFloat = 38
+
+    var body: some View {
+        HStack(spacing: 2) {
+            WindowButtons(isFullScreen: browser.isFullScreen)
+                .frame(width: WindowButtons.width, height: 28)
+            // Like Zen's compact mode: the button hides and shows the rail itself, and with the
+            // rail hidden the left edge peeks it back over the page. It never opens the full
+            // sidebar — that was what made the button read as cancelling compact mode.
+            SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
+                browser.toggleSidebar()
+            }
+            SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+            SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+            if browser.currentTab?.isLoading == true {
+                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+            } else {
+                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+            }
+            AddressPill(showsExtensionsMenu: false)
+                .frame(maxWidth: .infinity)
+                .padding(.leading, 6)
+            // The extensions menu belongs beside the URL pill, not inside its glass.
+            ExtensionsMenu()
+                .padding(.leading, 2)
+        }
+        .frame(height: Self.outerHeight - 6)
+        .padding(.top, 6)
+        .padding(.leading, 10)
+        .padding(.trailing, 12)
+        // No bar-owned background or glass: the window's shared surface continues behind the
+        // controls and into the page, leaving the URL pill as the only glass element here.
+        // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
+        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+    }
+}
+
 /// The page, with the gap above and below it. The dividers make the gaps at its sides.
+/// Both tab bars live at the window level (BrowserWindow), so they can span the sidebar column as
+/// well as the page; this column is the page alone.
 private struct PageColumn: View {
     @Environment(Browser.self) private var browser
 

@@ -41,6 +41,28 @@ struct PageArea: View {
             }
         }
         .overlay(alignment: .bottomTrailing) { CallCapsule().padding(12) }
+        // The floating address bar: a capsule over the top of the page, with the expanded sidebar.
+        .overlay(alignment: .top) {
+            if browser.usesFloatingAddressBar {
+                let hidden = browser.floatingBarHidden && browser.addressBarAutoHide
+                FloatingAddressBar()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .offset(y: hidden ? -52 : 0)
+                    .opacity(hidden ? 0 : 1)
+                    .allowsHitTesting(!hidden)
+                    .animation(Motion.snappy, value: hidden)
+            }
+        }
+        // While auto-hide has tucked the bar away, pointing at the top of the page brings it back.
+        .overlay(alignment: .top) {
+            if browser.usesFloatingAddressBar, browser.addressBarAutoHide, browser.floatingBarHidden {
+                Color.clear
+                    .frame(width: 280, height: 22)
+                    .contentShape(.rect)
+                    .onHover { inside in if inside { browser.revealFloatingBar() } }
+            }
+        }
         .overlay {
             if let glance = browser.glance {
                 GlanceOverlay(glance: glance)
@@ -270,7 +292,12 @@ struct PageHost: NSViewRepresentable {
 
         /// Only moves are passed on: WebKit works out entering and leaving links from those itself.
         private func forwardHover(_ event: NSEvent) {
-            guard !isForwarding, event.trackingArea === hoverArea else { return }
+            // Don't read event.trackingArea here: on macOS 27 it throws NSInternalInconsistencyException for
+            // events whose tracking area is stale, such as a mouse move delivered while another window runs
+            // modally — which is exactly what happens when Sparkle's update alert appears right after the
+            // Check for Updates click, and the uncaught exception took the whole app down (#184). This view
+            // has a single tracking area, so a non-zero tracking number means the event is ours.
+            guard !isForwarding, event.trackingNumber != 0 else { return }
             guard !webKitTracks else { hoveredPage = nil; return }
             // Only the page that's actually under the pointer, not one covered by the find bar or a panel.
             let page = pageUnderPointer(event)

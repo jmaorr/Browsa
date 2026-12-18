@@ -46,18 +46,74 @@ final class Browser {
     /// The floating command bar, when it's open.
     var commandBar: CommandBarMode?
     /// Sidebar docked beside the page. Off, it slides over the page when the pointer reaches the edge.
-    var isSidebarDocked: Bool { didSet { Preferences.sidebarDocked = isSidebarDocked } }
+    /// Each tab layout keeps its own docked choice (Preferences), so the top-bar layout can pin the
+    /// sidebar open without disturbing the sidebar layout's.
+    var isSidebarDocked: Bool {
+        didSet {
+            if showsTopTabBar { Preferences.topBarSidebarDocked = isSidebarDocked }
+            else { Preferences.sidebarDocked = isSidebarDocked }
+        }
+    }
     /// The undocked sidebar is showing over the page.
     var isSidebarPeeking = false
     /// Browsa slid the sidebar out itself, to show something in it, and will slide it back. Until
     /// then it stays out wherever the pointer is.
     var isSidebarPeekHeld = false
+    /// The floating address bar is tucked away by auto-hide. Callers also check
+    /// `addressBarAutoHide`, so switching auto-hide off mid-hide can't leave the bar stuck away.
+    var floatingBarHidden = false
+    /// The last moment the bar was revealed or used, for the idle half of auto-hide.
+    @ObservationIgnored var floatingBarLastActivity = Date.now
+    /// Downward scroll accumulated while the bar is up, so a trackpad's jitter doesn't hide it.
+    private var floatingScrollAccum: CGFloat = 0
     /// The window is in macOS full screen, where the traffic lights also drop down with the menu bar
     /// and minimise is greyed out.
     var isFullScreen = false
     /// True while the sidebar docks or hides. The page keeps one size meanwhile and resizes once.
     private(set) var isSidebarMoving = false
     var sidebarWidth: CGFloat { didSet { Preferences.sidebarWidth = sidebarWidth } }
+    /// Where windows show their tabs: the sidebar, or a strip across the top of the page
+    /// (Settings › Tabs & Windows, kept in the Library so every window follows). In the top-bar
+    /// layout the sidebar starts hidden and peeks out from the window's left edge, but its button
+    /// (or ⌘S) docks it beside the page like any other layout — `isSidebarDocked` keeps meaning
+    /// "the sidebar column is there", and each layout remembers its own choice.
+    var tabLayout: TabLayout {
+        get { library.tabLayout }
+        set { library.tabLayout = newValue }
+    }
+    /// How much room a sidebar tab row takes: comfortable (icon and title) or compact (icon only,
+    /// with the title in the hover preview).
+    var tabDensity: TabDensity {
+        get { library.tabDensity }
+        set { library.tabDensity = newValue }
+    }
+    /// Hovering a tab shows a preview of its page.
+    var tabHoverPreviews: Bool {
+        get { library.tabHoverPreviews }
+        set { library.tabHoverPreviews = newValue }
+    }
+    /// Liquid Glass on the tab bar, the active and pinned tabs, and the URL bar.
+    var liquidGlass: Bool {
+        get { library.liquidGlass }
+        set { library.liquidGlass = newValue }
+    }
+    /// A capsule floating over the page carries the address instead of the sidebar's own pill.
+    var floatingAddressBar: Bool {
+        get { library.floatingAddressBar }
+        set { library.floatingAddressBar = newValue }
+    }
+    /// The floating address bar tucks itself away on scroll-down or idle.
+    var addressBarAutoHide: Bool {
+        get { library.addressBarAutoHide }
+        set { library.addressBarAutoHide = newValue }
+    }
+    /// The expanded sidebar trades its address pill (and its back/forward/reload buttons, which
+    /// move into the bar) for the floating bar over the page. Compact density keeps its own bar.
+    var usesFloatingAddressBar: Bool { floatingAddressBar && tabDensity == .comfortable }
+    /// The tabs sit in a bar across the top of the page rather than the sidebar.
+    var showsTopTabBar: Bool { tabLayout == .top }
+    /// The sidebar column's width: the narrow icon rail in compact mode, the saved width otherwise.
+    var effectiveSidebarWidth: CGFloat { tabDensity == .compact ? TabDensity.compactRailWidth : sidebarWidth }
     /// Find on page, when the find bar is open.
     var find: FindState?
     /// The page find last searched, so its marks can be cleared after a tab switch.
@@ -109,7 +165,7 @@ final class Browser {
         self.library = library
         self.windowKey = windowKey
         self.isNewWindow = isNewWindow
-        isSidebarDocked = Preferences.sidebarDocked
+        isSidebarDocked = library.tabLayout == .top ? Preferences.topBarSidebarDocked : Preferences.sidebarDocked
         sidebarWidth = max(Preferences.sidebarWidth, Sidebar.minimumWidth)
         panelWidth = Preferences.panelWidth
         let request = library.takeWindowRequest()
@@ -166,6 +222,44 @@ final class Browser {
 
     func space(containing tab: BrowserTab) -> Space? { library.space(containing: tab) }
     func controller(for tab: BrowserTab) -> TabController { library.controller(for: tab) }
+
+    // MARK: Floating address bar auto-hide
+
+    /// Brings the floating bar back and counts as activity for the idle timer. Scrolling up, the
+    /// pointer at the top of the page, a tab switch and the command bar all come through here.
+    func revealFloatingBar() {
+        floatingBarLastActivity = .now
+        floatingScrollAccum = 0
+        guard floatingBarHidden else { return }
+        withAnimation(Motion.snappy) { floatingBarHidden = false }
+    }
+
+    /// Any use of the bar itself (hovering it, pressing its buttons) keeps it alive.
+    func noteFloatingBarActivity() { floatingBarLastActivity = .now }
+
+    /// The front page scrolled. Positive is down: past a small threshold the bar tucks away;
+    /// scrolling back up brings it straight back, like Safari's bar.
+    func notePageScrolled(_ delta: CGFloat) {
+        guard usesFloatingAddressBar, addressBarAutoHide else { return }
+        if delta > 0 {
+            floatingScrollAccum += delta
+            guard floatingScrollAccum >= 30, !floatingBarHidden else { return }
+            floatingScrollAccum = 0
+            withAnimation(Motion.snappy) { floatingBarHidden = true }
+        } else if delta < 0 {
+            revealFloatingBar()
+        }
+    }
+
+    /// The idle half of auto-hide, called about once a second while the bar is up: after a few
+    /// seconds with no pointer on the bar and no command bar open, it tucks itself away.
+    func hideFloatingBarIfIdle(hovering: Bool, idleSeconds: TimeInterval) {
+        guard usesFloatingAddressBar, addressBarAutoHide, !floatingBarHidden else { return }
+        guard !hovering, commandBar == nil else { floatingBarLastActivity = .now; return }
+        guard Date.now.timeIntervalSince(floatingBarLastActivity) >= idleSeconds else { return }
+        withAnimation(Motion.snappy) { floatingBarHidden = true }
+    }
+
     func isFavorite(_ url: URL) -> Bool { library.isFavorite(url) }
     func addFavorite(url: URL, title: String) {
         if !library.isFavorite(url), FavoriteRules.isFull(library.favorites) { return showToast(FavoriteRules.fullMessage) }
@@ -678,7 +772,7 @@ final class Browser {
 
     // MARK: Closing
 
-    func close(_ tab: BrowserTab) { library.close(tab) }
+    func close(_ tab: BrowserTab, removingPinned: Bool = false) { library.close(tab, removingPinned: removingPinned) }
 
     func closeOtherTabs(than keep: BrowserTab) {
         let kept = Set(rowTabs(keep).map(\.id))
@@ -733,6 +827,14 @@ final class Browser {
             self?.isSidebarMoving = false
         }
         isSidebarDocked.toggle()
+        isSidebarPeeking = false
+    }
+
+    /// The tab layout changed under this window (Settings › Tabs & Windows, shared by every window):
+    /// pick up the new layout's own docked choice, so a pin in one layout is never lost by visiting
+    /// the other. Call it without `withAnimation`, as `toggleSidebar` asks.
+    func adoptLayoutDockState() {
+        isSidebarDocked = showsTopTabBar ? Preferences.topBarSidebarDocked : Preferences.sidebarDocked
         isSidebarPeeking = false
     }
 
@@ -864,9 +966,44 @@ enum Preferences {
         set { d.set(newValue, forKey: "sidebarDocked") }
     }
 
+    /// The sidebar column in the top-bar layout, kept apart from the sidebar layout's own choice:
+    /// each layout remembers whether its sidebar is docked, so switching layouts never loses a pin.
+    static var topBarSidebarDocked: Bool {
+        get { d.object(forKey: "topBarSidebarDocked") as? Bool ?? false }
+        set { d.set(newValue, forKey: "topBarSidebarDocked") }
+    }
+
     static var sidebarWidth: CGFloat {
         get { (d.object(forKey: "sidebarWidth") as? Double).map { CGFloat($0) } ?? 260 }
         set { d.set(Double(newValue), forKey: "sidebarWidth") }
+    }
+
+    /// Off by default: resting the pointer on a tab previews its page once turned on in
+    /// Settings › Tabs & Windows.
+    static var tabHoverPreviews: Bool {
+        get { d.object(forKey: "tabHoverPreviews") as? Bool ?? false }
+        set { d.set(newValue, forKey: "tabHoverPreviews") }
+    }
+
+    /// Off by default: macOS 26's Liquid Glass on the tab bar, the active and pinned tabs, and
+    /// the URL bar, turned on in Settings › Tabs & Windows.
+    static var liquidGlass: Bool {
+        get { d.object(forKey: "liquidGlass") as? Bool ?? false }
+        set { d.set(newValue, forKey: "liquidGlass") }
+    }
+
+    /// Off by default: with the expanded sidebar, a capsule floating over the page carries the
+    /// address instead of the pill at the top of the sidebar.
+    static var floatingAddressBar: Bool {
+        get { d.object(forKey: "floatingAddressBar") as? Bool ?? false }
+        set { d.set(newValue, forKey: "floatingAddressBar") }
+    }
+
+    /// Off by default: the floating address bar tucks itself away on scroll-down or idle, and
+    /// comes back on scroll-up or with the pointer at the top of the page.
+    static var addressBarAutoHide: Bool {
+        get { d.object(forKey: "addressBarAutoHide") as? Bool ?? false }
+        set { d.set(newValue, forKey: "addressBarAutoHide") }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.

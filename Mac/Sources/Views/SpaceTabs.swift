@@ -8,6 +8,7 @@ import BrowserEngine
 struct SpaceTabs: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
+    private var density: TabDensity { browser.tabDensity }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
     @State private var offset: CGFloat = 0
@@ -76,6 +77,11 @@ struct SpaceTabs: View {
     /// so a space switch reads as one sideways slide.
     private var slideDistance: CGFloat { listFrame.width > 0 ? listFrame.width : 240 }
 
+    /// Whether there are Today tabs besides the one on screen (or shown in a split) to clear.
+    private func canClearToday(in space: Space) -> Bool {
+        !space.isPrivate && browser.listedToday(in: space).contains { !browser.shownTabIDs.contains($0.id) }
+    }
+
     var body: some View {
         let space = browser.currentSpace
         // Dragging with nothing else pinned: a zone to drop on stands in for the Pinned section.
@@ -92,7 +98,7 @@ struct SpaceTabs: View {
                         SpaceHeader(space: space)
                             .padding(.bottom, 4)
                     } else {
-                        Color.clear.frame(height: 6)
+                        Color.clear.frame(height: density == .compact ? 4 : 6)
                     }
 
                     // Dragging with nothing pinned yet: somewhere to pin, and what pinning means.
@@ -114,7 +120,7 @@ struct SpaceTabs: View {
 
                     // A little air between pinned and Today, rather than a rule.
                     if pinned.contains(where: { !$0.collapsed }) {
-                        Color.clear.frame(height: 8)
+                        Color.clear.frame(height: density == .compact ? 6 : 8)
                     }
 
                     NewTabRow(space: space)
@@ -127,9 +133,9 @@ struct SpaceTabs: View {
                             .spaceCascade(index: i + pinned.count + 1, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
                     }
 
-                    Color.clear.frame(height: 40)
+                    Color.clear.frame(height: density == .compact ? 24 : 40)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, density == .compact ? 6 : 10)
             }
             // Right-click the sidebar's empty space to add to it; rows have their own menus.
             .contextMenu {
@@ -140,6 +146,15 @@ struct SpaceTabs: View {
                     }
                     Divider()
                     Button("Live Folders…", systemImage: "folder.fill.badge.gearshape") { browser.openLibrary("live-folders") }
+                }
+                // Clearing Today lives in menus, not beside New Tab: on hover next to it, it was
+                // one slip of the click away from closing every tab but this one.
+                if canClearToday(in: space) {
+                    Divider()
+                    Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
+                        withAnimation(Motion.spring) { browser.clearToday() }
+                    }
+                    .help("Close this space's other Today tabs")
                 }
             }
             .scrollIndicators(.never)
@@ -183,7 +198,7 @@ struct SpaceTabs: View {
             DraggableFolderRow(folder: folder, space: space, collapsed: slot.collapsed, inset: inset)
         case .gap:
             SunkenSlot(cornerRadius: 9, active: true)
-                .frame(height: 34)
+                .frame(height: density.slotHeight)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                     dragging.gapFrame = $0
                 }
@@ -541,15 +556,18 @@ private struct SpaceHeader: View {
     }
 }
 
-/// New Tab, with Clear on hover: closes this space's Today tabs except the one you're on.
+/// The New Tab row. Clearing Today's tabs is on its right-click menu, not beside the click: on
+/// hover next to New Tab it was one slip away from closing every tab but the one on screen.
 private struct NewTabRow: View {
     @Environment(Browser.self) private var browser
     let space: Space
     @State private var hovering = false
-    @State private var clearHovering = false
+
+    private var density: TabDensity { browser.tabDensity }
+    private var compact: Bool { density == .compact }
 
     private var canClear: Bool {
-        browser.listedToday(in: space).contains { $0.id != browser.currentTab?.id }
+        !space.isPrivate && browser.listedToday(in: space).contains { !browser.shownTabIDs.contains($0.id) }
     }
 
     var body: some View {
@@ -557,32 +575,30 @@ private struct NewTabRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 16, height: 16)
-            Text("New Tab")
-            Spacer()
-            if hovering, canClear, !space.isPrivate {
-                Button { withAnimation(Motion.spring) { browser.clearToday() } } label: {
-                    Text("Clear Tabs")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 8)
-                        .frame(height: 22)
-                        .background(.primary.opacity(clearHovering ? 0.12 : 0.07), in: .capsule)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .onHover { clearHovering = $0 }
-                .help("Close the other Today tabs in this space")
-                .transition(.opacity)
+            if !compact {
+                Text("New Tab")
+                Spacer()
             }
         }
         .font(.system(size: 13))
         .foregroundStyle(.secondary)
-        .padding(.leading, 8)
+        .padding(.leading, compact ? 0 : 8)
         .padding(.trailing, 6)
-        .frame(height: 34)
-        .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: 8, style: .continuous))
+        .frame(height: density.rowHeight)
+        .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+        .background(.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: compact ? 7 : 8, style: .continuous))
         .contentShape(.rect)
         .onTapGesture { browser.showCommandBar(.newTab) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .contextMenu {
+            Button("New Tab", systemImage: "plus") { browser.showCommandBar(.newTab) }
+            if canClear {
+                Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
+                    withAnimation(Motion.spring) { browser.clearToday() }
+                }
+                .help("Close this space's other Today tabs")
+            }
+        }
         .help(Shortcuts.shared.help("New Tab", .newTab))
     }
 }
@@ -676,7 +692,7 @@ struct TabRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .transition(.scale.combined(with: .opacity))
             }
         }
         .font(.system(size: 13))
@@ -696,7 +712,11 @@ struct TabRow: View {
         .onChange(of: selected) { if !selected { commitRename() } }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: startRename) }
-        .help(tab.url?.absoluteString ?? tab.displayTitle)
+        // The tooltip carries the tab's name, with the address only when there is no name.
+        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
+        // Resting the pointer on the row previews the page, in a card beside the sidebar rather
+        // than one that covers the tab list.
+        .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
     }
 
     private func startRename() {
@@ -717,6 +737,197 @@ struct TabRow: View {
         browser.library.scheduleSave()
     }
 }
+/// Compact density's row: the icon alone, centred in the narrow rail, with the close button that
+/// comes in on hover (a minus for pinned tabs). The title and address live in the tooltip and the
+/// hover preview; renaming stays in the full sidebar, which has room for the field. Kept as its
+/// own small struct: a second density branch inside TabRow's body blew up the type checker.
+struct CompactTabRow: View {
+    @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
+    let tab: BrowserTab
+    let selected: Bool
+    /// Drawn under the pointer while dragged.
+    var isLifted = false
+    @State private var hovering = false
+    /// The tile's frame in the sidebar's coordinate space, to know when the rail's scroll clip
+    /// would reach the badge's upward overhang.
+    @State private var tileFrame: CGRect?
+    /// An AppKit anchor on the tile, so the hover poller can reason in window points.
+    @State private var anchor = PopupAnchor()
+    /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
+    /// posted events), so DEBUG builds can force the hover state — same trick as
+    /// `WindowButtonsForceHover` in WindowButtons.swift.
+    private var showHover: Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "CompactRowForceHover") { return true }
+        #endif
+        return hovering && !isLifted
+    }
+
+    /// Enters claim the hover; exits are judged geometrically by the poller below. The badge
+    /// overhangs the row's frame and the button on top of it occludes the hover catcher, so
+    /// enter/exit events alone dropped the hover mid-reach and deleted the badge under the
+    /// pointer — which also made it unclickable.
+    private func claimHover() {
+        withAnimation(Motion.snappy) { hovering = true }
+    }
+
+    /// The pointer inside the tile or its close badge, in window points.
+    private func pointerInTileOrBadge() -> Bool {
+        guard let view = anchor.view, let window = view.window else { return false }
+        let tileRect = view.convert(view.bounds, to: nil)
+        let p = window.mouseLocationOutsideOfEventStream
+        if tileRect.contains(p) { return true }
+        // Badge: 15pt square over the tile's top-right corner, overhanging 6pt up and right
+        // when straddling, flush with the tile's top when tucked (window coords are y-up).
+        let badgeY = badgeTucked ? tileRect.maxY - 15 : tileRect.maxY - 9
+        return CGRect(x: tileRect.maxX - 9, y: badgeY, width: 15, height: 15).contains(p)
+    }
+
+    /// How far the close badge overhangs the tile's top and trailing edges — a nudge inwards
+    /// from dead-on the corner, and exactly the rail's tile gap, so the overhang fills the gap
+    /// without touching the tile above. The hover catcher covers exactly the badge's footprint.
+    /// Shared with the rail row, which expands its frame by the same amount (see the body).
+    static let badgeOverhang: CGFloat = 6
+    /// The rail's scroll view clips at its top edge, which would slice the badge's upward
+    /// overhang whenever the rail is scrolled. A tile near that edge tucks the badge flush with
+    /// its own top edge instead (the trailing overhang never clips), so the box is only ever cut
+    /// together with the tile itself, the way any scrolled content is.
+    private var badgeTucked: Bool {
+        guard let tileFrame else { return false }
+        return tileFrame.minY < dragging.railListTop + Self.badgeOverhang
+    }
+
+    /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
+    /// stretched rectangle.
+    private var tile: CGFloat { TabDensity.compact.rowHeight }
+
+    /// The icon inside the tile: a little over half the tile, Zen's proportion, which leaves
+    /// the corners room for the hover close badge.
+    private var iconSize: CGFloat { 22 }
+
+    var body: some View {
+        // The tile itself: the icon centred in a square, with the row's own hit area, tap and
+        // hover claim. Only the badge takes the corner (an alignment on this stack would shove
+        // the icon into the corner too, off-centre under the badge).
+        let tileStack = ZStack {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                // With Liquid Glass on, the active and pinned tiles are drawn by the glass
+                // modifier below instead of the fill.
+                .fill(browser.liquidGlass && (selected || tab.isPinned)
+                    ? AnyShapeStyle(.clear)
+                    : (selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.09 : 0))))
+                .frame(width: tile, height: tile)
+                .liquidGlass(browser.liquidGlass && (selected || tab.isPinned),
+                             in: .rect(cornerRadius: 9, style: .continuous))
+                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+            ZStack {
+                TabIcon(tab: tab, size: iconSize)
+                    .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
+                if tab.isLoading && tab.estimatedProgress < 0.5 {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+        }
+        // An AppKit anchor covering the tile exactly, so the hover poller can convert the
+        // tile's frame to window points. Never hit-tested.
+        .overlay(alignment: .topLeading) {
+            AnchorView(anchor: anchor)
+                .frame(width: tile, height: tile)
+                .allowsHitTesting(false)
+        }
+        .contentShape(.rect)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { tileFrame = $0 }
+        .onTapGesture { browser.select(tab) }
+        .onHover { h in if h { claimHover() } }
+
+        // The close badge straddles the tile's top-right corner, overhanging 6pt up and
+        // trailing — but hit-testing clips at every ancestor's frame, so while the badge
+        // overhung the tile's own frame only its inner corner was clickable and presses on
+        // the glyph's outer half fell straight through (found by clicking a point grid across
+        // the badge in SpikeBrowsa). The frame is therefore expanded by the overhang on those
+        // two edges, tile kept at the bottom-leading, and the badge is positioned by alignment
+        // inside it — no offset, so the button's hit area is exactly its drawn position. The
+        // negative padding hands the extra room back to the layout: the rail's pitch, the
+        // tile's position and every reported frame are unchanged.
+        tileStack
+            .frame(width: tile + Self.badgeOverhang, height: tile + Self.badgeOverhang, alignment: .bottomLeading)
+            // The hover catcher is always mounted (never inside `if showHover`): reaching for
+            // the badge used to drop the row's hover a moment before the badge's own hover
+            // arrived, and since the badge only exists while hovered it was deleted mid-reach
+            // and never came back. It covers exactly the badge's footprint; the top padding is
+            // the tuck (below), keeping the catcher on the badge in both positions.
+            .overlay(alignment: .topTrailing) {
+                Color.clear
+                    .frame(width: 15, height: 15)
+                    .contentShape(.rect)
+                    .onHover { h in if h { claimHover() } }
+                    .padding(.top, badgeTucked ? Self.badgeOverhang : 0)
+            }
+            .overlay(alignment: .topTrailing) {
+                if showHover {
+                    Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                        Image(systemName: tab.isPinned ? "minus" : "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .frame(width: 15, height: 15)
+                            // A solid fill, not a blurred material: the material sampled whatever was
+                            // behind each side of the badge — the tile, the gap above, the divider —
+                            // so the box blended into the tile on one side and read as a different
+                            // size on each side. Solid grey stands clear of both the rail and the
+                            // tile in either appearance, and hides the tile's edge line under it.
+                            .background(Color(nsColor: .systemGray), in: .rect(cornerRadius: 4.5, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .strokeBorder(.primary.opacity(0.25), lineWidth: 0.5)
+                            }
+                            // The grey box is the button, not just the glyph: without an explicit
+                            // shape SwiftUI hit-tests the image's narrower bounds, leaving the
+                            // badge's lower-left (and other glyph-free) pixels dead.
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                    .onHover { h in if h { claimHover() } }
+                    // The tuck: when the rail's scroll clip would reach the badge's upward
+                    // overhang, the badge sits flush with the tile's top instead. Padding
+                    // rather than offset, so the hit area follows the drawn position.
+                    .padding(.top, badgeTucked ? Self.badgeOverhang : 0)
+                    .animation(Motion.snappy, value: badgeTucked)
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .padding(.top, -Self.badgeOverhang)
+            .padding(.trailing, -Self.badgeOverhang)
+        // While hovered, poll the pointer against the tile ∪ badge rects and drop the hover
+        // only after it has been continuously outside both. Enter/exit events can't be trusted
+        // here: the badge overhangs the row's frame and the button occludes the catcher, so
+        // event ordering used to clear the hover mid-reach and delete the badge under the
+        // pointer. Same polling pattern as SidebarPeek.
+        .task(id: hovering) {
+            guard hovering else { return }
+            var outsideSince: Date?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, hovering else { return }
+                if pointerInTileOrBadge() {
+                    outsideSince = nil
+                } else if let since = outsideSince, Date.now.timeIntervalSince(since) > 0.1 {
+                    withAnimation(Motion.snappy) { hovering = false }
+                    return
+                } else if outsideSince == nil {
+                    outsideSince = .now
+                }
+            }
+        }
+        .contextMenu { TabMenu(tab: tab, rename: nil) }
+        // The tile has no room for a title, so the tooltip carries the tab's name.
+        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
+        // Resting the pointer on the row previews the page, in a card beside the rail.
+        .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
+    }
+}
+
 
 /// Marks a tab that's in a call, so it's easy to find your way back. Green while the camera is on and
 /// orange with just the microphone, the colours macOS uses for the same thing; grey when muted.
@@ -800,8 +1011,17 @@ struct TabMenu: View {
         if !tab.isPinned {
             Button("Close Other Tabs") { withAnimation(Motion.spring) { browser.closeOtherTabs(than: tab) } }
         }
-        Button(tab.isPinned ? "Unload Tab" : "Close Tab", systemImage: "xmark", role: .destructive) {
-            withAnimation(Motion.snappy) { browser.close(tab) }
+        if tab.isPinned {
+            Button("Unload Tab", systemImage: "minus") {
+                withAnimation(Motion.snappy) { browser.close(tab) }
+            }
+            Button("Close Tab", systemImage: "xmark", role: .destructive) {
+                withAnimation(Motion.snappy) { browser.close(tab, removingPinned: true) }
+            }
+        } else {
+            Button("Close Tab", systemImage: "xmark", role: .destructive) {
+                withAnimation(Motion.snappy) { browser.close(tab) }
+            }
         }
     }
 }

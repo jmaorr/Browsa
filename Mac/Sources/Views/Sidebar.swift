@@ -13,14 +13,46 @@ struct Sidebar: View {
     @State private var dragging = SidebarDragging()
 
     var body: some View {
+        Group {
+            // Compact mode's sidebar is the narrow icon rail, docked or peeking: with the rail
+            // hidden, the left edge slides the same rail back out over the page, never the full
+            // sidebar (which read as compact mode breaking).
+            if browser.tabDensity == .compact {
+                CompactSidebarRail()
+                    // The split view's divider (PageCard.inset wide) paints in the rail's colour
+                    // just right of the rail's column, so the strip you see is wider than the
+                    // column; a leading pad of the same width centres the icons in the visible
+                    // strip, with equal room on both sides. Floating over the page there is no
+                    // divider, so no pad.
+                    .padding(.leading, isFloating ? 0 : PageCard.inset)
+            } else { fullSidebar }
+        }
+        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+        .overlay(alignment: .topLeading) { LiftedTabRow() }
+        // Inside the named space (before the coordinateSpace modifier), so the frame resolves in it.
+        .onGeometryChange(for: CGSize.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)).size } action: { dragging.containerSize = $0 }
+        .coordinateSpace(.named(SidebarDragging.coordinateSpace))
+        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { dragging.originInWindow = $0 }
+        .environment(dragging)
+        #if SPIKE
+        .onAppear { SidebarDragging.latest = dragging }
+        #endif
+    }
+
+    /// The full sidebar: navigation, address, favourites, the space's tabs, tools.
+    private var fullSidebar: some View {
         VStack(spacing: 10) {
             topRow
                 .introArrival(0)
             AgentDrivingPill()
                 .padding(.horizontal, 10)
-            AddressPill()
-                .padding(.horizontal, 10)
-                .introArrival(1)
+            // With the floating address bar on, the capsule over the page carries the address
+            // (and the top row's back/forward/reload move into it), so the pill steps aside.
+            if !browser.usesFloatingAddressBar {
+                AddressPill()
+                    .padding(.horizontal, 10)
+                    .introArrival(1)
+            }
             FavoritesGrid()
                 .padding(.horizontal, 10)
                 .introArrival(2)
@@ -38,14 +70,6 @@ struct Sidebar: View {
                 .padding(.bottom, 8)
                 .introArrival(5)
         }
-        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
-        .overlay(alignment: .topLeading) { LiftedTabRow() }
-        .coordinateSpace(.named(SidebarDragging.coordinateSpace))
-        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { dragging.originInWindow = $0 }
-        .environment(dragging)
-        #if SPIKE
-        .onAppear { SidebarDragging.latest = dragging }
-        #endif
     }
 
     /// As narrow as the sidebar goes: the top row's own width (window buttons, five 28 pt buttons, spacing and
@@ -58,18 +82,26 @@ struct Sidebar: View {
         HStack(spacing: 2) {
             // The window's buttons are part of the sidebar, so they come and go with it, docked or
             // floating. In full screen they're here too, as well as dropping down with the menu bar.
-            WindowButtons(isFullScreen: browser.isFullScreen)
-                .frame(width: WindowButtons.width, height: 28)
+            // Under the top-bar layout's window-level bar, though, the bar carries them — docked or
+            // peeking below it — so this row leaves them out rather than showing a second set.
+            if !browser.showsTopTabBar {
+                WindowButtons(isFullScreen: browser.isFullScreen)
+                    .frame(width: WindowButtons.width, height: 28)
+            }
             SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
                 browser.toggleSidebar()
             }
-            Spacer(minLength: 0)
-            SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
-            SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
-            if browser.currentTab?.isLoading == true {
-                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
-            } else {
-                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+            // With the floating address bar on, these live in the capsule over the page instead —
+            // never two sets of the same buttons.
+            if !browser.usesFloatingAddressBar {
+                Spacer(minLength: 0)
+                SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+                SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+                if browser.currentTab?.isLoading == true {
+                    SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+                } else {
+                    SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+                }
             }
         }
         // If it's ever squeezed, the window buttons stay put and the far end gives way.
@@ -90,26 +122,270 @@ struct Sidebar: View {
             Spacer(minLength: 0)
             SpaceSwitcher()
             Spacer(minLength: 0)
-            Menu {
-                Button("New Space", systemImage: "plus.rectangle.on.rectangle") { withAnimation(Motion.spring) { browser.addSpace() } }
-                Button("New Private Tab", systemImage: "eye.slash") { browser.run(command: "private") }
-                Divider()
-                Button("Archived Tabs…", systemImage: "archivebox") { browser.isArchivePresented = true }
-                Button("Library", systemImage: "square.grid.2x2") { browser.openLibrary() }
-                Button("Settings…", systemImage: "gearshape") { browser.library.openSettings() }
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 28, height: 26)
-                    .contentShape(.rect)
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Spaces and more")
+            SidebarToolsMenu()
         }
         .frame(height: 30)
+    }
+}
+
+
+/// Compact mode's sidebar: a narrow icon rail below the compact top bar, which carries the
+/// window's traffic lights. Favicons stacked vertically (pinned, then Today), centred in the rail,
+/// New Tab at the top, the space menu and an expand button at the bottom. A tab's title and
+/// address live in the tooltip and the hover preview; right-click still gives the full tab menu,
+/// hovering shows its close button, and dragging an icon rearranges the list exactly as in the
+/// full sidebar — the same drag session, gap and autoscroll, with the rows the rail shows
+/// reporting their frames so the shared targeting counts them. A pinned folder shows as a folder
+/// icon: drop an icon on it to file the tab inside, click it for the full sidebar, where the
+/// folder's own controls live. The bar's sidebar button (or ⌘S) hides the rail; with it hidden,
+/// hovering the window's left edge peeks the same rail back out over the page, like Zen.
+struct CompactSidebarRail: View {
+    @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
+    private var space: Space { browser.currentSpace }
+    @State private var scroll = ScrollPosition()
+    @State private var listFrame: CGRect = .zero
+    @State private var offset: CGFloat = 0
+    @State private var maxOffset: CGFloat = 0
+
+    /// One entry per row the rail shows, in the order the shared drag targeting counts them.
+    /// The id is computed where the slot is built (on the main actor): BrowserTab is @MainActor,
+    /// so its id can't be read from this enum's own getter.
+    private enum RailSlot: Identifiable {
+        case tab(id: String, tab: BrowserTab, collapsed: Bool)
+        case folder(id: String, row: PinnedRow)
+        case gap
+
+        var id: String {
+            switch self {
+            case .tab(let id, _, _), .folder(let id, _): return id
+            case .gap: return "gap"
+            }
+        }
+    }
+
+    private var todayTabs: [BrowserTab] { browser.todayRows(in: space) }
+
+    /// The pinned rows as laid out while a drag is under way: the lifted icon folded away and a
+    /// sunken gap where it would land, counted among the other rows exactly as the full sidebar
+    /// does, so a drop commits to the same place the gap shows.
+    private var pinnedSlots: [RailSlot] {
+        let tabs = Dictionary(space.pinned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func slot(_ row: PinnedRow, collapsed: Bool = false) -> RailSlot? {
+            if row.isFolder { return .folder(id: "folder-\(row.id)", row: row) }
+            return tabs[row.id].map { .tab(id: "tab-\($0.id)", tab: $0, collapsed: collapsed) }
+        }
+        let lifted = dragging.liftedID
+        var slots = browser.pinnedRows(in: space, hiding: lifted).compactMap { slot($0) }
+        if case .pinned(let i, _)? = dragging.target {
+            slots.insert(.gap, at: min(i, slots.count))
+        }
+        let all = browser.pinnedRows(in: space)
+        if let lifted, let i = all.firstIndex(where: { $0.id == lifted }), let s = slot(all[i], collapsed: true) {
+            slots.insert(s, at: min(i, slots.count))
+        }
+        return slots
+    }
+
+    private func todaySlots(_ tabs: [BrowserTab]) -> [RailSlot] {
+        var slots = tabs.filter { !dragging.isLifted($0.id) }.map { RailSlot.tab(id: "tab-\($0.id)", tab: $0, collapsed: false) }
+        if let target = dragging.target, target.isToday {
+            slots.insert(.gap, at: min(target.index, slots.count))
+        }
+        if let i = tabs.firstIndex(where: { dragging.isLifted($0.id) }) {
+            slots.insert(.tab(id: "tab-\(tabs[i].id)", tab: tabs[i], collapsed: true), at: min(i, slots.count))
+        }
+        return slots
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            // With no pinned tabs the New Tab button is the pin-drop zone (above its middle a
+            // drop pins, below it joins Today), so the list keeps no dead space under the +.
+            railButton("plus", help: Shortcuts.shared.help("New Tab", .newTab)) { browser.showCommandBar(.newTab) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                    if space.pinned.isEmpty { dragging.newTabFrame = $0 }
+                }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 6) {
+                    ForEach(pinnedSlots) { slot in railSlot(slot) }
+                    // The section break does the New Tab row's job in drag targeting: above its
+                    // middle a drop pins, below it joins Today. Only present when there are
+                    // pinned tabs — with none, the + button above is the zone instead.
+                    if !space.pinned.isEmpty {
+                        Divider()
+                            .opacity(todayTabs.isEmpty ? 0 : 1)
+                            .padding(.vertical, 2)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                                dragging.newTabFrame = $0
+                            }
+                    }
+                    ForEach(todaySlots(todayTabs)) { slot in railSlot(slot) }
+                }
+                .padding(.top, 8).padding(.bottom, 4)
+                // Horizontal room for the hover close badge, which overhangs the tile's
+                // top-right corner: the scroll view shrink-wraps its content's width, so the
+                // padding widens its frame symmetrically and the rows stay centred where they
+                // were, while the badge's overhang lands inside the frame instead of being
+                // clipped at the row's edge.
+                .padding(.horizontal, 8)
+            }
+            .scrollPosition($scroll)
+            .onScrollGeometryChange(for: [CGFloat].self) { g in
+                [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
+            } action: { _, v in offset = v[0]; maxOffset = v[1] }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                listFrame = $0
+                // Rows compare their own tops against this to tuck the hover badge flush when
+                // the scroll clip would otherwise slice it.
+                dragging.railListTop = $0.minY
+            }
+            // Net-zero vertical padding that slides the scroll view's frame 4pt up, so the
+            // first row's hover close badge — which overhangs the tile's top edge — clears the
+            // frame's top clip; the content's matching top pad keeps every row where it was.
+            .padding(.top, -4).padding(.bottom, 4)
+            // Dragging near the top or bottom edge scrolls the rail, so any slot can be reached.
+            .task(id: dragging.lift != nil) {
+                guard dragging.lift != nil else { return }
+                while !Task.isCancelled {
+                    let speed = dragging.autoscrollSpeed(in: listFrame)
+                    if speed != 0, maxOffset > 0 {
+                        let next = min(max(offset + speed, 0), maxOffset)
+                        if next != offset {
+                            scroll.scrollTo(y: next)
+                            dragging.retarget?()
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+            }
+            Spacer(minLength: 0)
+            // The full sidebar's bottom row, in rail form: spaces to switch between (and drop tabs
+            // onto), downloads, and the tools menu. Nothing the full sidebar carries is missing.
+            RailSpaceSwitcher()
+            DownloadsButton()
+            SidebarToolsMenu(size: 26)
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            // Frames the full sidebar reported for rows and the favourites grid don't exist in
+            // the rail; drop them so drag targeting counts only what shows. The rail's own space
+            // dots report their frames, and the full sidebar reports its own afresh on layout.
+            let visible = Set(browser.pinnedRows(in: space).map(\.id)).union(todayTabs.map(\.id))
+            dragging.rowFrames = dragging.rowFrames.filter { visible.contains($0.key) }
+            dragging.favouritesFrame = .zero
+            dragging.tileFrames = [:]
+        }
+    }
+
+    @ViewBuilder private func railSlot(_ slot: RailSlot) -> some View {
+        switch slot {
+        case .tab(_, let tab, let collapsed):
+            DraggableRailRow(tab: tab, space: space, collapsed: collapsed)
+        case .folder(_, let row):
+            folderIcon(row)
+        case .gap:
+            gap()
+        }
+    }
+
+    /// A pinned folder's icon in the rail. Dropping a dragged icon on it files the tab inside,
+    /// as dropping on the folder's line does in the full sidebar; clicking opens the full sidebar,
+    /// where the folder's rename, collapse and live-feed controls live.
+    private func folderIcon(_ row: PinnedRow) -> some View {
+        let folder = PinnedOutline.folder(row.id, in: space.pinnedTree)
+        return Image(systemName: "folder")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: 28, height: 26)
+            .contentShape(.rect)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                dragging.rowFrames[row.id] = $0
+            }
+            .onTapGesture { browser.tabDensity = .comfortable }
+            .help(folder.map { "\($0.name) — click for the full sidebar" } ?? "Folder")
+    }
+
+    /// The sunken slot a drag opens where the icon would land; the lifted row glides into it.
+    private func gap() -> some View {
+        SunkenSlot(cornerRadius: 9, active: true)
+            .frame(width: browser.tabDensity.rowHeight, height: browser.tabDensity.rowHeight)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                dragging.gapFrame = $0
+                // The first pin lands where the full sidebar's drop zone stands in for it.
+                if browser.pinnedRows(in: space, hiding: dragging.liftedID).isEmpty {
+                    dragging.pinZoneFrame = $0
+                }
+            }
+    }
+
+    @State private var plusHovering = false
+
+    private func railButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 26)
+                .background(plusHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                            in: .rect(cornerRadius: 6, style: .continuous))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .onHover { plusHovering = $0 }
+        .help(help)
+    }
+
+}
+
+/// A rail icon that can be picked up and dragged around the list: the same gesture, frame
+/// reporting and fold-away as the full sidebar's rows, so the shared drag session targets and
+/// commits exactly as it does there.
+private struct DraggableRailRow: View {
+    @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
+    let tab: BrowserTab
+    let space: Space
+    /// Being dragged: folded to nothing, but kept so its gesture lives on.
+    let collapsed: Bool
+    @GestureState private var held = false
+
+    var body: some View {
+        let row = CompactTabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
+            .frame(width: TabDensity.compactRailWidth - 8)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                if !collapsed { dragging.rowFrames[tab.id] = $0 }
+            }
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
+                .updating($held) { _, held, _ in held = true }
+                .onChanged { dragging.changed(tab, $0, in: space, browser: browser) }
+                .onEnded { _ in dragging.ended(tab, in: space, browser: browser) })
+            // A drag the system cancels (no onEnded) still puts the tab down.
+            .onChange(of: held) { _, now in
+                if !now, dragging.isLifted(tab.id) { dragging.ended(tab, in: space, browser: browser) }
+            }
+            .frame(height: collapsed ? 0 : nil, alignment: .top)
+            .opacity(collapsed ? 0 : 1)
+        // Only the folded-away row is clipped: a live row lets its hover close button cross the
+        // tile's top edge into the gap above.
+        Group {
+            if collapsed { row.clipped() } else {
+                // Hit-testing clips at every ancestor's frame (see CompactTabRow's body), so the
+                // live row's frame is expanded by the badge's overhang on the top and trailing
+                // edges too; the negative padding hands the room back to the layout, leaving the
+                // rail's pitch, the tile's position and the reported drag frames unchanged.
+                row
+                    .frame(width: TabDensity.compactRailWidth - 8 + CompactTabRow.badgeOverhang,
+                           height: TabDensity.compact.rowHeight + CompactTabRow.badgeOverhang,
+                           alignment: .bottomLeading)
+                    .padding(.top, -CompactTabRow.badgeOverhang)
+                    .padding(.trailing, -CompactTabRow.badgeOverhang)
+            }
+        }
+        // Cancels the stack's spacing, so the folded row takes no room at all.
+        .padding(.bottom, collapsed ? -6 : 0)
     }
 }
 
@@ -144,11 +420,14 @@ struct SidebarIconButton: View {
 // MARK: - Address
 
 /// The current page's address. Clicking it opens the command bar to edit it (Cmd-L). The favicon opens
-/// the site menu; pinned extensions and the extensions menu sit at the right end.
+/// the site menu and pinned extensions sit at the right end. Callers can place the extensions menu
+/// beside the pill instead of inside it when they want only the address itself to carry the glass.
 struct AddressPill: View {
     @Environment(Browser.self) private var browser
     /// In a split pane's glass panel: a more solid fill, and Copy Link always showing.
     var inPanel = false
+    /// Keep the menu inside for the sidebar and panel; the compact top bar places it alongside.
+    var showsExtensionsMenu = true
     @State private var hovering = false
 
     var body: some View {
@@ -162,7 +441,7 @@ struct AddressPill: View {
                 Image(systemName: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(.secondary)
                     .help(Text(verbatim: "Worktree of \(devServer.project), on localhost:\(devServer.port)"))
             }
-            Text(LibraryPage.isLibrary(tab?.url) ? "Library" : isWelcome ? "Welcome to Browsa" : devServer?.shortName ?? tab?.url.map(URLNormalizer.displayHost) ?? "Search or enter address")
+            Text(Self.title(for: tab))
                 .lineLimit(1)
                 .help(devServer.map { Text(verbatim: "\($0.details) · localhost:\($0.port)") } ?? Text(verbatim: ""))
                 .foregroundStyle(tab?.url == nil ? .secondary : .primary)
@@ -184,7 +463,9 @@ struct AddressPill: View {
             ForEach(browser.library.pinnedExtensions) { ext in
                 PinnedExtensionIcon(ext: ext, pillHovered: hovering)
             }
-            ExtensionsMenu()
+            if showsExtensionsMenu {
+                ExtensionsMenu()
+            }
         }
         .font(.system(size: 13))
         .padding(.horizontal, 10)
@@ -193,14 +474,26 @@ struct AddressPill: View {
             if inPanel {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(PaneControls.solidFill)
-            } else {
+            } else if !browser.liquidGlass {
+                // With Liquid Glass on, the glass modifier below draws the pill instead of the fill.
                 RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(hovering ? 0.09 : 0.06))
             }
         }
+        .liquidGlass(browser.liquidGlass && !inPanel, in: .rect(cornerRadius: 9, style: .continuous))
         .contentShape(.rect)
         .onTapGesture { browser.showCommandBar(.editCurrent) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .help(Shortcuts.shared.help("Search or enter address", .openLocation))
+    }
+}
+
+extension AddressPill {
+    /// The address text for a tab, shared by the inline pill and the floating bar.
+    @MainActor static func title(for tab: BrowserTab?) -> String {
+        if LibraryPage.isLibrary(tab?.url) { return "Library" }
+        if Welcome.isWelcome(tab?.url) { return "Welcome to Browsa" }
+        let devServer = RadarStore.shared.server(for: tab?.url)
+        return devServer?.shortName ?? tab?.url.map(URLNormalizer.displayHost) ?? "Search or enter address"
     }
 }
 
@@ -209,7 +502,7 @@ struct AddressPill: View {
     weak var view: NSView?
 }
 
-private struct AnchorView: NSViewRepresentable {
+struct AnchorView: NSViewRepresentable {
     let anchor: PopupAnchor
     func makeNSView(context: Context) -> NSView { let v = NSView(); anchor.view = v; return v }
     func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
@@ -224,7 +517,7 @@ extension Browser {
 
 /// The site's favicon, as a button: this site's settings, then what each extension can do here. The menu is
 /// AppKit's, popped up at the icon (a SwiftUI Menu draws its label image at full size).
-private struct SiteMenu: View {
+struct SiteMenu: View {
     @Environment(Browser.self) private var browser
     @State private var anchor = PopupAnchor()
 
@@ -497,7 +790,7 @@ private struct ExtensionIconImage: View {
 
 /// A pinned extension in the address pill. Greyscale at rest; in colour while the pointer is over the
 /// pill, or when the extension has something for this page (shown with a dot).
-private struct PinnedExtensionIcon: View {
+struct PinnedExtensionIcon: View {
     @Environment(Browser.self) private var browser
     let ext: EngineExtension
     let pillHovered: Bool
@@ -530,20 +823,24 @@ private struct PinnedExtensionIcon: View {
 
 /// Every extension with a toolbar button, in a popover: click a row to run it, click its pin to keep it
 /// in the address pill, or manage extensions.
-private struct ExtensionsMenu: View {
+struct ExtensionsMenu: View {
     @Environment(Browser.self) private var browser
     @State private var anchor = PopupAnchor()
     @State private var isPresented = false
+    @State private var hovering = false
 
     var body: some View {
         Button { isPresented.toggle() } label: {
             Image(systemName: "puzzlepiece.extension")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
-                .frame(width: 18, height: 18)
+                .frame(width: 24, height: 24)
+                .background(hovering || isPresented ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                            in: .rect(cornerRadius: 6, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .background(AnchorView(anchor: anchor))
         .help("Extensions")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
@@ -914,6 +1211,104 @@ struct SpaceSwitcher: View {
                 }
             }
         }
+        .animation(Motion.snappy, value: browser.selectedSpaceID)
+    }
+}
+
+/// The sidebar's tools menu — new space, private tab, archive, library, settings — shared by the
+/// full sidebar's bottom row and the compact rail, so the same tools stay reachable in both.
+struct SidebarToolsMenu: View {
+    @Environment(Browser.self) private var browser
+    var size: CGFloat = 28
+
+    var body: some View {
+        Menu {
+            Button("New Space", systemImage: "plus.rectangle.on.rectangle") { withAnimation(Motion.spring) { browser.addSpace() } }
+            Button("New Private Tab", systemImage: "eye.slash") { browser.run(command: "private") }
+            Divider()
+            Button("Archived Tabs…", systemImage: "archivebox") { browser.isArchivePresented = true }
+            Button("Library", systemImage: "square.grid.2x2") { browser.openLibrary() }
+            Button("Settings…", systemImage: "gearshape") { browser.library.openSettings() }
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: size, height: 26)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help("Spaces and more")
+    }
+}
+
+/// The compact rail's space switcher: the full sidebar's dots stacked vertically to fit the narrow
+/// rail. Click a dot to switch space; drag a tab onto one to move it there, as in the full sidebar.
+struct RailSpaceSwitcher: View {
+    @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
+    /// The space whose theme popover is open, from its right-click menu.
+    @State private var theming: UUID?
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(browser.shownSpaces.enumerated()), id: \.element.id) { i, s in
+                let selected = s.id == browser.selectedSpaceID
+                Button { withAnimation(Motion.spring) { browser.selectSpace(s) } } label: {
+                    // Every space shows its icon, like Arc; the ones you're not in are dimmed.
+                    Image(systemName: s.symbol)
+                        .font(.system(size: 12))
+                        .frame(width: 22, height: 22)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .opacity(selected ? 1 : 0.45)
+                // A tab dragged over the dot: the space shows its icon, ready to take it.
+                .overlay {
+                    if dragging.target == .space(s.id) {
+                        Image(systemName: s.symbol)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26, height: 26)
+                            .background(Color.accentColor.opacity(0.14), in: .circle)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(Motion.bouncy, value: dragging.target == .space(s.id))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                    dragging.spaceFrames[s.id] = $0
+                }
+                .onDisappear { dragging.spaceFrames[s.id] = nil }
+                .help(i < 9 ? "\(s.name) (⌃\(i + 1))" : s.name)
+                .popover(isPresented: Binding(get: { theming == s.id }, set: { if !$0 { theming = nil } }), arrowEdge: .trailing) {
+                    SpaceThemeEditor(space: s) { browser.scheduleSave() }
+                }
+                .contextMenu {
+                    if s.isPrivate {
+                        Button("Close Private Tabs", systemImage: "xmark", role: .destructive) {
+                            withAnimation(Motion.spring) { browser.closePrivateSpace() }
+                        }
+                    } else {
+                        // After the menu has closed, so the popover has somewhere to anchor.
+                        Button("Colour and Appearance…", systemImage: "paintpalette") {
+                            DispatchQueue.main.async { theming = s.id }
+                        }
+                        Button("Edit Spaces…", systemImage: "pencil") { browser.library.openSettings(pane: "spaces") }
+                        if browser.regularSpaces.count > 1 {
+                            Button("Delete \(s.name)", systemImage: "trash", role: .destructive) {
+                                withAnimation(Motion.spring) { browser.deleteSpace(s) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // A vertical pill behind the dots, so the switcher reads as one control in the rail.
+        .padding(.vertical, 5)
+        .padding(.horizontal, 4)
+        .background(.primary.opacity(0.06), in: .capsule)
         .animation(Motion.snappy, value: browser.selectedSpaceID)
     }
 }

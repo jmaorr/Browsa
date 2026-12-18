@@ -173,6 +173,48 @@ private struct TabsSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
+            Section("Tab layout") {
+                Picker("Show tabs in", selection: $browser.tabLayout) {
+                    ForEach(TabLayout.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .help("Top bar: tabs across the top of the page, sidebar hidden. Sidebar: Arc-style list beside the page.")
+                Picker("Sidebar rows", selection: $browser.tabDensity) {
+                    ForEach(TabDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .help("Compact narrows the sidebar to an icon rail; each tab's title and address appear in the tooltip and hover preview.")
+                Toggle(isOn: $browser.tabHoverPreviews) {
+                    VStack(alignment: .leading) {
+                        Text("Preview a tab on hover")
+                        Text("Rest the pointer on a tab to see its page.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $browser.liquidGlass) {
+                    VStack(alignment: .leading) {
+                        Text("Liquid Glass")
+                        Text("macOS 26 glass on the tab bar, the active and pinned tabs, and the URL bar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section("Address bar") {
+                Toggle(isOn: $browser.floatingAddressBar) {
+                    VStack(alignment: .leading) {
+                        Text("Floating address bar")
+                        Text("With the expanded sidebar, a capsule floats over the page instead of the address pill at the top of the sidebar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if browser.floatingAddressBar {
+                    Toggle(isOn: $browser.addressBarAutoHide) {
+                        VStack(alignment: .leading) {
+                            Text("Auto-hide")
+                            Text("Scrolling down or a few idle seconds tucks the bar away; scrolling up or pointing at the top of the page brings it back.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Section("Tabs") {
                 Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
                     Text("At the top").tag(false)

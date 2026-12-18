@@ -12,17 +12,44 @@ struct BrowserWindow: View {
 
     var body: some View {
         @Bindable var browser = browser
+        // The sidebar column follows the window's own docked choice in every layout. In the top-bar
+        // layout it starts hidden (that layout's saved choice) and peeks over the page from the left
+        // edge; the bar's button or ⌘S docks it beside the page, where it stays until toggled back.
         let docked = browser.isSidebarDocked
-        WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil)
-        .background { background }
-        .overlay(alignment: .leading) {
-            if !docked { peekingSidebar }
+        VStack(spacing: 0) {
+            // Compact density's bar spans the whole window, traffic lights included, so the narrow
+            // rail below it never has to squeeze AppKit's window buttons. The top-bar layout's bar
+            // lives at the window level too, so a docked sidebar sits below it rather than beside it.
+            if !browser.showsTopTabBar, browser.tabDensity == .compact { CompactTopBar() }
+            if browser.showsTopTabBar { TopTabBar() }
+            WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
+                          sidebarCompact: browser.tabDensity == .compact)
         }
-        // Over the page's top-left corner, near the site icon it flies into.
+        .background { background }
+        // Two-finger swipes at the screen's right edge open and close the right-hand panel.
+        .overlay { PanelEdgeSwipe() }
+        .overlay(alignment: .leading) {
+            // While the sidebar is undocked it peeks over the page from the left edge. In compact
+            // mode the rail is the sidebar, so the peek slides the rail itself out — the same
+            // strip the bar's button hides, never the full sidebar over it.
+            // Under a window-level bar (the top-bar layout's, or compact density's) the peek
+            // starts below the bar, so the card never covers the bar's traffic lights.
+            // The top-bar layout offers no edge peek: its sidebar button (or ⌘S) docks the
+            // sidebar instead, and the peek stays out of the way by default there.
+            if !docked, !browser.showsTopTabBar {
+                let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
+                    : (browser.tabDensity == .compact ? CompactTopBar.outerHeight : 0)
+                peekingSidebar
+                    .padding(.top, barHeight)
+            }
+        }
+        // Over the page's top-left corner, below any bar above the page, near the site icon it flies into.
         .overlay(alignment: .topLeading) {
+            let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
+                : (browser.tabDensity == .compact ? CompactTopBar.outerHeight : 0)
             BoostHint()
-                .padding(.leading, (docked ? browser.sidebarWidth : 0) + PageCard.inset + 12)
-                .padding(.top, PageCard.inset + 12)
+                .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
+                .padding(.top, barHeight + PageCard.inset + 12)
         }
         .overlay {
             if let mode = browser.commandBar {
@@ -70,6 +97,8 @@ struct BrowserWindow: View {
             ArchiveSheet().environment(browser)
         }
         .onChange(of: browser.selectedSpaceID) { browser.isSidebarPeeking = false }
+        // The layout is shared by every window; each picks up its new layout's own docked choice.
+        .onChange(of: browser.showsTopTabBar) { browser.adoptLayoutDockState() }
         // A space set to Light or Dark switches the window as you move to it, or as you change its theme.
         .onChange(of: SpacePalette.appearance(for: browser.currentSpace)?.name) {
             if let window = browser.nsWindow { configure(window) }
@@ -113,7 +142,8 @@ struct BrowserWindow: View {
             if browser.isSidebarPeeking {
                 Sidebar(isFloating: true)
                     .spaceContrast()
-                    .frame(width: browser.sidebarWidth)
+                    // The rail peeks at the rail's width, the full sidebar at its own.
+                    .frame(width: browser.effectiveSidebarWidth)
                     .background {
                         ZStack {
                             WindowMaterial(material: .popover)
@@ -140,8 +170,8 @@ struct BrowserWindow: View {
                 try? await Task.sleep(for: .seconds(SidebarPeek.checkEvery))
                 guard !Task.isCancelled, browser.isSidebarPeeking else { return }
                 let holds = SidebarPeek.Holds(
-                    // The sidebar plus its margin.
-                    pointerInside: pointerInLeftEdge(width: browser.sidebarWidth + 12),
+                    // The sidebar (or rail) plus its margin.
+                    pointerInside: pointerInLeftEdge(width: browser.effectiveSidebarWidth + 12),
                     popoverOpen: sidebarPopoverOpen,
                     // A menu or a drag runs the main run loop in this mode until it ends.
                     tracking: RunLoop.main.currentMode == .eventTracking,

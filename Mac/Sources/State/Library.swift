@@ -51,6 +51,19 @@ final class Library {
             if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
         }
     }
+    /// Where windows show their tabs: the sidebar, or a strip across the top of the page
+    /// (Settings › Tabs & Windows). Shared by every window, like the docked sidebar's width.
+    var tabLayout: TabLayout { didSet { TabLayout.store(tabLayout, in: .standard) } }
+    /// How much room a sidebar tab row takes: comfortable (icon and title) or compact (icon only).
+    var tabDensity: TabDensity { didSet { TabDensity.store(tabDensity, in: .standard) } }
+    /// Resting the pointer on a tab shows a preview of its page.
+    var tabHoverPreviews: Bool { didSet { Preferences.tabHoverPreviews = tabHoverPreviews } }
+    /// Liquid Glass (macOS 26) on the tab bar, the active and pinned tabs, and the URL bar.
+    var liquidGlass: Bool { didSet { Preferences.liquidGlass = liquidGlass } }
+    /// With the expanded sidebar, a capsule floating over the page carries the address instead.
+    var floatingAddressBar: Bool { didSet { Preferences.floatingAddressBar = floatingAddressBar } }
+    /// The floating address bar tucks itself away on scroll-down or idle.
+    var addressBarAutoHide: Bool { didSet { Preferences.addressBarAutoHide = addressBarAutoHide } }
     /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
     private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
@@ -225,6 +238,12 @@ final class Library {
         globalPrivacyControl = Preferences.globalPrivacyControl
         clearDataOnQuit = Preferences.clearDataOnQuit
         windowsShareTabs = Preferences.windowsShareTabs
+        tabLayout = TabLayout.stored(.standard)
+        tabDensity = TabDensity.stored(.standard)
+        tabHoverPreviews = Preferences.tabHoverPreviews
+        liquidGlass = Preferences.liquidGlass
+        floatingAddressBar = Preferences.floatingAddressBar
+        addressBarAutoHide = Preferences.addressBarAutoHide
         developerTools = Preferences.developerTools
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
@@ -679,7 +698,9 @@ final class Library {
 
     // MARK: Closing
 
-    func close(_ tab: BrowserTab) {
+    /// Closes a tab. A pinned tab is only unloaded (like Arc) unless `removingPinned` asks to
+    /// take it out of the pinned section altogether.
+    func close(_ tab: BrowserTab, removingPinned: Bool = false) {
         if let closeGuard, !closeGuard(tab) { return }
         for w in windows { w.cancelPrompts(for: tab.id) }
         let space = space(containing: tab)
@@ -691,8 +712,12 @@ final class Library {
         for w in windows where w.currentTab?.id == tab.id { w.moveOff(tab, in: space) }
         closingTabID = nil
         space.today.removeAll { $0.id == tab.id }
+        if removingPinned, tab.isPinned {
+            space.pinned.removeAll { $0.id == tab.id }
+            tab.isPinned = false
+        }
         if space.selectedTabID == tab.id { space.selectedTabID = nil }
-        // Closing a pinned tab only unloads it, like Arc.
+        // Closing a pinned tab only unloads it, like Arc, unless it was asked to remove it.
         unload(tab.id)
         syncCoordinator?.tabClosed(tabID: tab.id)
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }
