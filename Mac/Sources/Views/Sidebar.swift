@@ -266,8 +266,8 @@ struct CompactSidebarRail: View {
             DownloadsButton()
             SidebarToolsMenu(size: 26)
         }
-        .padding(.top, 6)
-        .padding(.bottom, 8)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             // Frames the full sidebar reported for rows and the favourites grid don't exist in
