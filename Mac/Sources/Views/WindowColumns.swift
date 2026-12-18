@@ -103,15 +103,24 @@ final class ColumnsController: NSSplitViewController {
         // The compact rail's hover close badge overhangs its tile's top-right corner, past the
         // column's edge into the divider strip — and the split view clips each item's content to
         // the column, which sliced the badge in half. Lift that clip up the item's view chain
-        // (compact only). Safe because the page column paints over anything past the divider,
-        // and the sidebar's own lists clip their space-switch animations themselves.
+        // (compact only). The rail's own scroll and list clips still handle scrolling and
+        // space-switch animations.
         if compact {
-            var view: NSView? = sidebarItem.viewController.view
+            let sidebarView = sidebarItem.viewController.view
+            var view: NSView? = sidebarView
             while let v = view {
                 v.layer?.masksToBounds = false
                 if v == splitView { break }
                 view = v.superview
             }
+            // The badge overhangs the wrapper's 52pt frame into the divider strip. Disabling
+            // masks alone doesn't change the wrapper's compositing order against the adjacent
+            // column, which can still paint over that overhang at x52. Keep the compact rail's
+            // wrapper above its neighbours so the whole badge stays visible; its frame and the
+            // split positions are unchanged.
+            sidebarView.superview?.layer?.zPosition = 1
+        } else {
+            sidebarItem.viewController.view.superview?.layer?.zPosition = 0
         }
         guard !placed, splitView.bounds.width > 0 else { return }
         placed = true
