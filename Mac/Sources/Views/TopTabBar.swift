@@ -13,8 +13,8 @@ import BrowserEngine
 struct TopTabBar: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var colorScheme
-    /// The bar's full height including its top padding (34 + 6), for overlays that must clear it.
-    static let outerHeight: CGFloat = 40
+    /// The bar's full height including its top padding (40 + 6), for overlays that must clear it.
+    static let outerHeight: CGFloat = 46
     /// The chip being dragged, and the one it would land before, for the insertion mark.
     @State private var draggingID: UUID?
     @State private var targetID: UUID?
@@ -46,7 +46,7 @@ struct TopTabBar: View {
                     ForEach(browser.todayRows(in: space)) { chip($0) }
                 }
                 .padding(.horizontal, 4)
-                .padding(.vertical, 4)
+                .padding(.vertical, 3)
             }
             .frame(maxWidth: .infinity)
             Button { browser.showCommandBar(.newTab) } label: {
@@ -73,7 +73,7 @@ struct TopTabBar: View {
             .foregroundStyle(.secondary)
             .help(Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", .sidebar))
         }
-        .frame(height: 34)
+        .frame(height: 40)
         .padding(.top, 6)
         .padding(.horizontal, 10)
         .background {
@@ -96,7 +96,11 @@ struct TopTabBar: View {
                        hovered: hovering(tab))
             .onTapGesture { browser.select(tab) }
             .onHover { h in
-                if h { hovered.insert(tab.id) } else { hovered.remove(tab.id) }
+                // The same animated hover as the sidebar row, so the fill and the close button
+                // come and go with the row's motion rather than snapping.
+                withAnimation(Motion.snappy) {
+                    if h { hovered.insert(tab.id) } else { hovered.remove(tab.id) }
+                }
             }
             .contextMenu { TabMenu(tab: tab) }
             .help(tab.url?.absoluteString ?? tab.displayTitle)
@@ -122,7 +126,9 @@ struct TopTabBar: View {
 }
 
 /// A chip's look and its close button: icon and title, the selected fill, the insertion mark while
-/// another chip is dragged over it, dimmed while it's the one being dragged.
+/// another chip is dragged over it, dimmed while it's the one being dragged. The metrics are the
+/// sidebar row's own (SpaceTabs.TabRow) — same padding, corner radius, type, icon size, hover fill
+/// and close button — so tabs look the same whichever layout shows them.
 private struct TabChip: View {
     @Environment(Browser.self) private var browser
     let tab: BrowserTab
@@ -133,34 +139,43 @@ private struct TabChip: View {
     var hovered = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            TabIcon(tab: tab, size: 14)
-                .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
+        HStack(spacing: 10) {
+            ZStack {
+                TabIcon(tab: tab, size: 16)
+                    .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
+                if tab.isLoading && tab.estimatedProgress < 0.5 {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+            .frame(width: 16, height: 16)
             Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? "New Tab") : tab.displayTitle)
-                .font(.system(size: 12))
+                .font(.system(size: 13))
                 .lineLimit(1)
+            // The close button comes in on hover exactly as the sidebar row's does: same size,
+            // same rounded square, same slide-and-fade, and the title makes room for it.
             if hovered {
                 Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .frame(width: 15, height: 15)
-                        .background(.primary.opacity(0.1), in: .circle)
+                        .font(.system(size: 10, weight: .bold))
+                        .frame(width: 18, height: 18)
+                        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help(tab.isPinned ? "Unload Tab" : "Close Tab")
-                .transition(.scale.combined(with: .opacity))
+                .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(.horizontal, 8)
-        .frame(height: 26)
+        .frame(height: 34)
         .frame(maxWidth: 180)
         .background {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.07 : 0)))
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.06 : 0)))
+                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
             // The insertion mark while another chip is dragged over this one.
             if dropTargeted, !lifted {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }

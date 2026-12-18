@@ -717,8 +717,9 @@ struct TabRow: View {
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: startRename) }
         .help(tab.url?.absoluteString ?? tab.displayTitle)
-        // Resting the pointer on the row previews the page.
-        .tabHoverPreview(tab: tab, browser: browser)
+        // Resting the pointer on the row previews the page, in a card beside the sidebar rather
+        // than one that covers the tab list.
+        .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
     }
 
     private func startRename() {
@@ -792,8 +793,8 @@ struct CompactTabRow: View {
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: nil) }
         .help(tab.url?.absoluteString ?? tab.displayTitle)
-        // Resting the pointer on the row previews the page.
-        .tabHoverPreview(tab: tab, browser: browser)
+        // Resting the pointer on the row previews the page, in a card beside the rail.
+        .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
     }
 }
 
