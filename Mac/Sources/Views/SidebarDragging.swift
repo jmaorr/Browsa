@@ -83,6 +83,10 @@ final class SidebarDragging {
     var originInWindow: CGPoint = .zero
     /// The sidebar's size in its own coordinate space, so a lifted row can be kept whole inside it.
     var containerSize: CGSize = .zero
+    /// The compact rail's scroll view top edge, in the sidebar's coordinate space. A tile whose
+    /// hover badge would overhang past it tucks the badge flush with the tile's top edge instead,
+    /// so the scroll view's clip never slices the box. -.infinity until the rail reports it.
+    var railListTop: CGFloat = -.infinity
     /// A drag that reached a window edge and opened a split: the gesture is over until released.
     private(set) var edgeSplit = false
     private var edgeTask: Task<Void, Never>?

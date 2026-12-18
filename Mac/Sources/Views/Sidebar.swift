@@ -234,7 +234,12 @@ struct CompactSidebarRail: View {
             .onScrollGeometryChange(for: [CGFloat].self) { g in
                 [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
             } action: { _, v in offset = v[0]; maxOffset = v[1] }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { listFrame = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                listFrame = $0
+                // Rows compare their own tops against this to tuck the hover badge flush when
+                // the scroll clip would otherwise slice it.
+                dragging.railListTop = $0.minY
+            }
             // Net-zero vertical padding that slides the scroll view's frame 4pt up, so the
             // first row's hover close badge — which overhangs the tile's top edge — clears the
             // frame's top clip; the content's matching top pad keeps every row where it was.

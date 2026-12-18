@@ -743,11 +743,15 @@ struct TabRow: View {
 /// own small struct: a second density branch inside TabRow's body blew up the type checker.
 struct CompactTabRow: View {
     @Environment(Browser.self) private var browser
+    @Environment(SidebarDragging.self) private var dragging
     let tab: BrowserTab
     let selected: Bool
     /// Drawn under the pointer while dragged.
     var isLifted = false
     @State private var hovering = false
+    /// The tile's frame in the sidebar's coordinate space, to know when the rail's scroll clip
+    /// would reach the badge's upward overhang.
+    @State private var tileFrame: CGRect?
     /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
     /// posted events), so DEBUG builds can force the hover state — same trick as
     /// `WindowButtonsForceHover` in WindowButtons.swift.
@@ -762,6 +766,15 @@ struct CompactTabRow: View {
     /// from dead-on the corner, and exactly the rail's tile gap, so the overhang fills the gap
     /// without touching the tile above. The hover catcher covers exactly the badge's footprint.
     private var badgeOverhang: CGFloat { 6 }
+    /// The rail's scroll view clips at its top edge, which would slice the badge's upward
+    /// overhang whenever the rail is scrolled. A tile near that edge tucks the badge flush with
+    /// its own top edge instead (the trailing overhang never clips), so the box is only ever cut
+    /// together with the tile itself, the way any scrolled content is.
+    private var badgeTucked: Bool {
+        guard let tileFrame else { return false }
+        return tileFrame.minY < dragging.railListTop + badgeOverhang
+    }
+    private var badgeYOffset: CGFloat { badgeTucked ? 0 : -badgeOverhang }
 
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
     /// stretched rectangle.
@@ -809,7 +822,7 @@ struct CompactTabRow: View {
         .overlay(alignment: .topTrailing) {
             Color.clear
                 .frame(width: 15, height: 15)
-                .offset(x: badgeOverhang, y: -badgeOverhang)
+                .offset(x: badgeOverhang, y: badgeYOffset)
                 .contentShape(.rect)
                 .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         }
@@ -833,12 +846,14 @@ struct CompactTabRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.primary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                .offset(x: badgeOverhang, y: -badgeOverhang)
+                .offset(x: badgeOverhang, y: badgeYOffset)
+                .animation(Motion.snappy, value: badgeTucked)
                 .transition(.scale.combined(with: .opacity))
             }
         }
         .frame(width: tile, height: tile)
         .contentShape(.rect)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { tileFrame = $0 }
         .onTapGesture { browser.select(tab) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: nil) }
