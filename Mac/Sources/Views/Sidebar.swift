@@ -486,7 +486,7 @@ extension AddressPill {
     weak var view: NSView?
 }
 
-private struct AnchorView: NSViewRepresentable {
+struct AnchorView: NSViewRepresentable {
     let anchor: PopupAnchor
     func makeNSView(context: Context) -> NSView { let v = NSView(); anchor.view = v; return v }
     func updateNSView(_ view: NSView, context: Context) { anchor.view = view }

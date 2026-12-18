@@ -752,6 +752,8 @@ struct CompactTabRow: View {
     /// The tile's frame in the sidebar's coordinate space, to know when the rail's scroll clip
     /// would reach the badge's upward overhang.
     @State private var tileFrame: CGRect?
+    /// An AppKit anchor on the tile, so the hover poller can reason in window points.
+    @State private var anchor = PopupAnchor()
     /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
     /// posted events), so DEBUG builds can force the hover state — same trick as
     /// `WindowButtonsForceHover` in WindowButtons.swift.
@@ -760,6 +762,26 @@ struct CompactTabRow: View {
         if UserDefaults.standard.bool(forKey: "CompactRowForceHover") { return true }
         #endif
         return hovering && !isLifted
+    }
+
+    /// Enters claim the hover; exits are judged geometrically by the poller below. The badge
+    /// overhangs the row's frame and the button on top of it occludes the hover catcher, so
+    /// enter/exit events alone dropped the hover mid-reach and deleted the badge under the
+    /// pointer — which also made it unclickable.
+    private func claimHover() {
+        withAnimation(Motion.snappy) { hovering = true }
+    }
+
+    /// The pointer inside the tile or its close badge, in window points.
+    private func pointerInTileOrBadge() -> Bool {
+        guard let view = anchor.view, let window = view.window else { return false }
+        let tileRect = view.convert(view.bounds, to: nil)
+        let p = window.mouseLocationOutsideOfEventStream
+        if tileRect.contains(p) { return true }
+        // Badge: 15pt square over the tile's top-right corner, overhanging 6pt up and right
+        // when straddling, flush with the tile's top when tucked (window coords are y-up).
+        let badgeY = badgeTucked ? tileRect.maxY - 15 : tileRect.maxY - 9
+        return CGRect(x: tileRect.maxX - 9, y: badgeY, width: 15, height: 15).contains(p)
     }
 
     /// How far the close badge overhangs the tile's top and trailing edges — a nudge inwards
@@ -806,6 +828,13 @@ struct CompactTabRow: View {
                 }
             }
         }
+        // An AppKit anchor covering the tile exactly, so the hover poller can convert the
+        // tile's frame to window points. Never hit-tested.
+        .overlay(alignment: .topLeading) {
+            AnchorView(anchor: anchor)
+                .frame(width: tile, height: tile)
+                .allowsHitTesting(false)
+        }
         // The badge keeps the positioning that already worked live: a topTrailing overlay plus
         // an offset — nudged 1.5pt inwards from the tile's corner, so it straddles the top-right
         // edge with a 6pt overhang that exactly fills the tile gap (the safe zone: no clipping,
@@ -824,7 +853,7 @@ struct CompactTabRow: View {
                 .frame(width: 15, height: 15)
                 .offset(x: badgeOverhang, y: badgeYOffset)
                 .contentShape(.rect)
-                .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+                .onHover { h in if h { claimHover() } }
         }
         .overlay(alignment: .topTrailing) {
             if showHover {
@@ -846,6 +875,7 @@ struct CompactTabRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.primary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                .onHover { h in if h { claimHover() } }
                 .offset(x: badgeOverhang, y: badgeYOffset)
                 .animation(Motion.snappy, value: badgeTucked)
                 .transition(.scale.combined(with: .opacity))
@@ -855,7 +885,28 @@ struct CompactTabRow: View {
         .contentShape(.rect)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { tileFrame = $0 }
         .onTapGesture { browser.select(tab) }
-        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .onHover { h in if h { claimHover() } }
+        // While hovered, poll the pointer against the tile ∪ badge rects and drop the hover
+        // only after it has been continuously outside both. Enter/exit events can't be trusted
+        // here: the badge overhangs the row's frame and the button occludes the catcher, so
+        // event ordering used to clear the hover mid-reach and delete the badge under the
+        // pointer. Same polling pattern as SidebarPeek.
+        .task(id: hovering) {
+            guard hovering else { return }
+            var outsideSince: Date?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, hovering else { return }
+                if pointerInTileOrBadge() {
+                    outsideSince = nil
+                } else if let since = outsideSince, Date.now.timeIntervalSince(since) > 0.1 {
+                    withAnimation(Motion.snappy) { hovering = false }
+                    return
+                } else if outsideSince == nil {
+                    outsideSince = .now
+                }
+            }
+        }
         .contextMenu { TabMenu(tab: tab, rename: nil) }
         // The tile has no room for a title, so the tooltip carries the tab's name.
         .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
