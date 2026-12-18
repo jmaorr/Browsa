@@ -759,34 +759,41 @@ struct CompactTabRow: View {
     }
 
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
-    /// stretched rectangle, and the icon sits big inside it.
+    /// stretched rectangle.
     private var tile: CGFloat { TabDensity.compact.rowHeight }
 
+    /// The icon inside the tile. At 18 pt in a 32 pt tile it keeps Zen's proportion — the icon
+    /// fills a little over half the tile — which leaves the corners room for the hover close
+    /// badge instead of the badge landing on top of a 22 pt icon.
+    private var iconSize: CGFloat { 18 }
+
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        // Centred stack for the tile and icon; only the badge takes the corner (an alignment on
+        // this stack would shove the icon into the corner too, off-centre under the badge).
+        ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.06 : 0)))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
                 .frame(width: tile, height: tile)
             ZStack {
-                TabIcon(tab: tab, size: 22)
+                TabIcon(tab: tab, size: iconSize)
                     .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
                 if tab.isLoading && tab.estimatedProgress < 0.5 {
                     ProgressView().controlSize(.mini)
                 }
             }
-            // Dimmed while hovered so the close badge reads as an overlay on top of the icon,
-            // which stays visible underneath.
-            .opacity(showHover ? 0.45 : 1)
-            // Hovering keeps the icon and adds a small close badge inside the tile's top-right
-            // corner. It stays within the tile so the rail's left and right padding read equal
-            // hovering or not (an overhanging badge made the right side look tighter), and
-            // within the tile's hover region, so the pointer can rest on it without flicker.
+        }
+        // Hovering keeps the icon and adds a small close badge inside the tile's top-right
+        // corner. It stays within the tile so the rail's left and right padding read equal
+        // hovering or not (an overhanging badge made the right side look tighter), within
+        // the tile's hover region so the pointer can rest on it without flicker, and clear
+        // of the smaller icon so the two never collide.
+        .overlay(alignment: .topTrailing) {
             if showHover {
                 Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
-                        .font(.system(size: 7.5, weight: .bold))
-                        .frame(width: 13, height: 13)
+                        .font(.system(size: 7, weight: .bold))
+                        .frame(width: 12, height: 12)
                         .background(.regularMaterial, in: .circle)
                         .overlay(Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 0.5))
                         .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)

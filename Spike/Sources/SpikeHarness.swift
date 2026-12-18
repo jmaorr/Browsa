@@ -297,6 +297,14 @@ enum SpikeHarness {
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
         case "toggleSidebar":
             browser.toggleSidebar()
+        case "pin":
+            // {"index":n}: pin the current space's nth Today tab via the same togglePinned the
+            // tab menu's Pin Tab calls.
+            let tabs = browser.listedToday(in: browser.currentSpace)
+            guard let i = j["index"] as? Int, tabs.indices.contains(i) else {
+                return .error("Give index into the current space's Today tabs (\(tabs.count) there)")
+            }
+            browser.togglePinned(tabs[i])
         case "peek":
             // {"on":true}: hold the left-edge peek open, as resting the pointer at the edge
             // would. Posted events can't fire SwiftUI's onHover, so screenshots drive it here.
