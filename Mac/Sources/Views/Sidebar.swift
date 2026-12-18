@@ -420,11 +420,14 @@ struct SidebarIconButton: View {
 // MARK: - Address
 
 /// The current page's address. Clicking it opens the command bar to edit it (Cmd-L). The favicon opens
-/// the site menu; pinned extensions and the extensions menu sit at the right end.
+/// the site menu and pinned extensions sit at the right end. Callers can place the extensions menu
+/// beside the pill instead of inside it when they want only the address itself to carry the glass.
 struct AddressPill: View {
     @Environment(Browser.self) private var browser
     /// In a split pane's glass panel: a more solid fill, and Copy Link always showing.
     var inPanel = false
+    /// Keep the menu inside for the sidebar and panel; the compact top bar places it alongside.
+    var showsExtensionsMenu = true
     @State private var hovering = false
 
     var body: some View {
@@ -460,7 +463,9 @@ struct AddressPill: View {
             ForEach(browser.library.pinnedExtensions) { ext in
                 PinnedExtensionIcon(ext: ext, pillHovered: hovering)
             }
-            ExtensionsMenu()
+            if showsExtensionsMenu {
+                ExtensionsMenu()
+            }
         }
         .font(.system(size: 13))
         .padding(.horizontal, 10)

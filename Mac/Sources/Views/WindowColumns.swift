@@ -262,7 +262,6 @@ final class ColumnsSplitView: NSSplitView {
 /// layout, and the rail below starts with its New Tab button.
 struct CompactTopBar: View {
     @Environment(Browser.self) private var browser
-    @Environment(\.colorScheme) private var colorScheme
 
     /// The bar's full height including its top padding, for overlays that must clear it.
     static let outerHeight: CGFloat = 38
@@ -284,22 +283,17 @@ struct CompactTopBar: View {
             } else {
                 SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
             }
-            AddressPill()
+            AddressPill(showsExtensionsMenu: false)
                 .frame(maxWidth: .infinity)
                 .padding(.leading, 6)
+            // The extensions menu belongs beside the URL pill, not inside its glass.
+            ExtensionsMenu()
         }
         .frame(height: Self.outerHeight - 6)
         .padding(.top, 6)
         .padding(.horizontal, 10)
-        .background {
-            // With Liquid Glass on, the glass modifier below draws the bar instead of the material.
-            if !browser.liquidGlass {
-                WindowMaterial(material: .sidebar)
-                let surface = SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
-                Color(nsColor: surface.color).opacity(surface.opacity)
-            }
-        }
-        .liquidGlass(browser.liquidGlass, in: Rectangle())
+        // No bar-owned background or glass: the window's shared surface continues behind the
+        // controls and into the page, leaving the URL pill as the only glass element here.
         // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
     }
