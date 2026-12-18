@@ -880,6 +880,10 @@ struct CompactTabRow: View {
                                 RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                     .strokeBorder(.primary.opacity(0.25), lineWidth: 0.5)
                             }
+                            // The grey box is the button, not just the glyph: without an explicit
+                            // shape SwiftUI hit-tests the image's narrower bounds, leaving the
+                            // badge's lower-left (and other glyph-free) pixels dead.
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.primary)
