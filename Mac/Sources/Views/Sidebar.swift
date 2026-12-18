@@ -46,9 +46,13 @@ struct Sidebar: View {
                 .introArrival(0)
             AgentDrivingPill()
                 .padding(.horizontal, 10)
-            AddressPill()
-                .padding(.horizontal, 10)
-                .introArrival(1)
+            // With the floating address bar on, the capsule over the page carries the address
+            // (and the top row's back/forward/reload move into it), so the pill steps aside.
+            if !browser.usesFloatingAddressBar {
+                AddressPill()
+                    .padding(.horizontal, 10)
+                    .introArrival(1)
+            }
             FavoritesGrid()
                 .padding(.horizontal, 10)
                 .introArrival(2)
@@ -87,13 +91,17 @@ struct Sidebar: View {
             SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
                 browser.toggleSidebar()
             }
-            Spacer(minLength: 0)
-            SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
-            SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
-            if browser.currentTab?.isLoading == true {
-                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
-            } else {
-                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+            // With the floating address bar on, these live in the capsule over the page instead —
+            // never two sets of the same buttons.
+            if !browser.usesFloatingAddressBar {
+                Spacer(minLength: 0)
+                SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+                SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+                if browser.currentTab?.isLoading == true {
+                    SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+                } else {
+                    SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+                }
             }
         }
         // If it's ever squeezed, the window buttons stay put and the far end gives way.
@@ -414,7 +422,7 @@ struct AddressPill: View {
                 Image(systemName: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(.secondary)
                     .help(Text(verbatim: "Worktree of \(devServer.project), on localhost:\(devServer.port)"))
             }
-            Text(LibraryPage.isLibrary(tab?.url) ? "Library" : isWelcome ? "Welcome to Browsa" : devServer?.shortName ?? tab?.url.map(URLNormalizer.displayHost) ?? "Search or enter address")
+            Text(Self.title(for: tab))
                 .lineLimit(1)
                 .help(devServer.map { Text(verbatim: "\($0.details) · localhost:\($0.port)") } ?? Text(verbatim: ""))
                 .foregroundStyle(tab?.url == nil ? .secondary : .primary)
@@ -458,6 +466,16 @@ struct AddressPill: View {
     }
 }
 
+extension AddressPill {
+    /// The address text for a tab, shared by the inline pill and the floating bar.
+    @MainActor static func title(for tab: BrowserTab?) -> String {
+        if LibraryPage.isLibrary(tab?.url) { return "Library" }
+        if Welcome.isWelcome(tab?.url) { return "Welcome to Browsa" }
+        let devServer = RadarStore.shared.server(for: tab?.url)
+        return devServer?.shortName ?? tab?.url.map(URLNormalizer.displayHost) ?? "Search or enter address"
+    }
+}
+
 /// A view an extension's popup can be anchored to, for SwiftUI controls that have no NSView of their own.
 @MainActor final class PopupAnchor {
     weak var view: NSView?
@@ -478,7 +496,7 @@ extension Browser {
 
 /// The site's favicon, as a button: this site's settings, then what each extension can do here. The menu is
 /// AppKit's, popped up at the icon (a SwiftUI Menu draws its label image at full size).
-private struct SiteMenu: View {
+struct SiteMenu: View {
     @Environment(Browser.self) private var browser
     @State private var anchor = PopupAnchor()
 
@@ -751,7 +769,7 @@ private struct ExtensionIconImage: View {
 
 /// A pinned extension in the address pill. Greyscale at rest; in colour while the pointer is over the
 /// pill, or when the extension has something for this page (shown with a dot).
-private struct PinnedExtensionIcon: View {
+struct PinnedExtensionIcon: View {
     @Environment(Browser.self) private var browser
     let ext: EngineExtension
     let pillHovered: Bool

@@ -146,6 +146,14 @@ final class TabController: EnginePageDelegate {
         library?.videoPiP.bringBack(tab)
     }
 
+    /// The page scrolled: the showing window's floating address bar tucks away on the way down
+    /// and comes back on the way up. A jump far past a flick is scroll restoration (back/forward
+    /// returning to where you were), not a gesture, so it leaves the bar alone.
+    func page(_ page: any EnginePage, didScroll delta: Double) {
+        guard abs(delta) < 8000 else { return }
+        window?.notePageScrolled(CGFloat(delta))
+    }
+
     func page(_ page: any EnginePage, decide request: NavigationRequest) async -> NavigationDecision {
         guard let library else { return .allow }
         // Browsa Sync (nil when it's off): a click, form, back or forward, or reload is the user's own.

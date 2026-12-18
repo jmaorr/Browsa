@@ -59,6 +59,13 @@ final class Browser {
     /// Browsa slid the sidebar out itself, to show something in it, and will slide it back. Until
     /// then it stays out wherever the pointer is.
     var isSidebarPeekHeld = false
+    /// The floating address bar is tucked away by auto-hide. Callers also check
+    /// `addressBarAutoHide`, so switching auto-hide off mid-hide can't leave the bar stuck away.
+    var floatingBarHidden = false
+    /// The last moment the bar was revealed or used, for the idle half of auto-hide.
+    @ObservationIgnored var floatingBarLastActivity = Date.now
+    /// Downward scroll accumulated while the bar is up, so a trackpad's jitter doesn't hide it.
+    private var floatingScrollAccum: CGFloat = 0
     /// The window is in macOS full screen, where the traffic lights also drop down with the menu bar
     /// and minimise is greyed out.
     var isFullScreen = false
@@ -90,6 +97,19 @@ final class Browser {
         get { library.liquidGlass }
         set { library.liquidGlass = newValue }
     }
+    /// A capsule floating over the page carries the address instead of the sidebar's own pill.
+    var floatingAddressBar: Bool {
+        get { library.floatingAddressBar }
+        set { library.floatingAddressBar = newValue }
+    }
+    /// The floating address bar tucks itself away on scroll-down or idle.
+    var addressBarAutoHide: Bool {
+        get { library.addressBarAutoHide }
+        set { library.addressBarAutoHide = newValue }
+    }
+    /// The expanded sidebar trades its address pill (and its back/forward/reload buttons, which
+    /// move into the bar) for the floating bar over the page. Compact density keeps its own bar.
+    var usesFloatingAddressBar: Bool { floatingAddressBar && tabDensity == .comfortable }
     /// The tabs sit in a bar across the top of the page rather than the sidebar.
     var showsTopTabBar: Bool { tabLayout == .top }
     /// The sidebar column's width: the narrow icon rail in compact mode, the saved width otherwise.
@@ -202,6 +222,44 @@ final class Browser {
 
     func space(containing tab: BrowserTab) -> Space? { library.space(containing: tab) }
     func controller(for tab: BrowserTab) -> TabController { library.controller(for: tab) }
+
+    // MARK: Floating address bar auto-hide
+
+    /// Brings the floating bar back and counts as activity for the idle timer. Scrolling up, the
+    /// pointer at the top of the page, a tab switch and the command bar all come through here.
+    func revealFloatingBar() {
+        floatingBarLastActivity = .now
+        floatingScrollAccum = 0
+        guard floatingBarHidden else { return }
+        withAnimation(Motion.snappy) { floatingBarHidden = false }
+    }
+
+    /// Any use of the bar itself (hovering it, pressing its buttons) keeps it alive.
+    func noteFloatingBarActivity() { floatingBarLastActivity = .now }
+
+    /// The front page scrolled. Positive is down: past a small threshold the bar tucks away;
+    /// scrolling back up brings it straight back, like Safari's bar.
+    func notePageScrolled(_ delta: CGFloat) {
+        guard usesFloatingAddressBar, addressBarAutoHide else { return }
+        if delta > 0 {
+            floatingScrollAccum += delta
+            guard floatingScrollAccum >= 30, !floatingBarHidden else { return }
+            floatingScrollAccum = 0
+            withAnimation(Motion.snappy) { floatingBarHidden = true }
+        } else if delta < 0 {
+            revealFloatingBar()
+        }
+    }
+
+    /// The idle half of auto-hide, called about once a second while the bar is up: after a few
+    /// seconds with no pointer on the bar and no command bar open, it tucks itself away.
+    func hideFloatingBarIfIdle(hovering: Bool, idleSeconds: TimeInterval) {
+        guard usesFloatingAddressBar, addressBarAutoHide, !floatingBarHidden else { return }
+        guard !hovering, commandBar == nil else { floatingBarLastActivity = .now; return }
+        guard Date.now.timeIntervalSince(floatingBarLastActivity) >= idleSeconds else { return }
+        withAnimation(Motion.snappy) { floatingBarHidden = true }
+    }
+
     func isFavorite(_ url: URL) -> Bool { library.isFavorite(url) }
     func addFavorite(url: URL, title: String) {
         if !library.isFavorite(url), FavoriteRules.isFull(library.favorites) { return showToast(FavoriteRules.fullMessage) }
@@ -932,6 +990,20 @@ enum Preferences {
     static var liquidGlass: Bool {
         get { d.object(forKey: "liquidGlass") as? Bool ?? false }
         set { d.set(newValue, forKey: "liquidGlass") }
+    }
+
+    /// Off by default: with the expanded sidebar, a capsule floating over the page carries the
+    /// address instead of the pill at the top of the sidebar.
+    static var floatingAddressBar: Bool {
+        get { d.object(forKey: "floatingAddressBar") as? Bool ?? false }
+        set { d.set(newValue, forKey: "floatingAddressBar") }
+    }
+
+    /// Off by default: the floating address bar tucks itself away on scroll-down or idle, and
+    /// comes back on scroll-up or with the pointer at the top of the page.
+    static var addressBarAutoHide: Bool {
+        get { d.object(forKey: "addressBarAutoHide") as? Bool ?? false }
+        set { d.set(newValue, forKey: "addressBarAutoHide") }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.

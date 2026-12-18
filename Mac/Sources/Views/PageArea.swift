@@ -41,6 +41,28 @@ struct PageArea: View {
             }
         }
         .overlay(alignment: .bottomTrailing) { CallCapsule().padding(12) }
+        // The floating address bar: a capsule over the top of the page, with the expanded sidebar.
+        .overlay(alignment: .top) {
+            if browser.usesFloatingAddressBar {
+                let hidden = browser.floatingBarHidden && browser.addressBarAutoHide
+                FloatingAddressBar()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .offset(y: hidden ? -52 : 0)
+                    .opacity(hidden ? 0 : 1)
+                    .allowsHitTesting(!hidden)
+                    .animation(Motion.snappy, value: hidden)
+            }
+        }
+        // While auto-hide has tucked the bar away, pointing at the top of the page brings it back.
+        .overlay(alignment: .top) {
+            if browser.usesFloatingAddressBar, browser.addressBarAutoHide, browser.floatingBarHidden {
+                Color.clear
+                    .frame(width: 280, height: 22)
+                    .contentShape(.rect)
+                    .onHover { inside in if inside { browser.revealFloatingBar() } }
+            }
+        }
         .overlay {
             if let glance = browser.glance {
                 GlanceOverlay(glance: glance)

@@ -197,6 +197,24 @@ private struct TabsSettings: View {
                     }
                 }
             }
+            Section("Address bar") {
+                Toggle(isOn: $browser.floatingAddressBar) {
+                    VStack(alignment: .leading) {
+                        Text("Floating address bar")
+                        Text("With the expanded sidebar, a capsule floats over the page instead of the address pill at the top of the sidebar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if browser.floatingAddressBar {
+                    Toggle(isOn: $browser.addressBarAutoHide) {
+                        VStack(alignment: .leading) {
+                            Text("Auto-hide")
+                            Text("Scrolling down or a few idle seconds tucks the bar away; scrolling up or pointing at the top of the page brings it back.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Section("Tabs") {
                 Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
                     Text("At the top").tag(false)

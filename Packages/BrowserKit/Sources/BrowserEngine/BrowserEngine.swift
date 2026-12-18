@@ -469,6 +469,9 @@ public protocol EnginePageDelegate: AnyObject {
     func page(_ page: any EnginePage, didStartDownload download: EngineDownload)
     /// The cookie-banner script declined a banner on this page.
     func pageDidDeclineCookieBanner(_ page: any EnginePage)
+    /// The page's main frame scrolled. `delta` is in CSS pixels, positive scrolling down; a jump
+    /// far past a flick (scroll restoration on back/forward, say) arrives as one large delta.
+    func page(_ page: any EnginePage, didScroll delta: Double)
     /// The video window's "back to tab" button was pressed for this page's video. The video only goes back
     /// once the page is on screen, so show its tab.
     func pageWantsVideoBack(_ page: any EnginePage)
@@ -582,6 +585,7 @@ public extension EnginePageDelegate {
     func page(_ page: any EnginePage, chooseFiles request: FileChooserRequest) async -> [URL]? { nil }
     func page(_ page: any EnginePage, didStartDownload download: EngineDownload) {}
     func pageDidDeclineCookieBanner(_ page: any EnginePage) {}
+    func page(_ page: any EnginePage, didScroll delta: Double) {}
     func pageWantsVideoBack(_ page: any EnginePage) {}
     func page(_ page: any EnginePage, showNotification notification: WebNotification) async -> Bool { false }
     func page(_ page: any EnginePage, closeNotification id: String, tag: String?) {}
