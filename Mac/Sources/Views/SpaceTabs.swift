@@ -758,9 +758,9 @@ struct CompactTabRow: View {
         return hovering && !isLifted
     }
 
-    /// How far the close badge overhangs the tile's top and trailing edges — also the hover
-    /// region's reach past the tile, so the badge always sits fully inside one hover region.
-    /// Matches the rail's tile gap, so the region never overlaps the tile above.
+    /// How far the close badge overhangs the tile's top and trailing edges — a nudge inwards
+    /// from dead-on the corner, and exactly the rail's tile gap, so the overhang fills the gap
+    /// without touching the tile above. The hover catcher covers exactly the badge's footprint.
     private var badgeOverhang: CGFloat { 6 }
 
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
@@ -787,50 +787,49 @@ struct CompactTabRow: View {
                 }
             }
         }
-        // One hover region per row: a rect covering the tile plus the badge's overhang (6pt up
-        // and 6pt right, matching the rail's tile gap), with the badge as its child at a fixed
-        // offset — nudged a little inwards from the tile's corner. Separate hover regions for
-        // tile and badge raced each other's exit/enter events: reaching for the badge dropped
-        // the row's hover first, the conditionally-mounted badge vanished mid-reach, and the
-        // preview's hover timer reset with it. Here the badge lies inside the region's bounds,
-        // so one onHover covers tile and badge with no boundary between them. Positioning is
-        // all frame + offset (alignment of overflowing content centres instead). Same recipe
-        // as the sidebar row's close button — rounded square, bold glyph — over a blurred
-        // background so the tile's edge doesn't show through the badge.
-        .overlay(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .contentShape(.rect)
-                    if showHover {
-                        Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
-                            Image(systemName: tab.isPinned ? "minus" : "xmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .frame(width: 15, height: 15)
-                                // Blurred so the tile's edge line doesn't show through the badge,
-                                // plus the same subtle tint as the sidebar row's close button.
-                                .background(.regularMaterial, in: .rect(cornerRadius: 4.5, style: .continuous))
-                                .background(.primary.opacity(0.08), in: .rect(cornerRadius: 4.5, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
-                        // Badge top-left in region coords: flush with the region's top and
-                        // trailing edges, i.e. overhanging the tile corner by badgeOverhang.
-                        .offset(x: tile - 15 + badgeOverhang, y: 0)
-                        .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                .frame(width: tile + badgeOverhang, height: tile + badgeOverhang)
-                .offset(x: 0, y: -badgeOverhang)
+        // The badge keeps the positioning that already worked live: a topTrailing overlay plus
+        // an offset — nudged 1.5pt inwards from the tile's corner, so it straddles the top-right
+        // edge with a 6pt overhang that exactly fills the tile gap (the safe zone: no clipping,
+        // no overlap with the tile above). Same recipe as the sidebar row's close button —
+        // rounded square, bold glyph — over a blurred background so the tile's edge doesn't
+        // show through the badge.
+        //
+        // The hover catcher below is always mounted (never inside `if showHover`): reaching for
+        // the badge used to drop the row's hover a moment before the badge's own hover arrived,
+        // and since the badge only exists while hovered it was deleted mid-reach and never came
+        // back — which also reset the preview's hover timer. The catcher covers exactly the
+        // badge's footprint, so the pointer never leaves a hover region while moving between
+        // tile and badge. Overflowing overlay content is positioned by frame + offset only;
+        // alignment of overflowing content centres instead, which is what misplaced the badge.
+        .overlay(alignment: .topTrailing) {
+            Color.clear
+                .frame(width: 15, height: 15)
+                .offset(x: badgeOverhang, y: -badgeOverhang)
                 .contentShape(.rect)
                 .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        }
+        .overlay(alignment: .topTrailing) {
+            if showHover {
+                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                    Image(systemName: tab.isPinned ? "minus" : "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .frame(width: 15, height: 15)
+                        // Blurred so the tile's edge line doesn't show through the badge,
+                        // plus the same subtle tint as the sidebar row's close button.
+                        .background(.regularMaterial, in: .rect(cornerRadius: 4.5, style: .continuous))
+                        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 4.5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                .offset(x: badgeOverhang, y: -badgeOverhang)
+                .transition(.scale.combined(with: .opacity))
             }
-            .frame(width: tile, height: tile)
         }
         .frame(width: tile, height: tile)
         .contentShape(.rect)
         .onTapGesture { browser.select(tab) }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: nil) }
         // The tile has no room for a title, so the tooltip carries the tab's name.
         .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
