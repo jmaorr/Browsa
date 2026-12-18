@@ -288,10 +288,12 @@ struct CompactTopBar: View {
                 .padding(.leading, 6)
             // The extensions menu belongs beside the URL pill, not inside its glass.
             ExtensionsMenu()
+                .padding(.leading, 2)
         }
         .frame(height: Self.outerHeight - 6)
         .padding(.top, 6)
-        .padding(.horizontal, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 12)
         // No bar-owned background or glass: the window's shared surface continues behind the
         // controls and into the page, leaving the URL pill as the only glass element here.
         // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
