@@ -774,7 +774,7 @@ struct CompactTabRow: View {
         // this stack would shove the icon into the corner too, off-centre under the badge).
         ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.09 : 0.05)))
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.09 : 0)))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
                 .frame(width: tile, height: tile)
             ZStack {
