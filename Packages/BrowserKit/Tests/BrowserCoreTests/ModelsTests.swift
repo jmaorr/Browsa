@@ -41,6 +41,7 @@ import Testing
         #expect(s.searchEngine == .duckDuckGo)
         #expect(s.remoteSuggestions == false)
         #expect(s.desktopSitesWhenUnfolded)
+        #expect(s.adaptiveDarkMode)
         #expect(s.sitePermissions.isEmpty)
         #expect(s.certificateExceptions.isEmpty)
         #expect(!s.allowLocalCertificateErrors)

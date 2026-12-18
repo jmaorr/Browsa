@@ -67,6 +67,9 @@ public final class BrowserState {
                 || settings.blockingDisabledHosts != oldValue.blockingDisabledHosts {
                 applyContentBlocking()
             }
+            if settings.adaptiveDarkMode != oldValue.adaptiveDarkMode {
+                pool.setAdaptiveDarkMode(settings.adaptiveDarkMode)
+            }
             scheduleSave()
         }
     }
@@ -152,6 +155,7 @@ public final class BrowserState {
         }
         suggest = makeSuggestEngine()
         applyContentBlocking()
+        pool.setAdaptiveDarkMode(settings.adaptiveDarkMode)
         loadSavedThumbnails()
     }
 
