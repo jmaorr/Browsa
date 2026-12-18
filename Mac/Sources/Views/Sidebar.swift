@@ -782,20 +782,24 @@ private struct PinnedExtensionIcon: View {
 
 /// Every extension with a toolbar button, in a popover: click a row to run it, click its pin to keep it
 /// in the address pill, or manage extensions.
-private struct ExtensionsMenu: View {
+struct ExtensionsMenu: View {
     @Environment(Browser.self) private var browser
     @State private var anchor = PopupAnchor()
     @State private var isPresented = false
+    @State private var hovering = false
 
     var body: some View {
         Button { isPresented.toggle() } label: {
             Image(systemName: "puzzlepiece.extension")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
-                .frame(width: 18, height: 18)
+                .frame(width: 24, height: 24)
+                .background(hovering || isPresented ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                            in: .rect(cornerRadius: 6, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .background(AnchorView(anchor: anchor))
         .help("Extensions")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {

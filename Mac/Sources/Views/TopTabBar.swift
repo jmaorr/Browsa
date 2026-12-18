@@ -5,11 +5,15 @@ import BrowserEngine
 
 /// The window's tabs across the top of the page, when Settings › Tabs & Windows › Tabs is "Top bar".
 /// Pinned tabs first, then Today's, as chips: icon and title, a close button on hover, a preview of
-/// the page on a longer hover, and drag a chip onto another to regroup the list live.
+/// the page on a longer hover, and drag a chip onto another to regroup the list live. New Tab sits
+/// right after the last chip and scrolls with them; downloads and extensions stay at the bar's right
+/// end, and the sidebar toggle sits with the traffic lights. Pressing the current tab again opens
+/// the URL editor, so the address can be edited or copied in this layout, which carries no address
+/// pill of its own.
 ///
-/// The sidebar still exists — undocked, it peeks out from the window's left edge for spaces,
-/// favourites and folders; the button at the bar's right end (or ⌘S) docks it beside the page,
-/// where it stays until toggled back, as Dia's sidebar toggle does.
+/// The sidebar still exists — undocked, it stays hidden until the toggle (or ⌘S) docks it beside the
+/// page, where it stays until toggled back, as Dia's sidebar toggle does. The left-edge peek is not
+/// offered in this layout.
 struct TopTabBar: View {
     @Environment(Browser.self) private var browser
     @Environment(\.colorScheme) private var colorScheme
@@ -35,6 +39,14 @@ struct TopTabBar: View {
             // The window's traffic lights live at the bar's left end, as in the sidebar's top row.
             WindowButtons(isFullScreen: browser.isFullScreen)
                 .frame(width: WindowButtons.width, height: 28)
+            // The sidebar toggle sits right next to the traffic lights, not at the far end.
+            TopBarButton(symbol: "sidebar.left",
+                         help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", .sidebar)) {
+                // Docks the sidebar beside the page (or hides it again), as ⌘S does — a persistent
+                // toggle, not the transient edge peek, which would slide shut once the pointer
+                // left the sidebar's hold area.
+                browser.toggleSidebar()
+            }
             SpaceMenu()
             Divider().frame(height: 18)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -44,34 +56,18 @@ struct TopTabBar: View {
                         Divider().frame(height: 18).padding(.horizontal, 2)
                     }
                     ForEach(browser.todayRows(in: space)) { chip($0) }
+                    // New Tab sits right next to the last tab and scrolls along with the chips.
+                    TopBarButton(symbol: "plus", help: Shortcuts.shared.help("New Tab", .newTab)) {
+                        browser.showCommandBar(.newTab)
+                    }
                 }
                 .padding(.horizontal, 4)
                 .padding(.vertical, 3)
             }
             .frame(maxWidth: .infinity)
-            Button { browser.showCommandBar(.newTab) } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 26, height: 24)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help(Shortcuts.shared.help("New Tab", .newTab))
-            Button {
-                // Docks the sidebar beside the page (or hides it again), as ⌘S does — a persistent
-                // toggle, not the transient edge peek, which would slide shut once the pointer
-                // left the sidebar's hold area.
-                browser.toggleSidebar()
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 26, height: 24)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help(Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", .sidebar))
+            // Downloads and extensions stay reachable in this layout, as in the sidebar.
+            DownloadsButton()
+            ExtensionsMenu()
         }
         .frame(height: 40)
         .padding(.top, 6)
@@ -94,7 +90,13 @@ struct TopTabBar: View {
         let selected = browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) }
         return TabChip(tab: tab, selected: selected, lifted: draggingID == tab.id, dropTargeted: targetID == tab.id,
                        hovered: hovering(tab))
-            .onTapGesture { browser.select(tab) }
+            .onTapGesture {
+                let wasCurrent = selected
+                browser.select(tab)
+                // Pressing the already-current tab opens the URL editor (⌘L's mode), so the
+                // address can be edited or copied here — this layout carries no address pill.
+                if wasCurrent { browser.showCommandBar(.editCurrent) }
+            }
             .onHover { h in
                 // The same animated hover as the sidebar row, so the fill and the close button
                 // come and go with the row's motion rather than snapping.
@@ -138,6 +140,7 @@ private struct TabChip: View {
     let dropTargeted: Bool
     /// The chip under the pointer (set by the bar), for this chip's close button.
     var hovered = false
+    @State private var closeHovering = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -159,11 +162,13 @@ private struct TabChip: View {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
                         .font(.system(size: 10, weight: .bold))
                         .frame(width: 18, height: 18)
-                        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 5, style: .continuous))
+                        .background(.primary.opacity(closeHovering ? 0.16 : 0.08),
+                                    in: .rect(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                .onHover { closeHovering = $0 }
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
@@ -218,5 +223,29 @@ private struct SpaceMenu: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .fixedSize()
+    }
+}
+
+/// A small bar button with the quaternary hover fill every bar button carries, so no control in
+/// the bar is missing its hover state.
+private struct TopBarButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 26, height: 24)
+                .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                            in: .rect(cornerRadius: 6, style: .continuous))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .onHover { hovering = $0 }
+        .help(help)
     }
 }

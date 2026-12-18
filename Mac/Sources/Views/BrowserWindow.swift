@@ -34,7 +34,9 @@ struct BrowserWindow: View {
             // strip the bar's button hides, never the full sidebar over it.
             // Under a window-level bar (the top-bar layout's, or compact density's) the peek
             // starts below the bar, so the card never covers the bar's traffic lights.
-            if !docked {
+            // The top-bar layout offers no edge peek: its sidebar button (or ⌘S) docks the
+            // sidebar instead, and the peek stays out of the way by default there.
+            if !docked, !browser.showsTopTabBar {
                 let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
                     : (browser.tabDensity == .compact ? CompactTopBar.outerHeight : 0)
                 peekingSidebar
