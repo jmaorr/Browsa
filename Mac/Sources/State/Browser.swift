@@ -915,9 +915,10 @@ enum Preferences {
         set { d.set(Double(newValue), forKey: "sidebarWidth") }
     }
 
-    /// On by default: hovering a tab for a moment previews its page.
+    /// Off by default: resting the pointer on a tab previews its page once turned on in
+    /// Settings › Tabs & Windows.
     static var tabHoverPreviews: Bool {
-        get { d.object(forKey: "tabHoverPreviews") as? Bool ?? true }
+        get { d.object(forKey: "tabHoverPreviews") as? Bool ?? false }
         set { d.set(newValue, forKey: "tabHoverPreviews") }
     }
 
