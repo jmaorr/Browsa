@@ -249,12 +249,8 @@ struct CompactTopBar: View {
         HStack(spacing: 2) {
             WindowButtons(isFullScreen: browser.isFullScreen)
                 .frame(width: WindowButtons.width, height: 28)
-            // Peeks the full sidebar over the page, as the top tab bar's button does — a visible,
-            // reversible effect. (Undocking via ⌘S still works; the button deliberately doesn't
-            // duplicate it, and the two sidebar icons no longer do different things.)
-            SidebarIconButton(symbol: "sidebar.left", help: browser.isSidebarPeeking ? "Hide the sidebar" : "Show the sidebar (spaces, favourites, folders, tools)") {
-                withAnimation(Motion.peek) { browser.isSidebarPeeking.toggle() }
-            }
+            // No sidebar button here: in compact mode the rail is the sidebar, and a button that
+            // opened the full sidebar over it just looked like compact mode had been cancelled.
             SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
             SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
             if browser.currentTab?.isLoading == true {
@@ -274,7 +270,6 @@ struct CompactTopBar: View {
             let surface = SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
             Color(nsColor: surface.color).opacity(surface.opacity)
         }
-        .overlay(alignment: .bottom) { Divider().opacity(0.6) }
         // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
     }

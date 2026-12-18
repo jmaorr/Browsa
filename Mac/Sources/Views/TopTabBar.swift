@@ -81,7 +81,7 @@ struct TopTabBar: View {
             let surface = SpacePalette.surface(for: space, dark: colorScheme == .dark)
             Color(nsColor: surface.color).opacity(surface.opacity)
         }
-        .overlay(alignment: .bottom) { Divider().opacity(0.6) }
+        // No divider under the bar: the bar and the page share one surface.
         // Swiping sideways across the bar changes space, as in the sidebar.
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
         .contentShape(.rect)
@@ -103,7 +103,8 @@ struct TopTabBar: View {
                 }
             }
             .contextMenu { TabMenu(tab: tab) }
-            .help(tab.url?.absoluteString ?? tab.displayTitle)
+            // The tooltip carries the tab's name, with the address only when there is no name.
+            .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
             .onDrag {
                 draggingID = tab.id
                 return NSItemProvider(object: tab.id.uuidString as NSString)

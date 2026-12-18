@@ -26,12 +26,15 @@ struct BrowserWindow: View {
                           sidebarCompact: browser.tabDensity == .compact)
         }
         .background { background }
+        // Two-finger swipes at the screen's right edge open and close the right-hand panel.
+        .overlay { PanelEdgeSwipe() }
         .overlay(alignment: .leading) {
-            // While the sidebar is undocked it peeks over the page from the left edge; in compact
-            // mode the rail is docked, but the full sidebar still peeks, so nothing hides behind it.
+            // While the sidebar is undocked it peeks over the page from the left edge — except in
+            // compact mode, where the rail is the sidebar: hovering the left edge there used to
+            // slide the full sidebar out over it, which read as compact mode breaking.
             // Under the top-bar layout's window-level bar the peek starts below the bar, so the
             // card never covers the bar's traffic lights.
-            if !docked || browser.tabDensity == .compact {
+            if !docked, browser.tabDensity != .compact {
                 peekingSidebar
                     .padding(.top, browser.showsTopTabBar ? TopTabBar.outerHeight : 0)
             }

@@ -716,7 +716,8 @@ struct TabRow: View {
         .onChange(of: selected) { if !selected { commitRename() } }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: startRename) }
-        .help(tab.url?.absoluteString ?? tab.displayTitle)
+        // The tooltip carries the tab's name, with the address only when there is no name.
+        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
         // Resting the pointer on the row previews the page, in a card beside the sidebar rather
         // than one that covers the tab list.
         .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
@@ -751,48 +752,58 @@ struct CompactTabRow: View {
     /// Drawn under the pointer while dragged.
     var isLifted = false
     @State private var hovering = false
+    /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
+    /// posted events), so DEBUG builds can force the hover state — same trick as
+    /// `WindowButtonsForceHover` in WindowButtons.swift.
+    private var showHover: Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "CompactRowForceHover") { return true }
+        #endif
+        return hovering && !isLifted
+    }
 
-    /// The pill around the icon: nearly square, so a row reads as an icon tile rather than a
-    /// stretched rectangle. Wide enough on hover for the icon and its close button side by side.
-    private static let pillWidth: CGFloat = 36
+    /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
+    /// stretched rectangle, and the icon sits big inside it.
+    private var tile: CGFloat { TabDensity.compact.rowHeight }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.06 : 0)))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
-                .frame(width: Self.pillWidth, height: TabDensity.compact.rowHeight)
-            HStack(spacing: 2) {
-                Spacer(minLength: 0)
+                .frame(width: tile, height: tile)
+            ZStack {
                 ZStack {
-                    TabIcon(tab: tab, size: 18)
+                    TabIcon(tab: tab, size: 22)
                         .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
                     if tab.isLoading && tab.estimatedProgress < 0.5 {
                         ProgressView().controlSize(.mini)
                     }
                 }
-                .frame(width: 18, height: 18)
-                if hovering, !isLifted {
+                .opacity(showHover ? 0 : 1)
+                // Hovering replaces the icon with the close button in the same spot, so the tile
+                // never changes size and nothing spills over its sides.
+                if showHover {
                     Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
                         Image(systemName: tab.isPinned ? "minus" : "xmark")
-                            .font(.system(size: 8, weight: .bold))
-                            .frame(width: 13, height: 13)
-                            .background(.primary.opacity(0.1), in: .circle)
+                            .font(.system(size: 10, weight: .bold))
+                            .frame(width: 18, height: 18)
+                            .background(.primary.opacity(0.08), in: .rect(cornerRadius: 5, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .help(tab.isPinned ? "Unload Tab" : "Close Tab")
+                    .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
                     .transition(.scale.combined(with: .opacity))
                 }
-                Spacer(minLength: 0)
             }
         }
-        .frame(height: TabDensity.compact.rowHeight)
+        .frame(width: tile, height: tile)
         .contentShape(.rect)
         .onTapGesture { browser.select(tab) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: nil) }
-        .help(tab.url?.absoluteString ?? tab.displayTitle)
+        // The tile has no room for a title, so the tooltip carries the tab's name.
+        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
         // Resting the pointer on the row previews the page, in a card beside the rail.
         .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
     }

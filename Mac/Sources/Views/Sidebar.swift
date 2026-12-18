@@ -271,8 +271,8 @@ struct CompactSidebarRail: View {
 
     /// The sunken slot a drag opens where the icon would land; the lifted row glides into it.
     private func gap() -> some View {
-        SunkenSlot(cornerRadius: 7, active: true)
-            .frame(width: TabDensity.compactRailWidth - 8, height: browser.tabDensity.rowHeight)
+        SunkenSlot(cornerRadius: 9, active: true)
+            .frame(width: browser.tabDensity.rowHeight, height: browser.tabDensity.rowHeight)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                 dragging.gapFrame = $0
                 // The first pin lands where the full sidebar's drop zone stands in for it.
