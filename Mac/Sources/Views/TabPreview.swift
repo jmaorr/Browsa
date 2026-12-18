@@ -62,6 +62,12 @@ private struct TabPreviewAnchor<Content: View>: View {
     }
 }
 
+/// Main-actor box for a snapshot in flight, so the card's bounded wait can poll it.
+private final class SnapshotBox {
+    var image: CGImage?
+    var done = false
+}
+
 /// A tab's preview: a snapshot of its page when one is available, with the title and address under
 /// it. Snapshots are cached per tab for a minute, so re-hovering a tab shows its page at once; a
 /// tab whose page can't be snapshotted (not loaded, or its web view isn't in a window) shows its
@@ -129,7 +135,22 @@ struct TabPreviewCard: View {
         guard let page = browser.library.existingController(for: tab)?.page else { return }
         // A bounded rect: the card shows 320×200 pt, so a 640×400 pt capture is plenty, and a
         // smaller capture comes back sooner than a full-page one.
-        guard let cg = await page.snapshot(rect: CGRect(x: 0, y: 0, width: 640, height: 400)) else { return }
+        let rect = CGRect(x: 0, y: 0, width: 640, height: 400)
+        // WebKit's takeSnapshot can wait indefinitely for a paint that never comes — an
+        // occluded or hidden web view never produces one — which left the card spinning
+        // forever. Poll a bounded wait on a box instead, so the card always settles on the
+        // icon placeholder when the page can't be captured in time.
+        let box = SnapshotBox()
+        let task = Task { @MainActor in
+            box.image = await page.snapshot(rect: rect)
+            box.done = true
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while !box.done && !Task.isCancelled && Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard box.done else { task.cancel(); return }
+        guard let cg = box.image else { return }
         let snapshot = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         // Drop expired entries so the cache stays bounded by the tabs hovered lately.
         Self.cache = Self.cache.filter { Date().timeIntervalSince($0.value.taken) < Self.cacheTTL }
