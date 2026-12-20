@@ -65,6 +65,16 @@ which Browsa can't connect it to.
    websites still see Browsa's. The compat script is also loaded into the extension's own HTML pages
    (popup, options), which use the same missing APIs.
 
+8. **Request rules with alternatives.** WebKit turns `declarativeNetRequest` rules into its content blocker,
+   whose patterns have no alternation, so a rule whose `regexFilter` has `a|b` is refused ("not a supported
+   regular expression"). The compat script adds such a rule as one rule per alternative (up to eight). The
+   first keeps the rule's id; the others get ids worked out from it (1,000,000,000 + id × 8 + n), so removing
+   or replacing the rule takes them with it, and `getDynamicRules`/`getSessionRules` leave them out.
+   Alternatives under a quantifier or a lookahead can't be split and are passed on as they are. It also adds
+   Chrome's names for rule strings (`RuleActionType`, `ResourceType`, `RequestMethod`, `HeaderOperation`,
+   `DomainType`) and `runtime.OnInstalledReason`. Mailtrack needs both: its two rules stop your own views of
+   a sent message counting as the recipient opening it.
+
 ## Compatibility
 
 ### In the released app (1.3, November 2026)
@@ -76,6 +86,19 @@ history, and where they disagree with this table, this table is right.
 |---|---|---|
 | Grammarly | Signs in and checks writing in text fields. It didn't work before 1.3 (see the passes below). | ✅ Works |
 | 1Password | Signs in, fills, and can unlock with the 1Password app | ✅ Works |
+
+### Mailtrack (2026-12-09)
+
+Browsa Dev from main (7679770) with fix 8, same harness, nobody signed in. Mailtrack 12.106.4 installs, its
+background starts without errors and stays up, and its popup shows "Sign in with Google". Before fix 8 its
+background threw twice at startup (the missing constants, then the refused rule). Not tried yet, because it
+needs a Gmail and a Mailtrack account: signing in, the ticks and compose button in Gmail, and whether an
+email it tracks reports opens. Its per-account block rule also names `tabIds`, which WebKit doesn't have.
+
+Then signed in (Josh, 2026-12-09 to 2026-12-21, Mailtrack 12.108.0 in Browsa Dev): it signs in with Google,
+runs in Gmail and tracks sent email, and Mailtrack's dashboard shows it installed. Listed in
+`verified-extensions.json` from 1.4.3. The `tabIds` part of its per-account rule is still ignored; it hasn't
+shown up as a problem.
 
 ### First pass (2026-11-09)
 

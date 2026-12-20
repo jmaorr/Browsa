@@ -296,6 +296,8 @@
     // Only the offscreen document is reported; other contexts aren't tracked.
     // The offscreen document and side panel pages; other contexts aren't tracked.
     runtime: {
+      // Compared with onInstalled's reason (DeepL reads it at startup).
+      OnInstalledReason: { INSTALL: 'install', UPDATE: 'update', CHROME_UPDATE: 'chrome_update', SHARED_MODULE_UPDATE: 'shared_module_update' },
       // Read by Claude's side panel to check where it is.
       ContextType: { TAB: 'TAB', POPUP: 'POPUP', BACKGROUND: 'BACKGROUND', OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT', SIDE_PANEL: 'SIDE_PANEL', DEVELOPER_TOOLS: 'DEVELOPER_TOOLS' },
       getContexts: (filter = {}) => {
@@ -318,6 +320,20 @@
     tabs: { TAB_ID_NONE: -1, TAB_INDEX_NONE: -1 },
     windows: { WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2 },
     offscreen: { Reason: offscreenReasons },
+    // Chrome's names for the strings rules are written with. WebKit takes the strings but has none of the
+    // names, and Mailtrack builds its rules from them at startup (RuleActionType.REDIRECT, ResourceType.IMAGE).
+    declarativeNetRequest: {
+      RuleActionType: { BLOCK: 'block', REDIRECT: 'redirect', ALLOW: 'allow', UPGRADE_SCHEME: 'upgradeScheme',
+        MODIFY_HEADERS: 'modifyHeaders', ALLOW_ALL_REQUESTS: 'allowAllRequests' },
+      ResourceType: { MAIN_FRAME: 'main_frame', SUB_FRAME: 'sub_frame', STYLESHEET: 'stylesheet', SCRIPT: 'script',
+        IMAGE: 'image', FONT: 'font', OBJECT: 'object', XMLHTTPREQUEST: 'xmlhttprequest', PING: 'ping',
+        CSP_REPORT: 'csp_report', MEDIA: 'media', WEBSOCKET: 'websocket', WEBTRANSPORT: 'webtransport',
+        WEBBUNDLE: 'webbundle', OTHER: 'other' },
+      RequestMethod: { CONNECT: 'connect', DELETE: 'delete', GET: 'get', HEAD: 'head', OPTIONS: 'options',
+        PATCH: 'patch', POST: 'post', PUT: 'put', OTHER: 'other' },
+      HeaderOperation: { APPEND: 'append', SET: 'set', REMOVE: 'remove' },
+      DomainType: { FIRST_PARTY: 'firstParty', THIRD_PARTY: 'thirdParty' },
+    },
   };
   const missing = [];
   for (const root of roots) {
@@ -459,6 +475,104 @@
       catch (e) { try { perms[fn] = wrapped; } catch (e2) {} }
     }
     try { keep(perms); } catch (e) {}
+  }
+  // Request rules whose regexFilter has alternatives ("a|b"). WebKit compiles rule patterns into its content
+  // blocker, which has no alternation, and refuses the whole rule ("not a supported regular expression").
+  // Mailtrack's two rules both use it: "(?:meips|proxy)" and "($|&)", and without them your own views of a
+  // sent message count as the recipient opening it. Such a rule is added as one rule per alternative: the
+  // first keeps the rule's id and the rest get ids worked out from it, so removing the rule removes them all.
+  const extraRuleBase = 1000000000, extraRulesEach = 8;
+  const extraRuleIds = (id) => Array.from({ length: extraRulesEach - 1 }, (_, k) => extraRuleBase + id * extraRulesEach + k + 1);
+  // The pattern once for each combination of alternatives, or null if it can't be written without them
+  // (alternatives under a quantifier or a lookahead, or more than eight combinations).
+  const withoutAlternatives = (pattern, keepGroups) => {
+    let at = 0;
+    const parse = (nested) => {
+      const alts = [[]];
+      let text = '';
+      const flush = () => { if (text) { alts[alts.length - 1].push(text); text = ''; } };
+      while (at < pattern.length) {
+        const c = pattern[at];
+        if (c === '\\') { text += pattern.slice(at, at + 2); at += 2; }
+        else if (c === '[') {
+          let end = at + 1;
+          while (end < pattern.length && pattern[end] !== ']') end += pattern[end] === '\\' ? 2 : 1;
+          text += pattern.slice(at, end + 1); at = end + 1;
+        } else if (c === '(') {
+          flush();
+          const open = (/^\((\?(:|=|!|<=|<!|<[^>]*>))?/.exec(pattern.slice(at)) || ['('])[0];
+          at += open.length;
+          const inner = parse(true);
+          if (pattern[at] !== ')') throw new Error('unclosed group');
+          at += 1;
+          const quantifier = (/^([*+?]|\{\d*,?\d*\})\??/.exec(pattern.slice(at)) || [''])[0];
+          at += quantifier.length;
+          alts[alts.length - 1].push({ open, alts: inner, quantifier });
+        } else if (c === '|') { flush(); alts.push([]); at += 1; }
+        else if (c === ')' && nested) break;
+        else { text += c; at += 1; }
+      }
+      flush();
+      return alts;
+    };
+    const expand = (alts) => alts.flatMap((items) => items.reduce((sofar, item) => {
+      let choices;
+      if (typeof item === 'string') choices = [item];
+      else {
+        const inner = expand(item.alts);
+        if (item.alts.length === 1) choices = inner.map((x) => item.open + x + ')' + item.quantifier);
+        else if (item.quantifier || (item.open !== '(' && item.open !== '(?:')) throw new Error('alternatives that can\'t be split');
+        else choices = item.open === '(' && keepGroups ? inner.map((x) => '(' + x + ')') : inner;
+      }
+      const next = sofar.flatMap((a) => choices.map((b) => a + b));
+      if (next.length > extraRulesEach) throw new Error('too many alternatives');
+      return next;
+    }, ['']));
+    try {
+      const all = expand(parse(false));
+      return all.length <= extraRulesEach ? all : null;
+    } catch (e) { return null; }
+  };
+  const splitRules = (options = {}) => {
+    const added = Array.isArray(options.addRules) ? options.addRules : [];
+    const removed = Array.isArray(options.removeRuleIds) ? options.removeRuleIds : [];
+    const rules = [];
+    for (const rule of added) {
+      const filter = rule && rule.condition && rule.condition.regexFilter;
+      const patterns = typeof filter === 'string' && filter.includes('|') && Number.isInteger(rule.id) && rule.id < 100000000
+        ? withoutAlternatives(filter, !!(rule.action && rule.action.redirect && rule.action.redirect.regexSubstitution)) : null;
+      if (!patterns || patterns.length < 2) { rules.push(rule); continue; }
+      const ids = [rule.id, ...extraRuleIds(rule.id)];
+      patterns.forEach((p, i) => rules.push({ ...rule, id: ids[i], condition: { ...rule.condition, regexFilter: p } }));
+    }
+    // A rule's extra copies go whenever it's removed or replaced, whether or not it had any.
+    const ids = [...new Set([...removed, ...added.map((r) => r && r.id)].filter(Number.isInteger))];
+    return { ...options, addRules: rules, removeRuleIds: [...removed, ...ids.flatMap(extraRuleIds)] };
+  };
+  for (const root of roots) {
+    const dnr = root.declarativeNetRequest;
+    if (!dnr) continue;
+    const replace = (fn, wrapped) => {
+      try { Object.defineProperty(dnr, fn, { value: wrapped, configurable: true, writable: true }); }
+      catch (e) { try { dnr[fn] = wrapped; } catch (e2) {} }
+    };
+    for (const fn of ['updateDynamicRules', 'updateSessionRules']) {
+      if (typeof dnr[fn] !== 'function') continue;
+      const original = dnr[fn].bind(dnr);
+      replace(fn, (options, cb) => (cb ? original(splitRules(options), cb) : original(splitRules(options))));
+    }
+    // The extension sees the rules it added, not the extra copies.
+    for (const fn of ['getDynamicRules', 'getSessionRules']) {
+      if (typeof dnr[fn] !== 'function') continue;
+      const original = dnr[fn].bind(dnr);
+      const own = (rules) => (Array.isArray(rules) ? rules.filter((r) => !(r && r.id >= extraRuleBase)) : rules);
+      replace(fn, (...args) => {
+        const cb = typeof args[args.length - 1] === 'function' ? args.pop() : null;
+        if (cb) return original(...args, (rules) => cb(own(rules)));
+        return Promise.resolve(original(...args)).then(own);
+      });
+    }
+    try { keep(dnr); } catch (e) {}
   }
   globalThis.__browsaCompatMissing = missing;
 
