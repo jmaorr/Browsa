@@ -93,11 +93,9 @@ targets:
         # server. Josh's go, 2 Dec 2026. Nothing built against the development instance may ship.
         BROWSA_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsuYnJvd3NhLmFwcCQ
         BROWSA_SYNC_SERVER_URL: https://sync.browsa.app
-      configs:
-        # Clerk's development instance (a public key) and the staging sync server.
-        Debug:
-          BROWSA_CLERK_PUBLISHABLE_KEY: pk_test_YWNjZXB0ZWQtbG9uZ2hvcm4tMzc2Mi5jbGVyay5hY2NvdW50cy5kZXYk
-          BROWSA_SYNC_SERVER_URL: https://browsa-sync-staging.joshua-orr.workers.dev
+      # Debug builds use the same account and sync server as the public app (Josh, 20 Dec 2026), so one
+      # sign-in works everywhere. To test risky sync changes against the throwaway setup instead, add a
+      # Debug config here with Clerk's development key and the staging server (both in docs/account.md).
     scheme:
       testTargets:
         - package: BrowserKit/SuggestTests
@@ -211,9 +209,7 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.orriginal.browsa.dev
           BROWSA_APP_NAME: Browsa Dev
-          # Clerk's development instance (a public key) and the staging sync server.
-          BROWSA_CLERK_PUBLISHABLE_KEY: pk_test_YWNjZXB0ZWQtbG9uZ2hvcm4tMzc2Mi5jbGVyay5hY2NvdW50cy5kZXYk
-          BROWSA_SYNC_SERVER_URL: https://browsa-sync-staging.joshua-orr.workers.dev
+          # The Clerk key and sync server are the release ones, as for iOS above: one account everywhere.
     postBuildScripts:
       # Only the daily-driver build offers itself as a web browser. Dev and test builds drop the
       # http/https and HTML handlers, so they never show up in System Settings' default browser list

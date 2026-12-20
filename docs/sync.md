@@ -127,11 +127,12 @@ Sync is off unless this device is signed in. The guards, in order:
       on iOS with sync's tap watcher on, and typing in a page on the Mac is unaffected by sync's event monitor.
 - [ ] In that trial, with a page open on both devices: navigate on one and confirm the other's address bar never
       shows the new address above the old page.
-- [ ] He knows Browsa Dev syncs to the staging server through Clerk's development instance, and that the server
-      can read addresses, titles and history.
+- [ ] He knows Browsa Dev and the iOS Debug build sync to the production server with his real account (since
+      20 Dec 2026, see `docs/account.md`), and that the server can read addresses, titles and history.
 
 Nothing here can be checked without signing in for real. Use Browsa Dev on the Mac (`tools/dev.sh sync`) and the
-iOS app's Debug build on a simulator or phone, whichever Josh allows; both talk to the staging server.
+iOS app's Debug build on a simulator or phone, whichever Josh allows; both talk to the production server unless
+the branch puts the staging pair back (`docs/account.md`).
 
 1. **Before signing in**: open Settings › Sync. Note the `Browser` folder's contents; there must be no
    `sync.json` and no `before-sync` folder, and nothing should change while you browse.
