@@ -142,7 +142,7 @@ extension Browser {
         }
         out.append(BrowserCommand(id: "live-folders", title: "Live Folders", subtitle: "Library",
                                   keywords: ["rss", "feed", "follow", "github", "pull requests"]))
-        out.append(BrowserCommand(id: "library", title: "Library", keywords: ["plugins", "add-ons", "packs"]))
+        out.append(BrowserCommand(id: "library", title: "Library", keywords: ["extensions", "plugins", "add-ons", "packs", "manage extensions"]))
         out.append(BrowserCommand(id: "manage-extensions", title: "Manage Extensions", subtitle: "Library", keywords: ["extensions", "add-ons", "chrome"]))
         out.append(BrowserCommand(id: "settings", title: "Settings", keywords: ["preferences", "search engine"]))
         out.append(BrowserCommand(id: "panel", title: panel == nil ? "Show Panel" : "Hide Panel", keywords: ["right", "side", "tools"]))
