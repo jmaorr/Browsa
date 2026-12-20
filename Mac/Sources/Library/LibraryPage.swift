@@ -92,6 +92,11 @@ struct VerifiedExtension: Identifiable, Decodable, Hashable {
 
 @MainActor
 enum LibraryCatalog {
+    /// The verified listing an added extension came from, if any.
+    static func verified(for item: InstalledExtension) -> VerifiedExtension? {
+        verified.first { item.source.key.lowercased().contains($0.id) }
+    }
+
     static let plugins: [PluginInfo] = [
         .init(id: "notes", title: "Notes", symbol: "text.bubble.fill", tint: Color(red: 0.96, green: 0.71, blue: 0.04),
               blurb: "Notes on any page, for you and your agents.",
@@ -307,11 +312,18 @@ struct LibraryView: View {
         }
     }
     private var showsExtensions: Bool { filter == .all || filter == .extensions || filter == .on }
+    /// Verified extensions not added yet; added ones are listed under Added with the rest.
     private var shownVerified: [VerifiedExtension] {
-        (filter == .on ? [] : verified).filter { extensionMatches($0.name, $0.blurb, $0.category) }
+        (filter == .on ? [] : verified).filter { v in
+            !library.extensionCatalog.items.contains { $0.source.key.lowercased().contains(v.id) }
+                && extensionMatches(v.name, v.blurb, v.category)
+        }
     }
     private var shownInstalled: [InstalledExtension] {
-        (filter == .on ? installed.filter(\.isEnabled) : installed).filter { extensionMatches($0.name, $0.source.label) }
+        (filter == .on ? installed.filter(\.isEnabled) : installed).filter { item in
+            let v = LibraryCatalog.verified(for: item)
+            return extensionMatches(item.name, item.source.label, v?.blurb ?? "", v?.category ?? "")
+        }
     }
     private var shownSafari: [EngineExtension] { safari.filter { extensionMatches($0.name) } }
 
@@ -336,7 +348,7 @@ struct LibraryView: View {
     /// Everything the arrow keys move through, in reading order.
     private var order: [LibraryItem] {
         shownPacks.map { .pack($0.id) } + shownTools.map { .plugin($0.id) } + shownPrivacy.map { .plugin($0.id) }
-            + (showsExtensions ? shownVerified.map { .verified($0.id) } + shownInstalled.map { .installed($0.id) } : [])
+            + (showsExtensions ? shownInstalled.map { .installed($0.id) } + shownVerified.map { .verified($0.id) } : [])
     }
 
     var body: some View {
@@ -612,6 +624,20 @@ struct LibraryView: View {
             if noMatch {
                 extensionsNoMatch(q)
             } else {
+                if !shownInstalled.isEmpty || !shownSafari.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Added").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
+                            ForEach(shownInstalled) { item in
+                                AddedExtensionCard(item: item, isFocused: focused == .installed(item.id)) { detail = "ext:" + item.id }
+                                    .id(LibraryItem.installed(item.id))
+                            }
+                            ForEach(shownSafari, id: \.id) { ext in SafariExtensionCard(ext: ext) }
+                        }
+                    }
+                } else if filter == .on {
+                    Text("No extensions are on.").font(.callout).foregroundStyle(.secondary)
+                }
                 if filter != .on, q.isEmpty || !shownVerified.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Verified to work in Browsa").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
@@ -623,28 +649,6 @@ struct LibraryView: View {
                             if !isSearching, q.isEmpty { AddExtensionSlot { problem = nil; addingChrome = true } }
                         }
                     }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Added").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                    VStack(spacing: 0) {
-                        if shownInstalled.isEmpty && shownSafari.isEmpty {
-                            Text(search.isEmpty && q.isEmpty ? "Nothing added yet." : "No added extensions match.")
-                                .font(.callout).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(14)
-                        }
-                        ForEach(Array(shownInstalled.enumerated()), id: \.element.id) { i, item in
-                            if i > 0 { Divider().padding(.leading, 58) }
-                            ExtensionRow(item: item, isFocused: focused == .installed(item.id)) { detail = "ext:" + item.id }
-                                .id(LibraryItem.installed(item.id))
-                        }
-                        ForEach(Array(shownSafari.enumerated()), id: \.element.id) { i, ext in
-                            if i > 0 || !shownInstalled.isEmpty { Divider().padding(.leading, 58) }
-                            SafariExtensionRow(ext: ext)
-                        }
-                    }
-                    .background(.primary.opacity(0.035), in: .rect(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.06)))
                 }
             }
             HStack(spacing: 14) {
@@ -978,8 +982,7 @@ private struct VerifiedCard: View {
 
     private var library: Library { browser.library }
     /// Added from the Chrome Web Store: the version we tested.
-    private var installed: InstalledExtension? { library.extensionCatalog.items.first { $0.source.key.lowercased().contains(ext.id) } }
-    private var added: Bool { installed != nil }
+    private var added: Bool { library.extensionCatalog.items.contains { $0.source.key.lowercased().contains(ext.id) } }
     /// Running only as the Safari extension from its app, which can't reach the app from Browsa.
     private var safariOnly: Bool {
         !added && library.useSafariExtensions && library.extensions.contains { $0.name.localizedCaseInsensitiveContains(ext.name) }
@@ -1001,14 +1004,7 @@ private struct VerifiedCard: View {
                     .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            if let installed {
-                // Added: on or off from here, the same switch as its row under Added.
-                Toggle("", isOn: Binding(get: { installed.isEnabled },
-                                         set: { library.setExtension(installed.id, enabled: $0) }))
-                    .toggleStyle(.switch).labelsHidden()
-                    .help(installed.isEnabled ? "Turn \(ext.name) off" : "Turn \(ext.name) on")
-                    .accessibilityLabel(ext.name)
-            } else {
+            if !added {
                 Button(safariOnly ? "Use Chrome Version" : "Add", action: add)
                     .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
             }
@@ -1020,62 +1016,74 @@ private struct VerifiedCard: View {
     }
 }
 
-/// A Safari extension from an app on this Mac. It comes and goes with the app and the
-/// Safari setting, so there's nothing to turn off here.
-private struct SafariExtensionRow: View {
-    let ext: EngineExtension
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ExtensionIcon(image: ext.icon.map { NSImage(cgImage: $0, size: .zero) }, size: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ext.name).font(.system(size: 13, weight: .medium))
-                Text("Safari extension from its app · \(ext.version)").font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-    }
-}
-
-private struct ExtensionRow: View {
+/// An added extension, from the Chrome Web Store or a folder: on or off, and its page on a click.
+/// A verified one shows the description and icon we list it with.
+private struct AddedExtensionCard: View {
     @Environment(Browser.self) private var browser
     let item: InstalledExtension
     let isFocused: Bool
     let open: () -> Void
     @State private var hovering = false
     private var library: Library { browser.library }
-    private var isVerified: Bool { LibraryCatalog.verified.contains { item.source.key.lowercased().contains($0.id) } }
 
     var body: some View {
-        HStack(spacing: 12) {
-            let icon = library.extensions.first { $0.id == item.id }?.icon
-            ExtensionIcon(image: icon.map { NSImage(cgImage: $0, size: .zero) }, size: 32)
+        let verified = LibraryCatalog.verified(for: item)
+        let engineIcon = library.extensions.first { $0.id == item.id }?.icon.map { NSImage(cgImage: $0, size: .zero) }
+        HStack(alignment: .center, spacing: 12) {
+            ExtensionIcon(image: verified?.icon ?? engineIcon, size: 40)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
-                    Text(item.name).font(.system(size: 13, weight: .medium))
-                    if isVerified {
+                    Text(item.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    if verified != nil {
                         Image(systemName: "checkmark.seal.fill").font(.system(size: 11)).foregroundStyle(.secondary)
                             .help("Verified to work in Browsa")
                     }
                 }
-                Text("\(item.source.label) · \(item.version)").font(.caption).foregroundStyle(.secondary)
+                Text(verified?.blurb ?? "\(item.source.label) · \(item.version)")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 if let pending = item.pendingUpdate {
                     Button("Update to \(pending.version): it asks for more") { library.approveUpdate(id: item.id) }
                         .buttonStyle(.link).font(.caption)
                 }
             }
-            Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
-                .opacity(hovering ? 1 : 0)
+            Spacer(minLength: 4)
             Toggle("", isOn: Binding(get: { item.isEnabled }, set: { library.setExtension(item.id, enabled: $0) }))
-                .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                .toggleStyle(.switch).labelsHidden()
+                .help(item.isEnabled ? "Turn \(item.name) off" : "Turn \(item.name) on")
+                .accessibilityLabel(item.name)
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(isFocused ? Color.accentColor.opacity(0.12) : .clear)
+        .padding(14)
+        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(hovering ? 0.16 : 0.08)))
+        .modifier(FocusRing(on: isFocused, radius: 14))
         .contentShape(.rect)
         .onTapGesture(perform: open)
         .onHover { hovering = $0 }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens its settings")
+    }
+}
+
+/// A Safari extension from an app on this Mac. It comes and goes with the app and the
+/// Safari setting, so there's nothing to turn off here.
+private struct SafariExtensionCard: View {
+    let ext: EngineExtension
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            ExtensionIcon(image: ext.icon.map { NSImage(cgImage: $0, size: .zero) }, size: 40)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(ext.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text("Safari extension from its app · \(ext.version)")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(14)
+        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
     }
 }
 
