@@ -7,7 +7,7 @@
 // "coming soon" notes disappear. /download/mac and /download/ios always redirect to the current one.
 const DOWNLOADS = {
   mac: null, // Set while there's a release in the bucket: see macDownload() below.
-  ios: null, // e.g. "https://apps.apple.com/app/browsa/id0000000000"
+  ios: "https://apps.apple.com/app/browsa/id6829981583", // Region-free: Apple sends each visitor to their own country's store.
 };
 // Counting, without tracking. The only numbers the site keeps are how many times the Mac app
 // checked for updates (by app version, from Browsa's own updater only) and how many downloads
