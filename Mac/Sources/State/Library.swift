@@ -141,6 +141,7 @@ final class Library {
     @ObservationIgnored var liveTask: Task<Void, Never>?
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
+    @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
     @ObservationIgnored var gitHubAutoChecking = false
     @ObservationIgnored var gitHubAutoLastCheck: [UUID: Date] = [:]
     @ObservationIgnored var liveFocusObserver: (any NSObjectProtocol)?
@@ -161,6 +162,10 @@ final class Library {
     }
     var gitHubFilters: Set<GitHubPulls.Filter> = Library.savedGitHubFilters() {
         didSet { UserDefaults.standard.set(gitHubFilters.map(\.rawValue), forKey: Library.gitHubFiltersKey) }
+    }
+    /// What the Merge Requests folders show. Saved; all three to start.
+    var gitLabFilters: Set<GitLabMergeRequests.Filter> = Library.savedGitLabFilters() {
+        didSet { UserDefaults.standard.set(gitLabFilters.map(\.rawValue), forKey: Library.gitLabFiltersKey) }
     }
     /// Open windows, oldest first. The oldest one lists Today tabs that no open window owns.
     private(set) var windowsByAge: [Browser] = []
