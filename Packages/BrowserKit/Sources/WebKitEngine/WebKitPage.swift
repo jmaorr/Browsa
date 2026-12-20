@@ -23,6 +23,10 @@ public final class WebKitPage: NSObject, EnginePage {
     /// (the navigation was cancelled there). WebKit on macOS 27 can still call `createWebViewWith`
     /// for the same navigation afterwards; that call must not open a second, blank tab.
     private var handledNewTab: (url: URL, at: Date)?
+    /// Set on a popup between WebKit asking for its web view and the popup's first main-frame load.
+    /// That load is what the popup was made for, so it stays here even when WebKit reports it as a
+    /// new-tab gesture (Open Link in New Tab arrives as a link click with button 2).
+    private var isAwaitingPopupLoad = false
     /// The certificate each site ("host:port") last showed this page, so a certificate failure can
     /// say which one was refused. Cleared with each new document.
     private var seenCertificates: [String: String] = [:]
@@ -328,8 +332,20 @@ public final class WebKitPage: NSObject, EnginePage {
     /// Whether a navigation action is a ⌘-click or middle-click on a link: one whose new tab
     /// `decidePolicyFor` opens itself, so `createWebViewWith` must not open another.
     private static func isNewTabGesture(_ action: WKNavigationAction) -> Bool {
-        action.navigationType == .linkActivated
-            && (action.modifierFlags.contains(.command) || action.buttonNumber == 2)
+        opensNewTab(kind: action.navigationType == .linkActivated ? .link : .other, flags: action.modifierFlags,
+                    buttonNumber: action.buttonNumber, isPopupFirstLoad: false)
+    }
+
+    /// `WKNavigationAction.buttonNumber` is a mask of WebKit's buttons, not an NSEvent button number:
+    /// left 1, right 2, middle 4 (WebEventFactory::toNSButtonNumber). Matching 2 caught the right
+    /// button, which every right-click › Open Link in New Tab carries.
+    nonisolated static let middleButton = 1 << 2
+
+    /// Whether a link navigation goes to a new tab instead of this page: a ⌘-click or a middle-click,
+    /// except a popup's first load, which is the new tab already.
+    nonisolated static func opensNewTab(kind: NavigationRequest.Kind, flags: NSEvent.ModifierFlags, buttonNumber: Int,
+                            isPopupFirstLoad: Bool) -> Bool {
+        !isPopupFirstLoad && kind == .link && (flags.contains(.command) || buttonNumber & middleButton != 0)
     }
 
     /// Whether `url` is the link of a new-tab gesture `decidePolicyFor` just handled. Consumes the
@@ -363,8 +379,11 @@ extension WebKitPage: WKNavigationDelegate {
         default: .other
         }
         let flags = navigationAction.modifierFlags
+        let isPopupFirstLoad = isAwaitingPopupLoad && (navigationAction.targetFrame?.isMainFrame ?? true)
+        if isPopupFirstLoad { isAwaitingPopupLoad = false }
         // A ⌘-click or middle-click on a link opens it in a new tab (decided below), not in this one.
-        var newTab = kind == .link && (flags.contains(.command) || navigationAction.buttonNumber == 2)
+        var newTab = Self.opensNewTab(kind: kind, flags: flags, buttonNumber: navigationAction.buttonNumber,
+                                      isPopupFirstLoad: isPopupFirstLoad)
         // Click IDs (gclid, fbclid, msclkid…) off a page's address before it loads (PrivacySwitches).
         // Not for a new-tab gesture: the link goes to its own tab, where the cleaning applies to that
         // tab's load instead of navigating this one.
@@ -551,6 +570,7 @@ extension WebKitPage: WKUIDelegate {
             return nil
         }
         popup.delegate = popupDelegate
+        popup.isAwaitingPopupLoad = true
         return popup.webView
     }
 
