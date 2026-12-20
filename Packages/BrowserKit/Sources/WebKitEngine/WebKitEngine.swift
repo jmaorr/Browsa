@@ -141,10 +141,6 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             ephemeralConfiguration.webExtensionController = ext.controller
             extensionSupport = ext
             caps.insert(.webExtensions)
-            // An extension's chrome.proxy (Proton VPN) lands here and is applied to the data stores.
-            ExtensionProxy.apply = { [weak self] config, includePrivate in
-                self?.applyExtensionProxy(config, includePrivate: includePrivate)
-            }
         } else {
             extensionSupport = nil
         }
@@ -152,6 +148,13 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         staticConfiguration = Self.makeConfiguration(store: .nonPersistent())
         staticConfiguration.defaultWebpagePreferences.allowsContentJavaScript = false
         downloads.engine = self
+        // An extension's chrome.proxy (Proton VPN) lands here and is applied to the data stores. Set last:
+        // the closure captures self, which Swift allows only once every stored property has a value.
+        if #available(macOS 15.4, *) {
+            ExtensionProxy.apply = { [weak self] config, includePrivate in
+                self?.applyExtensionProxy(config, includePrivate: includePrivate)
+            }
+        }
     }
 
     static func makeConfiguration(store: WKWebsiteDataStore) -> WKWebViewConfiguration {
