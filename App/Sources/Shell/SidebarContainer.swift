@@ -6,6 +6,9 @@ import BrowserCore
 ///
 /// - **Docked**: the sidebar pushes the page aside, and the page becomes an inset rounded card.
 /// - **Hidden**: the page is full-bleed.
+/// - **Flush** (beside the Duo's vertical bar): docked, the page runs full height and straight into the
+///   bar's side, rounded only next to the sidebar, so the bar's strip (coloured like the page, as when
+///   folded) reads as part of the page.
 ///
 /// Laying out a web view is slow, so the page never resizes during the animation. It changes size
 /// once, while it's off to the side of its final position, and the motion itself only slides it.
@@ -16,6 +19,8 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
     static var defaultWidth: CGFloat { 288 }
     var width: CGFloat = 288
     var tint: Color
+    /// The page meets the far edge (the system's vertical bar) with no margin, top, bottom or side.
+    var flushFarEdge = false
     @ViewBuilder var sidebar: () -> Sidebar
     @ViewBuilder var content: () -> Content
 
@@ -31,13 +36,18 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
     private let cardInset: CGFloat = 8
     private let cardRadius: CGFloat = 14
     private var sign: CGFloat { edge == .leading ? 1 : -1 }
+    /// The card's top and bottom margin, docked.
+    private var verticalInset: CGFloat { flushFarEdge ? 0 : cardInset }
+    /// Flush, the tint stays out of the far side's safe area (the vertical bar), which shows the page's colour.
+    private var tintEdges: Edge.Set { flushFarEdge ? [.vertical, edge == .leading ? .leading : .trailing] : .all }
 
-    init(isDocked: Bool, edge: HorizontalEdge, width: CGFloat = 288, tint: Color,
+    init(isDocked: Bool, edge: HorizontalEdge, width: CGFloat = 288, tint: Color, flushFarEdge: Bool = false,
          @ViewBuilder sidebar: @escaping () -> Sidebar, @ViewBuilder content: @escaping () -> Content) {
         self.isDocked = isDocked
         self.edge = edge
         self.width = width
         self.tint = tint
+        self.flushFarEdge = flushFarEdge
         self.sidebar = sidebar
         self.content = content
         _laidOutDocked = State(initialValue: isDocked)
@@ -46,8 +56,13 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
 
     var body: some View {
         ZStack(alignment: edge == .leading ? .leading : .trailing) {
-            // The space's colour, behind the sidebar and around the inset page card.
-            tint.opacity(isDocked ? SpacePalette.surfaceOpacity : 0).ignoresSafeArea()
+            // The space's colour, behind the sidebar and around the inset page card. Flush, it sits on the
+            // app's own background, since the page's colour fills in behind everything else.
+            ZStack {
+                if flushFarEdge { Color(.systemBackground).opacity(isDocked ? 1 : 0) }
+                tint.opacity(isDocked ? SpacePalette.surfaceOpacity : 0)
+            }
+            .ignoresSafeArea(.container, edges: tintEdges)
 
             pageCard
 
@@ -67,11 +82,11 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
 
     private var pageCard: some View {
         content()
-            .clipShape(PageClip(inset: clipInset, radius: radius))
+            .clipShape(PageClip(inset: clipInset, radius: radius, nearSideOnly: flushFarEdge, nearIsLeading: edge == .leading))
             .shadow(color: .black.opacity(radius > 0 ? 0.08 : 0), radius: 10, y: 2)
             .padding(edge == .leading ? .leading : .trailing, laidOutDocked ? width : 0)
-            .padding(.vertical, laidOutDocked ? cardInset : 0)
-            .padding(edge == .leading ? .trailing : .leading, laidOutDocked ? 2 : 0)
+            .padding(.vertical, laidOutDocked ? verticalInset : 0)
+            .padding(edge == .leading ? .trailing : .leading, laidOutDocked && !flushFarEdge ? 2 : 0)
             .offset(x: slide * sign)
             // Keeps the sliding page out of the vertical bar's strip.
             .clipped()
@@ -85,7 +100,7 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
         let move = moveID
         withAnimation(Motion.spring) {
             slide = width
-            clipInset = cardInset
+            clipInset = verticalInset
             radius = cardRadius
         } completion: {
             guard move == moveID else { return }
@@ -102,7 +117,7 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
             if laidOutDocked {
                 laidOutDocked = false
                 slide = width
-                clipInset = cardInset
+                clipInset = verticalInset
             }
         }
         Task { @MainActor in
@@ -130,9 +145,12 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
 }
 
 /// The page card's outline while it slides: a rounded rectangle pulled in from the top and bottom.
+/// Flush against the vertical bar, only the corners next to the sidebar are rounded.
 private struct PageClip: Shape {
     var inset: CGFloat
     var radius: CGFloat
+    var nearSideOnly = false
+    var nearIsLeading = true
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(inset, radius) }
@@ -140,6 +158,13 @@ private struct PageClip: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        Path(roundedRect: rect.insetBy(dx: 0, dy: inset), cornerRadius: radius, style: .continuous)
+        let r = rect.insetBy(dx: 0, dy: inset)
+        guard nearSideOnly else { return Path(roundedRect: r, cornerRadius: radius, style: .continuous) }
+        let near = radius, far: CGFloat = 0
+        return UnevenRoundedRectangle(topLeadingRadius: nearIsLeading ? near : far,
+                                      bottomLeadingRadius: nearIsLeading ? near : far,
+                                      bottomTrailingRadius: nearIsLeading ? far : near,
+                                      topTrailingRadius: nearIsLeading ? far : near,
+                                      style: .continuous).path(in: r)
     }
 }

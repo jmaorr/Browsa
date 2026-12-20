@@ -45,7 +45,7 @@ struct UnfoldedWideLayout: View {
         let space = browser.currentSpace
         NavigationStack {
             SidebarContainer(isDocked: space.isSidebarOpen, edge: sidebarEdge,
-                             tint: SpacePalette.color(for: space)) {
+                             tint: SpacePalette.color(for: space), flushFarEdge: verticalBarEdge != nil) {
                 // Clears the status bar or an iPad window's controls.
                 SidebarView(showsAddress: verticalBarEdge != nil).padding(.top, verticalBarEdge == nil ? topInset : 0)
             } content: {
@@ -70,8 +70,9 @@ struct UnfoldedWideLayout: View {
             }
             .toolbar { if verticalBarEdge != nil { verticalBar } }
             .toolbar(verticalBarEdge == nil ? .hidden : .automatic, for: .navigationBar)
-            // Docked, the space's tint surrounds the page instead.
-            .pageColoredSurroundings(browser.currentTab, isEnabled: !space.isSidebarOpen)
+            // The page's colour runs under the system's bars. Docked beside the Duo's vertical bar too, so the
+            // bar reads as part of the page, as when folded; on an iPad the space's tint surrounds the page instead.
+            .pageColoredSurroundings(browser.currentTab, isEnabled: !space.isSidebarOpen || verticalBarEdge != nil)
             .toolbarTitleDisplayMode(.inline)
             .duoVerticalBarPrefersOurItems()
             // "Show All Tabs" (⇧⌘\\) means the sidebar here, not the grid.
