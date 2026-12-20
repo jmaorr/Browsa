@@ -13,6 +13,9 @@ struct SidebarView: View {
     /// How far a tab travels on arriving from another space. A short move, faded in, reads as one
     /// sweep with the list leaving instead of each row crossing the whole sidebar.
     private static let cascadeDistance: CGFloat = 140
+    /// How far the tab list has followed a sideways swipe towards the next or previous Space.
+    @State private var swipeOffset: CGFloat = 0
+    @State private var sidebarWidth: CGFloat = 288
 
     var body: some View {
         let space = browser.currentSpace
@@ -23,6 +26,8 @@ struct SidebarView: View {
             }
 
             spaceTabs(space)
+                .offset(x: swipeOffset)
+                .opacity(1 - min(abs(swipeOffset) / max(sidebarWidth, 1), 1) * 0.6)
 
             HStack(spacing: 4) {
                 SpaceSwitcher(selectedFill: AnyShapeStyle(TabRow.selectedFill.opacity(0.7)))
@@ -32,6 +37,35 @@ struct SidebarView: View {
             .padding(.horizontal, 12)
         }
         .padding(.vertical, 12)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
+        // A sideways swipe anywhere on the sidebar moves to the next or previous Space, as two
+        // fingers do on the Mac: fingers to the left bring in the Space to the right.
+        .gesture(SpaceSwipeGesture { dx in
+            swipeOffset = neighbour(towards: dx) == nil ? dx * 0.25 : dx
+        } onEnd: { dx, velocity in
+            finishSwipe(dx: dx, velocity: velocity)
+        })
+        .sensoryFeedback(.selection, trigger: browser.selectedSpaceID)
+    }
+
+    /// The Space a swipe this way leads to, if there is one. Fingers moving left (negative) bring
+    /// in the next Space; there's no wrapping round at either end.
+    private func neighbour(towards dx: CGFloat) -> Space? {
+        guard dx != 0, let i = browser.spaces.firstIndex(where: { $0.id == browser.selectedSpaceID }) else { return nil }
+        let j = dx < 0 ? i + 1 : i - 1
+        return browser.spaces.indices.contains(j) ? browser.spaces[j] : nil
+    }
+
+    private func finishSwipe(dx: CGFloat, velocity: CGFloat) {
+        let far = abs(dx) > min(sidebarWidth * 0.3, 90) || (abs(velocity) > 500 && abs(dx) > 20)
+        if far, let next = neighbour(towards: dx) {
+            // The list's own Space-change transition takes it from here, so the offset goes at once.
+            var t = Transaction(); t.disablesAnimations = true
+            withTransaction(t) { swipeOffset = 0 }
+            withAnimation(Motion.spring) { browser.selectSpace(next) }
+        } else {
+            withAnimation(Motion.spring) { swipeOffset = 0 }
+        }
     }
 
     /// Everything that changes with the space: pinned, New Tab and Today, scrolling together.
@@ -57,8 +91,6 @@ struct SidebarView: View {
                     .spaceCascade(index: (space.listedToday.firstIndex { $0.id == tab.id } ?? 0) + pinnedCount,
                                   distance: Self.cascadeDistance, spaceSwitch: browser.lastSpaceSwitch)
                     .sidebarRow()
-                    // Its own tint: the app-wide .primary is white in dark mode, under white text.
-                    .swipeActions { Button("Close", systemImage: "xmark", role: .destructive) { browser.close(tab) }.tint(.red) }
             }
             .onMove { from, to in browser.moveListedToday(in: space, fromOffsets: from, toOffset: to) }
         }
@@ -167,9 +199,26 @@ struct TabRow: View {
 
     var body: some View {
         Button { browser.select(tab) } label: {
-            TabRowLabel(tab: tab, selected: selected)
+            TabRowLabel(tab: tab, selected: selected, trailingRoom: selected ? 26 : 0)
         }
         .buttonStyle(.plain)
+        // The current tab closes from its row, as on the Mac; others from the long-press menu.
+        // (A sideways swipe on the sidebar changes Space, so rows don't swipe to close.)
+        .overlay(alignment: .trailing) {
+            if selected {
+                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 4)
+                .accessibilityLabel("Close Tab")
+                .transition(.opacity)
+            }
+        }
         .contextMenu { TabMenu(tab: tab) { renaming = tab } }
         .renameTabAlert($renaming)
         .accessibilityValue(selected ? "Current tab" : "")
@@ -206,5 +255,43 @@ struct TabMenu: View {
         if let url = tab.url { ShareLink(item: url) }
         Divider()
         Button("Close", systemImage: "xmark", role: .destructive) { browser.close(tab) }
+    }
+}
+
+/// A sideways pan on the sidebar, recognised only when it starts out sideways, so the tab list
+/// still scrolls up and down and a long press still reorders.
+private struct SpaceSwipeGesture: UIGestureRecognizerRepresentable {
+    var onChange: (CGFloat) -> Void
+    var onEnd: (_ dx: CGFloat, _ velocity: CGFloat) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let dx = pan.translation(in: pan.view).x
+        switch pan.state {
+        case .changed: onChange(dx)
+        case .ended: onEnd(dx, pan.velocity(in: pan.view).x)
+        case .cancelled, .failed: onEnd(0, 0)
+        default: break
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Mostly sideways at the start, or it's the list's scroll.
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y) * 1.5
+        }
+
+        /// Alongside the list's own scrolling, which can't move sideways anyway.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
