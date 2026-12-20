@@ -95,6 +95,11 @@ background threw twice at startup (the missing constants, then the refused rule)
 needs a Gmail and a Mailtrack account: signing in, the ticks and compose button in Gmail, and whether an
 email it tracks reports opens. Its per-account block rule also names `tabIds`, which WebKit doesn't have.
 
+Then signed in (Josh, 2026-12-09 to 2026-12-21, Mailtrack 12.108.0 in Browsa Dev): it signs in with Google,
+runs in Gmail and tracks sent email, and Mailtrack's dashboard shows it installed. Listed in
+`verified-extensions.json` from 1.4.3. The `tabIds` part of its per-account rule is still ignored; it hasn't
+shown up as a problem.
+
 ### First pass (2026-11-09)
 
 Installed from the Chrome Web Store through Browsa's own add flow and checked with the debug harness
