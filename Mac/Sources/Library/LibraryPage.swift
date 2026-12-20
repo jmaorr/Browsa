@@ -251,6 +251,9 @@ struct LibraryView: View {
     @State private var keys = LibraryKeys()
     /// Set by "Manage Extensions…"; the list scrolls to the Extensions section once it's laid out.
     @State private var scrollsToExtensions = false
+    /// The Extensions section's own search, beside its title. The page's search covers it while that has words.
+    @State private var extensionSearch = ""
+    @FocusState private var extensionSearchFocused: Bool
 
     /// `Browser.openLibrary(_:)` target for the Extensions section.
     static let extensionsTarget = "extensions"
@@ -304,8 +307,20 @@ struct LibraryView: View {
         }
     }
     private var showsExtensions: Bool { filter == .all || filter == .extensions || filter == .on }
-    private var shownVerified: [VerifiedExtension] { filter == .on ? [] : verified }
-    private var shownInstalled: [InstalledExtension] { filter == .on ? installed.filter(\.isEnabled) : installed }
+    private var shownVerified: [VerifiedExtension] {
+        (filter == .on ? [] : verified).filter { extensionMatches($0.name, $0.blurb, $0.category) }
+    }
+    private var shownInstalled: [InstalledExtension] {
+        (filter == .on ? installed.filter(\.isEnabled) : installed).filter { extensionMatches($0.name, $0.source.label) }
+    }
+    private var shownSafari: [EngineExtension] { safari.filter { extensionMatches($0.name) } }
+
+    /// The Extensions section's search words; none while the page's own search is in use.
+    private var extensionQuery: String { isSearching ? "" : extensionSearch.trimmingCharacters(in: .whitespaces) }
+    private func extensionMatches(_ text: String...) -> Bool {
+        let q = extensionQuery.lowercased()
+        return q.isEmpty || text.contains { $0.lowercased().contains(q) }
+    }
 
     private func count(_ f: LibraryFilter) -> Int? {
         switch f {
@@ -460,7 +475,7 @@ struct LibraryView: View {
             return true
         default:
             // Typing goes back to search.
-            if focused != nil, let c = event.characters, !c.isEmpty, c.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+            if focused != nil, !extensionSearchFocused, let c = event.characters, !c.isEmpty, c.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
                 focused = nil
                 searchFocused = true
             }
@@ -584,52 +599,122 @@ struct LibraryView: View {
     }
 
     private var extensionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .bottom) {
+        let q = extensionQuery
+        let noMatch = !q.isEmpty && shownVerified.isEmpty && shownInstalled.isEmpty && shownSafari.isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .bottom, spacing: 16) {
                 SectionTitle(title: "Extensions", detail: "From the Chrome Web Store. Most run in Browsa; the verified ones are tested by us.")
-                Spacer()
+                Spacer(minLength: 0)
+                // The page's search already narrows this section while it has words.
+                if !isSearching { extensionSearchField }
             }
             if let problem, !addingChrome { Text(problem).font(.caption).foregroundStyle(.red) }
-            if filter != .on {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Verified to work in Browsa").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
-                        ForEach(shownVerified) { v in
-                            VerifiedCard(ext: v, isFocused: focused == .verified(v.id)) { fetch(v.storeURL.absoluteString) }
-                                .id(LibraryItem.verified(v.id))
+            if noMatch {
+                extensionsNoMatch(q)
+            } else {
+                if filter != .on, q.isEmpty || !shownVerified.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Verified to work in Browsa").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
+                            ForEach(shownVerified) { v in
+                                VerifiedCard(ext: v, isFocused: focused == .verified(v.id)) { fetch(v.storeURL.absoluteString) }
+                                    .id(LibraryItem.verified(v.id))
+                            }
+                            if !isSearching, q.isEmpty { AddExtensionSlot { problem = nil; addingChrome = true } }
                         }
-                        if !isSearching { AddExtensionSlot { problem = nil; addingChrome = true } }
                     }
                 }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Added").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                VStack(spacing: 0) {
-                    if shownInstalled.isEmpty && safari.isEmpty {
-                        Text(search.isEmpty ? "Nothing added yet." : "No added extensions match.")
-                            .font(.callout).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Added").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    VStack(spacing: 0) {
+                        if shownInstalled.isEmpty && shownSafari.isEmpty {
+                            Text(search.isEmpty && q.isEmpty ? "Nothing added yet." : "No added extensions match.")
+                                .font(.callout).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                        }
+                        ForEach(Array(shownInstalled.enumerated()), id: \.element.id) { i, item in
+                            if i > 0 { Divider().padding(.leading, 58) }
+                            ExtensionRow(item: item, isFocused: focused == .installed(item.id)) { detail = "ext:" + item.id }
+                                .id(LibraryItem.installed(item.id))
+                        }
+                        ForEach(Array(shownSafari.enumerated()), id: \.element.id) { i, ext in
+                            if i > 0 || !shownInstalled.isEmpty { Divider().padding(.leading, 58) }
+                            SafariExtensionRow(ext: ext)
+                        }
                     }
-                    ForEach(Array(shownInstalled.enumerated()), id: \.element.id) { i, item in
-                        if i > 0 { Divider().padding(.leading, 58) }
-                        ExtensionRow(item: item, isFocused: focused == .installed(item.id)) { detail = "ext:" + item.id }
-                            .id(LibraryItem.installed(item.id))
-                    }
-                    ForEach(Array(safari.enumerated()), id: \.element.id) { i, ext in
-                        if i > 0 || !installed.isEmpty { Divider().padding(.leading, 58) }
-                        SafariExtensionRow(ext: ext)
-                    }
+                    .background(.primary.opacity(0.035), in: .rect(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.06)))
                 }
-                .background(.primary.opacity(0.035), in: .rect(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.06)))
             }
             HStack(spacing: 14) {
+                // Some matches, but maybe not the one you're after.
+                if !q.isEmpty, !noMatch {
+                    Button("Search the Chrome Web Store for “\(q)”") { openStoreSearch(q) }
+                }
                 Button("Check for Updates") { Task { await library.updateExtensions(force: true) } }
                 Button("Add Unpacked Folder…", action: pickFolder)
             }
             .buttonStyle(.link).font(.caption)
         }
+        .animation(Motion.snappy, value: q)
+    }
+
+    private var extensionSearchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            TextField("Search extensions", text: $extensionSearch)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($extensionSearchFocused)
+                .onExitCommand { extensionSearch = "" }
+            if !extensionSearch.isEmpty {
+                Button { extensionSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(.tertiary)
+                    .help("Clear")
+            }
+        }
+        .padding(.horizontal, 11)
+        .frame(width: 220, height: 30)
+        .glassEffect(.regular, in: .capsule)
+        // The arrow keys' selection gives way to typing here.
+        .onChange(of: extensionSearchFocused) { _, on in if on { focused = nil } }
+    }
+
+    /// Nothing among the verified or added extensions: where to look instead.
+    private func extensionsNoMatch(_ q: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "puzzlepiece.extension")
+                .font(.system(size: 26, weight: .regular)).foregroundStyle(.tertiary)
+                .padding(.bottom, 2)
+            Text("No extensions match “\(q)”").font(.system(size: 15, weight: .semibold))
+            Text("Most Chrome extensions run in Browsa. Look for it in the Chrome Web Store, or paste its link to add it.")
+                .font(.system(size: 13)).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).frame(maxWidth: 380)
+            HStack(spacing: 10) {
+                Button { openStoreSearch(q) } label: { Label("Search the Chrome Web Store", systemImage: "magnifyingglass") }
+                    .buttonStyle(.glassProminent)
+                Button { problem = nil; addingChrome = true } label: { Label("Add by Link…", systemImage: "link") }
+                    .buttonStyle(.glass)
+            }
+            .controlSize(.large).buttonBorderShape(.capsule)
+            .padding(.top, 6)
+            Button("Clear Search") { extensionSearch = "" }
+                .buttonStyle(.link).font(.caption)
+                .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 30).padding(.horizontal, 20)
+        .background(.primary.opacity(0.035), in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.06)))
+        .transition(.opacity)
+    }
+
+    /// Opens a Chrome Web Store search for these words in a new tab.
+    private func openStoreSearch(_ q: String) {
+        var c = URLComponents(string: "https://chromewebstore.google.com/search/")!
+        c.path += q
+        browser.newTab(url: c.url)
     }
 
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -642,11 +727,7 @@ struct LibraryView: View {
             if nothing {
                 Text("Nothing in the Library matches “\(q)”.").font(.system(size: 14)).foregroundStyle(.secondary)
             }
-            Button {
-                var c = URLComponents(string: "https://chromewebstore.google.com/search/")!
-                c.path += q
-                browser.newTab(url: c.url)
-            } label: { Label("Search the Chrome Web Store for “\(q)”", systemImage: "magnifyingglass") }
+            Button { openStoreSearch(q) } label: { Label("Search the Chrome Web Store for “\(q)”", systemImage: "magnifyingglass") }
                 .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.capsule)
         }
     }
