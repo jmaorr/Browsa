@@ -3,7 +3,7 @@ title: Improvements in 1.4.3
 platform: Mac
 version: 1.4.3
 order: 1
-draft: true
+date: 2026-12-21
 ---
 - Every Space can have the same pinned tabs and folders, each one signed in with that Space's own profile. Turn on Share pinned tabs across Spaces in Settings › Tabs & Windows.
 - A Live Folder of your GitLab merge requests, read with the account each Space is signed in to. Turn it on in the Library's Live Folders.
