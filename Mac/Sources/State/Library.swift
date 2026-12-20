@@ -126,6 +126,7 @@ final class Library {
     @ObservationIgnored var liveTask: Task<Void, Never>?
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
+    @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
     @ObservationIgnored var gitHubAutoChecking = false
     @ObservationIgnored var gitHubAutoLastCheck: [UUID: Date] = [:]
     @ObservationIgnored var liveFocusObserver: (any NSObjectProtocol)?

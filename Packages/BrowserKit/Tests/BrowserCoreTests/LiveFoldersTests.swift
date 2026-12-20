@@ -74,6 +74,17 @@ import Testing
         #expect(decoded.first?.folder?.live == nil)
     }
 
+    @Test func aLiveKindFromANewerBrowsaLeavesAPlainFolder() throws {
+        let tab = "1E2D3C4B-0000-4000-8000-000000000001"
+        let newer = #"[{"folder":{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Later","isOpen":false,"children":[{"tab":"\#(tab)"}],"live":{"kind":{"somethingNew":{}},"items":[],"dismissed":[]}}},{"tab":"\#(tab)"}]"#
+        let decoded = try JSONDecoder().decode([PinnedNode].self, from: Data(newer.utf8))
+        // The folder and its tab are kept; only the source it can't read is dropped.
+        #expect(decoded.count == 2)
+        #expect(decoded.first?.folder?.name == "Later")
+        #expect(decoded.first?.folder?.live == nil)
+        #expect(decoded.first?.folder?.children == [.tab(UUID(uuidString: tab)!)])
+    }
+
     @Test func readsRSS() throws {
         let rss = """
         <?xml version="1.0"?><rss version="2.0"><channel><title>A Blog</title>
@@ -172,6 +183,20 @@ import Testing
         #expect(items.map(\.title) == ["Fix login · app!12"])
         #expect(items[0].key == "https://gitlab.com/acme/app/-/merge_requests/12")
         #expect(items[0].date == Date(timeIntervalSince1970: 1_796_409_747))
+    }
+
+    @Test func gitLabItemsOnlyLinkToGitLabMergeRequests() throws {
+        let json = #"""
+        [{"iid":1,"title":"Fine","web_url":"https://gitlab.com/acme/app/-/merge_requests/1","state":"opened"},
+         {"iid":2,"title":"Elsewhere","web_url":"https://evil.example/acme/app/-/merge_requests/2","state":"opened"},
+         {"iid":3,"title":"Plain http","web_url":"http://gitlab.com/acme/app/-/merge_requests/3","state":"opened"},
+         {"iid":4,"title":"Not a merge request","web_url":"https://gitlab.com/acme/app/-/issues/4","state":"opened"},
+         {"title":"No number","web_url":"https://gitlab.com/acme/app/-/merge_requests/5"},
+         {"iid":6,"title":"Also fine","web_url":"https://gitlab.com/acme/team/lib/-/merge_requests/6","state":"opened"}]
+        """#
+        // The bad entries are left out; the good ones around them still come through.
+        let items = try GitLabMergeRequests.items(from: Data(json.utf8))
+        #expect(items.map(\.title) == ["Fine · app!1", "Also fine · lib!6"])
     }
 
     @Test func gitLabSignedOutReadsAsSuch() {

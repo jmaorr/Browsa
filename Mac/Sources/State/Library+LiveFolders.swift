@@ -405,18 +405,24 @@ extension Library {
     /// A page finished loading. On github.com: offer the GitHub folder once, and check the space's
     /// GitHub folders soon after you open or review a pull request (as Dia does), so it shows up
     /// without waiting for the next check. On gitlab.com: the same soon-after check for the
-    /// space's Merge Requests folders when a merge request page opens.
+    /// space's Merge Requests folders right after you create a merge request.
     func liveFolderPageFinished(_ url: URL, in tab: BrowserTab) {
         guard liveFoldersOn, !tab.isPrivate, let host = url.host()?.lowercased(),
               let space = space(containing: tab), !space.isPrivate else { return }
         if host == "gitlab.com" {
-            guard GitLabMergeRequests.mergeRequestPath(url.path()) != nil else { return }
-            for folder in LiveFolders.liveFolders(in: space.pinnedTree) where folder.live?.kind == .gitlabMergeRequests {
-                Task {
-                    try? await Task.sleep(for: .seconds(5))
-                    await refreshLiveFolderIfStale(folder.id, in: space)
+            let path = url.path()
+            // Just made one: the tab went from a "new merge request" page to the merge request.
+            // (Checking whenever a merge request opens would mostly be skipped as recent anyway.)
+            if GitLabMergeRequests.mergeRequestPath(path) != nil,
+               lastGitLabPage[tab.id]?.contains("/merge_requests/new") == true {
+                for folder in LiveFolders.liveFolders(in: space.pinnedTree) where folder.live?.kind == .gitlabMergeRequests {
+                    Task {
+                        try? await Task.sleep(for: .seconds(5))
+                        await refreshLiveFolder(folder.id, in: space)
+                    }
                 }
             }
+            lastGitLabPage[tab.id] = path
             return
         }
         guard host == "github.com" else { return }

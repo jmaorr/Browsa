@@ -100,20 +100,31 @@ public enum GitLabMergeRequests {
     private struct MergeRequest: Decodable {
         let iid: Int
         let title: String
-        let web_url: URL
+        let web_url: String
         let state: String?
         let updated_at: String?
     }
 
+    /// One entry of the answer, or nothing if it isn't a merge request: one odd entry shouldn't
+    /// empty the whole filter.
+    private struct Entry: Decodable {
+        let mr: MergeRequest?
+        init(from decoder: Decoder) throws { mr = try? MergeRequest(from: decoder) }
+    }
+
     /// The merge requests in an API response, titled "Title · project!123" so ones from different
     /// projects tell apart, the way `GitHubSearch` titles pull requests. Only open ones are
-    /// listed, even though the request already asks for them.
+    /// listed, even though the request already asks for them, and only links to a merge request
+    /// page on https://gitlab.com: they open as pinned tabs signed in to the space's GitLab.
     public static func items(from data: Data) throws -> [FetchedItem] {
-        try JSONDecoder().decode([MergeRequest].self, from: data).compactMap { mr in
+        try JSONDecoder().decode([Entry].self, from: data).compactMap(\.mr).compactMap { mr in
             if let state = mr.state, state != "opened" { return nil }
-            let project = project(of: mr.web_url) ?? ""
+            guard let webURL = URL(string: mr.web_url), webURL.scheme?.lowercased() == "https",
+                  webURL.host()?.lowercased() == "gitlab.com", webURL.user == nil, webURL.port == nil,
+                  mergeRequestPath(webURL.path()) != nil else { return nil }
+            let project = project(of: webURL) ?? ""
             let titled = project.isEmpty ? "\(mr.title) !\(mr.iid)" : "\(mr.title) · \(project)!\(mr.iid)"
-            return FetchedItem(key: mr.web_url.absoluteString, title: titled, url: mr.web_url,
+            return FetchedItem(key: webURL.absoluteString, title: titled, url: webURL,
                                date: mr.updated_at.flatMap(Self.date))
         }
     }
