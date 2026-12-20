@@ -249,6 +249,12 @@ struct LibraryView: View {
     @State private var problem: String?
     @FocusState private var searchFocused: Bool
     @State private var keys = LibraryKeys()
+    /// Set by "Manage Extensions…"; the list scrolls to the Extensions section once it's laid out.
+    @State private var scrollsToExtensions = false
+
+    /// `Browser.openLibrary(_:)` target for the Extensions section.
+    static let extensionsTarget = "extensions"
+    private static let extensionsSectionID = "library-extensions-section"
 
     private var library: Library { browser.library }
 
@@ -344,6 +350,11 @@ struct LibraryView: View {
                let v = LibraryCatalog.verified.first(where: { $0.id == String(target.dropFirst(4)) }) {
                 detail = nil
                 fetch(v.storeURL.absoluteString)
+            } else if browser.libraryTarget == Self.extensionsTarget {
+                // "Manage Extensions…": the list, scrolled to its Extensions section.
+                detail = nil
+                if !showsExtensions { filter = .all }
+                scrollsToExtensions = true
             } else {
                 detail = browser.libraryTarget
             }
@@ -393,7 +404,9 @@ struct LibraryView: View {
                         PackCard(pack: pack, isFocused: focused == .pack(pack.id)) { detail = pack.id }.id(LibraryItem.pack(pack.id))
                     }
                     pluginGrid(title: "Privacy and Performance", detail: "Built in, and on from the start.", plugins: shownPrivacy)
-                    if showsExtensions, !isSearching || !(verified.isEmpty && installed.isEmpty && safari.isEmpty) { extensionsSection }
+                    if showsExtensions, !isSearching || !(verified.isEmpty && installed.isEmpty && safari.isEmpty) {
+                        extensionsSection.id(Self.extensionsSectionID)
+                    }
                     if isSearching { storeSearch }
                     if order.isEmpty, !isSearching {
                         Text(filter == .on ? "Nothing is on yet. Turn something on and it shows up here." : "Nothing here yet.")
@@ -408,6 +421,15 @@ struct LibraryView: View {
             .onChange(of: focused) { _, item in
                 guard let item else { return }
                 withAnimation(Motion.snappy) { proxy.scrollTo(item, anchor: .center) }
+            }
+            // Initial too: a Library tab opened by "Manage Extensions…" asks before its list exists.
+            .onChange(of: scrollsToExtensions, initial: true) { _, wanted in
+                guard wanted else { return }
+                // One turn later, once a fresh list (or the filter change) has laid out.
+                DispatchQueue.main.async {
+                    withAnimation(Motion.snappy) { proxy.scrollTo(Self.extensionsSectionID, anchor: .top) }
+                    scrollsToExtensions = false
+                }
             }
         }
         .onAppear {
@@ -875,7 +897,8 @@ private struct VerifiedCard: View {
 
     private var library: Library { browser.library }
     /// Added from the Chrome Web Store: the version we tested.
-    private var added: Bool { library.extensionCatalog.items.contains { $0.source.key.lowercased().contains(ext.id) } }
+    private var installed: InstalledExtension? { library.extensionCatalog.items.first { $0.source.key.lowercased().contains(ext.id) } }
+    private var added: Bool { installed != nil }
     /// Running only as the Safari extension from its app, which can't reach the app from Browsa.
     private var safariOnly: Bool {
         !added && library.useSafariExtensions && library.extensions.contains { $0.name.localizedCaseInsensitiveContains(ext.name) }
@@ -897,8 +920,13 @@ private struct VerifiedCard: View {
                     .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            if added {
-                Label("Added", systemImage: "checkmark").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            if let installed {
+                // Added: on or off from here, the same switch as its row under Added.
+                Toggle("", isOn: Binding(get: { installed.isEnabled },
+                                         set: { library.setExtension(installed.id, enabled: $0) }))
+                    .toggleStyle(.switch).labelsHidden()
+                    .help(installed.isEnabled ? "Turn \(ext.name) off" : "Turn \(ext.name) on")
+                    .accessibilityLabel(ext.name)
             } else {
                 Button(safariOnly ? "Use Chrome Version" : "Add", action: add)
                     .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
