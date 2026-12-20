@@ -349,6 +349,23 @@ import Suggest
         #expect(mine.searchEngine == .duckDuckGo)
     }
 
+    @Test func additionalSearchEnginesRoundTripThroughSync() {
+        let engines: [SearchEngine] = [
+            .ecosia, .bing, .brave(apiKey: ""), .kagi, .startpage, .qwant, .swisscows,
+        ]
+        for engine in engines {
+            var original = BrowserSettings()
+            original.searchEngine = engine
+            let value = SyncedSettings.values(of: original)["searchEngine"]
+            #expect(value == .string(engine.identifier))
+            var restored = BrowserSettings()
+            if let value {
+                #expect(SyncedSettings.apply("searchEngine", value, to: &restored))
+                #expect(restored.searchEngine == engine)
+            }
+        }
+    }
+
     @Test func archiveAfterIsHoursOrNever() {
         var s = BrowserSettings()
         s.archiveAfterHours = ArchiveRules.never

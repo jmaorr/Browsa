@@ -36,6 +36,7 @@ final class ColumnsController: NSSplitViewController {
     private var startsOpen: Bool
     private var compact: Bool
     private var placed = false
+    private var draggingDivider = false
 
     init(browser: Browser, sidebarDocked: Bool, panelOpen: Bool, compact: Bool) {
         self.browser = browser
@@ -84,7 +85,15 @@ final class ColumnsController: NSSplitViewController {
         split.isVertical = true
         split.dividerStyle = .thin
         split.pageView = { [weak self] in self?.pageItem.viewController.view }
-        split.onDragEnded = { [weak self] moved in if moved { self?.saveWidths() } }
+        split.onDragBegan = { [weak self] in
+            self?.draggingDivider = true
+            self?.updateLiveSidebarWidth()
+        }
+        split.onDragEnded = { [weak self] moved in
+            self?.draggingDivider = false
+            self?.browser.liveSidebarWidth = nil
+            if moved { self?.saveWidths() }
+        }
         splitView = split
         super.loadView()
     }
@@ -100,6 +109,8 @@ final class ColumnsController: NSSplitViewController {
     /// Collapsed columns come back at the width they had, so both are placed open first.
     override func viewDidLayout() {
         super.viewDidLayout()
+        // Never let a transition or a stale dock flag show a side tab strip beside TopTabBar.
+        sidebarItem.viewController.view.isHidden = browser.showsTopTabBar
         // The compact rail's hover close badge overhangs its tile's top-right corner, past the
         // column's edge into the divider strip — and the split view clips each item's content to
         // the column, which sliced the badge in half. Lift that clip up the item's view chain
@@ -131,7 +142,9 @@ final class ColumnsController: NSSplitViewController {
     }
 
     func setSidebar(docked: Bool, compact: Bool) {
-        startsDocked = docked
+        let topTabs = browser.showsTopTabBar
+        startsDocked = topTabs ? false : docked
+        sidebarItem.viewController.view.isHidden = topTabs
         if compact != self.compact {
             self.compact = compact
             sidebarItem.minimumThickness = compact ? TabDensity.compactRailWidth : Sidebar.minimumWidth
@@ -140,6 +153,11 @@ final class ColumnsController: NSSplitViewController {
             if placed, !sidebarItem.isCollapsed {
                 splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
             }
+        }
+        if topTabs {
+            // No collapse animation here: even a transient second tab strip is unwanted.
+            if placed { sidebarItem.isCollapsed = true }
+            return
         }
         guard placed else { return }
         animate(sidebarItem, collapsed: !docked)
@@ -188,6 +206,11 @@ final class ColumnsController: NSSplitViewController {
         }
     }
 
+    private func updateLiveSidebarWidth() {
+        guard !compact, !sidebarItem.isCollapsed else { return }
+        browser.liveSidebarWidth = sidebarItem.viewController.view.frame.width
+    }
+
     private func saveWidths() {
         // The rail is fixed-width; only a comfortable sidebar saves its dragged width.
         if !compact, !sidebarItem.isCollapsed { browser.sidebarWidth = sidebarItem.viewController.view.frame.width }
@@ -199,6 +222,11 @@ final class ColumnsController: NSSplitViewController {
 
     // MARK: Split view delegate
 
+    override func splitViewDidResizeSubviews(_ notification: Notification) {
+        super.splitViewDidResizeSubviews(notification)
+        guard draggingDivider else { return }
+        updateLiveSidebarWidth()
+    }
 
     /// Collapsed columns keep their divider: it's the gap between the page and the window edge.
     override func splitView(_ splitView: NSSplitView, shouldHideDividerAt dividerIndex: Int) -> Bool { false }
@@ -217,6 +245,8 @@ final class ColumnsController: NSSplitViewController {
 /// signalling to the web views while one drags.
 final class ColumnsSplitView: NSSplitView {
     var pageView: () -> NSView? = { nil }
+    /// Called before AppKit starts tracking the divider, including a plain click.
+    var onDragBegan: () -> Void = {}
     /// After a click on a divider: whether it actually moved anything.
     var onDragEnded: (_ moved: Bool) -> Void = { _ in }
 
@@ -226,6 +256,7 @@ final class ColumnsSplitView: NSSplitView {
 
     /// NSSplitView tracks a divider drag inside `mouseDown`, so this brackets the whole drag.
     override func mouseDown(with event: NSEvent) {
+        onDragBegan()
         let webViews = beginLiveResize()
         let before = subviews.map(\.frame)
         super.mouseDown(with: event)
@@ -254,9 +285,9 @@ final class ColumnsSplitView: NSSplitView {
 
 // MARK: - Columns
 
-/// Compact density trades the sidebar's rows for the rail, but its navigation and address bar move
-/// into a bar across the whole window rather than disappearing, the way Zen's compact mode keeps
-/// its toolbar. The bar carries the traffic lights too: AppKit's window buttons need 60 pt plus
+/// Multiple and Collapsed put navigation and the address bar across the whole window rather than
+/// duplicating them in the sidebar; Collapsed also trades the sidebar's rows for the rail. The bar
+/// carries the traffic lights too: AppKit's window buttons need 60 pt plus
 /// their gap (WindowButtons.width is 74), which the 52 pt rail could never fit — its copy of them
 /// spilled over the rail's edge — so they live here at the window's top-left, as in the top-bar
 /// layout, and the rail below starts with its New Tab button.
@@ -265,34 +296,55 @@ struct CompactTopBar: View {
 
     /// The bar's full height including its top padding, for overlays that must clear it.
     static let outerHeight: CGFloat = 38
+    private static let leadingInset: CGFloat = 10
+    private static let itemSpacing: CGFloat = 2
+    private static let addressLeadingInset: CGFloat = 6
+
+    /// Multiple's full sidebar sits below this bar. Keep its controls in the sidebar's column and
+    /// start the address at the page column's leading edge; the compact rail is too narrow to split.
+    private var alignsAddressWithPage: Bool {
+        browser.toolbarLayout == .multiple && browser.isSidebarDocked
+    }
+
+    @ViewBuilder private var navigationControls: some View {
+        WindowButtons(isFullScreen: browser.isFullScreen)
+            .frame(width: WindowButtons.width, height: 28)
+        // Like Zen's compact mode: the button hides and shows the rail itself, and with the
+        // rail hidden the left edge peeks it back over the page. It never opens the full
+        // sidebar — that was what made the button read as cancelling compact mode.
+        SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
+            browser.toggleSidebar()
+        }
+        // The page-aligned region has a fixed width. Give its spare room to this spacer so the
+        // window/sidebar controls stay left while navigation sits immediately before the URL bar.
+        if alignsAddressWithPage {
+            Spacer(minLength: 0)
+        }
+        SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+        SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+        if browser.currentTab?.isLoading == true {
+            SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+        } else {
+            SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 2) {
-            WindowButtons(isFullScreen: browser.isFullScreen)
-                .frame(width: WindowButtons.width, height: 28)
-            // Like Zen's compact mode: the button hides and shows the rail itself, and with the
-            // rail hidden the left edge peeks it back over the page. It never opens the full
-            // sidebar — that was what made the button read as cancelling compact mode.
-            SidebarIconButton(symbol: "sidebar.left", help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Keep Sidebar Open", .sidebar)) {
-                browser.toggleSidebar()
-            }
-            SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
-            SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
-            if browser.currentTab?.isLoading == true {
-                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
-            } else {
-                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
-            }
-            AddressPill(showsExtensionsMenu: false)
+        let pageAligned = alignsAddressWithPage
+        HStack(spacing: Self.itemSpacing) {
+            HStack(spacing: Self.itemSpacing) { navigationControls }
+                .frame(width: pageAligned ? max(0, browser.effectiveSidebarWidth + PageCard.inset - Self.leadingInset - Self.itemSpacing - Self.addressLeadingInset) : nil,
+                       alignment: .leading)
+            AddressPill(showsExtensionsMenu: false, trailingInset: 8)
                 .frame(maxWidth: .infinity)
-                .padding(.leading, 6)
+                .padding(.leading, Self.addressLeadingInset)
             // The extensions menu belongs beside the URL pill, not inside its glass.
             ExtensionsMenu()
                 .padding(.leading, 2)
         }
         .frame(height: Self.outerHeight - 6)
         .padding(.top, 6)
-        .padding(.leading, 10)
+        .padding(.leading, Self.leadingInset)
         .padding(.trailing, 12)
         // No bar-owned background or glass: the window's shared surface continues behind the
         // controls and into the page, leaving the URL pill as the only glass element here.

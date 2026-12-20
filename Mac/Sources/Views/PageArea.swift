@@ -85,9 +85,17 @@ struct PageCardView: View {
     let isFront: Bool
     /// One of several panes in Split View.
     var inSplit = false
+    /// Split View uses the same radii for its front-pane outline.
+    var onRadiiChange: ((PageCardRadii) -> Void)? = nil
+    @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     var body: some View {
         let reading = isFront && browser.isReaderShowing
+        let heldElsewhere = tab.map { browser.windowHolding($0) != nil } ?? false
+        let failed = tab.map { $0.loadError != nil } ?? false
+        // Every guard is part of the identity: when Reader closes, a tab returns to this window,
+        // or a same-URL reload starts, the capture task must run again rather than stay retired.
+        let captureID = "\(tab?.id.uuidString ?? "none"):\(tab?.url?.absoluteString ?? ""):\(tab?.loadGeneration ?? 0):\(tab?.isLoading ?? false):\(reading):\(heldElsewhere):\(failed)"
         ZStack {
             if tab.map({ Welcome.isWelcome($0.url) }) == true {
                 WelcomePage()
@@ -100,10 +108,10 @@ struct PageCardView: View {
                 // In a split each pane keeps its own width while the sidebar moves; it can't borrow the window's.
                 let holds = !inSplit && browser.isSidebarMoving
                 if reading, let reader = browser.reader {
-                    PageHost(view: reader.page.view, focusesPage: focuses, holdsWidth: holds)
+                    PageHost(view: reader.page.view, focusesPage: focuses, holdsWidth: holds, radii: radii)
                 } else {
                     PageHost(view: browser.controller(for: tab).page.view, focusesPage: focuses, holdsWidth: holds,
-                             takesKeys: inSplit && isFront)
+                             takesKeys: inSplit && isFront, radii: radii)
                 }
                 if let server = RadarStore.shared.server(for: tab.url), !server.isUp, !reading {
                     RadarStoppedPage(server: server)
@@ -114,11 +122,18 @@ struct PageCardView: View {
                 EmptyPage()
             }
         }
-        .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
+        .background {
+            PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { newRadii in
+                guard radii != newRadii else { return }
+                radii = newRadii
+                onRadiiChange?(newRadii)
+            }
+        }
+        .clipShape(PageCardShape(radii: radii))
         // The shadow belongs to a plain shape behind the page. On the page itself it would be
         // redrawn offscreen every frame while the page resizes.
         .background {
-            RoundedRectangle(cornerRadius: PageCard.radius, style: .continuous)
+            PageCardShape(radii: radii)
                 .fill(Color(nsColor: .textBackgroundColor))
                 .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
         }
@@ -127,7 +142,7 @@ struct PageCardView: View {
             if let tab {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
+                    .clipShape(PageCardShape(radii: radii))
                     .allowsHitTesting(false)
             }
         }
@@ -136,7 +151,7 @@ struct PageCardView: View {
             // Over everything else on the card, so the whole page can be dragged across.
             if isFront, browser.isSelectingCaptureArea, tab != nil {
                 CaptureAreaOverlay()
-                    .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
+                    .clipShape(PageCardShape(radii: radii))
                     .transition(.opacity)
             }
         }
@@ -152,6 +167,47 @@ struct PageCardView: View {
                 FindBar()
                     .padding(10)
                     .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .task(id: captureID) {
+            guard let tab,
+                  !Welcome.isWelcome(tab.url),
+                  !LibraryPage.isLibrary(tab.url),
+                  browser.windowHolding(tab) == nil,
+                  tab.loadError == nil,
+                  !reading
+            else { return }
+            // Capture only a page this card is actually showing. In particular, never call
+            // controller(for:) here: a background tab must stay asleep until the user opens it.
+            try? await Task.sleep(for: .milliseconds(300))
+            // A hanging subresource must not leave a 10 Hz polling task alive indefinitely. After
+            // ten seconds, capture what is painted; the normal load completion will retry afresh.
+            let deadline = Date().addingTimeInterval(10)
+            while !Task.isCancelled && browser.shownTabIDs.contains(tab.id) && Date() < deadline {
+                guard let page = browser.library.existingController(for: tab)?.page else { return }
+                if !page.state.isLoading { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard !Task.isCancelled,
+                  browser.shownTabIDs.contains(tab.id),
+                  browser.windowHolding(tab) == nil,
+                  tab.loadError == nil,
+                  !reading,
+                  let page = browser.library.existingController(for: tab)?.page,
+                  page.view.window != nil
+            else { return }
+            // Let the final frame paint before saving the image hover will reuse later.
+            let url = tab.url
+            let generation = tab.loadGeneration
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, browser.shownTabIDs.contains(tab.id), page.view.window != nil,
+                  browser.windowHolding(tab) == nil, tab.loadError == nil, !reading,
+                  tab.url == url, tab.loadGeneration == generation
+            else { return }
+            if let image = await TabPreviewCard.capture(page: page),
+               tab.url == url, tab.loadGeneration == generation, tab.loadError == nil {
+                // A deadline capture of a still-loading page is only a short-lived fallback.
+                TabPreviewCard.store(image, for: tab, keepUntilNavigation: !tab.isLoading)
             }
         }
     }
@@ -197,31 +253,63 @@ struct PageHost: NSViewRepresentable {
     var holdsWidth = false
     /// In Split View: becoming the pane in front gives this page the keys.
     var takesKeys = false
+    var radii = PageCardRadii.flat(PageCard.radius)
 
-    func makeNSView(context: Context) -> Container { Container() }
+    func makeNSView(context: Context) -> Container { Container(radii: radii) }
 
     func updateNSView(_ container: Container, context: Context) {
         container.show(view, focus: focusesPage)
         container.holdsWidth = holdsWidth
         container.setTakesKeys(takesKeys && focusesPage)
+        container.setRadii(radii)
     }
 
     final class Container: NSView {
         var holdsWidth = false {
             didSet { if holdsWidth != oldValue { needsLayout = true } }
         }
+        private var radii: PageCardRadii
 
-        override init(frame: NSRect) {
-            super.init(frame: frame)
+        init(radii: PageCardRadii) {
+            self.radii = radii
+            super.init(frame: .zero)
             wantsLayer = true
-            layer?.cornerRadius = PageCard.radius
-            layer?.cornerCurve = .continuous
-            layer?.masksToBounds = true
+            updateMask()
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
         private var takesKeys = false
+
+        func setRadii(_ newRadii: PageCardRadii) {
+            guard radii != newRadii else { return }
+            radii = newRadii
+            updateMask()
+        }
+
+        private func updateMask() {
+            if radii == .flat(PageCard.radius) {
+                // Keep the original AppKit clipping path on every non-PROLED card.
+                layer?.mask = nil
+                layer?.cornerRadius = PageCard.radius
+                layer?.cornerCurve = .continuous
+                layer?.masksToBounds = true
+                return
+            }
+            layer?.cornerRadius = 0
+            layer?.masksToBounds = false
+            let mask = CAShapeLayer()
+            mask.frame = bounds
+            let source = PageCardShape(radii: radii).path(in: bounds).cgPath
+            // PageCardShape uses SwiftUI's top-left coordinates; this NSView is bottom-left.
+            // Flip only the mask path so the independent radii stay on the physical bottom corners.
+            let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: isFlipped ? 1 : -1,
+                                         tx: 0, ty: isFlipped ? 0 : bounds.height)
+            let path = CGMutablePath()
+            path.addPath(source, transform: flip)
+            mask.path = path
+            layer?.mask = mask
+        }
 
         /// A pane coming to the front in Split View (picked in the sidebar, say) takes the keys from the one before.
         func setTakesKeys(_ takes: Bool) {
@@ -247,6 +335,7 @@ struct PageHost: NSViewRepresentable {
         override func layout() {
             super.layout()
             layoutPage()
+            updateMask()
         }
 
         /// Pinned to the leading edge, so the page moves with the card's edge and the far side is
@@ -351,19 +440,39 @@ struct PageHost: NSViewRepresentable {
     }
 }
 
-/// A hairline of progress along the top of the page while it loads.
-struct ProgressLine: View {
+/// A laser of progress along the top of the page while it loads. The bright core stays a hairline;
+/// its light falls mostly downward over the page, with a hotter leading edge showing the direction.
+struct ProgressLine: View, @MainActor Animatable {
     let isLoading: Bool
-    let progress: Double
+    var progress: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var activeState
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
 
     var body: some View {
         let visible = isLoading && progress < 1
-        Rectangle()
-            .fill(.tint)
-            .frame(height: 2)
-            .scaleEffect(x: max(0.05, progress), y: 1, anchor: .leading)
-            .animation(.easeOut(duration: 0.2), value: progress)
+        GeometryReader { proxy in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0,
+                                    paused: !visible || reduceMotion || activeState == .inactive)) { context in
+                Rectangle()
+                    .fill(.tint)
+                    .colorEffect(ShaderLibrary.loadingBeam(
+                        .float2(proxy.size),
+                        .float(max(0.05, progress)),
+                        .float(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 120))))
+            }
+        }
+        // Dia's glow occupies the address field's height. Over a page, the same 24 pt falloff
+        // hangs below the top edge instead of covering the page or changing its layout.
+        .frame(maxWidth: .infinity)
+        .frame(height: 24)
         .opacity(visible ? 1 : 0)
+        .animation(.easeOut(duration: 0.2), value: progress)
         .animation(.easeOut(duration: visible ? 0.1 : 0.4), value: visible)
         .allowsHitTesting(false)
     }

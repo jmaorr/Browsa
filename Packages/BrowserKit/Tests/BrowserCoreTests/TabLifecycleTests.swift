@@ -283,3 +283,56 @@ import Testing
         #expect(archive.count == 500)
     }
 }
+
+@Suite struct TabOffloadRulesTests {
+    private func status(isLoaded: Bool = true, isOnScreen: Bool = false,
+                        isPictureInPicture: Bool = false, usesDefaultEngine: Bool = true,
+                        isBusy: Bool = false, allowsOnScreen: Bool = false) -> TabOffloadStatus {
+        TabOffloadRules.status(isLoaded: isLoaded, isOnScreen: isOnScreen,
+                               isPictureInPicture: isPictureInPicture,
+                               usesDefaultEngine: usesDefaultEngine, isBusy: isBusy,
+                               allowsOnScreen: allowsOnScreen)
+    }
+
+    @Test func aLoadedBackgroundTabCanBeOffloaded() {
+        #expect(status() == .ready)
+    }
+
+    @Test func aTabWithoutALivePageIsAlreadyOffloaded() {
+        // The missing page is the immediate reason, even if the other facts also look protected.
+        #expect(status(isLoaded: false, isOnScreen: true, isBusy: true) == .alreadyOffloaded)
+    }
+
+    @Test func anOnScreenTabStaysLoaded() {
+        #expect(status(isOnScreen: true) == .onScreen)
+    }
+
+    @Test func aTabThatMovesOffCanBeOffloadedOnScreen() {
+        #expect(status(isOnScreen: true, allowsOnScreen: true) == .ready)
+    }
+
+    @Test func movingOffDoesNotBypassTheOtherProtections() {
+        #expect(status(isOnScreen: true, isPictureInPicture: true, allowsOnScreen: true) == .pictureInPicture)
+        #expect(status(isOnScreen: true, usesDefaultEngine: false, allowsOnScreen: true) == .otherEngine)
+        #expect(status(isOnScreen: true, isBusy: true, allowsOnScreen: true) == .busy)
+    }
+
+    @Test func aBusyTabStaysLoaded() {
+        #expect(status(isBusy: true) == .busy)
+    }
+
+    @Test func aTabWhoseVideoIsOutStaysLoaded() {
+        #expect(status(isPictureInPicture: true) == .pictureInPicture)
+    }
+
+    @Test func aTabOnAnotherEngineStaysLoaded() {
+        #expect(status(usesDefaultEngine: false) == .otherEngine)
+    }
+
+    @Test func theHelpNamesTheMostImmediateProtection() {
+        #expect(status(isOnScreen: true, isPictureInPicture: true,
+                       usesDefaultEngine: false, isBusy: true) == .onScreen)
+        #expect(status(isPictureInPicture: true, usesDefaultEngine: false, isBusy: true) == .pictureInPicture)
+        #expect(status(usesDefaultEngine: false, isBusy: true) == .otherEngine)
+    }
+}

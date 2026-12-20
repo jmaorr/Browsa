@@ -31,6 +31,11 @@ public final class BrowserTab: Identifiable {
     public var isLoading = false
     public var canGoBack = false
     public var canGoForward = false
+    /// Every resource in the current page arrived over an encrypted connection (Mac live state).
+    public var isSecure = false
+    /// Monotonic live load identity. Unlike a URL, this changes for a same-address reload, so
+    /// cached page images and other per-document state cannot survive into the next document.
+    public var loadGeneration = 0
     /// Bottom bar collapsed to a small pill because the page is being scrolled down.
     public var isChromeCompact = false
     /// Set when the last load failed; the page area shows an error page with Retry.

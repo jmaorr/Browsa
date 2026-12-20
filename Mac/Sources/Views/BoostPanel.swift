@@ -276,7 +276,13 @@ struct BoostTintPicker: View {
                     Circle().fill(Color(nsColor: SpacePalette.hsl(hue, SpacePalette.saturation, 0.55)))
                 } else {
                     Circle().fill(.background).overlay(Circle().strokeBorder(.primary.opacity(0.2)))
-                        .overlay(Image(systemName: "nosign").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary))
+                        .overlay(alignment: .center) {
+                            // Fractional intrinsic symbol bounds round half a pixel off-center at 2×.
+                            // An even-point, aspect-fitted frame keeps the visible ink centered.
+                            Image(systemName: "nosign").resizable().scaledToFit()
+                                .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                                .frame(width: 8, height: 8, alignment: .center)
+                        }
                 }
             }
             .frame(width: 18, height: 18)

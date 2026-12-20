@@ -22,8 +22,90 @@ public final class WebKitPage: NSObject, EnginePage {
     /// The certificate each site ("host:port") last showed this page, so a certificate failure can
     /// say which one was refused. Cleared with each new document.
     private var seenCertificates: [String: String] = [:]
+    /// The committed main-frame URL and the provisional one, when a navigation is in flight.
+    /// Authentication challenges also arrive for subresources, so these identify the site whose
+    /// chain may be shown in the address bar.
+    private var mainFrameURL: URL?
+    private var pendingMainFrameURL: URL?
+    /// The provisional main-frame load that owns pendingMainFrameURL and suspendedConnection.
+    /// Identity matters: an older load can fail after a newer one has started.
+    private var provisionalNavigation: WKNavigation?
+    private var provisionalURL: URL?
+    /// The visible document's connection, held while a provisional navigation replaces it. A
+    /// cancelled load can then restore exactly what was on screen instead of losing its chain.
+    private struct SuspendedConnection {
+        let url: URL?
+        let chain: CertificateChain?
+        let isSecure: Bool
+        let exceptionGranted: Bool
+    }
+    private var suspendedConnection: SuspendedConnection?
 
     public var view: NSView { webView }
+
+    private func suspendConnection() {
+        guard suspendedConnection == nil else { return }
+        suspendedConnection = SuspendedConnection(url: mainFrameURL ?? webView.url ?? state.url,
+                                                  chain: state.certificateChain,
+                                                  isSecure: state.isSecure,
+                                                  exceptionGranted: state.certificateExceptionGranted)
+    }
+
+    private func clearConnectionForProvisionalNavigation() {
+        suspendConnection()
+        state.certificateChain = nil
+        state.isSecure = false
+        state.certificateExceptionGranted = false
+    }
+
+    private func isCurrentProvisional(_ navigation: WKNavigation) -> Bool {
+        guard let active = provisionalNavigation else { return true }
+        return active === navigation
+    }
+
+    private func clearProvisional(_ navigation: WKNavigation) {
+        guard provisionalNavigation === navigation else { return }
+        provisionalNavigation = nil
+        provisionalURL = nil
+    }
+
+    private func restoreSuspendedConnection() {
+        // A newer provisional load owns the suspended state; never restore over it.
+        guard provisionalNavigation == nil, let suspended = suspendedConnection else { return }
+        pendingMainFrameURL = nil
+        mainFrameURL = suspended.url ?? webView.url ?? mainFrameURL
+        state.certificateChain = suspended.chain
+        state.certificateExceptionGranted = suspended.exceptionGranted
+        // Once WebKit has stopped, its current value is authoritative for the document still up.
+        state.isSecure = webView.isLoading ? suspended.isSecure : webView.hasOnlySecureContent
+        suspendedConnection = nil
+        validateCertificateChain()
+    }
+
+    private func noteMainFrameNavigation(_ url: URL, clearCertificate: Bool = false) {
+        pendingMainFrameURL = url
+        if clearCertificate { clearConnectionForProvisionalNavigation() }
+    }
+
+    private func cancelPendingNavigation(_ url: URL) {
+        guard pendingMainFrameURL == url else { return }
+        if provisionalNavigation != nil {
+            // This policy decision belongs to a newer request, while an older provisional load
+            // still owns the visible document's suspended state. Put its URL back and let its
+            // own commit/failure callback finish the transition.
+            pendingMainFrameURL = provisionalURL ?? webView.url ?? mainFrameURL
+            return
+        }
+        pendingMainFrameURL = nil
+        if suspendedConnection != nil { restoreSuspendedConnection() }
+    }
+
+    private func validateCertificateChain() {
+        guard let chain = state.certificateChain else { return }
+        let url = pendingMainFrameURL ?? mainFrameURL
+        if let url, Self.isMainSite(host: chain.host, port: chain.port, url: url) { return }
+        state.certificateChain = nil
+    }
 
     init(configuration: WKWebViewConfiguration, engine: WebKitEngine, profile: BrowsingProfile) {
         self.engine = engine
@@ -42,8 +124,25 @@ public final class WebKitPage: NSObject, EnginePage {
     private func observe() {
         let state = self.state
         observations = [
-            webView.observe(\.url, options: [.initial, .new]) { wv, _ in
-                MainActor.assumeIsolated { if let u = wv.url { state.url = u } }
+            webView.observe(\.url, options: [.initial, .new]) { [weak self] wv, _ in
+                MainActor.assumeIsolated {
+                    guard let u = wv.url else { return }
+                    state.url = u
+                    guard let self else { return }
+                    // KVO is the earliest reliable redirect-target signal. Keep the provisional
+                    // site current so its auth challenge is not matched against the previous page.
+                    if self.pendingMainFrameURL != nil || self.suspendedConnection != nil {
+                        // Follow redirects for the active load, but don't let a newer policy
+                        // request overwrite the URL owned by that load.
+                        if self.provisionalNavigation != nil,
+                           self.pendingMainFrameURL == nil || self.pendingMainFrameURL == self.provisionalURL {
+                            self.provisionalURL = u
+                        }
+                        self.pendingMainFrameURL = u
+                    } else if self.mainFrameURL == nil {
+                        self.mainFrameURL = u
+                    }
+                }
             },
             webView.observe(\.title, options: [.new]) { wv, _ in
                 MainActor.assumeIsolated { state.title = wv.title ?? "" }
@@ -60,7 +159,7 @@ public final class WebKitPage: NSObject, EnginePage {
             webView.observe(\.canGoForward, options: [.new]) { wv, _ in
                 MainActor.assumeIsolated { state.canGoForward = wv.canGoForward }
             },
-            webView.observe(\.hasOnlySecureContent, options: [.new]) { wv, _ in
+            webView.observe(\.hasOnlySecureContent, options: [.initial, .new]) { wv, _ in
                 MainActor.assumeIsolated { state.isSecure = wv.hasOnlySecureContent }
             },
             webView.observe(\.cameraCaptureState, options: [.new]) { wv, _ in
@@ -143,10 +242,19 @@ public final class WebKitPage: NSObject, EnginePage {
 
     public func load(_ url: URL) {
         awaitingRestore = false
+        noteMainFrameNavigation(url, clearCertificate: true)
         webView.load(URLRequest(url: url))
     }
 
-    public func loadHTML(_ html: String, baseURL: URL?) { webView.loadHTMLString(html, baseURL: baseURL) }
+    public func loadHTML(_ html: String, baseURL: URL?) {
+        if let baseURL { noteMainFrameNavigation(baseURL, clearCertificate: true) }
+        else {
+            clearConnectionForProvisionalNavigation()
+            mainFrameURL = nil
+            pendingMainFrameURL = nil
+        }
+        webView.loadHTMLString(html, baseURL: baseURL)
+    }
 
     public func reload() {
         if awaitingRestore, let url = webView.url ?? state.url {
@@ -269,6 +377,12 @@ public final class WebKitPage: NSObject, EnginePage {
     /// been committed shortly after, load the address afresh.
     func restore(_ data: Data, fallback: URL?) {
         state.url = fallback
+        if let fallback { noteMainFrameNavigation(fallback, clearCertificate: true) }
+        else {
+            clearConnectionForProvisionalNavigation()
+            mainFrameURL = nil
+            pendingMainFrameURL = nil
+        }
         awaitingRestore = true
         webView.interactionState = data
         Task { [weak self] in
@@ -294,15 +408,28 @@ public final class WebKitPage: NSObject, EnginePage {
     }
 
     public func snapshot(rect: CGRect?) async -> CGImage? {
+        await snapshot(rect: rect, snapshotWidth: nil)
+    }
+
+    public func snapshot(snapshotWidth: CGFloat) async -> CGImage? {
+        await snapshot(rect: nil, snapshotWidth: snapshotWidth)
+    }
+
+    private func snapshot(rect: CGRect?, snapshotWidth: CGFloat?) async -> CGImage? {
         guard webView.window != nil else { return nil }
         var configuration: WKSnapshotConfiguration?
-        if let rect {
-            let visible = rect.intersection(webView.bounds)
-            guard !visible.isNull, visible.width >= 1, visible.height >= 1 else { return nil }
+        if rect != nil || snapshotWidth != nil {
             configuration = WKSnapshotConfiguration()
-            configuration?.rect = visible
+            if let rect {
+                let visible = rect.intersection(webView.bounds)
+                guard !visible.isNull, visible.width >= 1, visible.height >= 1 else { return nil }
+                configuration?.rect = visible
+            }
+            if let snapshotWidth {
+                configuration?.snapshotWidth = NSNumber(value: Double(snapshotWidth))
+            }
         }
-        // No snapshot width is set, so WebKit draws at the display's own scale (2x on Retina).
+        // Without a requested width, WebKit draws at the display's own scale (2x on Retina).
         let image = try? await webView.takeSnapshot(configuration: configuration)
         return image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
@@ -336,11 +463,14 @@ extension WebKitPage: WKNavigationDelegate {
         }
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
         guard let url = navigationAction.request.url else { return (.allow, preferences) }
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        if isMainFrame { noteMainFrameNavigation(url) }
         // Click IDs (gclid, fbclid, msclkid…) off a page's address before it loads (PrivacySwitches).
-        if navigationAction.targetFrame?.isMainFrame ?? true, (navigationAction.request.httpMethod ?? "GET") == "GET",
+        if isMainFrame, (navigationAction.request.httpMethod ?? "GET") == "GET",
            let clean = PrivacySwitches.withoutClickIDs(url) {
             var request = navigationAction.request
             request.url = clean
+            noteMainFrameNavigation(clean, clearCertificate: true)
             webView.load(request)
             return (.cancel, preferences)
         }
@@ -350,7 +480,10 @@ extension WebKitPage: WKNavigationDelegate {
         // Chrome's sign-in redirect for extensions (https://<id>.chromiumapp.org/…), which never loads.
         if #available(macOS 15.4, *), ExtensionAuth.redirectOwner(url) != nil, navigationAction.targetFrame?.isMainFrame ?? true {
             if ExtensionAuth.isSimulated(url) { return (.allow, preferences) }
-            if ExtensionAuth.intercept(url, in: webView, page: self, host: engine?.webExtensions?.host) { return (.cancel, preferences) }
+            if ExtensionAuth.intercept(url, in: webView, page: self, host: engine?.webExtensions?.host) {
+                cancelPendingNavigation(url)
+                return (.cancel, preferences)
+            }
         }
         let kind: NavigationRequest.Kind = switch navigationAction.navigationType {
         case .linkActivated: .link
@@ -375,12 +508,15 @@ extension WebKitPage: WKNavigationDelegate {
         case .allow:
             return (.allow, preferences)
         case .cancel:
+            cancelPendingNavigation(url)
             return (.cancel, preferences)
         case .download:
+            cancelPendingNavigation(url)
             return (.download, preferences)
         case .redirect(let target):
             var r = navigationAction.request
             r.url = target
+            noteMainFrameNavigation(target, clearCertificate: true)
             webView.load(r)
             return (.cancel, preferences)
         case .allowWith(let desktop, let ua):
@@ -391,6 +527,10 @@ extension WebKitPage: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if navigationResponse.isForMainFrame, let url = navigationResponse.response.url {
+            noteMainFrameNavigation(url)
+            validateCertificateChain()
+        }
         if let http = navigationResponse.response as? HTTPURLResponse,
            let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
            disposition.lowercased().hasPrefix("attachment") {
@@ -399,8 +539,34 @@ extension WebKitPage: WKNavigationDelegate {
         return navigationResponse.canShowMIMEType ? .allow : .download
     }
 
+    public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if pendingMainFrameURL == nil, let url = webView.url { pendingMainFrameURL = url }
+        provisionalNavigation = navigation
+        provisionalURL = pendingMainFrameURL ?? webView.url ?? state.url
+        // A reload can keep the same URL, so the old document's chain must not survive it. The
+        // suspended copy remains available if this provisional load is cancelled.
+        clearConnectionForProvisionalNavigation()
+    }
+
+    public func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        guard isCurrentProvisional(navigation) else { return }
+        if let url = webView.url { noteMainFrameNavigation(url) }
+        provisionalURL = pendingMainFrameURL ?? webView.url ?? provisionalURL
+        // The redirect target can be a different site with a different certificate. KVO and the
+        // response policy keep pendingMainFrameURL current even when webView.url lags here.
+        clearConnectionForProvisionalNavigation()
+    }
+
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard isCurrentProvisional(navigation) else { return }
+        clearProvisional(navigation)
         awaitingRestore = false
+        mainFrameURL = webView.url ?? pendingMainFrameURL ?? mainFrameURL
+        pendingMainFrameURL = nil
+        validateCertificateChain()
+        // KVO only reports edges; sample the authoritative value for same-URL secure reloads too.
+        state.isSecure = webView.hasOnlySecureContent
+        suspendedConnection = nil
         // A new document: the old one's sound and drafts are gone, and its frames report afresh.
         frameActivity = [:]
         seenCertificates = [:]
@@ -410,22 +576,55 @@ extension WebKitPage: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard isCurrentProvisional(navigation) else {
+            // The committed document can finish its subresources while a newer provisional load
+            // is in flight. Don't touch the newer state, but still record this document's finish.
+            if let url = mainFrameURL ?? webView.url ?? state.url {
+                delegate?.page(self, didFinish: url, title: webView.title ?? state.title)
+            }
+            return
+        }
+        clearProvisional(navigation)
+        pendingMainFrameURL = nil
+        if let url = webView.url { mainFrameURL = url }
+        state.isSecure = webView.hasOnlySecureContent
+        suspendedConnection = nil
         guard let url = webView.url else { return }
         delegate?.page(self, didFinish: url, title: webView.title ?? "")
         engine?.extensionPageChanged(self)
     }
 
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        // A superseded load must not restore or clear the newer load's connection state.
+        guard isCurrentProvisional(navigation) else { return }
+        clearProvisional(navigation)
+        let ns = error as NSError
+        if Self.isIgnorable(ns) {
+            // Stop, a download takeover, and frame interruption leave the old document visible.
+            restoreSuspendedConnection()
+            return
+        }
+        mainFrameURL = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? pendingMainFrameURL ?? webView.url ?? mainFrameURL
+        pendingMainFrameURL = nil
+        suspendedConnection = nil
+        state.isSecure = false
+        state.certificateExceptionGranted = false
+        // Keep a refused certificate's chain: the error page can offer its details as well as
+        // the existing Visit Anyway action.
         report(error)
     }
 
     // A failure after the page committed leaves the page up, so it isn't reported as an error page.
 
+    nonisolated static func isIgnorable(_ error: NSError) -> Bool {
+        // Cancelled loads and "frame load interrupted" (a download took over) aren't failures.
+        if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return true }
+        return error.domain == "WebKitErrorDomain" && [102, 204].contains(error.code)
+    }
+
     private func report(_ error: any Error) {
         var ns = error as NSError
-        // Cancelled loads and "frame load interrupted" (a download took over) aren't failures.
-        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
-        if ns.domain == "WebKitErrorDomain" && [102, 204].contains(ns.code) { return }
+        if Self.isIgnorable(ns) { return }
         // A certificate failure carries the certificate that was refused, for "Visit Anyway".
         if ns.domain == NSURLErrorDomain, Self.certificateErrors.contains(ns.code),
            let url = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url, let host = url.host(),
@@ -446,20 +645,58 @@ extension WebKitPage: WKNavigationDelegate {
     /// doesn't: then the site loads as if it were trusted.
     private func serverTrust(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
-        guard let trust = space.serverTrust, let delegate, let fingerprint = Self.fingerprint(of: trust) else {
+        guard let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
+        let chain = Self.certificateChain(of: trust, host: space.host, port: space.port)
+        let siteURL = pendingMainFrameURL ?? mainFrameURL ?? webView.url ?? state.url
+        let isMainSite = Self.isMainSite(host: space.host, port: space.port, url: siteURL)
+        // A page can load ads, trackers and other subresources over HTTPS too. Only the main
+        // site's chain belongs in its address bar; exception handling below still sees every challenge.
+        if let chain, isMainSite { state.certificateChain = chain }
+        guard let delegate, let fingerprint = chain?.fingerprint ?? Self.fingerprint(of: trust) else {
             return (.performDefaultHandling, nil)
         }
         let certificate = ServerCertificate(host: space.host, port: space.port, fingerprint: fingerprint)
         seenCertificates[certificate.site] = fingerprint
-        guard delegate.page(self, trusts: certificate) else { return (.performDefaultHandling, nil) }
+        let accepted = delegate.page(self, trusts: certificate)
+        if accepted, isMainSite, !Self.systemTrusts(trust) {
+            // Encryption is present, but the system did not validate this identity. The UI must
+            // say the user/settings accepted it rather than calling the connection simply secure.
+            state.certificateExceptionGranted = true
+        }
+        guard accepted else { return (.performDefaultHandling, nil) }
         return (.useCredential, URLCredential(trust: trust))
+    }
+
+    /// Whether a server-trust challenge belongs to the main HTTPS site, rather than a subresource.
+    nonisolated static func isMainSite(host: String, port: Int, url: URL?) -> Bool {
+        guard let url, url.scheme?.lowercased() == "https", let urlHost = url.host() else { return false }
+        let expectedPort = url.port ?? 443
+        guard port == 0 || port == expectedPort else { return false }
+        return ServerCertificate.site(host: host, port: expectedPort)
+            == ServerCertificate.site(host: urlHost, port: expectedPort)
+    }
+
+    /// The DER chain, leaf first, for the native certificate panel to reconstruct later.
+    private static func certificateChain(of trust: SecTrust, host: String, port: Int) -> CertificateChain? {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], !chain.isEmpty else { return nil }
+        let certificates = chain.map { SecCertificateCopyData($0) as Data }
+        return CertificateChain(host: host, port: port, certificates: certificates,
+                                fingerprint: fingerprint(of: certificates[0]))
     }
 
     /// SHA-256 of the site's own certificate, the first in the chain.
     private static func fingerprint(of trust: SecTrust) -> String? {
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return nil }
-        let der = SecCertificateCopyData(leaf) as Data
-        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        return fingerprint(of: SecCertificateCopyData(leaf) as Data)
+    }
+
+    private static func fingerprint(of der: Data) -> String {
+        SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func systemTrusts(_ trust: SecTrust) -> Bool {
+        var error: CFError?
+        return SecTrustEvaluateWithError(trust, &error)
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

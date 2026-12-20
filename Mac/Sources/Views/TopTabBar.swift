@@ -3,20 +3,19 @@ import AppKit
 import BrowserCore
 import BrowserEngine
 
-/// The window's tabs across the top of the page, when Settings › Tabs & Windows › Tabs is "Top bar".
+/// The window's tabs across the top of the page in the unified "Only tab bar" layout.
 /// Pinned tabs first, then Today's, as chips: icon and title, a close button on hover, a preview of
 /// the page on a longer hover, and drag a chip onto another to regroup the list live. New Tab sits
 /// right after the last chip and scrolls with them; downloads and extensions stay at the bar's right
-/// end, and the sidebar toggle sits with the traffic lights. Pressing the current tab again opens
+/// end, and the sliders Spaces/Tools menu sits with the traffic lights. Pressing the current tab again opens
 /// the URL editor, so the address can be edited or copied in this layout, which carries no address
 /// pill of its own.
 ///
-/// The sidebar still exists — undocked, it stays hidden until the toggle (or ⌘S) docks it beside the
-/// page, where it stays until toggled back, as Dia's sidebar toggle does. The left-edge peek is not
-/// offered in this layout.
+/// Only tab bar keeps the sidebar closed. Its sliders button opens the same Spaces/Tools menu as
+/// the sidebar; ⌘S switches to Single toolbar rather than docking a second tab strip beside this one.
+/// The left-edge peek is not offered in this layout.
 struct TopTabBar: View {
     @Environment(Browser.self) private var browser
-    @Environment(\.colorScheme) private var colorScheme
     /// The bar's full height including its top padding (40 + 6), for overlays that must clear it.
     static let outerHeight: CGFloat = 46
     /// The chip being dragged, and the one it would land before, for the insertion mark.
@@ -27,7 +26,7 @@ struct TopTabBar: View {
 
     private var space: Space { browser.currentSpace }
 
-    /// The pinned tabs of the space, flat: folders stay in the peeking sidebar.
+    /// The pinned tabs of the space, flat: folders stay out of this chip list.
     private var pinnedTabs: [BrowserTab] {
         browser.pinnedRows(in: space).compactMap { row in
             row.isFolder ? nil : space.pinned.first { $0.id == row.id }
@@ -39,14 +38,9 @@ struct TopTabBar: View {
             // The window's traffic lights live at the bar's left end, as in the sidebar's top row.
             WindowButtons(isFullScreen: browser.isFullScreen)
                 .frame(width: WindowButtons.width, height: 28)
-            // The sidebar toggle sits right next to the traffic lights, not at the far end.
-            TopBarButton(symbol: "sidebar.left",
-                         help: Shortcuts.shared.help(browser.isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", .sidebar)) {
-                // Docks the sidebar beside the page (or hides it again), as ⌘S does — a persistent
-                // toggle, not the transient edge peek, which would slide shut once the pointer
-                // left the sidebar's hold area.
-                browser.toggleSidebar()
-            }
+            // The same sliders Spaces/Tools menu as the sidebar, including Settings. Only tab bar
+            // deliberately has no sidebar toggle that could dock a second tab strip.
+            SidebarToolsMenu(size: 26)
             SpaceMenu()
             Divider().frame(height: 18)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -72,15 +66,8 @@ struct TopTabBar: View {
         .frame(height: 40)
         .padding(.top, 6)
         .padding(.horizontal, 10)
-        .background {
-            // With Liquid Glass on, the glass modifier below draws the bar instead of the material.
-            if !browser.liquidGlass {
-                WindowMaterial(material: .sidebar)
-                let surface = SpacePalette.surface(for: space, dark: colorScheme == .dark)
-                Color(nsColor: surface.color).opacity(surface.opacity)
-            }
-        }
-        .liquidGlass(browser.liquidGlass, in: Rectangle())
+        // No bar-owned glass: the window's shared surface continues behind the controls and into
+        // the page, keeping one color across the bar and frame. Only the selected chip carries glass.
         // No divider under the bar: the bar and the page share one surface.
         // Swiping sideways across the bar changes space, as in the sidebar.
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
@@ -170,7 +157,7 @@ private struct TabChip: View {
             // hover grew the chip by 28pt and shoved the whole strip sideways mid-reach. Same
             // size, rounded square and pop as the sidebar row's, in a slot that is always there,
             // so the chip's width never changes.
-            Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+            Button { withAnimation(Motion.snappy) { tab.isPinned ? browser.offload(tab) : browser.close(tab) } } label: {
                 Image(systemName: tab.isPinned ? "minus" : "xmark")
                     .font(.system(size: 10, weight: .bold))
                     .frame(width: 18, height: 18)
@@ -179,7 +166,7 @@ private struct TabChip: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+            .help(tab.isPinned ? "Offload Tab" : Shortcuts.shared.help("Close Tab", .close))
             .onHover { closeHovering = $0 }
             .opacity(showClose ? 1 : 0)
             .scaleEffect(showClose ? 1 : 0.5)
@@ -190,9 +177,9 @@ private struct TabChip: View {
         .frame(height: 34)
         .frame(maxWidth: 180)
         .background {
-            // With Liquid Glass on, the active and pinned chips are drawn by the glass modifier
-            // below instead of the fill; the insertion mark still shows over the glass.
-            if !(browser.liquidGlass && (selected || tab.isPinned)) {
+            // With Liquid Glass on, only the active chip is drawn by the glass modifier below;
+            // pinned but inactive chips keep the ordinary fill. The insertion mark stays visible.
+            if !(browser.liquidGlass(for: .activeTab) && selected) {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.06 : 0)))
                     .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
@@ -203,7 +190,7 @@ private struct TabChip: View {
                     .strokeBorder(Color.accentColor, lineWidth: 1.5)
             }
         }
-        .liquidGlass(browser.liquidGlass && (selected || tab.isPinned),
+        .liquidGlass(browser.liquidGlass(for: .activeTab) && selected,
                      in: .rect(cornerRadius: 9, style: .continuous))
         .opacity(lifted ? 0.35 : 1)
         .contentShape(.rect)
@@ -233,13 +220,23 @@ private struct SpaceMenu: View {
                 Text(space.name)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
+                // The native indicator is hidden below, so the label carries its own affordance.
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 6)
             .frame(height: 24)
-            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 6, style: .continuous))
+            // A stronger fill and hairline keep the menu distinct from the shared bar surface.
+            .background(.primary.opacity(0.10), in: .rect(cornerRadius: 6, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.10), lineWidth: 0.5)
+            }
             .contentShape(.rect)
         }
-        .menuStyle(.button)
+        // Keep the custom fill, but don't let the system menu button add a second glass surface.
+        .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .fixedSize()

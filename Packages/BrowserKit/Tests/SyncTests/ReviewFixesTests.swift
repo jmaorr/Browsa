@@ -159,7 +159,7 @@ import Suggest
 
     @Test func aSettingThisVersionCantReadIsNotOverwritten() {
         var engine = synced(Fx.rich())
-        let update = engine.apply([SyncRecord(kind: .setting, id: "searchEngine", seq: 500, body: ["value": .string("kagi")])], to: Fx.rich())
+        let update = engine.apply([SyncRecord(kind: .setting, id: "searchEngine", seq: 500, body: ["value": .string("futureSearchEngine")])], to: Fx.rich())
         #expect(update.snapshot.settings?.searchEngine == .duckDuckGo)     // unchanged here
         #expect(engine.capture(update.snapshot) == .added(0))              // and not sent back
         var changed = update.snapshot

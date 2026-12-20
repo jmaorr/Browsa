@@ -51,6 +51,14 @@ final class Library {
             if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
         }
     }
+    /// The single toolbar arrangement shared by every window. Top tabs and side tabs are mutually
+    /// exclusive; the older flags below are rendering/storage compatibility, not separate choices.
+    var toolbarLayout: ToolbarLayout {
+        didSet {
+            ToolbarLayout.store(toolbarLayout, in: .standard)
+            applyToolbarLayout()
+        }
+    }
     /// Where windows show their tabs: the sidebar, or a strip across the top of the page
     /// (Settings › Tabs & Windows). Shared by every window, like the docked sidebar's width.
     var tabLayout: TabLayout { didSet { TabLayout.store(tabLayout, in: .standard) } }
@@ -58,8 +66,23 @@ final class Library {
     var tabDensity: TabDensity { didSet { TabDensity.store(tabDensity, in: .standard) } }
     /// Resting the pointer on a tab shows a preview of its page.
     var tabHoverPreviews: Bool { didSet { Preferences.tabHoverPreviews = tabHoverPreviews } }
-    /// Liquid Glass (macOS 26) on the tab bar, the active and pinned tabs, and the URL bar.
-    var liquidGlass: Bool { didSet { Preferences.liquidGlass = liquidGlass } }
+    /// Liquid Glass master switch and per-element configuration, shared by every window.
+    var liquidGlassConfiguration: LiquidGlassConfiguration {
+        didSet { Preferences.liquidGlassConfiguration = liquidGlassConfiguration }
+    }
+    /// The master switch. The selected element set is retained while this is off.
+    var liquidGlass: Bool {
+        get { liquidGlassConfiguration.isOn }
+        set { setLiquidGlassMaster(newValue) }
+    }
+    func setLiquidGlassMaster(_ enabled: Bool) {
+        liquidGlassConfiguration.setMaster(enabled)
+    }
+    func setLiquidGlass(_ element: LiquidGlassElement, enabled: Bool) {
+        liquidGlassConfiguration.setElement(element, enabled: enabled)
+    }
+    /// Optional override for the automatic PROLED XDR bottom-corner behavior.
+    var proledBottomCorners: Bool { didSet { Preferences.proledBottomCorners = proledBottomCorners } }
     /// With the expanded sidebar, a capsule floating over the page carries the address instead.
     var floatingAddressBar: Bool { didSet { Preferences.floatingAddressBar = floatingAddressBar } }
     /// The floating address bar tucks itself away on scroll-down or idle.
@@ -185,7 +208,7 @@ final class Library {
         return made
     }
     @ObservationIgnored private var madeVideoPiP: VideoPiP?
-    /// The tab `close` is taking away right now, so leaving it doesn't pop its video out.
+    /// The tab `close` or `offload` is taking off screen, so leaving it doesn't pop its video out.
     @ObservationIgnored private(set) var closingTabID: UUID?
     let history: HistoryStore
     @ObservationIgnored private(set) var suggest: SuggestEngine!
@@ -238,10 +261,13 @@ final class Library {
         globalPrivacyControl = Preferences.globalPrivacyControl
         clearDataOnQuit = Preferences.clearDataOnQuit
         windowsShareTabs = Preferences.windowsShareTabs
-        tabLayout = TabLayout.stored(.standard)
-        tabDensity = TabDensity.stored(.standard)
+        let storedToolbarLayout = ToolbarLayout.stored(.standard)
+        toolbarLayout = storedToolbarLayout
+        tabLayout = storedToolbarLayout.tabLayout
+        tabDensity = storedToolbarLayout.tabDensity
         tabHoverPreviews = Preferences.tabHoverPreviews
-        liquidGlass = Preferences.liquidGlass
+        liquidGlassConfiguration = Preferences.liquidGlassConfiguration
+        proledBottomCorners = Preferences.proledBottomCorners
         floatingAddressBar = Preferences.floatingAddressBar
         addressBarAutoHide = Preferences.addressBarAutoHide
         developerTools = Preferences.developerTools
@@ -530,6 +556,41 @@ final class Library {
     }
 
     func existingController(for tab: BrowserTab) -> TabController? { controllers[tab.id] }
+
+    /// Whether the tab menu can let this page go. Every window's shown tabs count as on screen:
+    /// even a window waiting for a shared page must not unexpectedly reload it. Pinned and favourite
+    /// tabs can move off first; an ordinary visible tab would only load straight back.
+    func offloadStatus(for tab: BrowserTab) -> TabOffloadStatus {
+        let controller = controllers[tab.id]
+        return TabOffloadRules.status(
+            isLoaded: controller != nil,
+            isOnScreen: windows.contains { $0.shownTabIDs.contains(tab.id) },
+            isPictureInPicture: (controller?.page.state.media.isPictureInPicture ?? false) || tab.media.isPictureInPicture,
+            usesDefaultEngine: controller.map { $0.engineID == engine.info.id } ?? false,
+            isBusy: controller?.page.state.isBusy ?? false,
+            allowsOnScreen: tab.isPinned || tab.favoriteID != nil)
+    }
+
+    /// Releases a page but keeps its tab and saved interaction state. Pinned and favourite tabs move
+    /// off any showing window first. This is not a close: no recently-closed entry or sync deletion.
+    @discardableResult
+    func offload(_ tab: BrowserTab) -> Bool {
+        guard offloadStatus(for: tab) == .ready else { return false }
+        let space = space(containing: tab)
+        let movesOff = tab.isPinned || tab.favoriteID != nil
+        guard !movesOff || space != nil else { return false }
+        for window in windows { window.cancelPrompts(for: tab.id) }
+        if movesOff, let space {
+            closingTabID = tab.id
+            // A front split pane picks its successor before the offloaded tab leaves the split.
+            for window in windows where window.currentTab?.id == tab.id { window.moveOff(tab, in: space) }
+            closingTabID = nil
+            splits.remove(tab.id)
+        }
+        unload(tab.id)
+        scheduleSave()
+        return true
+    }
 
     func engine(for tab: BrowserTab, url: URL?) -> any BrowserEngine { engineChooser?(tab, url) ?? engine }
 

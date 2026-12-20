@@ -135,7 +135,8 @@ struct SpaceTabs: View {
 
                     Color.clear.frame(height: density == .compact ? 24 : 40)
                 }
-                .padding(.horizontal, density == .compact ? 6 : 10)
+                .padding(.leading, density == .compact ? 6 : 10)
+                .padding(.trailing, browser.sidebarTrailingInset(leading: density == .compact ? 6 : 10))
             }
             // Right-click the sidebar's empty space to add to it; rows have their own menus.
             .contextMenu {
@@ -683,15 +684,15 @@ struct TabRow: View {
                 .transition(.scale.combined(with: .opacity))
             }
             if hovering, !isLifted {
-                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                Button { withAnimation(Motion.snappy) { tab.isPinned ? browser.offload(tab) : browser.close(tab) } } label: {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
                         .font(.system(size: 10, weight: .bold))
                         .frame(width: 18, height: 18)
-                        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 5, style: .continuous))
+                        .background(.primary.opacity(0.12), in: .rect(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                .help(tab.isPinned ? "Offload Tab" : Shortcuts.shared.help("Close Tab", .close))
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -699,10 +700,15 @@ struct TabRow: View {
         .padding(.horizontal, 8)
         .frame(height: 34)
         .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
-                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+            // With Liquid Glass on, only the active row is drawn by the glass modifier below.
+            if !(browser.liquidGlass(for: .activeTab) && selected) {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
+                    .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+            }
         }
+        .liquidGlass(browser.liquidGlass(for: .activeTab) && selected,
+                     in: .rect(cornerRadius: 9, style: .continuous))
         .contentShape(.rect)
         .onTapGesture { browser.select(tab) }
         // Alongside the single click, so selecting a tab never waits to see if a second click follows.
@@ -812,13 +818,12 @@ struct CompactTabRow: View {
         // the icon into the corner too, off-centre under the badge).
         let tileStack = ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                // With Liquid Glass on, the active and pinned tiles are drawn by the glass
-                // modifier below instead of the fill.
-                .fill(browser.liquidGlass && (selected || tab.isPinned)
+                // With Liquid Glass on, only the active tile is drawn by the glass modifier.
+                .fill(browser.liquidGlass(for: .activeTab) && selected
                     ? AnyShapeStyle(.clear)
                     : (selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(showHover ? 0.09 : 0))))
                 .frame(width: tile, height: tile)
-                .liquidGlass(browser.liquidGlass && (selected || tab.isPinned),
+                .liquidGlass(browser.liquidGlass(for: .activeTab) && selected,
                              in: .rect(cornerRadius: 9, style: .continuous))
                 .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
             ZStack {
@@ -866,7 +871,7 @@ struct CompactTabRow: View {
             }
             .overlay(alignment: .topTrailing) {
                 if showHover {
-                    Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                    Button { withAnimation(Motion.snappy) { tab.isPinned ? browser.offload(tab) : browser.close(tab) } } label: {
                         Image(systemName: tab.isPinned ? "minus" : "xmark")
                             .font(.system(size: 8, weight: .bold))
                             .frame(width: 15, height: 15)
@@ -887,7 +892,7 @@ struct CompactTabRow: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.primary)
-                    .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                    .help(tab.isPinned ? "Offload Tab" : Shortcuts.shared.help("Close Tab", .close))
                     .onHover { h in if h { claimHover() } }
                     // The tuck: when the rail's scroll clip would reach the badge's upward
                     // overhang, the badge sits flush with the tile's top instead. Padding
@@ -974,6 +979,7 @@ struct TabMenu: View {
     // Four groups, acting only on this tab: what it is, where it goes, what to do with its page,
     // and closing it.
     var body: some View {
+        let offloadStatus = browser.library.offloadStatus(for: tab)
         if let rename {
             Button("Rename Tab…", systemImage: "pencil", action: rename)
         }
@@ -1007,14 +1013,16 @@ struct TabMenu: View {
             }
         }
         SplitViewMenuItems(tab: tab)
+        Button("Offload Tab", systemImage: "moon.zzz") {
+            withAnimation(Motion.snappy) { browser.offload(tab) }
+        }
+        .disabled(offloadStatus != .ready)
+        .help(offloadStatus.offloadHelp)
         Divider()
         if !tab.isPinned {
             Button("Close Other Tabs") { withAnimation(Motion.spring) { browser.closeOtherTabs(than: tab) } }
         }
         if tab.isPinned {
-            Button("Unload Tab", systemImage: "minus") {
-                withAnimation(Motion.snappy) { browser.close(tab) }
-            }
             Button("Close Tab", systemImage: "xmark", role: .destructive) {
                 withAnimation(Motion.snappy) { browser.close(tab, removingPinned: true) }
             }
@@ -1151,9 +1159,11 @@ struct DownloadsPanel: View {
         let downloads = browser.downloads
         VStack(spacing: 0) {
             if downloads.isEmpty {
-                PanelEmptyState(title: "No Downloads", symbol: "arrow.down.circle",
+                PanelEmptyState(title: "No Downloads", symbol: "arrow.down",
                                 message: "Files you download and screenshots you take in Browsa appear here, newest first.") {
-                    Button("Open Downloads Folder", action: openFolder)
+                    Button("Open Downloads Folder", systemImage: "folder", action: openFolder)
+                        .foregroundStyle(.primary)
+                        .font(.system(size: 13, weight: .medium))
                 }
             } else {
                 List(selection: $selection) {

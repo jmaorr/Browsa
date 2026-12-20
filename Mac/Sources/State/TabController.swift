@@ -60,6 +60,7 @@ final class TabController: EnginePageDelegate {
         if tab.isLoading != s.isLoading { tab.isLoading = s.isLoading }
         if tab.canGoBack != s.canGoBack { tab.canGoBack = s.canGoBack }
         if tab.canGoForward != s.canGoForward { tab.canGoForward = s.canGoForward }
+        if tab.isSecure != s.isSecure { tab.isSecure = s.isSecure }
         let call = s.camera == .off && s.microphone == .off ? nil : TabCall(camera: s.camera == .on, microphone: s.microphone == .on)
         if tab.call != call { tab.call = call }
         let m = s.media
@@ -305,6 +306,7 @@ final class TabController: EnginePageDelegate {
 
     func page(_ page: any EnginePage, didCommit url: URL?) {
         library?.remoteLoads.ended(tab.id)
+        tab.loadGeneration += 1
         tab.loadError = nil
         if library?.pageFeeds[tab.id] != nil { library?.pageFeeds[tab.id] = nil }
         library?.windows.forEach { $0.cancelPrompts(for: tab.id) }
@@ -330,6 +332,7 @@ final class TabController: EnginePageDelegate {
 
     func page(_ page: any EnginePage, didFailWith error: NSError) {
         let failed = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? page.state.url
+        tab.loadGeneration += 1
         tab.loadError = LoadError(url: failed, error: error)
     }
 

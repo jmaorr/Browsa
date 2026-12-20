@@ -39,10 +39,7 @@ struct FloatingAddressBar: View {
             .onTapGesture { browser.showCommandBar(.editCurrent) }
             .help(Shortcuts.shared.help("Search or enter address", .openLocation))
             if hovering, tab?.url != nil, !isWelcome {
-                Button { browser.copyCurrentLink() } label: { Image(systemName: "link") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help(Shortcuts.shared.help("Copy Link", .copyLink))
+                CopyLinkButton()
                     .transition(.opacity)
             }
             if abs(zoom - 1) > 0.01 {
@@ -69,12 +66,12 @@ struct FloatingAddressBar: View {
         .background {
             // With Liquid Glass on, the glass modifier below draws the capsule; otherwise a
             // frosted material keeps it readable over the page.
-            if !browser.liquidGlass {
+            if !browser.liquidGlass(for: .addressBar) {
                 Capsule().fill(.regularMaterial)
                 Capsule().strokeBorder(.primary.opacity(0.1))
             }
         }
-        .liquidGlass(browser.liquidGlass, in: Capsule())
+        .liquidGlass(browser.liquidGlass(for: .addressBar), in: Capsule())
         .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
         .contentShape(.capsule)
         .onHover { inside in

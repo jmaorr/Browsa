@@ -124,6 +124,17 @@ import Testing
         #expect(SuggestEngine.defaultSources(for: .duckDuckGo, language: "en") == [.engine(.duckDuckGo), .wikipedia(language: "en")])
         #expect(SuggestEngine.defaultSources(for: .google, language: "en").count == 3)
     }
+
+    @Test func additionalEnginesKeepSuggestionsOnTheirOwnEngine() {
+        let engines: [SearchEngine] = [
+            .ecosia, .bing, .brave(apiKey: ""), .kagi, .startpage, .qwant, .swisscows,
+        ]
+        for engine in engines {
+            #expect(SuggestEngine.defaultSources(for: engine, language: "en") == [
+                .engine(engine), .wikipedia(language: "en"),
+            ])
+        }
+    }
 }
 
 private actor CountingRemote: SuggestionProvider {

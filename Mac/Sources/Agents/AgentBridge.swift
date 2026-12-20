@@ -69,7 +69,7 @@ final class AgentBridge {
     var endpoint: String { "http://127.0.0.1:\(Self.port)/mcp" }
     /// Watch a Demo, in the Agents panel.
     @ObservationIgnored let demo = AgentDemo()
-    /// One-click Add for Claude Code, Codex, Cursor and VS Code, in Settings and the Agents panel.
+    /// One-click Add for every supported client, in Settings and the Agents panel.
     @ObservationIgnored let setup = AgentSetup()
     /// When something last called with a missing or old token: usually an agent set up before a
     /// Reset Token, or pasted with the token cut off. Settings and the Agents panel say so.
@@ -124,8 +124,8 @@ final class AgentBridge {
         self.server = server
     }
 
-    /// A new token: the old one stops working at once. Every agent Browsa can set up that has it
-    /// (Claude Code, Codex, Cursor, VS Code) gets the new one. Returns those it updated.
+    /// A new token: the old one stops working at once. Every supported agent that has it gets the
+    /// new one. Returns those it updated.
     @discardableResult
     func resetToken() async -> [AgentClient] {
         let old = token

@@ -351,6 +351,9 @@ public protocol EnginePage: AnyObject {
     /// A picture of the visible page, at the display's full resolution. `rect` picks out part of it,
     /// in the page view's own coordinates (points); nil is everything showing.
     func snapshot(rect: CGRect?) async -> CGImage?
+    /// A picture of everything showing, scaled to `snapshotWidth` points while preserving its aspect
+    /// ratio. Engines without capture-time scaling can use the default full-resolution implementation.
+    func snapshot(snapshotWidth: CGFloat) async -> CGImage?
 
     /// One long picture of the whole page, top to bottom, however far it scrolls. The page is scrolled a
     /// screenful at a time and put back where it was afterwards. `maxPixelHeight` is the tallest picture to
@@ -375,6 +378,13 @@ public final class PageState {
     public var canGoForward = false
     /// Every resource arrived over an encrypted connection.
     public var isSecure = false
+    /// The main site's certificate chain, leaf first. Nil for plain HTTP, while a navigation is
+    /// starting, or when the engine could not capture a chain. Third-party subresource certificates
+    /// must not replace this value.
+    public var certificateChain: CertificateChain?
+    /// The main site's certificate failed system validation but the app explicitly allowed it.
+    /// This is distinct from a normally validated HTTPS connection, even though both encrypt traffic.
+    public var certificateExceptionGranted = false
     /// The colour the page wants around it (`<meta name="theme-color">`), if any.
     public var themeColor: CGColor?
     /// The page has the camera or microphone on right now (a call): closing it, or quitting, ends that.
@@ -529,6 +539,8 @@ public struct FullPageSnapshot {
 public extension EnginePage {
     /// A picture of the visible page.
     func snapshot() async -> CGImage? { await snapshot(rect: nil) }
+    /// The fallback keeps every engine source-compatible; WebKit scales at capture time.
+    func snapshot(snapshotWidth: CGFloat) async -> CGImage? { await snapshot(rect: nil) }
 
     func findMatches(_ text: String) async -> FindMatches? { nil }
     func media(_ action: MediaAction) {}

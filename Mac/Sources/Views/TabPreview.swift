@@ -69,9 +69,9 @@ private final class SnapshotBox {
 }
 
 /// A tab's preview: a snapshot of its page when one is available, with the title and address under
-/// it. Snapshots are cached per tab for a minute, so re-hovering a tab shows its page at once; a
-/// tab whose page can't be snapshotted (not loaded, or its web view isn't in a window) shows its
-/// site icon rather than spinning forever.
+/// it. Fresh hover captures expire after a minute; a capture made while a page was visible stays
+/// until navigation, with a bounded cache. A tab never captured shows its site icon instead of
+/// spinning forever or waking a background page.
 struct TabPreviewCard: View {
     @Environment(Browser.self) private var browser
     let tab: BrowserTab
@@ -79,12 +79,84 @@ struct TabPreviewCard: View {
     /// The snapshot attempt has finished, one way or the other; the spinner only shows until then.
     @State private var settled = false
 
-    /// Recently taken snapshots by tab id, keyed with the URL they were taken at so a navigation
-    /// invalidates them. Confined to the main actor, like everything that touches these images.
-    private static var cache: [UUID: (url: URL?, image: NSImage, taken: Date)] = [:]
+    private struct CacheEntry {
+        let url: URL?
+        let generation: Int
+        let image: NSImage
+        let taken: Date
+        let keepUntilNavigation: Bool
+    }
+
+    /// Keyed by tab and URL so navigation invalidates the old page. Confined to the main actor.
+    private static var cache: [UUID: CacheEntry] = [:]
     private static let cacheTTL: TimeInterval = 60
+    /// Last-visible images live longer than hover captures, so bound their memory as well.
+    private static let maximumCachedPreviews = 20
+
+    @MainActor static func cachedImage(for tab: BrowserTab) -> NSImage? {
+        guard let hit = cache[tab.id] else { return nil }
+        guard hit.url == tab.url, hit.generation == tab.loadGeneration else {
+            cache[tab.id] = nil
+            return nil
+        }
+        // A reload or an error must not keep presenting the previous document's image.
+        guard !tab.isLoading, tab.loadError == nil else { return nil }
+        if hit.keepUntilNavigation || Date().timeIntervalSince(hit.taken) < cacheTTL {
+            return hit.image
+        }
+        cache[tab.id] = nil
+        return nil
+    }
+
+    @MainActor static func store(_ image: NSImage, for tab: BrowserTab, keepUntilNavigation: Bool = false) {
+        // Once a tab has a last-visible image, later captures of that same document remain useful
+        // after the hover TTL. A new URL or load generation must not inherit the old keep flag.
+        let previous = cache[tab.id]
+        let sameDocument = previous?.url == tab.url && previous?.generation == tab.loadGeneration
+        let keep = keepUntilNavigation || (sameDocument && previous?.keepUntilNavigation == true && !tab.isLoading && tab.loadError == nil)
+        cache = cache.filter { $0.value.keepUntilNavigation || Date().timeIntervalSince($0.value.taken) < cacheTTL }
+        cache[tab.id] = CacheEntry(url: tab.url, generation: tab.loadGeneration, image: image,
+                                   taken: .now, keepUntilNavigation: keep)
+        if cache.count > maximumCachedPreviews {
+            let oldest = cache.sorted { $0.value.taken < $1.value.taken }.map { $0.key }
+            for id in oldest.prefix(cache.count - maximumCachedPreviews) { cache[id] = nil }
+        }
+    }
+
+    /// Captures all of the visible page at the card's width in points, with a bounded wait for WebKit.
+    @MainActor static func capture(page: any EnginePage) async -> NSImage? {
+        // A rect here would crop in page coordinates; snapshotWidth scales the whole viewport.
+        // WebKit applies the display scale itself, so 280 points is still a 2x image on Retina.
+        // WebKit can wait forever for an occluded view, so never leave the card spinning.
+        let box = SnapshotBox()
+        let task = Task { @MainActor in
+            box.image = await page.snapshot(snapshotWidth: 280)
+            box.done = true
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while !box.done && !Task.isCancelled && Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard box.done else { task.cancel(); return nil }
+        guard let cg = box.image else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    private static let maximumThumbnailSize = CGSize(width: 280, height: 175)
+
+    /// Fit the capture inside the old maximum bounds without letterboxing it. In particular, a
+    /// tall/narrow page gets a narrower card instead of empty strips on both sides.
+    private var thumbnailSize: CGSize {
+        guard let image, image.size.width > 0, image.size.height > 0 else {
+            return Self.maximumThumbnailSize
+        }
+        let scale = min(Self.maximumThumbnailSize.width / image.size.width,
+                        Self.maximumThumbnailSize.height / image.size.height)
+        return CGSize(width: image.size.width * scale, height: image.size.height * scale)
+    }
 
     var body: some View {
+        let size = thumbnailSize
         VStack(alignment: .leading, spacing: 7) {
             ZStack {
                 if let image {
@@ -100,61 +172,58 @@ struct TabPreviewCard: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            .frame(width: 280, height: 175)
+            .frame(width: size.width, height: size.height)
             .background(Color.primary.opacity(0.04))
             .clipShape(.rect(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? "New Tab") : tab.displayTitle)
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 if let url = tab.url {
                     Text(url.absoluteString)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
+            .frame(width: size.width, alignment: .leading)
         }
+        .frame(width: size.width)
         .padding(10)
-        .frame(width: 300)
+        .animation(Motion.snappy, value: size)
         .task { await loadSnapshot() }
     }
 
-    /// The page's own snapshot, when the tab is loaded and its web view can be captured. A tab that
-    /// isn't loaded shows just its icon, title and address: taking a snapshot would load the page,
-    /// which hovering must not do.
+    /// Uses a last-visible image for a background tab. A visible tab gets a fresh capture when
+    /// hovered, so same-URL SPA updates do not leave its last-visible image stale; neither path
+    /// creates a controller or wakes a background tab.
     private func loadSnapshot() async {
-        // A fresh cached snapshot shows at once, with no spinner at all.
-        if let hit = Self.cache[tab.id], hit.url == tab.url,
-           Date().timeIntervalSince(hit.taken) < Self.cacheTTL {
-            image = hit.image
+        let page = browser.library.existingController(for: tab)?.page
+        if let cached = Self.cachedImage(for: tab) {
+            image = cached
+            settled = true
+        }
+        guard let page, page.view.window != nil else {
             settled = true
             return
         }
-        defer { settled = true }
-        guard let page = browser.library.existingController(for: tab)?.page else { return }
-        // A bounded rect: the card shows 280×175 pt, so a 560×350 pt capture is plenty, and a
-        // smaller capture comes back sooner than a full-page one.
-        let rect = CGRect(x: 0, y: 0, width: 560, height: 350)
-        // WebKit's takeSnapshot can wait indefinitely for a paint that never comes — an
-        // occluded or hidden web view never produces one — which left the card spinning
-        // forever. Poll a bounded wait on a box instead, so the card always settles on the
-        // icon placeholder when the page can't be captured in time.
-        let box = SnapshotBox()
-        let task = Task { @MainActor in
-            box.image = await page.snapshot(rect: rect)
-            box.done = true
+        // The visible-page capture below is allowed; a loading or failed page is not a useful
+        // last-visible image, and PageCardView will capture it when it settles.
+        guard !tab.isLoading, tab.loadError == nil else {
+            settled = true
+            return
         }
-        let deadline = Date().addingTimeInterval(2)
-        while !box.done && !Task.isCancelled && Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
+        let url = tab.url
+        let generation = tab.loadGeneration
+        guard let snapshot = await Self.capture(page: page),
+              tab.url == url, tab.loadGeneration == generation, !tab.isLoading, tab.loadError == nil else {
+            settled = true
+            return
         }
-        guard box.done else { task.cancel(); return }
-        guard let cg = box.image else { return }
-        let snapshot = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        // Drop expired entries so the cache stays bounded by the tabs hovered lately.
-        Self.cache = Self.cache.filter { Date().timeIntervalSince($0.value.taken) < Self.cacheTTL }
-        Self.cache[tab.id] = (tab.url, snapshot, .now)
+        Self.store(snapshot, for: tab, keepUntilNavigation: true)
         image = snapshot
+        settled = true
     }
 }

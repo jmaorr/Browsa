@@ -161,6 +161,37 @@ public struct RecentlyClosed {
     }
 }
 
+// MARK: - Offloading
+
+/// Whether a tab's live page can be let go without disrupting what the person is doing.
+public enum TabOffloadStatus: Equatable, Sendable {
+    case ready
+    case alreadyOffloaded
+    case onScreen
+    case pictureInPicture
+    case otherEngine
+    /// A call, playing audio, or unsaved input would be lost.
+    case busy
+}
+
+public enum TabOffloadRules {
+    /// The reason a manual offload is allowed or refused. `isLoaded` means a live page exists,
+    /// not merely that the tab has an address. The guards are ordered so the help names the most
+    /// immediate reason when more than one applies. `allowsOnScreen` is for pinned and favourite
+    /// tabs, whose offload moves their windows off the page before releasing it.
+    public static func status(isLoaded: Bool, isOnScreen: Bool, isPictureInPicture: Bool,
+                              usesDefaultEngine: Bool, isBusy: Bool,
+                              allowsOnScreen: Bool = false) -> TabOffloadStatus {
+        guard isLoaded else { return .alreadyOffloaded }
+        // An ordinary on-screen page is recreated by its view immediately, so unloading it saves nothing.
+        if !allowsOnScreen { guard !isOnScreen else { return .onScreen } }
+        guard !isPictureInPicture else { return .pictureInPicture }
+        guard usesDefaultEngine else { return .otherEngine }
+        guard !isBusy else { return .busy }
+        return .ready
+    }
+}
+
 // MARK: - Archive
 
 /// A choice for "Archive Today tabs after".

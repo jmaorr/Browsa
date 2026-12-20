@@ -197,14 +197,15 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(.leftArrow, modifiers: [.control, .option, .command])
                 .disabled(browser?.isSplit != true)
             Divider()
-            Button(browser?.showsTopTabBar == true ? "Tabs in Sidebar" : "Tabs in Top Bar",
-                   systemImage: browser?.showsTopTabBar == true ? "sidebar.left" : "rectangle.topthird.inset.filled") {
-                if let browser { browser.tabLayout = browser.showsTopTabBar ? .sidebar : .top }
-            }
-            .disabled(browser == nil)
-            Button(browser?.tabDensity == .compact ? "Comfortable Sidebar" : "Compact Icon Rail",
-                   systemImage: "line.3.horizontal.decrease") {
-                if let browser { browser.tabDensity = browser.tabDensity == .compact ? .comfortable : .compact }
+            Menu("Toolbar Layout") {
+                ForEach(ToolbarLayout.allCases) { layout in
+                    Button {
+                        browser?.toolbarLayout = layout
+                    } label: {
+                        Label(layout.title, systemImage: browser?.toolbarLayout == layout ? "checkmark" : layout.symbol)
+                    }
+                    .disabled(browser == nil)
+                }
             }
             .disabled(browser == nil)
             Divider()

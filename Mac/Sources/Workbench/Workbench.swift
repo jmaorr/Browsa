@@ -110,6 +110,14 @@ final class Workbench {
     var activeTools: [Tool] { tools.filter { isEnabled($0.id) } }
 
     var panelTools: [Tool] { activeTools.filter { $0.panel != nil } }
+
+    /// The visible panel tool one step away in rail order, or nil at either end.
+    static func adjacentPanelToolID(in tools: [Tool], currentID: String?, delta: Int) -> String? {
+        guard tools.count > 1, let currentID, let index = tools.firstIndex(where: { $0.id == currentID }) else { return nil }
+        let destination = index + delta
+        return tools.indices.contains(destination) ? tools[destination].id : nil
+    }
+
     var sidebarTools: [Tool] { sidebarToolIDs.compactMap { tool($0) }.filter { $0.sidebar != nil && isEnabled($0.id) } }
 
     func toggleSidebar(_ id: String) {

@@ -185,8 +185,9 @@ final class CommandBarModel {
 /// sides and bottom, and teaches the keys in its footer.
 ///
 /// Cmd-T and Cmd-L lead with the web: favourites as glass chips, then open tabs and suggestions.
-/// Cmd-K has two places, switched from the field or with Tab: Search (tools as chips, then
-/// commands) and Library (everything you can add, with a preview of the one you're on).
+/// Cmd-K has two places, switched with Tab or the left/right arrows: Search (tools as chips, then
+/// commands) and Library (everything you can add, with a preview of the one you're on). While the
+/// chip row has the arrows, left/right move between its chips instead of changing place.
 /// Typing ">" as the first character in Cmd-T or Cmd-L switches to Cmd-K.
 struct CommandBar: View {
     @Environment(Browser.self) private var browser
@@ -203,11 +204,6 @@ struct CommandBar: View {
     /// The sheet settles in from a touch smaller. Only the sheet: the dimming just fades, so its
     /// edges never visibly grow.
     @State private var settled = false
-
-    enum CommandPlace: String, CaseIterable {
-        case search = "Search", library = "Library"
-        var symbol: String { self == .search ? "magnifyingglass" : "books.vertical" }
-    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -301,7 +297,21 @@ struct CommandBar: View {
                 onMove: { delta in
                     if isLibrary { moveLibrary(delta) } else { model?.moveHighlight(delta) }
                 },
-                onHorizontal: { isLibrary ? false : (model?.moveToolHighlight($0) ?? false) },
+                onHorizontal: { delta in
+                    let route = commandHorizontalRoute(isCommands: mode == .commands, place: place,
+                                                       toolRowFocused: model.map { $0.toolHighlighted != nil } ?? false,
+                                                       delta: delta)
+                    switch route {
+                    case .toolRow:
+                        return model?.moveToolHighlight(delta) ?? false
+                    case .place(let destination):
+                        setPlace(destination, refocus: false)
+                        return true
+                    case .fallback:
+                        // Anywhere else, keep the existing caret and tool-row behavior.
+                        return isLibrary ? false : (model?.moveToolHighlight(delta) ?? false)
+                    }
+                },
                 onTab: {
                     // ⌘K: Tab switches between Search and Library. Elsewhere it's left to the field.
                     guard mode == .commands else { return false }
@@ -415,7 +425,7 @@ struct CommandBar: View {
             Spacer(minLength: 0)
         }
         .font(.system(size: 11.5))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.primary.opacity(0.78))
         .padding(.horizontal, 14)
         .frame(height: 34)
         .overlay(alignment: .top) { Divider().opacity(0.6) }
@@ -429,10 +439,14 @@ struct CommandBar: View {
 
     private var hints: [KeyHint] {
         if isLibrary {
-            return [KeyHint("↵", pickedLibraryItem.map(primaryTitle) ?? "Add"), KeyHint("⇥", "Search"), KeyHint("esc", "Close")]
+            return [KeyHint("↵", pickedLibraryItem.map(primaryTitle) ?? "Add"), KeyHint("⇥ / ←", "Search"), KeyHint("esc", "Close")]
         }
         switch mode {
-        case .commands: return [KeyHint("↵", "Run"), KeyHint("⇥", "Library"), KeyHint("esc", "Close")]
+        case .commands:
+            if let model, model.toolHighlighted != nil {
+                return [KeyHint("↵", "Open"), KeyHint("← / →", "Tools"), KeyHint("⇥", "Library"), KeyHint("esc", "Close")]
+            }
+            return [KeyHint("↵", "Run"), KeyHint("⇥ / →", "Library"), KeyHint("esc", "Close")]
         case .newTab, .editCurrent:
             let third = model?.inline != nil ? KeyHint("⇥", "Complete") : KeyHint(">", "Commands")
             return [KeyHint("↵", "Open"), third, KeyHint("esc", "Close")]
@@ -569,7 +583,7 @@ private struct KeyCap: View {
     var body: some View {
         Text(key)
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary.opacity(0.78))
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .frame(minWidth: 18)
@@ -988,7 +1002,7 @@ struct CommandField: NSViewRepresentable {
     var focusRequest = 0
     let onChange: (String, Bool) -> Void
     let onMove: (Int) -> Void
-    /// ← and →: true when handled (⌘K's tool row), false to leave them to the field.
+    /// ← and →: true when handled (⌘K place switching or its tool row), false to leave them to the field.
     var onHorizontal: (Int) -> Bool = { _ in false }
     /// Tab: true when handled (⌘K switching Search and Library). Otherwise Tab accepts the inline completion.
     var onTab: () -> Bool = { false }

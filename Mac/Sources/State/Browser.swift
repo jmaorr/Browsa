@@ -45,11 +45,13 @@ final class Browser {
 
     /// The floating command bar, when it's open.
     var commandBar: CommandBarMode?
+    @ObservationIgnored private var applyingLayoutDockState = false
     /// Sidebar docked beside the page. Off, it slides over the page when the pointer reaches the edge.
-    /// Each tab layout keeps its own docked choice (Preferences), so the top-bar layout can pin the
-    /// sidebar open without disturbing the sidebar layout's.
+    /// Side-toolbar layouts share the saved docked choice; Only tab bar always keeps the column closed.
     var isSidebarDocked: Bool {
         didSet {
+            // Applying a layout changes this window, not the preference a user chose with the toggle.
+            guard !applyingLayoutDockState else { return }
             if showsTopTabBar { Preferences.topBarSidebarDocked = isSidebarDocked }
             else { Preferences.sidebarDocked = isSidebarDocked }
         }
@@ -72,30 +74,45 @@ final class Browser {
     /// True while the sidebar docks or hides. The page keeps one size meanwhile and resizes once.
     private(set) var isSidebarMoving = false
     var sidebarWidth: CGFloat { didSet { Preferences.sidebarWidth = sidebarWidth } }
-    /// Where windows show their tabs: the sidebar, or a strip across the top of the page
-    /// (Settings › Tabs & Windows, kept in the Library so every window follows). In the top-bar
-    /// layout the sidebar starts hidden and peeks out from the window's left edge, but its button
-    /// (or ⌘S) docks it beside the page like any other layout — `isSidebarDocked` keeps meaning
-    /// "the sidebar column is there", and each layout remembers its own choice.
+    /// The actual column width while a divider is tracked, so SwiftUI controls follow the drag live.
+    /// Cleared before the drag-end save; unlike `sidebarWidth`, this transient value is never persisted.
+    var liveSidebarWidth: CGFloat? = nil
+    /// Legacy rendering flag, derived from the unified toolbar layout so existing row and drag code
+    /// keeps working. Choosing `.top` selects Only tab bar; choosing `.sidebar` there selects Single.
+    /// Top tabs and side tabs are never independent choices.
     var tabLayout: TabLayout {
-        get { library.tabLayout }
-        set { library.tabLayout = newValue }
+        get { library.toolbarLayout.tabLayout }
+        set {
+            if newValue == .top { library.toolbarLayout = .tabBarOnly }
+            else if library.toolbarLayout == .tabBarOnly { library.toolbarLayout = .single }
+        }
     }
     /// How much room a sidebar tab row takes: comfortable (icon and title) or compact (icon only,
     /// with the title in the hover preview).
     var tabDensity: TabDensity {
-        get { library.tabDensity }
-        set { library.tabDensity = newValue }
+        get { library.toolbarLayout.tabDensity }
+        set {
+            if newValue == .compact { library.toolbarLayout = .collapsed }
+            else if library.toolbarLayout == .collapsed { library.toolbarLayout = .single }
+        }
     }
     /// Hovering a tab shows a preview of its page.
     var tabHoverPreviews: Bool {
         get { library.tabHoverPreviews }
         set { library.tabHoverPreviews = newValue }
     }
-    /// Liquid Glass on the tab bar, the active and pinned tabs, and the URL bar.
+    /// Liquid Glass master switch; individual renderers ask for their own element below.
     var liquidGlass: Bool {
         get { library.liquidGlass }
         set { library.liquidGlass = newValue }
+    }
+    func liquidGlass(for element: LiquidGlassElement) -> Bool {
+        library.liquidGlassConfiguration.isEnabled(element)
+    }
+    /// PROLED bottom-corner expansion; hardware detection is a separate guard in the geometry reader.
+    var proledBottomCorners: Bool {
+        get { library.proledBottomCorners }
+        set { library.proledBottomCorners = newValue }
     }
     /// A capsule floating over the page carries the address instead of the sidebar's own pill.
     var floatingAddressBar: Bool {
@@ -107,13 +124,19 @@ final class Browser {
         get { library.addressBarAutoHide }
         set { library.addressBarAutoHide = newValue }
     }
-    /// The expanded sidebar trades its address pill (and its back/forward/reload buttons, which
-    /// move into the bar) for the floating bar over the page. Compact density keeps its own bar.
-    var usesFloatingAddressBar: Bool { floatingAddressBar && tabDensity == .comfortable }
-    /// The tabs sit in a bar across the top of the page rather than the sidebar.
-    var showsTopTabBar: Bool { tabLayout == .top }
-    /// The sidebar column's width: the narrow icon rail in compact mode, the saved width otherwise.
-    var effectiveSidebarWidth: CGFloat { tabDensity == .compact ? TabDensity.compactRailWidth : sidebarWidth }
+    /// The single-sidebar layout can trade its address pill for the floating bar. Multiple already
+    /// has a top address bar, and Only tab bar deliberately has no second toolbar.
+    var usesFloatingAddressBar: Bool { floatingAddressBar && toolbarLayout == .single }
+    /// Top tabs are exclusive to Only tab bar; side tabs belong to the other three arrangements.
+    var showsTopTabBar: Bool { toolbarLayout == .tabBarOnly }
+    /// Multiple and Collapsed use the top navigation/address controls, never a top tab strip.
+    var showsTopControlsBar: Bool { toolbarLayout.showsTopControlsBar }
+    /// The sidebar column's width: the rail in compact mode, the live drag width when present,
+    /// and the saved width at rest.
+    var effectiveSidebarWidth: CGFloat {
+        if tabDensity == .compact { return TabDensity.compactRailWidth }
+        return liveSidebarWidth ?? sidebarWidth
+    }
     /// Find on page, when the find bar is open.
     var find: FindState?
     /// The page find last searched, so its marks can be cleared after a tab switch.
@@ -165,7 +188,7 @@ final class Browser {
         self.library = library
         self.windowKey = windowKey
         self.isNewWindow = isNewWindow
-        isSidebarDocked = library.tabLayout == .top ? Preferences.topBarSidebarDocked : Preferences.sidebarDocked
+        isSidebarDocked = library.toolbarLayout == .tabBarOnly ? false : Preferences.sidebarDocked
         sidebarWidth = max(Preferences.sidebarWidth, Sidebar.minimumWidth)
         panelWidth = Preferences.panelWidth
         let request = library.takeWindowRequest()
@@ -222,6 +245,20 @@ final class Browser {
 
     func space(containing tab: BrowserTab) -> Space? { library.space(containing: tab) }
     func controller(for tab: BrowserTab) -> TabController { library.controller(for: tab) }
+
+    /// Lets a page go while keeping its tab and saved back/forward state. Opening the tab makes
+    /// `Library.controller(for:)` restore the page. `Library.offload` rechecks the safety rules and
+    /// moves pinned or favourite tabs off screen first, so another caller cannot unload a busy page.
+    func offload(_ tab: BrowserTab) {
+        guard library.offload(tab) else {
+            // The menu's enabled state can be stale; never fail silently after a recheck refuses.
+            let status = library.offloadStatus(for: tab)
+            showToast(status == .ready ? "This tab couldn’t be offloaded." : status.offloadHelp)
+            return
+        }
+        PerformanceMonitor.shared.resolved([tab.id])
+        showToast("Tab offloaded. It reloads when you open it.")
+    }
 
     // MARK: Floating address bar auto-hide
 
@@ -750,6 +787,27 @@ final class Browser {
         }
     }
 
+    /// The tab a click on this tile would open, so its menu acts on the same page.
+    private func offloadTab(for favorite: Favorite) -> BrowserTab? {
+        switch FavoriteRules.opening(favorite, in: currentSpace, isListed: lists) {
+        case .select(let tab): return tab
+        case .openNew: return nil
+        }
+    }
+
+    func offloadStatus(for favorite: Favorite) -> TabOffloadStatus {
+        guard let tab = offloadTab(for: favorite) else { return .alreadyOffloaded }
+        return library.offloadStatus(for: tab)
+    }
+
+    func offload(_ favorite: Favorite) {
+        guard let tab = offloadTab(for: favorite) else {
+            showToast(TabOffloadStatus.alreadyOffloaded.offloadHelp)
+            return
+        }
+        offload(tab)
+    }
+
     /// Moves a Today tab to another open window, page and all, and goes there with it.
     func move(_ tab: BrowserTab, toWindow other: Browser) {
         guard other !== self, !tab.isPinned, tab.favoriteID == nil, let space = space(containing: tab) else { return }
@@ -818,6 +876,15 @@ final class Browser {
     /// `.animation(value:)` covers the rest. `withAnimation` first flushes any pending SwiftUI update,
     /// and a change made during that flush was sometimes dropped, so ⌘S (or the button) did nothing.
     func toggleSidebar() {
+        // Never dock a second tab strip beside TopTabBar. Asking for the sidebar from Only tab bar
+        // changes to the single-sidebar arrangement instead.
+        if toolbarLayout == .tabBarOnly {
+            // This is an explicit Show Sidebar request, not a layout visit: honor it even when
+            // the saved preference was a floating sidebar, and remember the new choice.
+            Preferences.sidebarDocked = true
+            toolbarLayout = .single
+            return
+        }
         // The page holds its width while the sidebar moves, then resizes once (see PageHost).
         sidebarMoveTask?.cancel()
         isSidebarMoving = true
@@ -830,11 +897,17 @@ final class Browser {
         isSidebarPeeking = false
     }
 
-    /// The tab layout changed under this window (Settings › Tabs & Windows, shared by every window):
-    /// pick up the new layout's own docked choice, so a pin in one layout is never lost by visiting
-    /// the other. Call it without `withAnimation`, as `toggleSidebar` asks.
+    /// Apply a layout's docked value without writing it back as a new user preference.
+    func setLayoutDockState(_ docked: Bool) {
+        applyingLayoutDockState = true
+        defer { applyingLayoutDockState = false }
+        isSidebarDocked = docked
+    }
+
+    /// The shared toolbar layout changed under this window: pick up its docked choice and close any
+    /// peek. Call it without `withAnimation`, as `toggleSidebar` asks.
     func adoptLayoutDockState() {
-        isSidebarDocked = showsTopTabBar ? Preferences.topBarSidebarDocked : Preferences.sidebarDocked
+        setLayoutDockState(toolbarLayout == .tabBarOnly ? false : Preferences.sidebarDocked)
         isSidebarPeeking = false
     }
 
@@ -966,8 +1039,8 @@ enum Preferences {
         set { d.set(newValue, forKey: "sidebarDocked") }
     }
 
-    /// The sidebar column in the top-bar layout, kept apart from the sidebar layout's own choice:
-    /// each layout remembers whether its sidebar is docked, so switching layouts never loses a pin.
+    /// Legacy top-bar dock flag, read when migrating older preferences. The unified Only tab bar
+    /// layout never docks a sidebar, so this is not an independent rendering choice anymore.
     static var topBarSidebarDocked: Bool {
         get { d.object(forKey: "topBarSidebarDocked") as? Bool ?? false }
         set { d.set(newValue, forKey: "topBarSidebarDocked") }
@@ -985,11 +1058,21 @@ enum Preferences {
         set { d.set(newValue, forKey: "tabHoverPreviews") }
     }
 
-    /// Off by default: macOS 26's Liquid Glass on the tab bar, the active and pinned tabs, and
-    /// the URL bar, turned on in Settings › Tabs & Windows.
+    /// Legacy master key, retained so older builds see the current on/off state.
     static var liquidGlass: Bool {
-        get { d.object(forKey: "liquidGlass") as? Bool ?? false }
-        set { d.set(newValue, forKey: "liquidGlass") }
+        get { d.object(forKey: LiquidGlassConfiguration.legacyPreferencesKey) as? Bool ?? false }
+        set { d.set(newValue, forKey: LiquidGlassConfiguration.legacyPreferencesKey) }
+    }
+    /// The master switch plus the independently selected elements and their last configuration.
+    static var liquidGlassConfiguration: LiquidGlassConfiguration {
+        get { LiquidGlassConfiguration.stored(d) }
+        set { newValue.store(in: d) }
+    }
+
+    /// On by default on PROLED XDR hardware; the Settings switch is only shown there.
+    static var proledBottomCorners: Bool {
+        get { d.object(forKey: "proledBottomCorners") as? Bool ?? true }
+        set { d.set(newValue, forKey: "proledBottomCorners") }
     }
 
     /// Off by default: with the expanded sidebar, a capsule floating over the page carries the
@@ -1106,6 +1189,12 @@ extension Browser {
         withAnimation(Motion.dock) { panel = toggles && panel == id ? nil : id }
     }
 
+    /// A horizontal two-finger swipe in the panel moves through the visible tools in rail order.
+    func selectAdjacentPanelTool(_ delta: Int) {
+        guard let id = Workbench.adjacentPanelToolID(in: library.workbench.panelTools, currentID: panel, delta: delta) else { return }
+        showPanel(id)
+    }
+
     /// Sets the panel a space opens with, without touching the space on screen.
     func setPanel(_ id: String, for space: Space, ifUnset: Bool) {
         if ifUnset, panels[space.id] != nil { return }
@@ -1115,6 +1204,25 @@ extension Browser {
     /// An agent is waiting on you: bring up the Agents panel here, without taking the keyboard.
     func showAgentsPanel() {
         if panel != "agents" { showPanel("agents") }
+    }
+}
+
+extension TabOffloadStatus {
+    var offloadHelp: String {
+        switch self {
+        case .ready:
+            return "Frees this tab’s CPU and memory. It stays in the sidebar and reloads when you open it."
+        case .alreadyOffloaded:
+            return "There’s no loaded page to offload."
+        case .onScreen:
+            return "Switch to another tab first; an on-screen tab would load straight back."
+        case .pictureInPicture:
+            return "Bring this tab’s video back before offloading it."
+        case .otherEngine:
+            return "This tab uses another engine and stays loaded."
+        case .busy:
+            return "This tab is in a call, playing audio, or has unsaved input."
+        }
     }
 }
 

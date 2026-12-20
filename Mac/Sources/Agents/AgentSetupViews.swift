@@ -110,11 +110,12 @@ struct AgentManualSetup: View {
     }
 }
 
-/// A capsule glass Copy button that says Copied for a moment.
+/// A Copy button that says Copied for a moment: glass by default, or a native push button in Settings.
 struct CopyCapsule: View {
     let title: String
     let text: String
     var prominent = false
+    var systemStyle = false
     @State private var copied = false
 
     var body: some View {
@@ -124,8 +125,59 @@ struct CopyCapsule: View {
             withAnimation(Motion.snappy) { copied = true }
             Task { try? await Task.sleep(for: .seconds(2)); withAnimation(Motion.snappy) { copied = false } }
         }
-        .buttonBorderShape(.capsule)
-        if prominent { button.buttonStyle(.glassProminent) } else { button.buttonStyle(.glass) }
+        .buttonBorderShape(systemStyle ? .roundedRectangle : .capsule)
+        if systemStyle {
+            if prominent { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+        } else if prominent {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.glass)
+        }
+    }
+}
+
+/// A compact client picker for surfaces too narrow for six tabs. The menu carries the same logos
+/// as Settings, and the selected client's name and logo stay visible when it's closed.
+struct AgentClientMenu: View {
+    @Binding var selection: AgentClient
+    var size: ControlSize = .regular
+
+    var body: some View {
+        Menu {
+            ForEach(AgentClient.allCases) { client in
+                Button { selection = client } label: {
+                    HStack(spacing: 8) {
+                        AgentIcon(caller: client.caller, size: 16)
+                        Text(client.rawValue)
+                        if client == selection {
+                            Image(systemName: "checkmark").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                AgentIcon(caller: selection.caller, size: 16)
+                Text(selection.rawValue).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(size == .small ? .caption.weight(.medium) : .callout.weight(.medium))
+            .padding(.horizontal, 10)
+            .frame(minWidth: 164)
+            .frame(height: size == .small ? 28 : 34)
+            .background(.primary.opacity(0.06), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .menuStyle(.borderlessButton)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Choose agent")
+        .accessibilityLabel("Choose agent")
+        .accessibilityValue(selection.rawValue)
     }
 }
 
@@ -164,11 +216,14 @@ struct AgentSettingsRow: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
+                        // Glass adds 4 pt per side; a 16 pt square label matches the adjacent 24 pt Add button.
+                        .frame(width: 16, height: 16)
+                        .contentShape(.circle)
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
                 .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
+                .buttonBorderShape(.circle)
                 .fixedSize()
                 .help("More")
             }

@@ -136,13 +136,16 @@ private struct SplitPane: View {
     let isFront: Bool
     let showsHandle: Bool
     @Binding var panelOpen: Bool
+    @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     var body: some View {
-        PageCardView(tab: tab, isFront: isFront, inSplit: true)
+        PageCardView(tab: tab, isFront: isFront, inSplit: true, onRadiiChange: { radii = $0 })
             // The pane in front gets a quiet outline, so it's clear which one the keys go to.
             .overlay {
-                RoundedRectangle(cornerRadius: PageCard.radius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(isFront ? 0.16 : 0), lineWidth: 1)
+                PageCardShape(radii: radii)
+                    .stroke(Color.primary.opacity(isFront ? 0.16 : 0), lineWidth: 1)
+                    // Keep the original inside outline; PageCardShape is not an InsettableShape.
+                    .clipShape(PageCardShape(radii: radii))
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .top) {
@@ -607,7 +610,7 @@ private struct SplitTabSegment: View {
             Spacer(minLength: 0)
             if let call = tab.call { CallBadge(call: call) }
             if showsClose {
-                Button { withAnimation(Motion.snappy) { browser.close(tab) } } label: {
+                Button { withAnimation(Motion.snappy) { tab.isPinned ? browser.offload(tab) : browser.close(tab) } } label: {
                     Image(systemName: tab.isPinned ? "minus" : "xmark")
                         .font(.system(size: 9, weight: .bold))
                         .frame(width: 16, height: 16)
@@ -615,7 +618,7 @@ private struct SplitTabSegment: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help(Shortcuts.shared.help(tab.isPinned ? "Unload Tab" : "Close Tab", .close))
+                .help(tab.isPinned ? "Offload Tab" : Shortcuts.shared.help("Close Tab", .close))
                 .transition(.scale.combined(with: .opacity))
             }
         }

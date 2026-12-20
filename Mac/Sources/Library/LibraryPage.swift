@@ -98,7 +98,7 @@ enum LibraryCatalog {
               surfaces: ["Panel", "⌘K", "Agent tools"],
               about: "Highlight text or pick anything on a page to leave a note. Notes stay with the page, show as pins while the panel is open, and connected agents can read, reply to and resolve them."),
         .init(id: "agents", title: "Agents", symbol: AgentIdentity.symbol, tint: .orange,
-              blurb: "Let Claude Code, Codex or Cursor use Browsa.",
+              blurb: "Let your coding agents use Browsa.",
               surfaces: ["Panel", "⌘K", "MCP"],
               about: "Turns on Browsa's MCP server on this Mac. Agents open pages in their own Agent space, ask before touching your tabs, and stop when you press Stop."),
         .init(id: "radar", title: "Radar", symbol: "dot.radiowaves.left.and.right", tint: .green,

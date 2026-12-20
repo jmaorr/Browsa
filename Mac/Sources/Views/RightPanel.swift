@@ -28,7 +28,12 @@ struct RightPanel: View {
             .id(toolID)
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(PanelFill(), in: .rect(cornerRadius: PageCard.radius, style: .continuous))
+        // Horizontal two-finger swipes move through the visible tools. The screen's outer edge
+        // keeps its existing open/close gesture in PanelEdgeSwipe.
+        .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
+        // This panel is docked beside the page, not a floating card. Let the window's shared
+        // material and space tint through, with only a slight neutral lift for a secondary surface.
+        .background(Color.primary.opacity(0.03), in: .rect(cornerRadius: PageCard.radius, style: .continuous))
         .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
     }
 
@@ -64,7 +69,7 @@ struct RightPanel: View {
                         }
                         .contentShape(.rect)
                 }
-                .menuStyle(.button)
+                .menuStyle(.borderlessButton)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
@@ -133,27 +138,28 @@ struct PanelEmptyState<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 52, height: 52)
+                .frame(width: 48, height: 48)
                 .background(.primary.opacity(0.06), in: .circle)
-            VStack(spacing: 4) {
-                Text(title).font(.headline)
+            VStack(spacing: 3) {
+                Text(title).font(.system(size: 14, weight: .semibold))
                 Text(message)
-                    .font(.callout)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             actions()
                 .buttonStyle(.glass)
-                .controlSize(.large)
-                .padding(.top, 4)
+                .buttonBorderShape(.capsule)
+                .controlSize(.regular)
+                .padding(.top, 2)
         }
         .frame(maxWidth: 260)
-        .padding(24)
+        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -315,8 +321,8 @@ private struct ConnectAgentCard: View {
                 Button(action: done) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Close")
             }
-            GlassTabs(selection: $client, options: AgentClient.allCases, size: .small) { $0.rawValue }
-                .frame(maxWidth: .infinity)
+            AgentClientMenu(selection: $client, size: .small)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let at = agents.lastRejected { AgentRejectedNote(at: at) }
             HStack(spacing: 8) {
                 AgentAddButton(client: client, agents: agents)

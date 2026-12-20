@@ -4,6 +4,18 @@ import BrowserCore
 import BrowserEngine
 import Suggest
 
+extension Browser {
+    /// Matches the visible trailing gap to the leading inset in a docked full Single or Multiple sidebar.
+    /// The split divider occupies PageCard.inset beyond the sidebar column; undocked sidebars keep
+    /// symmetric padding, and the compact rail keeps its own geometry.
+    func sidebarTrailingInset(leading: CGFloat) -> CGFloat {
+        guard toolbarLayout == .single || toolbarLayout == .multiple,
+              isSidebarDocked,
+              tabDensity != .compact else { return leading }
+        return max(0, leading - PageCard.inset)
+    }
+}
+
 /// Arc-style sidebar: navigation, address, favourites, then the current space's pinned and today
 /// tabs, and the space switcher at the bottom.
 struct Sidebar: View {
@@ -11,6 +23,9 @@ struct Sidebar: View {
     /// Floating over the page (undocked), rather than beside it.
     var isFloating = false
     @State private var dragging = SidebarDragging()
+    /// Only active while a compact space switch is moving; resting badges keep their overhang.
+    @State private var spaceSwitchClip = false
+    @State private var hasPresentedSpace = false
 
     var body: some View {
         Group {
@@ -25,6 +40,9 @@ struct Sidebar: View {
                     // strip, with equal room on both sides. Floating over the page there is no
                     // divider, so no pad.
                     .padding(.leading, isFloating ? 0 : PageCard.inset)
+                    // A stable modifier, not a conditional view: changing its parameter must not
+                    // reset the old list's removal transition or an active drag.
+                    .clipShape(SpaceSwitchColumnClip(active: spaceSwitchClip && !Motion.reduced))
             } else { fullSidebar }
         }
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
@@ -34,6 +52,27 @@ struct Sidebar: View {
         .coordinateSpace(.named(SidebarDragging.coordinateSpace))
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { dragging.originInWindow = $0 }
         .environment(dragging)
+        .task(id: browser.selectedSpaceID) {
+            // The first presentation is not a switch and must not clip the resting rail.
+            if !hasPresentedSpace {
+                hasPresentedSpace = true
+                return
+            }
+            guard browser.tabDensity == .compact, !Motion.reduced else {
+                spaceSwitchClip = false
+                return
+            }
+            // Cover Motion.spring plus the capped 8×35ms cascade delay. Keying by space ID
+            // cancels the previous timer, so rapid switches cannot clear the new clip early.
+            spaceSwitchClip = true
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            spaceSwitchClip = false
+        }
+        .onDisappear {
+            spaceSwitchClip = false
+            hasPresentedSpace = false
+        }
         #if SPIKE
         .onAppear { SidebarDragging.latest = dragging }
         #endif
@@ -42,33 +81,51 @@ struct Sidebar: View {
     /// The full sidebar: navigation, address, favourites, the space's tabs, tools.
     private var fullSidebar: some View {
         VStack(spacing: 10) {
-            topRow
-                .introArrival(0)
-            AgentDrivingPill()
-                .padding(.horizontal, 10)
+            // Multiple puts navigation, window buttons and the address in CompactTopBar. Do not
+            // duplicate them in the full sidebar below it; Single keeps the original top row.
+            if !browser.showsTopControlsBar {
+                topRow
+                    .introArrival(0)
+            }
             // With the floating address bar on, the capsule over the page carries the address
             // (and the top row's back/forward/reload move into it), so the pill steps aside.
-            if !browser.usesFloatingAddressBar {
+            if !browser.usesFloatingAddressBar && !browser.showsTopControlsBar {
                 AddressPill()
-                    .padding(.horizontal, 10)
+                    .padding(.leading, 10)
+                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
                     .introArrival(1)
             }
             FavoritesGrid()
-                .padding(.horizontal, 10)
+                .padding(.leading, 10)
+                .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
+                // The window-level bar sits directly above this column in Multiple. Give the
+                // first visible icon row twice the page card's top inset; Single keeps its own rows.
+                .padding(.top, browser.showsTopControlsBar && !browser.sortedFavorites.isEmpty ? PageCard.inset * 2 : 0)
                 .introArrival(2)
             SpaceTabs()
                 .introArrival(3)
-            ToolSections()
-                .padding(.horizontal, 10)
-                .introArrival(4)
-            NowPlaying()
-                .padding(.horizontal, 10)
-            SidebarCardSlot()
-                .padding(.horizontal, 10)
-            bottomRow
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
-                .introArrival(5)
+            // Keep the agent/tool/card/footer cluster compact. The flexible tab list above absorbs the
+            // difference, so this tightens only the bottom controls, not the favourites/tab rhythm.
+            VStack(spacing: 6) {
+                AgentDrivingPill()
+                    .padding(.leading, 10)
+                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
+                ToolSections()
+                    .padding(.leading, 10)
+                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
+                    .introArrival(4)
+                NowPlaying()
+                    .padding(.leading, 10)
+                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
+                SidebarCardSlot()
+                    .padding(.leading, 10)
+                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
+                bottomRow
+                    .padding(.leading, 10)
+                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
+                    .padding(.bottom, 8)
+                    .introArrival(5)
+            }
         }
     }
 
@@ -82,8 +139,8 @@ struct Sidebar: View {
         HStack(spacing: 2) {
             // The window's buttons are part of the sidebar, so they come and go with it, docked or
             // floating. In full screen they're here too, as well as dropping down with the menu bar.
-            // Under the top-bar layout's window-level bar, though, the bar carries them — docked or
-            // peeking below it — so this row leaves them out rather than showing a second set.
+            // Under Only tab bar's window-level bar, though, the bar carries them — so this row
+            // leaves them out rather than showing a second set.
             if !browser.showsTopTabBar {
                 WindowButtons(isFullScreen: browser.isFullScreen)
                     .frame(width: WindowButtons.width, height: 28)
@@ -128,9 +185,22 @@ struct Sidebar: View {
     }
 }
 
+/// Clips only while a compact space switch is moving. The inactive path is deliberately huge:
+/// it leaves the rail's frame, resting badge overhang, and hit-testing untouched.
+private struct SpaceSwitchColumnClip: Shape {
+    let active: Bool
 
-/// Compact mode's sidebar: a narrow icon rail below the compact top bar, which carries the
-/// window's traffic lights. Favicons stacked vertically (pinned, then Today), centred in the rail,
+    func path(in rect: CGRect) -> Path {
+        guard active else {
+            return Path(CGRect(x: rect.minX - 10_000, y: rect.minY - 10_000,
+                               width: rect.width + 20_000, height: rect.height + 20_000))
+        }
+        return Path(rect)
+    }
+}
+
+/// Compact mode's sidebar: a narrow icon rail below the window-level controls bar, which carries
+/// the window's traffic lights. Favicons stacked vertically (pinned, then Today), centred in the rail,
 /// New Tab at the top, the space menu and an expand button at the bottom. A tab's title and
 /// address live in the tooltip and the hover preview; right-click still gives the full tab menu,
 /// hovering shows its close button, and dragging an icon rearranges the list exactly as in the
@@ -198,7 +268,13 @@ struct CompactSidebarRail: View {
         return slots
     }
 
+    /// New rail icons come in from the rail's width away, as the old list leaves by the same
+    /// amount, so a space switch reads as one sideways slide rather than a snap.
+    private var slideDistance: CGFloat { listFrame.width > 0 ? listFrame.width : TabDensity.compactRailWidth }
+
     var body: some View {
+        let pinned = pinnedSlots
+        let today = todaySlots(todayTabs)
         VStack(spacing: 4) {
             // With no pinned tabs the New Tab button is the pin-drop zone (above its middle a
             // drop pins, below it joins Today), so the list keeps no dead space under the +.
@@ -206,43 +282,62 @@ struct CompactSidebarRail: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                     if space.pinned.isEmpty { dragging.newTabFrame = $0 }
                 }
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 6) {
-                    ForEach(pinnedSlots) { slot in railSlot(slot) }
-                    // The section break does the New Tab row's job in drag targeting: above its
-                    // middle a drop pins, below it joins Today. Only present when there are
-                    // pinned tabs — with none, the + button above is the zone instead.
-                    if !space.pinned.isEmpty {
-                        Divider()
-                            .opacity(todayTabs.isEmpty ? 0 : 1)
-                            .padding(.vertical, 2)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
-                                dragging.newTabFrame = $0
-                            }
+            ZStack {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 6) {
+                        ForEach(Array(pinned.enumerated()), id: \.element.id) { i, slot in
+                            railSlot(slot)
+                                .spaceCascade(index: i, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
+                        }
+                        // The section break does the New Tab row's job in drag targeting: above its
+                        // middle a drop pins, below it joins Today. Only present when there are
+                        // pinned tabs — with none, the + button above is the zone instead.
+                        if !space.pinned.isEmpty {
+                            Divider()
+                                .opacity(todayTabs.isEmpty ? 0 : 1)
+                                .padding(.vertical, 2)
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                                    dragging.newTabFrame = $0
+                                }
+                        }
+                        ForEach(Array(today.enumerated()), id: \.element.id) { i, slot in
+                            railSlot(slot)
+                                .spaceCascade(index: i + pinned.count + 1, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
+                        }
                     }
-                    ForEach(todaySlots(todayTabs)) { slot in railSlot(slot) }
+                    .padding(.top, 8).padding(.bottom, 4)
+                    // Horizontal room for the hover close badge, which overhangs the tile's
+                    // top-right corner: the scroll view shrink-wraps its content's width, so the
+                    // padding widens its frame symmetrically and the rows stay centred where they
+                    // were, while the badge's overhang lands inside the frame instead of being
+                    // clipped at the row's edge.
+                    .padding(.horizontal, 8)
                 }
-                .padding(.top, 8).padding(.bottom, 4)
-                // Horizontal room for the hover close badge, which overhangs the tile's
-                // top-right corner: the scroll view shrink-wraps its content's width, so the
-                // padding widens its frame symmetrically and the rows stay centred where they
-                // were, while the badge's overhang lands inside the frame instead of being
-                // clipped at the row's edge.
-                .padding(.horizontal, 8)
+                .scrollPosition($scroll)
+                .onScrollGeometryChange(for: [CGFloat].self) { g in
+                    [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
+                } action: { _, v in offset = v[0]; maxOffset = v[1] }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                    listFrame = $0
+                    // Rows compare their own tops against this to tuck the hover badge flush when
+                    // the scroll clip would otherwise slice it.
+                    dragging.railListTop = $0.minY
+                }
+                .id(space.id)
+                .transition(.spaceListChange)
             }
-            .scrollPosition($scroll)
-            .onScrollGeometryChange(for: [CGFloat].self) { g in
-                [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
-            } action: { _, v in offset = v[0]; maxOffset = v[1] }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
-                listFrame = $0
-                // Rows compare their own tops against this to tuck the hover badge flush when
-                // the scroll clip would otherwise slice it.
-                dragging.railListTop = $0.minY
-            }
-            // Net-zero vertical padding that slides the scroll view's frame 4pt up, so the
-            // first row's hover close badge — which overhangs the tile's top edge — clears the
-            // frame's top clip; the content's matching top pad keeps every row where it was.
+            // However the space changes (a swipe, a key, a click), the old rail slides out as the
+            // new one slides in. Swipes and keys change it outside any animation, so the old list
+            // used to vanish.
+            .animation(Motion.spring, value: space.id)
+            // Keep the list flexible so a long space scrolls instead of pushing the bottom controls
+            // out of the rail, while a short space leaves the controls at the bottom.
+            .frame(maxHeight: .infinity)
+            // A scroll-frame safety clip contains a mistimed switch; the compact branch adds the
+            // column clip only while movement is under way.
+            .clipped()
+            // Net-zero vertical padding stays outside the clip so the first row's hover close
+            // badge keeps the top overhang room this strip was added to protect.
             .padding(.top, -4).padding(.bottom, 4)
             // Dragging near the top or bottom edge scrolls the rail, so any slot can be reached.
             .task(id: dragging.lift != nil) {
@@ -419,6 +514,27 @@ struct SidebarIconButton: View {
 /// A button per extension with a toolbar action. Clicking runs the action; a popup opens under the button.
 // MARK: - Address
 
+/// Copy Link with the same compact hover tile as the adjacent extensions menu.
+struct CopyLinkButton: View {
+    @Environment(Browser.self) private var browser
+    @State private var hovering = false
+
+    var body: some View {
+        Button { browser.copyCurrentLink() } label: {
+            Image(systemName: "link")
+                .font(.system(size: 13))
+                .frame(width: 24, height: 24)
+                .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                            in: .rect(cornerRadius: 6, style: .continuous))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .onHover { hovering = $0 }
+        .help(Shortcuts.shared.help("Copy Link", .copyLink))
+    }
+}
+
 /// The current page's address. Clicking it opens the command bar to edit it (Cmd-L). The favicon opens
 /// the site menu and pinned extensions sit at the right end. Callers can place the extensions menu
 /// beside the pill instead of inside it when they want only the address itself to carry the glass.
@@ -428,6 +544,8 @@ struct AddressPill: View {
     var inPanel = false
     /// Keep the menu inside for the sidebar and panel; the compact top bar places it alongside.
     var showsExtensionsMenu = true
+    /// Internal trailing space; the compact top bar gives its trailing Copy Link more room.
+    var trailingInset: CGFloat = 4
     @State private var hovering = false
 
     var body: some View {
@@ -447,10 +565,7 @@ struct AddressPill: View {
                 .foregroundStyle(tab?.url == nil ? .secondary : .primary)
             Spacer(minLength: 0)
             if hovering || inPanel, tab?.url != nil, !isWelcome {
-                Button { browser.copyCurrentLink() } label: { Image(systemName: "link") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help(Shortcuts.shared.help("Copy Link", .copyLink))
+                CopyLinkButton()
                     .transition(.opacity)
             }
             if abs(zoom - 1) > 0.01 {
@@ -468,18 +583,20 @@ struct AddressPill: View {
             }
         }
         .font(.system(size: 13))
-        .padding(.horizontal, 10)
+        .padding(.leading, 10)
+        // Match the 4pt vertical margin around the 24pt hover tiles unless a caller needs more trailing room.
+        .padding(.trailing, trailingInset)
         .frame(height: 32)
         .background {
             if inPanel {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(PaneControls.solidFill)
-            } else if !browser.liquidGlass {
+            } else if !browser.liquidGlass(for: .addressBar) {
                 // With Liquid Glass on, the glass modifier below draws the pill instead of the fill.
                 RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(hovering ? 0.09 : 0.06))
             }
         }
-        .liquidGlass(browser.liquidGlass && !inPanel, in: .rect(cornerRadius: 9, style: .continuous))
+        .liquidGlass(browser.liquidGlass(for: .addressBar) && !inPanel, in: .rect(cornerRadius: 9, style: .continuous))
         .contentShape(.rect)
         .onTapGesture { browser.showCommandBar(.editCurrent) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
@@ -523,34 +640,63 @@ struct SiteMenu: View {
 
     var body: some View {
         let tab = browser.currentTab
+        let page = tab.flatMap { browser.library.existingController(for: $0)?.page }
+        let connection = ConnectionStatus(tab: tab, page: page)
         Button(action: showMenu) {
-            SiteIconSwap(trigger: browser.siteIconPulse) {
-                if tab?.isPrivate == true {
-                    Image(systemName: "eye.slash").foregroundStyle(.secondary)
-                } else if let url = tab?.url, url.scheme == "http" || url.scheme == "https" {
-                    FaviconView(url: url, size: 16)
-                } else {
-                    Image(systemName: "globe").foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                if connection != .none { ConnectionStatusIcon(status: connection) }
+                SiteIconSwap(trigger: browser.siteIconPulse) {
+                    if tab?.isPrivate == true {
+                        Image(systemName: "eye.slash").foregroundStyle(.secondary)
+                    } else if let url = tab?.url, url.scheme == "http" || url.scheme == "https" {
+                        FaviconView(url: url, size: 16)
+                    } else {
+                        Image(systemName: "globe").foregroundStyle(.secondary)
+                    }
                 }
+                .frame(width: 16, height: 16)
             }
-            .frame(width: 16, height: 16)
+            .frame(height: 16)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .background(AnchorView(anchor: anchor))
         .background(SiteIconAnchor(browser: browser))
-        .help("Site settings and extensions")
+        .help(connection == .none ? "Site settings and extensions" : "\(connection.title) — site settings and certificate details")
     }
 
     private func showMenu() {
         guard let view = anchor.view else { return }
         let actions = MenuActions()
+        let rowDelegate = SiteMenuRowDelegate()
         let menu = NSMenu()
+        menu.delegate = rowDelegate
         let page = browser.currentController?.page
+        let connection = ConnectionStatus(tab: browser.currentTab, page: page)
         if let url = browser.currentTab?.url, let host = url.host() {
             menu.addItem(.sectionHeader(title: URLNormalizer.displayHost(url)))
+            if connection != .none {
+                menu.addItem(.sectionHeader(title: connection.title))
+                let details = actions.item("Certificate Details…") {
+                    guard let tab = browser.currentTab,
+                          let page = browser.library.existingController(for: tab)?.page,
+                          let chain = page.state.certificateChain else {
+                        browser.showToast("Certificate details aren’t available for this page")
+                        return
+                    }
+                    CertificatePanelPresenter.show(chain: chain, in: browser)
+                }
+                details.image = NSImage(systemSymbolName: connection.symbol, accessibilityDescription: nil)
+                details.isEnabled = page?.state.certificateChain != nil
+                details.toolTip = details.isEnabled
+                    ? "Show this site’s certificate chain and trust details."
+                    : connection.detail
+                menu.addItem(details)
+                menu.addItem(.separator())
+            }
             let zoom = NSMenuItem(title: "Zoom", action: nil, keyEquivalent: "")
             zoom.badge = NSMenuItemBadge(string: "\(Int((browser.currentZoom * 100).rounded()))%")
+            zoom.view = SiteMenuBadgeRow(title: zoom.title, badge: zoom.badge?.stringValue ?? "")
             let zoomMenu = NSMenu()
             zoomMenu.addItem(actions.item("Zoom In") { browser.zoom(1) })
             zoomMenu.addItem(actions.item("Zoom Out") { browser.zoom(-1) })
@@ -583,6 +729,7 @@ struct SiteMenu: View {
             let media = NSMenuItem(title: "Camera and Microphone", action: nil, keyEquivalent: "")
             let current = mediaPermission(host)
             media.badge = NSMenuItemBadge(string: current == nil ? "Ask" : current! ? "Allow" : "Block")
+            media.view = SiteMenuBadgeRow(title: media.title, badge: media.badge?.stringValue ?? "")
             let mediaMenu = NSMenu()
             for (title, value) in [("Ask", Bool?.none), ("Allow", Bool?.some(true)), ("Block", Bool?.some(false))] {
                 let item = actions.item(title) { setMediaPermission(host, value) }
@@ -597,6 +744,7 @@ struct SiteMenu: View {
                 let app = TabController.appName(forScheme: scheme)
                 let openItem = NSMenuItem(title: "Open in \(app)", action: nil, keyEquivalent: "")
                 openItem.badge = NSMenuItemBadge(string: saved ? "Always" : "Don't Open")
+                openItem.view = SiteMenuBadgeRow(title: openItem.title, badge: openItem.badge?.stringValue ?? "")
                 let openMenu = NSMenu()
                 for (title, value) in [("Ask", Bool?.none), ("Always Open", Bool?.some(true)), ("Don't Open", Bool?.some(false))] {
                     let item = actions.item(title) {
@@ -662,6 +810,7 @@ struct SiteMenu: View {
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 6 : -6), in: view)
         withExtendedLifetime(actions) {}
+        withExtendedLifetime(rowDelegate) {}
     }
 
     /// "Fill with 1Password" for a password manager, the extension's name otherwise, with its badge.
@@ -748,6 +897,102 @@ private struct SiteIconSwap<Icon: View>: View {
     }
 
     private struct Ring { var scale = 1.0; var opacity = 0.0 }
+}
+
+/// A site-menu row whose badge has a little more room before the submenu chevron.
+/// AppKit's native badge layout has no public spacing control, so these few rows draw their
+/// contents themselves while NSMenu continues to handle tracking, highlighting and submenus.
+@MainActor final class SiteMenuBadgeRow: NSView {
+    private let title: String
+    private let badge: String
+    private let titleFont = NSFont.systemFont(ofSize: 13)
+    private let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+    private static let leadingMargin: CGFloat = 14
+    private static let titleBadgeGap: CGFloat = 15
+    private static let badgeHorizontalPadding: CGFloat = 8
+    private static let nativeBadgeTrailingOffset: CGFloat = 25
+    private static let extraBadgeChevronSpacing: CGFloat = 8
+    private static let chevronWidth: CGFloat = 17
+    private static let trailingMargin: CGFloat = 15
+
+    init(title: String, badge: String) {
+        self.title = title
+        self.badge = badge
+        let titleWidth = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+        let badgeWidth = (badge as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium)]).width + 2 * Self.badgeHorizontalPadding
+        // Native rows place the badge 25pt from the trailing edge. Move only the badge left;
+        // the chevron keeps its native position and the menu only grows if this row needs it.
+        let minimumWidth = ceil(Self.leadingMargin + titleWidth + Self.titleBadgeGap + badgeWidth + Self.nativeBadgeTrailingOffset + Self.extraBadgeChevronSpacing)
+        super.init(frame: NSRect(x: 0, y: 0, width: minimumWidth, height: 24))
+        autoresizingMask = [.width]
+        setAccessibilityRole(.menuItem)
+        setAccessibilityLabel(badge.isEmpty ? title : "\(title), \(badge)")
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let highlighted = enclosingMenuItem?.isHighlighted ?? false
+        let foreground = highlighted ? NSColor.selectedMenuItemTextColor : NSColor.labelColor
+        if highlighted {
+            NSColor.selectedMenuItemColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 2), xRadius: 6, yRadius: 6).fill()
+        }
+
+        let badgeAttributes: [NSAttributedString.Key: Any] = [.font: badgeFont, .foregroundColor: foreground]
+        let badgeTextWidth = (badge as NSString).size(withAttributes: badgeAttributes).width
+        let badgeRect = NSRect(
+            x: bounds.maxX - Self.nativeBadgeTrailingOffset - Self.extraBadgeChevronSpacing - badgeTextWidth - 2 * Self.badgeHorizontalPadding,
+            y: 4,
+            width: badgeTextWidth + 2 * Self.badgeHorizontalPadding,
+            height: 16
+        )
+
+        let titleParagraph = NSMutableParagraphStyle()
+        titleParagraph.lineBreakMode = .byTruncatingMiddle
+        let titleAttributes: [NSAttributedString.Key: Any] = [
+            .font: titleFont, .foregroundColor: foreground, .paragraphStyle: titleParagraph,
+        ]
+        let titleRect = NSRect(
+            x: Self.leadingMargin,
+            y: 4,
+            width: max(0, badgeRect.minX - Self.leadingMargin - Self.titleBadgeGap),
+            height: 16
+        )
+        (title as NSString).draw(in: titleRect, withAttributes: titleAttributes)
+
+        NSColor.quaternaryLabelColor.setFill()
+        NSBezierPath(roundedRect: badgeRect, xRadius: 8, yRadius: 8).fill()
+        let badgeParagraph = NSMutableParagraphStyle()
+        badgeParagraph.alignment = .center
+        badgeParagraph.lineHeightMultiple = 1.1
+        let badgeTextAttributes: [NSAttributedString.Key: Any] = [
+            .font: badgeFont, .foregroundColor: foreground, .paragraphStyle: badgeParagraph,
+        ]
+        (badge as NSString).draw(
+            in: NSRect(x: badgeRect.minX + Self.badgeHorizontalPadding, y: badgeRect.minY + 0.85, width: badgeTextWidth, height: 14.3),
+            withAttributes: badgeTextAttributes
+        )
+
+        // This is the native submenu symbol and its native 9×12pt frame. Setting the fill
+        // color tints the template image just as the native menu item text field does.
+        let chevron = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        chevron?.size = NSSize(width: 9, height: 12)
+        foreground.setFill()
+        chevron?.draw(in: NSRect(x: bounds.maxX - Self.trailingMargin - Self.chevronWidth + 4, y: 6, width: 9, height: 12))
+    }
+}
+
+@MainActor final class SiteMenuRowDelegate: NSObject, NSMenuDelegate {
+    private weak var highlightedRow: NSView?
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        highlightedRow?.needsDisplay = true
+        highlightedRow = item?.view
+        highlightedRow?.needsDisplay = true
+    }
 }
 
 /// Closures behind NSMenu items.
@@ -954,7 +1199,9 @@ private struct ExtensionFooterButton: View {
 struct FavoritesGrid: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
-    private let columns = [GridItem(.adaptive(minimum: 48, maximum: 80), spacing: 6)]
+    private let columnSpacing: CGFloat = 6
+    private let minimumColumnWidth: CGFloat = 48
+    @State private var measuredWidth: CGFloat?
 
 
     enum GridEntry: Identifiable, Equatable {
@@ -1008,7 +1255,14 @@ struct FavoritesGrid: View {
                 .onDisappear { dragging.favouritesFrame = .zero }
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
         } else if !entries.isEmpty {
-            LazyVGrid(columns: columns, spacing: 6) {
+            let horizontalInsets = 10 + browser.sidebarTrailingInset(leading: 10)
+            let width = measuredWidth ?? max(0, browser.effectiveSidebarWidth - horizontalInsets)
+            let capacity = max(1, Int((width + columnSpacing) / (minimumColumnWidth + columnSpacing)))
+            // Keep adaptive wrapping, but never create empty columns when fewer favourites exist.
+            // The actual entries then stretch across the full width instead of stopping at 80pt.
+            let columnCount = min(max(1, entries.count), capacity)
+            let columns = Array(repeating: GridItem(.flexible(minimum: minimumColumnWidth, maximum: .infinity), spacing: columnSpacing), count: columnCount)
+            LazyVGrid(columns: columns, spacing: columnSpacing) {
                 ForEach(entries) { entry in
                     Group {
                         switch entry {
@@ -1031,10 +1285,15 @@ struct FavoritesGrid: View {
                     }
                 }
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
-                dragging.favouritesFrame = $0
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { rect in
+                dragging.favouritesFrame = rect
+                measuredWidth = rect.width
             }
-            .onDisappear { dragging.favouritesFrame = .zero }
+            .onDisappear {
+                dragging.favouritesFrame = .zero
+                measuredWidth = nil
+            }
         } else {
             // Somewhere to drop the first favourite.
             EmptyView()
@@ -1104,6 +1363,7 @@ struct FavoriteTile: View {
     }
 
     var body: some View {
+        let glass = browser.liquidGlass(for: .pinnedTabs)
         FaviconView(url: favorite.url, size: 26, chip: true, letter: favorite.customName ?? favorite.title)
             .overlay(alignment: .topTrailing) {
                 if let call {
@@ -1113,8 +1373,13 @@ struct FavoriteTile: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(isCurrent ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0.05)),
-                        in: .rect(cornerRadius: 12, style: .continuous))
+            .background {
+                if !glass {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(isCurrent ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0.05)))
+                }
+            }
+            .liquidGlass(glass, in: .rect(cornerRadius: 12, style: .continuous))
             .shadow(color: .black.opacity(isCurrent ? 0.08 : 0), radius: 2, y: 1)
             .opacity(isLifted ? 0 : 1)
             .background { if isLifted { SunkenSlot(cornerRadius: 12, active: dragging.target?.isFavourite == true) } }
@@ -1136,11 +1401,17 @@ struct FavoriteTile: View {
                 if !now, dragging.isLiftedFavourite(favorite.id) { dragging.ended(favorite, in: browser.currentSpace, browser: browser) }
             }
             .contextMenu {
+                let offloadStatus = browser.offloadStatus(for: favorite)
                 Button("Open in New Tab", systemImage: "plus.square.on.square") { browser.newTab(url: favorite.url, in: browser.currentSpace, source: .bookmark) }
                 Button("Copy Link", systemImage: "link") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(favorite.url.absoluteString, forType: .string)
                 }
+                Button("Offload Tab", systemImage: "moon.zzz") {
+                    withAnimation(Motion.snappy) { browser.offload(favorite) }
+                }
+                .disabled(offloadStatus != .ready)
+                .help(offloadStatus.offloadHelp)
                 Divider()
                 Button("Remove from Favourites", systemImage: "star.slash", role: .destructive) {
                     withAnimation(Motion.snappy) { browser.removeFavorite(favorite) }
@@ -1211,6 +1482,16 @@ struct SpaceSwitcher: View {
                 }
             }
         }
+        // Match the compact rail: one quiet capsule around the space icons, rather than a fill
+        // that makes each icon look like a separate tab.
+        .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .background {
+            if !browser.liquidGlass(for: .spaceSwitcher) {
+                Capsule().fill(.primary.opacity(0.06))
+            }
+        }
+        .liquidGlass(browser.liquidGlass(for: .spaceSwitcher), in: .capsule)
         .animation(Motion.snappy, value: browser.selectedSpaceID)
     }
 }
@@ -1223,19 +1504,24 @@ struct SidebarToolsMenu: View {
 
     var body: some View {
         Menu {
-            Button("New Space", systemImage: "plus.rectangle.on.rectangle") { withAnimation(Motion.spring) { browser.addSpace() } }
-            Button("New Private Tab", systemImage: "eye.slash") { browser.run(command: "private") }
-            Divider()
-            Button("Archived Tabs…", systemImage: "archivebox") { browser.isArchivePresented = true }
-            Button("Library", systemImage: "square.grid.2x2") { browser.openLibrary() }
-            Button("Settings…", systemImage: "gearshape") { browser.library.openSettings() }
+            Group {
+                Button("New Space", systemImage: "plus.rectangle.on.rectangle") { withAnimation(Motion.spring) { browser.addSpace() } }
+                Button("New Private Tab", systemImage: "eye.slash") { browser.run(command: "private") }
+                Divider()
+                Button("Archived Tabs…", systemImage: "archivebox") { browser.isArchivePresented = true }
+                Button("Library", systemImage: "square.grid.2x2") { browser.openLibrary() }
+                Button("Settings…", systemImage: "gearshape") { browser.library.openSettings() }
+            }
+            // macOS 27 hides menu symbols by default; keep the existing icons visible.
+            .labelStyle(.titleAndIcon)
         } label: {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: size, height: 26)
                 .contentShape(.rect)
         }
-        .menuStyle(.button)
+        // The sliders control is a plain tool button, not a configurable Liquid Glass element.
+        .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
@@ -1308,7 +1594,12 @@ struct RailSpaceSwitcher: View {
         // A vertical pill behind the dots, so the switcher reads as one control in the rail.
         .padding(.vertical, 5)
         .padding(.horizontal, 4)
-        .background(.primary.opacity(0.06), in: .capsule)
+        .background {
+            if !browser.liquidGlass(for: .spaceSwitcher) {
+                Capsule().fill(.primary.opacity(0.06))
+            }
+        }
+        .liquidGlass(browser.liquidGlass(for: .spaceSwitcher), in: .capsule)
         .animation(Motion.snappy, value: browser.selectedSpaceID)
     }
 }
@@ -1354,6 +1645,7 @@ private struct ToolCard: View {
     @State private var hovering = false
 
     var body: some View {
+        let glass = tool.id == "radar" && browser.liquidGlass(for: .radar)
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: 7) {
@@ -1387,8 +1679,19 @@ private struct ToolCard: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background(.primary.opacity(hovering && !isExpanded ? 0.07 : 0.05), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.06)))
+        .background {
+            if !glass {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.primary.opacity(hovering && !isExpanded ? 0.07 : 0.05))
+            }
+        }
+        .liquidGlass(glass, in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay {
+            if !glass {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.06))
+            }
+        }
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
     }

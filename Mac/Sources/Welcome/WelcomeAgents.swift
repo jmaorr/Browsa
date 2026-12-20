@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 // The "Let your agents in" card, wired to the real agent bridge: Add runs the same setup as
-// Settings › Agents and the Agents panel (Claude Code, Codex, Cursor or VS Code), the exact text
+// Settings › Agents and the Agents panel for every supported client, the exact text
 // to paste is a click away, and Watch a Demo runs Browsa's own scripted agent. The card ticks when
 // an agent is added or connects, or once the demo has played.
 
@@ -34,13 +34,8 @@ struct AgentConnectPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 6) {
-                ForEach(AgentClient.allCases) { a in
-                    AgentButton(agent: a, selected: agent == a, connected: agents?.isConnected(a) == true) {
-                        withAnimation(.smooth(duration: 0.25)) { agent = a; manual = false }
-                    }
-                }
-            }
+            AgentClientMenu(selection: $agent, size: .small)
+                .onChange(of: agent) { manual = false }
             if let agents {
                 connect(agents)
             } else {
@@ -134,32 +129,5 @@ struct AgentConnectPanel: View {
             .disabled(agents == nil || agents?.demo.isRunning == true)
         }
         .font(.system(size: 12))
-    }
-}
-
-/// An agent to set up: its app icon (when installed) and name in a glass capsule.
-private struct AgentButton: View {
-    let agent: AgentClient
-    let selected: Bool
-    let connected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                AgentIcon(caller: agent.caller, size: 15)
-                Text(agent.rawValue).font(.system(size: 12, weight: .medium)).fixedSize()
-                if connected {
-                    Circle().fill(.green).frame(width: 6, height: 6)
-                }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(selected ? .regular.tint(Color.accentColor.opacity(0.25)).interactive() : .regular.interactive(), in: .capsule)
-        .overlay(Capsule().strokeBorder(selected ? Color.accentColor.opacity(0.7) : .clear, lineWidth: 1.5))
-        .animation(.smooth(duration: 0.2), value: selected)
     }
 }

@@ -12,15 +12,14 @@ struct BrowserWindow: View {
 
     var body: some View {
         @Bindable var browser = browser
-        // The sidebar column follows the window's own docked choice in every layout. In the top-bar
-        // layout it starts hidden (that layout's saved choice) and peeks over the page from the left
-        // edge; the bar's button or ⌘S docks it beside the page, where it stays until toggled back.
-        let docked = browser.isSidebarDocked
+        // Side-toolbar modes follow the window's docked choice and can peek from the left edge.
+        // Only tab bar never has a sidebar column, even if an older saved dock flag says otherwise;
+        // ⌘S switches to Single toolbar instead of docking a second tab strip.
+        let docked = browser.isSidebarDocked && !browser.showsTopTabBar
         VStack(spacing: 0) {
-            // Compact density's bar spans the whole window, traffic lights included, so the narrow
-            // rail below it never has to squeeze AppKit's window buttons. The top-bar layout's bar
-            // lives at the window level too, so a docked sidebar sits below it rather than beside it.
-            if !browser.showsTopTabBar, browser.tabDensity == .compact { CompactTopBar() }
+            // Multiple and Collapsed share the top navigation/address controls. Only tab bar uses
+            // TopTabBar instead; the two tab strips are never rendered together.
+            if browser.showsTopControlsBar { CompactTopBar() }
             if browser.showsTopTabBar { TopTabBar() }
             WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
                           sidebarCompact: browser.tabDensity == .compact)
@@ -32,13 +31,13 @@ struct BrowserWindow: View {
             // While the sidebar is undocked it peeks over the page from the left edge. In compact
             // mode the rail is the sidebar, so the peek slides the rail itself out — the same
             // strip the bar's button hides, never the full sidebar over it.
-            // Under a window-level bar (the top-bar layout's, or compact density's) the peek
-            // starts below the bar, so the card never covers the bar's traffic lights.
-            // The top-bar layout offers no edge peek: its sidebar button (or ⌘S) docks the
-            // sidebar instead, and the peek stays out of the way by default there.
+            // Under a window-level bar (Multiple or Collapsed) the peek starts below the bar,
+            // so the card never covers the bar's traffic lights.
+            // Only tab bar offers no edge peek: ⌘S switches to Single toolbar instead, so the
+            // peek stays out of the way there.
             if !docked, !browser.showsTopTabBar {
                 let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
-                    : (browser.tabDensity == .compact ? CompactTopBar.outerHeight : 0)
+                    : (browser.showsTopControlsBar ? CompactTopBar.outerHeight : 0)
                 peekingSidebar
                     .padding(.top, barHeight)
             }
@@ -46,7 +45,7 @@ struct BrowserWindow: View {
         // Over the page's top-left corner, below any bar above the page, near the site icon it flies into.
         .overlay(alignment: .topLeading) {
             let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
-                : (browser.tabDensity == .compact ? CompactTopBar.outerHeight : 0)
+                : (browser.showsTopControlsBar ? CompactTopBar.outerHeight : 0)
             BoostHint()
                 .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
                 .padding(.top, barHeight + PageCard.inset + 12)
@@ -96,7 +95,8 @@ struct BrowserWindow: View {
         .sheet(isPresented: $browser.isArchivePresented) {
             ArchiveSheet().environment(browser)
         }
-        .onChange(of: browser.selectedSpaceID) { browser.isSidebarPeeking = false }
+        // A space switch must not dismiss the peek itself: swiping in the sidebar keeps it open
+        // until a fresh hover-out, which the pointer timer above already handles.
         // The layout is shared by every window; each picks up its new layout's own docked choice.
         .onChange(of: browser.showsTopTabBar) { browser.adoptLayoutDockState() }
         // A space set to Light or Dark switches the window as you move to it, or as you change its theme.

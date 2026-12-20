@@ -91,22 +91,41 @@ private struct GeneralSettings: View {
                 }
             }
             Section("Appearance") {
-                LabeledContent("Appearance") { AppearanceTabs(value: $appearance) }
-                // After the pill has slid across: switching every window's appearance mid-slide (and the
-                // fade with it) redraws Settings too and cuts the slide short.
+                HStack(alignment: .top) {
+                    Text("Appearance")
+                    Spacer(minLength: 16)
+                    AppearanceCards(value: $appearance)
+                }
+                // Apply after the selection ring updates; changing every window in the same transaction
+                // redraws Settings before the new state is visible.
                 .onChange(of: appearance) {
                     let value = appearance
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
                 }
                 Text("Auto follows your Mac. A Space can set its own.")
                     .font(.caption).foregroundStyle(.secondary)
+                LiquidGlassSettingsRow()
+                if PROLEDDisplay.hasPROLEDHardware {
+                    Toggle(isOn: $browser.proledBottomCorners) {
+                        VStack(alignment: .leading) {
+                            Text("PROLED bottom corners")
+                            Text("Keep the page card’s bottom corners concentric with the display near the bottom edge, like macOS 27.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             Section("Search") {
                 Picker("Search engine", selection: Binding(
-                    get: { browser.settings.searchEngine == .duckDuckGo ? 1 : 0 },
-                    set: { browser.settings.searchEngine = $0 == 1 ? .duckDuckGo : .google })) {
-                    Text("Google").tag(0)
-                    Text("DuckDuckGo").tag(1)
+                    get: { browser.settings.searchEngine.identifier },
+                    set: { identifier in
+                        if let engine = SearchEngine.named(identifier, preserving: browser.settings.searchEngine) {
+                            browser.settings.searchEngine = engine
+                        }
+                    })) {
+                    ForEach(SearchEngine.allCases, id: \.identifier) { engine in
+                        Text(engine.name).tag(engine.identifier)
+                    }
                 }
                 Toggle(isOn: $browser.settings.remoteSuggestions) {
                     VStack(alignment: .leading) {
@@ -132,7 +151,7 @@ private struct GeneralSettings: View {
                         window.openLibrary()
                         window.nsWindow?.makeKeyAndOrderFront(nil)
                     }
-                        .buttonStyle(.glass).buttonBorderShape(.capsule)
+                        .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle)
                 } label: {
                     Text("Boosts and Space Routing")
                     Text("In the Library, with Live Folders and extensions.").font(.caption).foregroundStyle(.secondary)
@@ -164,6 +183,67 @@ private struct GeneralSettings: View {
     }
 }
 
+/// The master Liquid Glass switch, with per-element configuration immediately beside it.
+private struct LiquidGlassSettingsRow: View {
+    @Environment(Library.self) private var library
+    @State private var configuring = false
+
+    var body: some View {
+        @Bindable var library = library
+        LabeledContent {
+            HStack(spacing: 8) {
+                Button("Configure", systemImage: "slider.horizontal.3") {
+                    configuring.toggle()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Choose which elements use Liquid Glass")
+                .popover(isPresented: $configuring, arrowEdge: .bottom) {
+                    LiquidGlassConfigurationView()
+                        .environment(library)
+                }
+                Toggle("Liquid Glass", isOn: Binding(
+                    get: { library.liquidGlass },
+                    set: { library.setLiquidGlassMaster($0) }
+                ))
+                .labelsHidden()
+                .help("Turn all elements on or off, or restore the last configuration")
+            }
+        } label: {
+            VStack(alignment: .leading) {
+                Text("Liquid Glass")
+                Text("macOS 26 glass on the elements you choose.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The retained element set edited by the Configure button. These toggles remain editable while the
+/// master is off, so the next master-on restores exactly what is shown here.
+private struct LiquidGlassConfigurationView: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        @Bindable var library = library
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Liquid Glass elements")
+                .font(.headline)
+            Text("The main switch controls all elements until you customize this set, then restores your last configuration.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(LiquidGlassElement.allCases, id: \.self) { element in
+                Toggle(element.title, isOn: Binding(
+                    get: { library.liquidGlassConfiguration.selectedElements.contains(element) },
+                    set: { library.setLiquidGlass(element, enabled: $0) }
+                ))
+            }
+        }
+        .padding(16)
+        .frame(width: 280)
+    }
+}
+
 /// Tabs & Windows: how tabs open, age and switch, what windows share, and where links from other apps go.
 private struct TabsSettings: View {
     @Environment(Library.self) private var browser
@@ -173,15 +253,8 @@ private struct TabsSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
-            Section("Tab layout") {
-                Picker("Show tabs in", selection: $browser.tabLayout) {
-                    ForEach(TabLayout.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .help("Top bar: tabs across the top of the page, sidebar hidden. Sidebar: Arc-style list beside the page.")
-                Picker("Sidebar rows", selection: $browser.tabDensity) {
-                    ForEach(TabDensity.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .help("Compact narrows the sidebar to an icon rail; each tab's title and address appear in the tooltip and hover preview.")
+            Section("Toolbar layout") {
+                ToolbarLayoutPicker(selection: $browser.toolbarLayout)
                 Toggle(isOn: $browser.tabHoverPreviews) {
                     VStack(alignment: .leading) {
                         Text("Preview a tab on hover")
@@ -189,28 +262,23 @@ private struct TabsSettings: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Toggle(isOn: $browser.liquidGlass) {
-                    VStack(alignment: .leading) {
-                        Text("Liquid Glass")
-                        Text("macOS 26 glass on the tab bar, the active and pinned tabs, and the URL bar.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
             }
-            Section("Address bar") {
-                Toggle(isOn: $browser.floatingAddressBar) {
-                    VStack(alignment: .leading) {
-                        Text("Floating address bar")
-                        Text("With the expanded sidebar, a capsule floats over the page instead of the address pill at the top of the sidebar.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if browser.floatingAddressBar {
-                    Toggle(isOn: $browser.addressBarAutoHide) {
+            if browser.toolbarLayout == .single {
+                Section("Address bar") {
+                    Toggle(isOn: $browser.floatingAddressBar) {
                         VStack(alignment: .leading) {
-                            Text("Auto-hide")
-                            Text("Scrolling down or a few idle seconds tucks the bar away; scrolling up or pointing at the top of the page brings it back.")
+                            Text("Floating address bar")
+                            Text("With the expanded sidebar, a capsule floats over the page instead of the address pill at the top of the sidebar.")
                                 .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if browser.floatingAddressBar {
+                        Toggle(isOn: $browser.addressBarAutoHide) {
+                            VStack(alignment: .leading) {
+                                Text("Auto-hide")
+                                Text("Scrolling down or a few idle seconds tucks the bar away; scrolling up or pointing at the top of the page brings it back.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -303,13 +371,13 @@ private struct SpacesSettings: View {
                 .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 12, style: .continuous))
                 HStack {
                     Button("Export Spaces…", systemImage: "square.and.arrow.up") { browser.exportSpaces() }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.capsule)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.roundedRectangle)
                         .help("Save your Favourites and every Space as a bookmarks file that any browser can import.")
                     Spacer()
                     Button("Add Space", systemImage: "plus") { browser.addSpace() }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.capsule)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.roundedRectangle)
                 }
                 ProfilesSettings()
                     .padding(.top, 10)
@@ -413,8 +481,8 @@ private struct SpaceProfileMenu: View {
                 .lineLimit(1)
         }
         .menuStyle(.button)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle)
         .fixedSize()
         .help("Profile: which logins and cookies this space uses")
     }
@@ -438,8 +506,8 @@ private struct ProfilesSettings: View {
                         ProfileNameField(profile: profile)
                     } trailing: {
                         Button("Delete", role: .destructive) { deleting = profile }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.capsule)
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.roundedRectangle)
                     }
                 }
             }
@@ -451,8 +519,8 @@ private struct ProfilesSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Add Profile", systemImage: "plus") { browser.renamingProfileID = browser.addProfile().id }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle)
             }
         }
         .confirmationDialog("Delete \(deleting?.name ?? "profile")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
@@ -581,20 +649,28 @@ private struct PrivacySettings: View {
                         }
                         .padding(.leading, 12)
                     }
-                    LabeledContent("Filter lists") {
-                        HStack {
-                            if browser.filterStatus.isUpdating {
-                                ProgressView().controlSize(.small)
-                            } else if let date = browser.filterStatus.lastUpdated {
-                                Text("\(browser.filterStatus.ruleCount.formatted()) rules, updated \(date.formatted(.relative(presentation: .named)))")
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text("Starter list").foregroundStyle(.secondary)
-                            }
-                            Button("Update Now") { Task { await browser.updateFilters(force: true) } }
-                                .disabled(browser.filterStatus.isUpdating)
+                    HStack(spacing: 12) {
+                        Text("Filter lists")
+                            .layoutPriority(2)
+                        Spacer(minLength: 12)
+                        if browser.filterStatus.isUpdating {
+                            ProgressView().controlSize(.small)
+                        } else if let date = browser.filterStatus.lastUpdated {
+                            Text("\(browser.filterStatus.ruleCount.formatted()) rules, updated \(date.formatted(.relative(presentation: .named)))")
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .layoutPriority(0)
+                        } else {
+                            Text("Starter list")
+                                .foregroundStyle(.secondary)
+                                .layoutPriority(0)
                         }
+                        Button("Update Now") { Task { await browser.updateFilters(force: true) } }
+                            .disabled(browser.filterStatus.isUpdating)
+                            .layoutPriority(1)
                     }
+                    .frame(maxWidth: .infinity)
                     if let error = browser.filterStatus.error {
                         Text(error).font(.caption).foregroundStyle(.red)
                     }
@@ -975,7 +1051,7 @@ private struct AgentSettings: View {
                     LabeledContent("Status", value: agents.problemDescription ?? (agents.isRunning ? "Ready on port \(AgentBridge.port)" : "Starting…"))
                 }
             } footer: {
-                Text("Claude Code, Codex, Cursor and others connect over MCP, from this Mac only. They work in their own Agent space and ask before touching your tabs.")
+                Text("Claude Code, Codex, Grok Build and others connect over MCP, from this Mac only. They work in their own Agent space and ask before touching your tabs.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if agents.isEnabled {
@@ -992,16 +1068,17 @@ private struct AgentSettings: View {
                     LabeledContent("URL") {
                         HStack(spacing: 8) {
                             Text(agents.endpoint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            CopyCapsule(title: "Copy", text: agents.endpoint).controlSize(.small)
+                            CopyCapsule(title: "Copy", text: agents.endpoint, systemStyle: true).controlSize(.small)
                         }
                     }
                     LabeledContent("Header") {
                         HStack(spacing: 8) {
+                            Button(revealToken ? "Hide" : "Show") { revealToken.toggle() }
+                                .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle).controlSize(.small)
+                            Spacer()
                             Text("Authorization: Bearer " + (revealToken ? agents.token : String(repeating: "•", count: 12)))
                                 .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            Button(revealToken ? "Hide" : "Show") { revealToken.toggle() }
-                                .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.small)
-                            CopyCapsule(title: "Copy", text: "Authorization: Bearer \(agents.token)").controlSize(.small)
+                            CopyCapsule(title: "Copy", text: "Authorization: Bearer \(agents.token)", systemStyle: true).controlSize(.small)
                         }
                     }
                 } header: {

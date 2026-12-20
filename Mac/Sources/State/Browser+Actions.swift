@@ -117,10 +117,11 @@ extension Browser {
             out.append(BrowserCommand(id: "reopen", title: "Reopen Closed Tab", subtitle: last.displayTitle, keywords: ["undo", "restore"]))
         }
         out.append(BrowserCommand(id: "sidebar", title: isSidebarDocked ? "Hide Sidebar" : "Show Sidebar", keywords: ["toggle"]))
-        out.append(BrowserCommand(id: "tab-layout", title: showsTopTabBar ? "Tabs in Sidebar" : "Tabs in Top Bar",
-                                  subtitle: "Tab layout", keywords: ["tabs", "layout", "bar", "top", "sidebar"]))
-        out.append(BrowserCommand(id: "tab-density", title: tabDensity == .compact ? "Comfortable Sidebar" : "Compact Icon Rail",
-                                  subtitle: "Sidebar", keywords: ["tabs", "sidebar", "compact", "density", "rows"]))
+        for layout in ToolbarLayout.allCases {
+            out.append(BrowserCommand(id: "toolbar-layout:\(layout.rawValue)", title: layout.title,
+                                      subtitle: "Toolbar layout",
+                                      keywords: ["tabs", "layout", "toolbar", "bar", "top", "sidebar", "compact"]))
+        }
         out.append(BrowserCommand(id: "new-window", title: "New Window", keywords: ["window"]))
         out.append(BrowserCommand(id: "little-window", title: "New Little Window", subtitle: "One page, no sidebar",
                                   keywords: ["window", "small", "mini", "little arc", "quick", "search"]))
@@ -202,6 +203,11 @@ extension Browser {
             runExtension(ext, anchor: nil)
             return
         }
+        if id.hasPrefix("toolbar-layout:"),
+           let layout = ToolbarLayout(rawValue: String(id.dropFirst("toolbar-layout:".count))) {
+            toolbarLayout = layout
+            return
+        }
         switch id {
         case "panel": togglePanel()
         case "pin": if let t = currentTab { togglePinned(t) }
@@ -237,8 +243,10 @@ extension Browser {
         case "separate-split": if let t = currentTab { withAnimation(Motion.snappy) { separateSplit(containing: t) } }
         case "reopen": reopenClosedTab()
         case "sidebar": toggleSidebar()
-        case "tab-layout": tabLayout = showsTopTabBar ? .sidebar : .top
-        case "tab-density": tabDensity = tabDensity == .compact ? .comfortable : .compact
+        // Compatibility for saved/external command invocations; the visible commands are the four
+        // unified toolbar-layout choices above.
+        case "tab-layout": toolbarLayout = showsTopTabBar ? .single : .tabBarOnly
+        case "tab-density": toolbarLayout = tabDensity == .compact ? .single : .collapsed
         case "private": newTab(url: nil, isPrivate: true); showCommandBar(.editCurrent)
         case "close-private": closePrivateSpace()
         case "new-space": addSpace()

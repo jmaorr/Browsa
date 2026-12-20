@@ -156,8 +156,8 @@ enum AgentCursor {
 
 // MARK: - Driving pill
 
-/// At the top of the sidebar while an agent is acting: who, what, Watch and Stop. Your window
-/// never switches to the Agent space by itself.
+/// Above Radar at the bottom of the sidebar while an agent is acting: who, what, Watch and Stop.
+/// Your window never switches to the Agent space by itself.
 struct AgentDrivingPill: View {
     @Environment(Browser.self) private var browser
     private var agents: AgentBridge { browser.library.agents }
@@ -205,7 +205,7 @@ struct AgentDrivingPill: View {
             .background(AgentLive.color.opacity(0.09), in: .rect(cornerRadius: 11, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(AgentLive.color.opacity(0.3)))
             .animation(Motion.snappy, value: step.text)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }
