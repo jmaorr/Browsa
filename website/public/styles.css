@@ -78,6 +78,10 @@ h1, h2 { margin: 0; font-weight: 600; text-wrap: balance; }
 }
 .button:hover { opacity: .82; }
 .soon { color: var(--ink-2); font-size: .9375rem; }
+/* Apple's Download on the App Store badge, unaltered: black on light pages, white on dark. */
+.app-store { display: inline-flex; line-height: 0; transition: opacity .15s; }
+.app-store:hover { opacity: .82; }
+.app-store img { height: 44px; width: auto; }
 
 /* The Duo's own proportions. Closed, it's sharp on the hinge side and rounded on the other; open,
    every corner is rounded. The screen's radii are the bezel's minus its width, so the two stay concentric. */
