@@ -331,6 +331,14 @@ private struct DraggableFolderRow: View {
                     }
                 }
             }
+            if live.kind == .gitlabMergeRequests {
+                // These act on this folder (and any other Merge Requests folder) straight away.
+                ForEach(GitLabMergeRequests.Filter.allCases, id: \.self) { filter in
+                    Toggle(filter.title, isOn: Binding(
+                        get: { browser.library.gitLabFilters.contains(filter) },
+                        set: { browser.library.setGitLabFilter(filter, on: $0) }))
+                }
+            }
             Divider()
             Button("Mark All as Read", systemImage: "circle.slash") {
                 withAnimation(Motion.snappy) { browser.library.markAllLiveRead(folder.id, in: space) }
@@ -339,7 +347,9 @@ private struct DraggableFolderRow: View {
             Button("Copy Links as Markdown", systemImage: "link") { browser.library.copyLinksAsMarkdown(folder, in: space) }
             Button("Rename Folder…", systemImage: "pencil") { startRename() }
             Divider()
-            Button(live.kind == .githubPullRequests ? "Remove Pull Requests" : "Unfollow \(folder.name)", systemImage: "folder.badge.minus") {
+            Button(live.kind == .githubPullRequests ? "Remove Pull Requests"
+                   : live.kind == .gitlabMergeRequests ? "Remove Merge Requests"
+                   : "Unfollow \(folder.name)", systemImage: "folder.badge.minus") {
                 withAnimation(Motion.snappy) { browser.library.removeLiveFolder(folder.id, in: space) }
             }
             .help("Its items go too. Tabs you put in it yourself stay pinned.")
@@ -472,6 +482,7 @@ private struct LiveFolderIcon: View {
         switch kind {
         case .feed(let url): URL(string: "https://\(url.host() ?? "")")
         case .github, .githubPullRequests: URL(string: "https://github.com")
+        case .gitlabMergeRequests: URL(string: "https://gitlab.com")
         }
     }
 

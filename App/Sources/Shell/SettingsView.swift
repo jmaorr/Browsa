@@ -83,11 +83,15 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Desktop sites when unfolded", isOn: $browser.settings.desktopSitesWhenUnfolded)
+                    if browser.adaptiveDarkModeAvailable {
+                        Toggle("Adaptive Dark Mode", isOn: $browser.settings.adaptiveDarkMode)
+                    }
                     NavigationLink("Website settings") { WebsiteSettingsView() }
                 } header: {
                     Text("Websites")
                 } footer: {
-                    Text("On the inner display, pages ask for the desktop version like iPad Safari. Folded, they get the mobile version. Changes apply to pages you open next.")
+                    Text("On the inner display, pages ask for the desktop version like iPad Safari. Folded, they get the mobile version. Changes apply to pages you open next."
+                         + (browser.adaptiveDarkModeAvailable ? " Adaptive Dark Mode shows light websites in dark colours when your iPhone is in Dark Mode, as Safari does. Sites with their own dark mode are left alone." : ""))
                 }
 
                 Section("Tabs") {

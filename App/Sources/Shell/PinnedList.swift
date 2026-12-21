@@ -250,6 +250,8 @@ struct TabRowLabel: View {
     var indent: CGFloat = 0
     /// 42 in the sidebar's list, whose row insets add a point above and below; 44 elsewhere.
     var height: CGFloat = TabRow.pitch - 2
+    /// Room kept clear at the end of the row, for a button laid over it.
+    var trailingRoom: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 10) {
@@ -259,7 +261,7 @@ struct TabRowLabel: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, 10 + indent)
-        .padding(.trailing, 10)
+        .padding(.trailing, 10 + trailingRoom)
         .frame(minHeight: height)
         .background(selected ? AnyShapeStyle(TabRow.selectedFill) : AnyShapeStyle(.clear),
                     in: .rect(cornerRadius: 12, style: .continuous))

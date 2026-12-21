@@ -166,6 +166,21 @@ final class Library {
             LayoutPreferences.setAddressBarAutoHide(addressBarAutoHide, in: .standard)
         }
     }
+    /// Settings › Tabs & Windows › "Share pinned tabs across Spaces". On, every Space has the same pinned tabs
+    /// and folders; each Space keeps its own copy of each pin, which uses that Space's profile (see `SharedPins`).
+    var sharesPinnedTabs: Bool {
+        didSet {
+            guard sharesPinnedTabs != oldValue else { return }
+            Preferences.sharesPinnedTabs = sharesPinnedTabs
+            sharedPins = nil
+            if sharesPinnedTabs { sharePinnedTabs() } else { forgetPinKeys() }
+            scheduleSave()
+        }
+    }
+    /// What every Space agreed on after the last `sharePinnedTabs()`, so the next one can tell which Space changed.
+    var sharedPins: SharedPins.Shared?
+    /// True while `sharePinnedTabs()` is changing Spaces, so the saves it sets off don't start it again.
+    var isSharingPins = false
     /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
     private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
@@ -241,6 +256,7 @@ final class Library {
     @ObservationIgnored var liveTask: Task<Void, Never>?
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
+    @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
     @ObservationIgnored var gitHubAutoChecking = false
     @ObservationIgnored var gitHubAutoLastCheck: [UUID: Date] = [:]
     @ObservationIgnored var liveFocusObserver: (any NSObjectProtocol)?
@@ -261,6 +277,10 @@ final class Library {
     }
     var gitHubFilters: Set<GitHubPulls.Filter> = Library.savedGitHubFilters() {
         didSet { UserDefaults.standard.set(gitHubFilters.map(\.rawValue), forKey: Library.gitHubFiltersKey) }
+    }
+    /// What the Merge Requests folders show. Saved; all three to start.
+    var gitLabFilters: Set<GitLabMergeRequests.Filter> = Library.savedGitLabFilters() {
+        didSet { UserDefaults.standard.set(gitLabFilters.map(\.rawValue), forKey: Library.gitLabFiltersKey) }
     }
     /// Open windows, oldest first. The oldest one lists Today tabs that no open window owns.
     private(set) var windowsByAge: [Browser] = []
@@ -351,6 +371,7 @@ final class Library {
                                                                   placement: layout.addressBarPlacement)
         liquidGlassConfiguration = Preferences.liquidGlassConfiguration
         proledBottomCorners = Preferences.proledBottomCorners
+        sharesPinnedTabs = Preferences.sharesPinnedTabs
         developerTools = Preferences.developerTools
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
@@ -401,6 +422,7 @@ final class Library {
         SpaceRouter.register(in: workbench, library: self)
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
+        sharePinnedTabs()
         #if !SPIKE
         // SpikeBrowsa sets mock servers instead. Radar only looks at this Mac's ports while it's on
         // (it's in the Agent Pack, off for new installs).
@@ -888,6 +910,8 @@ final class Library {
     func move(_ tab: BrowserTab, before target: BrowserTab?, pinned: Bool, fallback: Space) {
         guard let from = space(containing: tab) else { return }
         let to = target.flatMap(space(containing:)) ?? fallback
+        // While pins are shared, every Space already has this pin: it can't be pinned into another one.
+        if sharesPinnedTabs, tab.isPinned, pinned, from.id != to.id, !to.isPrivate { return }
         guard TabRules.move(tab, before: target, pinned: pinned, from: from, to: to) else { return }
         // Dropped in Today: it joins the window it was dropped in.
         if !pinned { tab.windowKey = activeWindow?.windowKey ?? target?.windowKey }
@@ -1206,6 +1230,8 @@ final class Library {
     // MARK: Persistence
 
     func scheduleSave() {
+        // Every change to the Spaces comes through here, so this is where shared pins catch up.
+        sharePinnedTabs()
         guard snapshotURL != nil else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in

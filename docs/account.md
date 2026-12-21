@@ -24,8 +24,16 @@ Two build settings in `project.yml`, copied into each app's Info.plist (`BrowsaC
 
 | Build | `BROWSA_CLERK_PUBLISHABLE_KEY` | `BROWSA_SYNC_SERVER_URL` |
 |---|---|---|
-| Debug (Browsa Dev on Mac; the iOS app's Debug) | Clerk's development instance (`pk_test_…`) | `https://browsa-sync-staging.joshua-orr.workers.dev` |
-| Release | Clerk's production instance on `clerk.browsa.app` (`pk_live_…`) | `https://sync.browsa.app` |
+| Release, and Debug (Browsa Dev on Mac; the iOS app's Debug) | Clerk's production instance on `clerk.browsa.app` (`pk_live_…`) | `https://sync.browsa.app` |
+| Throwaway testing, only when added by hand | Clerk's development instance (`pk_test_YWNjZXB0ZWQtbG9uZ2hvcm4tMzc2Mi5jbGVyay5hY2NvdW50cy5kZXYk`) | `https://browsa-sync-staging.joshua-orr.workers.dev` |
+
+Since 20 Dec 2026 Debug builds use the production account and server, so the public app and dev builds share
+one sign-in and one set of synced data (Josh asked for this after the iOS Debug build couldn't use his real
+account). The cost: a bug in a dev build's sync code reaches real data. For a risky sync change, put the
+throwaway pair back as a `Debug` config in `project.yml` on that branch only, and never merge it. Both bundle
+IDs (`com.orriginal.browsa` and `com.orriginal.browsa.dev`, team `UAU4449Y7J`) are registered as native apps on
+both Clerk instances, and the production server already takes the public apps' tokens, so no Clerk or server
+change was needed.
 
 Empty or malformed values make Sync unavailable, and then there is no trace of it: no Sync pane on the Mac,
 no Sync row in iOS Settings, no self-check. Release builds had empty values until 2 Dec 2026, when Clerk's

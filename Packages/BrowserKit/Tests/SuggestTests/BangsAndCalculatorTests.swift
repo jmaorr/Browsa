@@ -35,6 +35,22 @@ import Testing
         let url = Bangs.resolve("!g a&b=c")?.url.absoluteString
         #expect(url == "https://www.google.com/search?q=a%26b%3Dc")
     }
+
+    @Test func gitLabBangsCoverTheSearchAreas() {
+        #expect(Bangs.resolve("!gl browsa")?.url.absoluteString == "https://gitlab.com/search?search=browsa&scope=projects")
+        #expect(Bangs.resolve("!gli login bug")?.url.absoluteString == "https://gitlab.com/search?search=login%20bug&scope=issues")
+        #expect(Bangs.resolve("!glm fix bug")?.url.absoluteString == "https://gitlab.com/search?search=fix%20bug&scope=merge_requests")
+    }
+
+    @Test func gitLabBangOnItsOwnOpensGitLab() {
+        #expect(Bangs.resolve("!gl")?.url.absoluteString == "https://gitlab.com")
+        #expect(Bangs.resolve("!gitlab")?.bang.name == "GitLab")
+        #expect(Bangs.resolve("swift actors !glm")?.bang.name == "GitLab Merge Requests")
+        // No bangs for GitLab searches gitlab.com can't do.
+        #expect(Bangs.resolve("!glp memory leak")?.bang.name != "GitLab Pipelines")
+        #expect(Bangs.resolve("!glc map")?.bang.name != "GitLab Code")
+        #expect(Bangs.resolve("!glr 1.4")?.bang.name != "GitLab Releases")
+    }
 }
 
 @Suite struct CalculatorTests {

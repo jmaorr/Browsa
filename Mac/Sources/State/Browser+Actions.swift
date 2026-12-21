@@ -144,10 +144,14 @@ extension Browser {
             out.append(BrowserCommand(id: "pull-requests",
                                       title: library.gitHubFolder(in: currentSpace) == nil ? "Show Pull Requests in Sidebar" : "Remove Pull Requests from Sidebar",
                                       keywords: ["github", "pr", "review", "live folder"]))
+            out.append(BrowserCommand(id: "merge-requests",
+                                      title: library.gitLabFolder(in: currentSpace) == nil ? "Show Merge Requests in Sidebar" : "Remove Merge Requests from Sidebar",
+                                      keywords: ["gitlab", "mr", "merge request", "review", "live folder"]))
         }
         out.append(BrowserCommand(id: "live-folders", title: "Live Folders", subtitle: "Library",
-                                  keywords: ["rss", "feed", "follow", "github", "pull requests"]))
+                                  keywords: ["rss", "feed", "follow", "github", "gitlab", "pull requests", "merge requests"]))
         out.append(BrowserCommand(id: "library", title: "Library", keywords: ["extensions", "plugins", "add-ons", "packs", "manage extensions"]))
+        out.append(BrowserCommand(id: "manage-extensions", title: "Manage Extensions", subtitle: "Library", keywords: ["extensions", "add-ons", "chrome"]))
         out.append(BrowserCommand(id: "settings", title: "Settings", keywords: ["preferences", "search engine"]))
         out.append(BrowserCommand(id: "panel", title: panel == nil ? "Show Panel" : "Hide Panel", keywords: ["right", "side", "tools"]))
         // Every extension with a toolbar button.
@@ -184,10 +188,10 @@ extension Browser {
         "zoom-reset": "1.magnifyingglass", "blockers": "shield", "share": "square.and.arrow.up",
         "close-others": "xmark.square", "reopen": "arrow.uturn.backward", "sidebar": "sidebar.left",
         "panel": "sidebar.right", "private": "eye.slash", "close-private": "eye.slash", "new-space": "plus.rectangle.on.rectangle", "export-spaces": "square.and.arrow.up",
-        "downloads": "arrow.down.circle", "archive": "archivebox", "settings": "gearshape", "library": "square.grid.2x2", "space": "square.stack",
+        "downloads": "arrow.down.circle", "archive": "archivebox", "settings": "gearshape", "library": "square.grid.2x2", "manage-extensions": "puzzlepiece.extension", "space": "square.stack",
         "move": "arrow.right.square", "restore": "archivebox", "ext": "puzzlepiece.extension",
         "copy-markdown": "link.badge.plus", "split-view": "rectangle.split.2x1", "separate-split": "rectangle", "clear-today": "xmark.circle", "inspector": "hammer",
-        "follow-site": "dot.radiowaves.up.forward", "pull-requests": "arrow.triangle.pull", "live-folders": "folder.badge.gearshape",
+        "follow-site": "dot.radiowaves.up.forward", "pull-requests": "arrow.triangle.pull", "merge-requests": "arrow.triangle.merge", "live-folders": "folder.badge.gearshape",
     ]
 
     func run(command id: String) {
@@ -213,6 +217,7 @@ extension Browser {
         case "pin": if let t = currentTab { togglePinned(t) }
         case "follow-site": followCurrentPage()
         case "pull-requests": togglePullRequests()
+        case "merge-requests": toggleMergeRequests()
         case "live-folders": openLibrary("live-folders")
         case "new-folder": withAnimation(Motion.snappy) { newPinnedFolder(holding: currentTab?.isPinned == true ? currentTab : nil) }
         case "favourite": if let t = currentTab, let url = t.url { addFavorite(url: url, title: t.displayTitle) }
@@ -254,6 +259,7 @@ extension Browser {
         case "downloads": showPanel("downloads")
         case "archive": isArchivePresented = true
         case "library": openLibrary()
+        case "manage-extensions": openLibrary(LibraryView.extensionsTarget)
         case "settings": library.openSettings()
         default:
             if id.hasPrefix("space:"), let uuid = UUID(uuidString: String(id.dropFirst(6))),

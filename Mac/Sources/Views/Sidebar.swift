@@ -1098,7 +1098,7 @@ struct PinnedExtensionIcon: View {
             .onTapGesture { browser.runExtension(ext, anchor: anchor.view) }
             .contextMenu {
                 Button("Unpin") { browser.library.setPinned(ext, false) }
-                Button("Manage Extensions…") { browser.openLibrary() }
+                Button("Manage Extensions…") { browser.openLibrary(LibraryView.extensionsTarget) }
             }
             .help(state?.badgeText.isEmpty == false ? "\(ext.name): \(state!.badgeText)" : ext.name)
             .animation(Motion.snappy, value: pillHovered)
@@ -1160,7 +1160,7 @@ private struct ExtensionsList: View {
             Divider().padding(.vertical, 4)
             ExtensionFooterButton(title: "Manage Extensions…", symbol: "square.grid.2x2") {
                 dismiss()
-                browser.openLibrary()
+                browser.openLibrary(LibraryView.extensionsTarget)
             }
         }
         .padding(6)

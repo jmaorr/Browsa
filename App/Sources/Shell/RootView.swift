@@ -11,6 +11,8 @@ struct RootView: View {
     @Environment(SyncCoordinator.self) private var sync: SyncCoordinator?
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
     @AppStorage(ReaderView.fullScreenKey) private var readerFullScreen = false
+    /// The system's appearance, for Adaptive Dark Mode, which repaints pages only in Dark Mode.
+    @Environment(\.colorScheme) private var colorScheme
     /// Reader is between its sheet and its full-screen cover.
     @State private var readerSwapping = false
 
@@ -50,6 +52,8 @@ struct RootView: View {
         .sheet(item: readerBinding(fullScreen: false)) { ReaderView(article: $0) }
         .fullScreenCover(item: readerBinding(fullScreen: true)) { ReaderView(article: $0) }
         .onChange(of: readerFullScreen) { swapReaderPresentation() }
+        // Adaptive Dark Mode follows the system's Light and Dark Mode, which WebKit's switch doesn't by itself.
+        .onChange(of: colorScheme, initial: true) { _, scheme in browser.systemIsDark = scheme == .dark }
         .sheet(isPresented: $browser.isDownloadsPresented) {
             DownloadsView()
         }

@@ -37,6 +37,9 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// Catalog ids of extensions whose own manifest asks for nativeMessaging. Browsa's compat layer adds
     /// the permission to every extension for its own bridges; only these may start an app on the Mac.
     private var asksForNativeMessaging: Set<String> = []
+    /// Catalog ids of extensions whose own manifest asks for the `proxy` permission: only these may
+    /// use the proxy bridge (ExtensionProxy), since a proxy sees every page you load.
+    private var asksForProxy: Set<String> = []
 
     override init() {
         // Chrome's address for extension pages, so WebKit accepts chrome-extension:// in match patterns
@@ -103,6 +106,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
                 // old address (ExtensionAddress).
                 let identity = ExtensionAddress.identity(for: id)
                 if Self.manifestAsksForNativeMessaging(folder.url) { asksForNativeMessaging.insert(id) }
+                if Self.manifestAsks(for: "proxy", in: folder.url) { asksForProxy.insert(id) }
                 // Chrome extensions run from a copy with Browsa's compat script in front of the background.
                 let url = try ExtensionCompat.prepare(folder.url, id: id,
                                                       in: AppFolders.support.appending(path: "Extensions (WebKit)"))
@@ -214,7 +218,10 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// its pages are in use. A service worker isn't a web view, so `inactiveSchedulingPolicy` doesn't
     /// cover it: 1Password's background froze for minutes after sign-in with the popup closed. A hidden
     /// extension page that's never paused keeps the process running. It also pings the background every
-    /// 20 s, since WebKit unloads a background that gets no events for 30 s (dropping its sync socket).
+    /// 20 s, since WebKit unloads a background that gets no events (dropping its sync socket). A worker
+    /// stopped that way never runs again on its own, so the page itself pings every 5 s for its first
+    /// minute (ExtensionCompat): Proton Pass's background logged "started" and was then gone before
+    /// its 10 s heartbeat.
     private func startKeepAlive(_ context: WKWebExtensionContext, folder: URL) {
         let id = context.uniqueIdentifier
         guard FileManager.default.fileExists(atPath: folder.appending(path: ExtensionCompat.keepAlivePage).path(percentEncoded: false)),
@@ -247,13 +254,27 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         #endif
     }
 
+    /// The keep-alive page's ping, without waiting for the timer: wakes the background now. A popup
+    /// opened on a cold background talks to a worker that is only just starting (Proton Pass's
+    /// activation then times out, and its in-page fill never asks it anything).
+    private func pokeKeepAlive(_ extensionID: String) {
+        guard let id = contexts[extensionID]?.uniqueIdentifier else { return }
+        keepAlives[id]?.evaluateJavaScript("typeof ping === 'function' ? ping() : 0") { _, _ in }
+    }
+
     /// Whether the extension's own manifest (not Browsa's prepared copy) asks for nativeMessaging,
     /// required or optional (Bitwarden asks for it as optional).
     static func manifestAsksForNativeMessaging(_ folder: URL) -> Bool {
+        manifestAsks(for: "nativeMessaging", in: folder)
+    }
+
+    /// Whether the extension's own manifest (not Browsa's prepared copy) asks for `permission`,
+    /// required or optional.
+    static func manifestAsks(for permission: String, in folder: URL) -> Bool {
         guard let data = try? Data(contentsOf: folder.appending(path: "manifest.json")),
               let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
         let asked = (manifest["permissions"] as? [String] ?? []) + (manifest["optional_permissions"] as? [String] ?? [])
-        return asked.contains("nativeMessaging")
+        return asked.contains(permission)
     }
 
     /// Every website: what an extension asking for <all_urls> is given. Not <all_urls> itself: with
@@ -293,6 +314,8 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
 
     func unloadAll() {
         ExtensionNativeHosts.stopAll()
+        // Whatever set a proxy is going: traffic goes direct until it's loaded and sets one again.
+        ExtensionProxy.release()
         for c in contexts.values { ExtensionOffscreen.close(for: c); try? controller.unload(c) }
         contexts = [:]
         loaded = []
@@ -311,11 +334,13 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     func forget(_ catalogID: String) {
         ExtensionAddress.forget(catalogID)
         WebKitExtensionsPrivacy.set(catalogID, allowed: false)
+        ExtensionProxy.release(catalogID)
     }
 
     /// Lets an extension into private windows, or keeps it out, as its switch in the Library says.
     func applyPrivateAccess(_ catalogID: String) {
         contexts[catalogID]?.hasAccessToPrivateData = WebKitExtensionsPrivacy.isAllowed(catalogID)
+        ExtensionProxy.privateAccessChanged(catalogID, allowed: WebKitExtensionsPrivacy.isAllowed(catalogID))
     }
 
     // MARK: Actions
@@ -339,6 +364,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         let hasPopup = context.action(for: page)?.presentsPopup ?? false
         if ExtensionBridges.opensPanelOnAction(extensionID) || (hasPanel && !hasPopup),
            host?.showExtensionPanel(extensionID: extensionID, url: ExtensionBridges.panelPages[extensionID]) == true { return }
+        pokeKeepAlive(extensionID)
         popupAnchor = anchor
         context.performAction(for: page)
     }
@@ -481,6 +507,20 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
             ExtensionBridges.handle(name, message: message, extensionID: catalogID(for: extensionContext),
                                     displayName: extensionContext.webExtension.displayName ?? "An extension",
                                     baseURL: extensionContext.baseURL, host: host, reply: replyHandler)
+            return
+        }
+        if applicationIdentifier == ExtensionProxy.bridgeName {
+            // chrome.proxy (Proton VPN): real proxying via the website data stores' proxyConfigurations.
+            // Only for an extension whose own manifest asks for `proxy`: every extension can send
+            // native messages here, and a proxy sees every page you load.
+            let id = catalogID(for: extensionContext)
+            guard asksForProxy.contains(id) else {
+                replyHandler(nil, NSError(domain: "Browsa.Proxy", code: 7,
+                                          userInfo: [NSLocalizedDescriptionKey: "This extension didn't ask for the proxy permission"]))
+                return
+            }
+            ExtensionProxy.handle(message as? [String: Any] ?? [:], from: id,
+                                  allowedInPrivate: WebKitExtensionsPrivacy.isAllowed(id), reply: replyHandler)
             return
         }
         // Anything else: an app on this Mac registered as a Chrome native messaging host.
