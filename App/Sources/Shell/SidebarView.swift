@@ -25,9 +25,14 @@ struct SidebarView: View {
                     .padding(.horizontal, 12)
             }
 
-            spaceTabs(space)
-                .offset(x: swipeOffset)
-                .opacity(1 - min(abs(swipeOffset) / max(sidebarWidth, 1), 1) * 0.6)
+            // The list follows a swipe inside its own slot, clipped there, so its rows never slide out
+            // over the page.
+            ZStack {
+                spaceTabs(space)
+                    .offset(x: swipeOffset)
+                    .opacity(1 - min(abs(swipeOffset) / max(sidebarWidth, 1), 1) * 0.6)
+            }
+            .clipped()
 
             HStack(spacing: 4) {
                 SpaceSwitcher(selectedFill: AnyShapeStyle(TabRow.selectedFill.opacity(0.7)))
