@@ -3,21 +3,23 @@ import AppKit
 import BrowserCore
 import BrowserEngine
 
-/// The window's tabs across the top of the page in the unified "Only tab bar" layout.
-/// Pinned tabs first, then Today's, as chips: icon and title, a close button on hover, a preview of
-/// the page on a longer hover, and drag a chip onto another to regroup the list live. New Tab sits
-/// right after the last chip and scrolls with them; downloads and extensions stay at the bar's right
-/// end, and the sliders Spaces/Tools menu sits with the traffic lights. Pressing the current tab again opens
-/// the URL editor, so the address can be edited or copied in this layout, which carries no address
-/// pill of its own.
+/// Traditional tabs across the top of the page. Pinned tabs come first, then Today's chips, with
+/// hover previews and live drag regrouping. Address placement is independent: `.tabBar` keeps the
+/// original current-chip editor, `.top` adds a navigation/address row inside this same bar, and
+/// `.floating` leaves the chip row alone and floats the capsule over the page.
 ///
-/// Only tab bar keeps the sidebar closed. Its sliders button opens the same Spaces/Tools menu as
-/// the sidebar; ⌘S switches to Single toolbar rather than docking a second tab strip beside this one.
-/// The left-edge peek is not offered in this layout.
+/// Top tabs keep the sidebar column closed; ⌘S switches to sidebar tabs rather than docking a
+/// second tab strip. The left-edge peek is not offered in this layout.
 struct TopTabBar: View {
     @Environment(Browser.self) private var browser
-    /// The bar's full height including its top padding (40 + 6), for overlays that must clear it.
+    /// The chip row's full height including its top padding (40 + 6).
     static let outerHeight: CGFloat = 46
+    /// The optional navigation/address row, including its top padding (32 + 6).
+    static let addressOuterHeight: CGFloat = 38
+
+    static func height(for placement: AddressBarPlacement) -> CGFloat {
+        outerHeight + (placement == .top ? addressOuterHeight : 0)
+    }
     /// The chip being dragged, and the one it would land before, for the insertion mark.
     @State private var draggingID: UUID?
     @State private var targetID: UUID?
@@ -34,12 +36,23 @@ struct TopTabBar: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            tabRow
+            if browser.addressBarPlacement == .top { addressRow }
+        }
+        // No bar-owned glass: the window's shared surface continues behind the controls and into
+        // the page, keeping one color across the bar and frame. Only the selected chip carries glass.
+        // Swiping sideways across the bar changes space, as in the sidebar.
+        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+        .contentShape(.rect)
+        .gesture(WindowDragGesture())
+    }
+
+    private var tabRow: some View {
         HStack(spacing: 8) {
-            // The window's traffic lights live at the bar's left end, as in the sidebar's top row.
+            // The window's traffic lights have exactly one owner: this topmost tab row.
             WindowButtons(isFullScreen: browser.isFullScreen)
                 .frame(width: WindowButtons.width, height: 28)
-            // The same sliders Spaces/Tools menu as the sidebar, including Settings. Only tab bar
-            // deliberately has no sidebar toggle that could dock a second tab strip.
             SidebarToolsMenu(size: 26)
             SpaceMenu()
             Divider().frame(height: 18)
@@ -50,7 +63,6 @@ struct TopTabBar: View {
                         Divider().frame(height: 18).padding(.horizontal, 2)
                     }
                     ForEach(browser.todayRows(in: space)) { chip($0) }
-                    // New Tab sits right next to the last tab and scrolls along with the chips.
                     TopBarButton(symbol: "plus", help: Shortcuts.shared.help("New Tab", .newTab)) {
                         browser.showCommandBar(.newTab)
                     }
@@ -59,20 +71,33 @@ struct TopTabBar: View {
                 .padding(.vertical, 3)
             }
             .frame(maxWidth: .infinity)
-            // Downloads and extensions stay reachable in this layout, as in the sidebar.
             DownloadsButton()
             ExtensionsMenu()
         }
         .frame(height: 40)
         .padding(.top, 6)
         .padding(.horizontal, 10)
-        // No bar-owned glass: the window's shared surface continues behind the controls and into
-        // the page, keeping one color across the bar and frame. Only the selected chip carries glass.
-        // No divider under the bar: the bar and the page share one surface.
-        // Swiping sideways across the bar changes space, as in the sidebar.
-        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
-        .contentShape(.rect)
-        .gesture(WindowDragGesture())
+    }
+
+    /// Top-tabs' optional address row lives inside TopTabBar rather than stacking CompactTopBar
+    /// above it. The chip row owns the traffic lights and extensions, so this row starts with nav
+    /// and doesn't duplicate those controls.
+    private var addressRow: some View {
+        HStack(spacing: 2) {
+            SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+            SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+            if browser.currentTab?.isLoading == true {
+                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+            } else {
+                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+            }
+            AddressPill(showsExtensionsMenu: false, trailingInset: 8)
+                .frame(maxWidth: .infinity)
+                .padding(.leading, 6)
+        }
+        .frame(height: 32)
+        .padding(.top, 6)
+        .padding(.horizontal, 10)
     }
 
     /// One tab as a chip in the bar: icon and title, selected when its row is on screen, closed by
@@ -84,8 +109,8 @@ struct TopTabBar: View {
             .onTapGesture {
                 let wasCurrent = selected
                 browser.select(tab)
-                // Pressing the already-current tab opens the URL editor (⌘L's mode), so the
-                // address can be edited or copied here — this layout carries no address pill.
+                // Pressing the already-current tab remains a URL-editor shortcut in every
+                // address placement, including the original tab-bar-only arrangement.
                 if wasCurrent { browser.showCommandBar(.editCurrent) }
             }
             .onHover { h in

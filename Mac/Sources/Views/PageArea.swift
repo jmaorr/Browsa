@@ -41,26 +41,29 @@ struct PageArea: View {
             }
         }
         .overlay(alignment: .bottomTrailing) { CallCapsule().padding(12) }
-        // The floating address bar: a capsule over the top of the page, with the expanded sidebar.
+        // The floating address bar shrinks to a small capsule before sliding away completely.
         .overlay(alignment: .top) {
-            if browser.usesFloatingAddressBar {
+            if browser.displayedUsesFloatingAddressBar {
                 let hidden = browser.floatingBarHidden && browser.addressBarAutoHide
+                let compact = browser.floatingBarCompact && browser.addressBarAutoHide && !hidden
                 FloatingAddressBar()
+                    .transition(.identity)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
                     .offset(y: hidden ? -52 : 0)
                     .opacity(hidden ? 0 : 1)
                     .allowsHitTesting(!hidden)
-                    .animation(Motion.snappy, value: hidden)
+                    .animation(Motion.dock, value: compact)
+                    .animation(Motion.dock, value: hidden)
             }
         }
-        // While auto-hide has tucked the bar away, pointing at the top of the page brings it back.
+        // While auto-hide has tucked the bar away, pointing where it was brings it back. The
+        // tracker observes hover without hit-testing, so page navbar links remain clickable.
         .overlay(alignment: .top) {
-            if browser.usesFloatingAddressBar, browser.addressBarAutoHide, browser.floatingBarHidden {
-                Color.clear
-                    .frame(width: 280, height: 22)
-                    .contentShape(.rect)
-                    .onHover { inside in if inside { browser.revealFloatingBar() } }
+            if browser.displayedUsesFloatingAddressBar, browser.addressBarAutoHide, browser.floatingBarHidden {
+                FloatingBarRevealTracker { [weak browser] in browser?.revealFloatingBar() }
+                    .frame(width: 560, height: 48)
+                    .transition(.identity)
             }
         }
         .overlay {
@@ -70,9 +73,43 @@ struct PageArea: View {
             }
         }
         .animation(Motion.snappy, value: browser.glance?.id)
+        // Share the sidebar/chrome layout transaction; auto-hide keeps its own animations above.
+        .animation(Motion.dock, value: browser.displayedLayout)
         .animation(Motion.snappy, value: browser.toast)
         .animation(Motion.snappy, value: browser.find != nil)
         .animation(Motion.snappy, value: browser.isReaderShowing)
+    }
+}
+
+/// A hover-only region for revealing the hidden floating bar. Its tracking area still receives
+/// mouse events when WebKit is above it, while `hitTest` lets every click pass through to the page.
+private struct FloatingBarRevealTracker: NSViewRepresentable {
+    let onReveal: () -> Void
+
+    func makeNSView(context: Context) -> Tracker {
+        let view = Tracker()
+        view.onReveal = onReveal
+        return view
+    }
+
+    func updateNSView(_ view: Tracker, context: Context) { view.onReveal = onReveal }
+
+    final class Tracker: NSView {
+        var onReveal: () -> Void = {}
+
+        override var isFlipped: Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero,
+                                           options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                           owner: self))
+        }
+
+        override func mouseEntered(with event: NSEvent) { onReveal() }
+        override func mouseMoved(with event: NSEvent) { onReveal() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
@@ -440,41 +477,130 @@ struct PageHost: NSViewRepresentable {
     }
 }
 
-/// A laser of progress along the top of the page while it loads. The bright core stays a hairline;
-/// its light falls mostly downward over the page, with a hotter leading edge showing the direction.
+/// A thin progress line along the page or inside an address field. Real WebKit progress drives the
+/// line while the page loads; completion gets one continuous sweep to 100%, a short hold, and
+/// a soft fade so a fast page doesn't reduce the animation to an invisible flicker.
 struct ProgressLine: View, @MainActor Animatable {
     let isLoading: Bool
     var progress: Double
+    /// Page-local lines have a bounded 20 pt falloff. The window-level line places the page edge
+    /// lower in a taller layer for its short reflection into the chrome above it.
+    var beamHeight: CGFloat = 20
+    /// Page and window-reflection core position; the full-height address-field shader ignores this.
+    var coreY: CGFloat = 1
+    /// The window-level reflection draws only upward light; the page-local line owns the core and
+    /// downward tail because AppKit's native page covers lower SwiftUI overlays.
+    var upwardOnly = false
+    /// Address fields keep a translucent fill behind a soft front instead of using the page laser.
+    var insideField = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
+    @State private var displayedProgress = 0.0
+    @State private var shown = false
+    @State private var startedAt = Date()
+    @State private var finishTask: Task<Void, Never>?
+
+    private static let completionDuration = 0.50
+    private static let fieldCompletionDuration = 0.90
+    private static let completedHoldDuration = 0.14
+    private static let reducedHoldDuration = 0.12
+    private static let fadeDuration = 0.28
 
     var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
+        get { displayedProgress }
+        set { displayedProgress = newValue }
     }
 
     var body: some View {
-        let visible = isLoading && progress < 1
         GeometryReader { proxy in
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0,
-                                    paused: !visible || reduceMotion || activeState == .inactive)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0,
+                                    paused: !shown || reduceMotion || activeState == .inactive)) { context in
                 Rectangle()
                     .fill(.tint)
                     .colorEffect(ShaderLibrary.loadingBeam(
                         .float2(proxy.size),
-                        .float(max(0.05, progress)),
-                        .float(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 120))))
+                        .float(max(0.05, displayedProgress)),
+                        .float(max(0, context.date.timeIntervalSince(startedAt))),
+                        .float(reduceMotion ? 0 : 1),
+                        .float(coreY),
+                        .float(upwardOnly ? 1 : 0),
+                        .float(insideField ? 1 : 0)))
             }
         }
-        // Dia's glow occupies the address field's height. Over a page, the same 24 pt falloff
-        // hangs below the top edge instead of covering the page or changing its layout.
+        // The frame is only a drawing region; it never changes the page or toolbar layout.
         .frame(maxWidth: .infinity)
-        .frame(height: 24)
-        .opacity(visible ? 1 : 0)
-        .animation(.easeOut(duration: 0.2), value: progress)
-        .animation(.easeOut(duration: visible ? 0.1 : 0.4), value: visible)
+        .frame(height: beamHeight)
+        .opacity(shown ? 1 : 0)
+        .onAppear { reconcile() }
+        .onChange(of: isLoading) { reconcile() }
+        .onChange(of: progress) { reconcile() }
+        .onDisappear { finishTask?.cancel(); finishTask = nil }
         .allowsHitTesting(false)
+    }
+
+    @MainActor private func reconcile() {
+        guard isLoading else { finish() ; return }
+        finishTask?.cancel()
+        finishTask = nil
+        let target = Self.normalized(progress)
+        if !shown || target < displayedProgress - 0.001 {
+            // A new navigation can begin without an intervening empty view. Reset to the real
+            // fraction rather than animating backwards through the previous page's progress.
+            startedAt = Date()
+            displayedProgress = target
+            withAnimation(.easeOut(duration: reduceMotion ? 0.1 : 0.18)) { shown = true }
+        } else {
+            shown = true
+            animateProgress(to: target)
+        }
+    }
+
+    @MainActor private func animateProgress(to target: Double) {
+        let distance = abs(target - displayedProgress)
+        guard distance > 0.001 else { return }
+        // Reduce Motion keeps the real progress but removes travel; only opacity animates below.
+        if reduceMotion {
+            displayedProgress = target
+            return
+        }
+        let duration = insideField ? min(1.6, max(0.6, distance * 1.8))
+                                   : min(0.8, max(0.35, distance * 0.9))
+        let animation = insideField ? Animation.linear(duration: duration)
+                                    : Animation.easeOut(duration: duration)
+        withAnimation(animation) { displayedProgress = target }
+    }
+
+    @MainActor private func finish() {
+        guard shown else {
+            displayedProgress = Self.normalized(progress)
+            return
+        }
+        guard finishTask == nil else { return }
+        finishTask = Task { @MainActor in
+            // Keep the actual fraction as the starting point, then finish the sweep even when
+            // WebKit jumped from a small fraction straight to loaded.
+            let completion = reduceMotion ? 0.0
+                : (insideField ? Self.fieldCompletionDuration : Self.completionDuration)
+            if reduceMotion {
+                displayedProgress = 1
+            } else {
+                let animation = insideField ? Animation.linear(duration: completion)
+                                            : Animation.easeOut(duration: completion)
+                withAnimation(animation) { displayedProgress = 1 }
+            }
+            // withAnimation starts immediately rather than awaiting its end. Sleep for the whole
+            // sweep before holding and fading; otherwise the fade cuts off the visible ending.
+            // Reduced mode holds the completed state briefly, then uses only an opacity fade.
+            let hold = reduceMotion ? Self.reducedHoldDuration : Self.completedHoldDuration
+            try? await Task.sleep(for: .seconds(completion + hold))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: reduceMotion ? 0.12 : Self.fadeDuration)) { shown = false }
+        }
+    }
+
+    private static func normalized(_ value: Double) -> Double {
+        min(1, max(0.05, value.isFinite ? value : 0.05))
     }
 }
 

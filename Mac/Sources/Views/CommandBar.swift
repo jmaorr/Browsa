@@ -583,11 +583,11 @@ private struct KeyCap: View {
     var body: some View {
         Text(key)
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.primary.opacity(0.78))
+            .foregroundStyle(.primary)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .frame(minWidth: 18)
-            .background(.primary.opacity(0.07), in: .rect(cornerRadius: 5, style: .continuous))
+            .background(.primary.opacity(0.12), in: .rect(cornerRadius: 5, style: .continuous))
     }
 }
 

@@ -52,8 +52,9 @@ let package = Package(
         .target(
             name: "WebKitEngine",
             dependencies: ["BrowserEngine", "BrowserCore"],
-            resources: [.copy("Resources/extension-compat.js"), .copy("Resources/extension-diagnostics.js"),
-                        .copy("Resources/call-audio.js"), .copy("Resources/call-audio-apm.wasm")]
+            resources: [.copy("Resources/extension-compat.js"), .copy("Resources/extension-content-compat.js"),
+                        .copy("Resources/extension-diagnostics.js"), .copy("Resources/call-audio.js"),
+                        .copy("Resources/call-audio-apm.wasm")]
         ),
         .testTarget(name: "WebKitEngineTests", dependencies: ["WebKitEngine"]),
 

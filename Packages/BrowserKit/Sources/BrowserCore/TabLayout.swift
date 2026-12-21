@@ -80,3 +80,157 @@ public enum TabDensity: String, Codable, CaseIterable, Sendable {
     /// saved sidebar width instead.
     public static let compactRailWidth: CGFloat = 52
 }
+
+/// Where the window keeps its address and navigation controls. `tabBar` is the original top-tabs
+/// arrangement: the current chip opens the address editor, with no separate address pill.
+public enum AddressBarPlacement: String, Codable, CaseIterable, Sendable {
+    case sidebar
+    case top
+    case floating
+    case tabBar
+
+    public static let preferencesKey = "addressBarPlacement"
+
+    public var title: String {
+        switch self {
+        case .sidebar: "Sidebar"
+        case .top: "Top"
+        case .floating: "Floating"
+        case .tabBar: "Tab bar"
+        }
+    }
+
+    public static func stored(_ defaults: UserDefaults, fallback: AddressBarPlacement = .sidebar) -> AddressBarPlacement {
+        defaults.string(forKey: preferencesKey).flatMap(AddressBarPlacement.init(rawValue:)) ?? fallback
+    }
+
+    public static func store(_ placement: AddressBarPlacement, in defaults: UserDefaults) {
+        defaults.set(placement.rawValue, forKey: preferencesKey)
+    }
+}
+
+/// The independent layout preferences, plus the one-time migration from the four preset layouts.
+/// Keeping this in BrowserCore makes the saved-value and constraint rules testable without AppKit.
+public struct LayoutPreferences: Equatable, Sendable {
+    public var tabLayout: TabLayout
+    public var tabDensity: TabDensity
+    public var addressBarPlacement: AddressBarPlacement
+
+    public static let migrationVersionKey = "layoutMigrationVersion"
+    public static let currentMigrationVersion = 1
+    public static let tabHoverPreviewsOverrideKey = "tabHoverPreviewsOverride"
+    public static let addressBarAutoHideOverrideKey = "addressBarAutoHideOverride"
+
+    public init(tabLayout: TabLayout, tabDensity: TabDensity, addressBarPlacement: AddressBarPlacement) {
+        self.tabLayout = tabLayout
+        self.tabDensity = tabDensity
+        self.addressBarPlacement = addressBarPlacement
+    }
+
+    /// Combinations the window geometry cannot host are coerced here, not in individual views.
+    public func validated() -> LayoutPreferences {
+        var result = self
+        if result.tabLayout == .top {
+            result.tabDensity = .comfortable
+            if result.addressBarPlacement == .sidebar { result.addressBarPlacement = .tabBar }
+        } else {
+            if result.addressBarPlacement == .tabBar { result.addressBarPlacement = .sidebar }
+            // The 52pt rail cannot fit the address row or the window buttons. Floating also needs
+            // an expanded sidebar or top tabs to leave exactly one owner for the window buttons.
+            if result.tabDensity == .compact, result.addressBarPlacement != .top {
+                result.addressBarPlacement = .top
+            }
+        }
+        return result
+    }
+
+    public func store(in defaults: UserDefaults) {
+        TabLayout.store(tabLayout, in: defaults)
+        TabDensity.store(tabDensity, in: defaults)
+        AddressBarPlacement.store(addressBarPlacement, in: defaults)
+        defaults.set(Self.currentMigrationVersion, forKey: Self.migrationVersionKey)
+    }
+
+    public static func stored(_ defaults: UserDefaults) -> LayoutPreferences {
+        if defaults.integer(forKey: migrationVersionKey) == currentMigrationVersion {
+            let stored = LayoutPreferences(
+                tabLayout: TabLayout.stored(defaults),
+                tabDensity: TabDensity.stored(defaults),
+                addressBarPlacement: AddressBarPlacement.stored(defaults))
+            let valid = stored.validated()
+            if valid != stored { valid.store(in: defaults) }
+            return valid
+        }
+
+        let legacyRaw = defaults.string(forKey: "toolbarLayout")
+        let effectiveRaw: String
+        switch legacyRaw {
+        case "single", "multiple", "collapsed", "tabBarOnly": effectiveRaw = legacyRaw!
+        default:
+            if TabDensity.stored(defaults) == .compact {
+                effectiveRaw = "collapsed"
+            } else if TabLayout.stored(defaults) == .top {
+                let docked = defaults.object(forKey: "topBarSidebarDocked") as? Bool ?? false
+                effectiveRaw = docked ? "multiple" : "tabBarOnly"
+            } else {
+                effectiveRaw = "single"
+            }
+        }
+
+        var migrated: LayoutPreferences
+        switch effectiveRaw {
+        case "multiple":
+            migrated = LayoutPreferences(tabLayout: .sidebar, tabDensity: .comfortable, addressBarPlacement: .top)
+        case "collapsed":
+            migrated = LayoutPreferences(tabLayout: .sidebar, tabDensity: .compact, addressBarPlacement: .top)
+        case "tabBarOnly":
+            migrated = LayoutPreferences(tabLayout: .top, tabDensity: .comfortable, addressBarPlacement: .tabBar)
+        default:
+            migrated = LayoutPreferences(tabLayout: .sidebar, tabDensity: .comfortable, addressBarPlacement: .sidebar)
+        }
+        // The old floating switch only did anything in Single. Don't activate it for layouts where
+        // it was inert merely because the switch happened to be on.
+        if effectiveRaw == "single", defaults.object(forKey: "floatingAddressBar") as? Bool == true {
+            migrated.addressBarPlacement = .floating
+        }
+        migrated = migrated.validated()
+
+        // Only an explicit legacy feature choice becomes an override. Merely having a saved layout
+        // doesn't opt out: compact/top tabs get hover previews and floating gets auto-hide.
+        migrateFeature(defaults, legacyKey: "tabHoverPreviews", overrideKey: tabHoverPreviewsOverrideKey)
+        migrateFeature(defaults, legacyKey: "addressBarAutoHide", overrideKey: addressBarAutoHideOverrideKey)
+        migrated.store(in: defaults)
+        return migrated
+    }
+
+    private static func migrateFeature(_ defaults: UserDefaults, legacyKey: String, overrideKey: String) {
+        guard defaults.object(forKey: overrideKey) == nil, defaults.object(forKey: legacyKey) != nil else { return }
+        defaults.set(defaults.object(forKey: legacyKey) as? Bool ?? false, forKey: overrideKey)
+    }
+
+    public static func tabHoverPreviewsOverride(in defaults: UserDefaults) -> Bool? {
+        defaults.object(forKey: tabHoverPreviewsOverrideKey) as? Bool
+    }
+
+    public static func tabHoverPreviews(in defaults: UserDefaults, tabLayout: TabLayout, tabDensity: TabDensity) -> Bool {
+        if let override = tabHoverPreviewsOverride(in: defaults) { return override }
+        return tabLayout == .top || tabDensity == .compact
+    }
+
+    public static func setTabHoverPreviews(_ value: Bool, in defaults: UserDefaults) {
+        defaults.set(value, forKey: tabHoverPreviewsOverrideKey)
+    }
+
+    public static func addressBarAutoHideOverride(in defaults: UserDefaults) -> Bool? {
+        defaults.object(forKey: addressBarAutoHideOverrideKey) as? Bool
+    }
+
+    public static func addressBarAutoHide(in defaults: UserDefaults, placement: AddressBarPlacement) -> Bool {
+        if let override = addressBarAutoHideOverride(in: defaults) { return override }
+        return placement == .floating
+    }
+
+    public static func setAddressBarAutoHide(_ value: Bool, in defaults: UserDefaults) {
+        defaults.set(value, forKey: addressBarAutoHideOverrideKey)
+    }
+}

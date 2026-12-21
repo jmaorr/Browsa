@@ -23,8 +23,13 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     private var measuring: Timer?
     private var ticks = 0
     private weak var host: (any EngineExtensionHost)?
+    static let initialSize = NSSize(width: 360, height: 240)
     private static var lastSize: [String: NSSize] = [:]
     private var extensionID = ""
+    /// The largest size above the placeholder this popup has needed. A page that rewrites its own
+    /// dimensions when the view resizes (Proton Pass) must not collapse a declared larger popup on a
+    /// later measurement. Popups within the placeholder keep following the page either way.
+    private var sizeFloor: NSSize?
 
     /// The popup as WebKit knows it: a tab-like page of the window in front (Chrome gives a popup no
     /// tab, but WebKit routes a page's messages through one).
@@ -38,7 +43,9 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         self.host = host
         self.extensions = extensions
         extensionID = context.uniqueIdentifier
-        let size = Self.lastSize[extensionID] ?? NSSize(width: 360, height: 240)
+        let cached = Self.lastSize[extensionID]
+        let size = cached ?? Self.initialSize
+        if let cached, Self.isLargerThanInitial(cached) { sizeFloor = cached } else { sizeFloor = nil }
         let web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: configuration)
         web.uiDelegate = self
         web.navigationDelegate = self
@@ -131,6 +138,26 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     }
     """
 
+    static func isLargerThanInitial(_ size: NSSize) -> Bool {
+        size.width > initialSize.width || size.height > initialSize.height
+    }
+
+    private static func union(_ a: NSSize, _ b: NSSize) -> NSSize {
+        NSSize(width: max(a.width, b.width), height: max(a.height, b.height))
+    }
+
+    static func measuredSize(width: Double, height: Double, now: NSSize, either: Bool, floor: NSSize?) -> NSSize {
+        let measured = NSSize(width: width, height: height)
+        var wanted = either ? measured : union(now, measured)
+        if let floor { wanted = union(wanted, floor) }
+        return wanted
+    }
+
+    static func updatedFloor(_ current: NSSize?, applying size: NSSize) -> NSSize? {
+        guard isLargerThanInitial(size) else { return current }
+        return current.map { union($0, size) } ?? size
+    }
+
     private func measure() {
         guard let web, let popover else { return }
         ticks += 1
@@ -142,8 +169,8 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
             MainActor.assumeIsolated {
                 guard let self, popover === self.popover, let pair = value as? [Double], pair.count == 2 else { return }
                 let now = popover.contentSize
-                let wanted = either ? NSSize(width: pair[0], height: pair[1])
-                    : NSSize(width: max(now.width, pair[0]), height: max(now.height, pair[1]))
+                let wanted = Self.measuredSize(width: pair[0], height: pair[1], now: now,
+                                               either: either, floor: self.sizeFloor)
                 self.apply(wanted)
             }
         }
@@ -152,6 +179,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     private func apply(_ size: NSSize) {
         guard let popover else { return }
         guard abs(size.width - popover.contentSize.width) > 1 || abs(size.height - popover.contentSize.height) > 1 else { return }
+        sizeFloor = Self.updatedFloor(sizeFloor, applying: size)
         popover.contentViewController?.preferredContentSize = size
         popover.contentSize = size
         Self.lastSize[extensionID] = size

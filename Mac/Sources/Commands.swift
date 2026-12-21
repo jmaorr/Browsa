@@ -202,7 +202,7 @@ struct BrowserCommands: Commands {
                     Button {
                         browser?.toolbarLayout = layout
                     } label: {
-                        Label(layout.title, systemImage: browser?.toolbarLayout == layout ? "checkmark" : layout.symbol)
+                        Label(layout.title, systemImage: browser.map { $0.matchesToolbarLayout(layout) } == true ? "checkmark" : layout.symbol)
                     }
                     .disabled(browser == nil)
                 }

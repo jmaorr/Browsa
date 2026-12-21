@@ -609,7 +609,7 @@ struct LiftedTabRow: View {
             let asTile = dragging.target?.isFavourite == true || overSpace
             // A rail tab lifts as a square card with the same padding on every side, not
             // stretched to the row's frame (which padded the sides but not the top and bottom).
-            let compactCard = browser.tabDensity == .compact && !asTile && !overSpace
+            let compactCard = browser.displayedTabDensity == .compact && !asTile && !overSpace
             // Tile + 8: a 4 pt margin a side, and still narrow enough to stay whole inside the rail.
             let cardSide = TabDensity.compact.rowHeight + 8
             let size = overSpace ? CGSize(width: 34, height: 30) : asTile ? dragging.tileSize
@@ -626,7 +626,7 @@ struct LiftedTabRow: View {
             ZStack {
                 // A drag that started in the compact rail lifts the rail's icon row, not the
                 // full sidebar row.
-                if browser.tabDensity == .compact {
+                if browser.displayedTabDensity == .compact {
                     CompactTabRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
                         .frame(width: compactCard ? TabDensity.compact.rowHeight : lift.size.width,
                                height: compactCard ? TabDensity.compact.rowHeight : lift.size.height)

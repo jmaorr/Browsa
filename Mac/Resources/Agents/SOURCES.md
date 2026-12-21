@@ -1,6 +1,6 @@
 # Agent client icon sources
 
-These images identify third-party coding agents in Browsa's setup and activity UI. All trademarks and logos remain the property of their respective owners. Browsa normalized the images to a shared 256 × 256-pixel macOS-style rounded-square canvas, preserving each brand's mark and colors while making the outer geometry and transparent padding consistent. The user-supplied VS Code and Grok Build tiles were cropped from their 206 × 206-pixel main artwork, scaled to that canvas, and given the same alpha mask as the other clients. The `agent-cursor.png` filename is retained for Cursor/Grok Build compatibility.
+These images identify third-party coding agents in Browsa's setup and activity UI. All trademarks and logos remain the property of their respective owners. Browsa normalized the images to a shared 256 × 256-pixel macOS-style rounded-square canvas, preserving each brand's mark and colors while making the outer geometry and transparent padding consistent. The user-supplied VS Code and Grok Build tiles were cropped from their 206 × 206-pixel main artwork, scaled to that canvas, and given the same alpha mask as the other clients. The `agent-cursor.png` filename is retained for Cursor/Grok Build compatibility. The bright outer highlight rim present in the Mistral Vibe and Grok Build source artwork was flattened into the surrounding tile color in `agent-mistral-vibe.png` and `agent-cursor.png`; the alpha geometry and brand marks are unchanged.
 
 | Bundled file | Client | Source |
 | --- | --- | --- |

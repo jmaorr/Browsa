@@ -9,9 +9,9 @@ extension Browser {
     /// The split divider occupies PageCard.inset beyond the sidebar column; undocked sidebars keep
     /// symmetric padding, and the compact rail keeps its own geometry.
     func sidebarTrailingInset(leading: CGFloat) -> CGFloat {
-        guard toolbarLayout == .single || toolbarLayout == .multiple,
+        guard displayedTabLayout == .sidebar,
               isSidebarDocked,
-              tabDensity != .compact else { return leading }
+              displayedTabDensity != .compact else { return leading }
         return max(0, leading - PageCard.inset)
     }
 }
@@ -32,7 +32,7 @@ struct Sidebar: View {
             // Compact mode's sidebar is the narrow icon rail, docked or peeking: with the rail
             // hidden, the left edge slides the same rail back out over the page, never the full
             // sidebar (which read as compact mode breaking).
-            if browser.tabDensity == .compact {
+            if browser.displayedTabDensity == .compact {
                 CompactSidebarRail()
                     // The split view's divider (PageCard.inset wide) paints in the rail's colour
                     // just right of the rail's column, so the strip you see is wider than the
@@ -43,8 +43,15 @@ struct Sidebar: View {
                     // A stable modifier, not a conditional view: changing its parameter must not
                     // reset the old list's removal transition or an active drag.
                     .clipShape(SpaceSwitchColumnClip(active: spaceSwitchClip && !Motion.reduced))
-            } else { fullSidebar }
+                    .transition(.identity)
+            } else {
+                fullSidebar
+                    .transition(.identity)
+            }
         }
+        // The same layout value and timing as the window chrome and page. Explicit identity
+        // transitions keep the outgoing rail/full sidebar from crossfading over its replacement.
+        .animation(Motion.dock, value: browser.displayedLayout)
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
         .overlay(alignment: .topLeading) { LiftedTabRow() }
         // Inside the named space (before the coordinateSpace modifier), so the frame resolves in it.
@@ -58,7 +65,7 @@ struct Sidebar: View {
                 hasPresentedSpace = true
                 return
             }
-            guard browser.tabDensity == .compact, !Motion.reduced else {
+            guard browser.displayedTabDensity == .compact, !Motion.reduced else {
                 spaceSwitchClip = false
                 return
             }
@@ -83,24 +90,26 @@ struct Sidebar: View {
         VStack(spacing: 10) {
             // Multiple puts navigation, window buttons and the address in CompactTopBar. Do not
             // duplicate them in the full sidebar below it; Single keeps the original top row.
-            if !browser.showsTopControlsBar {
+            if !browser.displayedShowsTopControlsBar {
                 topRow
                     .introArrival(0)
+                    .transition(.identity)
             }
             // With the floating address bar on, the capsule over the page carries the address
             // (and the top row's back/forward/reload move into it), so the pill steps aside.
-            if !browser.usesFloatingAddressBar && !browser.showsTopControlsBar {
+            if !browser.displayedUsesFloatingAddressBar && !browser.displayedShowsTopControlsBar {
                 AddressPill()
                     .padding(.leading, 10)
                     .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
                     .introArrival(1)
+                    .transition(.identity)
             }
             FavoritesGrid()
                 .padding(.leading, 10)
                 .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
                 // The window-level bar sits directly above this column in Multiple. Give the
                 // first visible icon row twice the page card's top inset; Single keeps its own rows.
-                .padding(.top, browser.showsTopControlsBar && !browser.sortedFavorites.isEmpty ? PageCard.inset * 2 : 0)
+                .padding(.top, browser.displayedShowsTopControlsBar && !browser.sortedFavorites.isEmpty ? PageCard.inset * 2 : 0)
                 .introArrival(2)
             SpaceTabs()
                 .introArrival(3)
@@ -127,6 +136,10 @@ struct Sidebar: View {
                     .introArrival(5)
             }
         }
+        // Keep the full layout at a stable readable width while the split column reveals it.
+        // This prevents the grid and native top row from being squeezed through zero during a
+        // density change; the column wrapper clips the overflow as its live width grows.
+        .frame(width: max(browser.effectiveSidebarWidth, Sidebar.minimumWidth), alignment: .leading)
     }
 
     /// As narrow as the sidebar goes: the top row's own width (window buttons, five 28 pt buttons, spacing and
@@ -141,7 +154,7 @@ struct Sidebar: View {
             // floating. In full screen they're here too, as well as dropping down with the menu bar.
             // Under Only tab bar's window-level bar, though, the bar carries them — so this row
             // leaves them out rather than showing a second set.
-            if !browser.showsTopTabBar {
+            if !browser.displayedShowsTopTabBar {
                 WindowButtons(isFullScreen: browser.isFullScreen)
                     .frame(width: WindowButtons.width, height: 28)
             }
@@ -150,15 +163,18 @@ struct Sidebar: View {
             }
             // With the floating address bar on, these live in the capsule over the page instead —
             // never two sets of the same buttons.
-            if !browser.usesFloatingAddressBar {
-                Spacer(minLength: 0)
-                SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
-                SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
-                if browser.currentTab?.isLoading == true {
-                    SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
-                } else {
-                    SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+            if !browser.displayedUsesFloatingAddressBar {
+                Group {
+                    Spacer(minLength: 0)
+                    SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+                    SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+                    if browser.currentTab?.isLoading == true {
+                        SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+                    } else {
+                        SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+                    }
                 }
+                .transition(.identity)
             }
         }
         // If it's ever squeezed, the window buttons stay put and the far end gives way.
@@ -200,15 +216,12 @@ private struct SpaceSwitchColumnClip: Shape {
 }
 
 /// Compact mode's sidebar: a narrow icon rail below the window-level controls bar, which carries
-/// the window's traffic lights. Favicons stacked vertically (pinned, then Today), centred in the rail,
-/// New Tab at the top, the space menu and an expand button at the bottom. A tab's title and
-/// address live in the tooltip and the hover preview; right-click still gives the full tab menu,
-/// hovering shows its close button, and dragging an icon rearranges the list exactly as in the
-/// full sidebar — the same drag session, gap and autoscroll, with the rows the rail shows
-/// reporting their frames so the shared targeting counts them. A pinned folder shows as a folder
-/// icon: drop an icon on it to file the tab inside, click it for the full sidebar, where the
-/// folder's own controls live. The bar's sidebar button (or ⌘S) hides the rail; with it hidden,
-/// hovering the window's left edge peeks the same rail back out over the page, like Zen.
+/// the window's traffic lights. Favicons stack vertically (pinned, then Today), with New Tab at
+/// the top and spaces, downloads and tools at the bottom. A tab's title and address live in the
+/// tooltip and hover preview; right-click still gives the full tab menu, and dragging rearranges
+/// the list exactly as in the full sidebar. A pinned folder opens the full sidebar on click. Dragging
+/// the expanded sidebar past its minimum width snaps to this rail; Settings chooses expanded rows
+/// again. While hidden, the left edge peeks the same rail back over the page.
 struct CompactSidebarRail: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
@@ -357,13 +370,20 @@ struct CompactSidebarRail: View {
             Spacer(minLength: 0)
             // The full sidebar's bottom row, in rail form: spaces to switch between (and drop tabs
             // onto), downloads, and the tools menu. Nothing the full sidebar carries is missing.
-            RailSpaceSwitcher()
-            DownloadsButton()
-            SidebarToolsMenu(size: 26)
+            // Give the distinct bottom task groups more air without changing the space icons' internal rhythm.
+            VStack(spacing: 8) {
+                RailSpaceSwitcher()
+                DownloadsButton()
+                SidebarToolsMenu(size: 26)
+            }
         }
         .padding(.top, 12)
         .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Cap the rail's artwork at the column width so icons don't stretch across the temporary
+        // empty column while the column animates wider. At rest the column is exactly this width,
+        // so the cap is inert; the leading pad in Sidebar.body then matches the divider's width,
+        // giving equal room on both sides of the visible strip.
+        .frame(maxWidth: TabDensity.compactRailWidth, maxHeight: .infinity)
         .onAppear {
             // Frames the full sidebar reported for rows and the favourites grid don't exist in
             // the rail; drop them so drag targeting counts only what shows. The rail's own space
@@ -406,7 +426,7 @@ struct CompactSidebarRail: View {
     /// The sunken slot a drag opens where the icon would land; the lifted row glides into it.
     private func gap() -> some View {
         SunkenSlot(cornerRadius: 9, active: true)
-            .frame(width: browser.tabDensity.rowHeight, height: browser.tabDensity.rowHeight)
+            .frame(width: browser.displayedTabDensity.rowHeight, height: browser.displayedTabDensity.rowHeight)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
                 dragging.gapFrame = $0
                 // The first pin lands where the full sidebar's drop zone stands in for it.
@@ -597,6 +617,13 @@ struct AddressPill: View {
             }
         }
         .liquidGlass(browser.liquidGlass(for: .addressBar) && !inPanel, in: .rect(cornerRadius: 9, style: .continuous))
+        // Keep the view present after loading ends so its eased final sweep and fade can finish.
+        .overlay(alignment: .bottom) {
+            ProgressLine(isLoading: tab?.isLoading == true, progress: tab?.estimatedProgress ?? 0,
+                         beamHeight: 32, insideField: true)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .allowsHitTesting(false)
+        }
         .contentShape(.rect)
         .onTapGesture { browser.showCommandBar(.editCurrent) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
@@ -643,7 +670,7 @@ struct SiteMenu: View {
         let page = tab.flatMap { browser.library.existingController(for: $0)?.page }
         let connection = ConnectionStatus(tab: tab, page: page)
         Button(action: showMenu) {
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 if connection != .none { ConnectionStatusIcon(status: connection) }
                 SiteIconSwap(trigger: browser.siteIconPulse) {
                     if tab?.isPrivate == true {
@@ -907,7 +934,10 @@ private struct SiteIconSwap<Icon: View>: View {
     private let badge: String
     private let titleFont = NSFont.systemFont(ofSize: 13)
     private let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)
-    private static let leadingMargin: CGFloat = 14
+    /// Native rows below a section header place their titles 28pt from the leading edge.
+    private static let leadingMargin: CGFloat = 28
+    /// Keep the previous width budget so title alignment doesn't resize the menu; long titles truncate.
+    private static let minimumWidthLeadingMargin: CGFloat = 14
     private static let titleBadgeGap: CGFloat = 15
     private static let badgeHorizontalPadding: CGFloat = 8
     private static let nativeBadgeTrailingOffset: CGFloat = 25
@@ -922,7 +952,7 @@ private struct SiteIconSwap<Icon: View>: View {
         let badgeWidth = (badge as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium)]).width + 2 * Self.badgeHorizontalPadding
         // Native rows place the badge 25pt from the trailing edge. Move only the badge left;
         // the chevron keeps its native position and the menu only grows if this row needs it.
-        let minimumWidth = ceil(Self.leadingMargin + titleWidth + Self.titleBadgeGap + badgeWidth + Self.nativeBadgeTrailingOffset + Self.extraBadgeChevronSpacing)
+        let minimumWidth = ceil(Self.minimumWidthLeadingMargin + titleWidth + Self.titleBadgeGap + badgeWidth + Self.nativeBadgeTrailingOffset + Self.extraBadgeChevronSpacing)
         super.init(frame: NSRect(x: 0, y: 0, width: minimumWidth, height: 24))
         autoresizingMask = [.width]
         setAccessibilityRole(.menuItem)
@@ -976,12 +1006,21 @@ private struct SiteIconSwap<Icon: View>: View {
             withAttributes: badgeTextAttributes
         )
 
-        // This is the native submenu symbol and its native 9×12pt frame. Setting the fill
-        // color tints the template image just as the native menu item text field does.
-        let chevron = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        // AppKit's native submenu chevron is a 13pt bold, small-scale symbol in a 9×12pt
+        // attachment whose origin sits 1pt below the line origin. Match both the symbol and
+        // the attachment metrics so this custom row is identical to Capture's native row.
+        let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .bold, scale: .small)
+        let chevron = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
         chevron?.size = NSSize(width: 9, height: 12)
-        foreground.setFill()
-        chevron?.draw(in: NSRect(x: bounds.maxX - Self.trailingMargin - Self.chevronWidth + 4, y: 6, width: 9, height: 12))
+        let attachment = NSTextAttachment()
+        attachment.image = chevron
+        attachment.bounds = NSRect(x: 0, y: -1, width: 9, height: 12)
+        let attributedChevron = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
+        attributedChevron.addAttributes([.font: titleFont, .foregroundColor: foreground], range: NSRange(location: 0, length: attributedChevron.length))
+        // The native text-field cell insets its attachment 4pt inside the 17pt cell. Direct
+        // attributed-string drawing does not apply that cell inset automatically.
+        attributedChevron.draw(in: NSRect(x: bounds.maxX - Self.trailingMargin - Self.chevronWidth + 4, y: 4, width: Self.chevronWidth, height: 16))
     }
 }
 
@@ -1496,15 +1535,41 @@ struct SpaceSwitcher: View {
     }
 }
 
-/// The sidebar's tools menu — new space, private tab, archive, library, settings — shared by the
-/// full sidebar's bottom row and the compact rail, so the same tools stay reachable in both.
+/// The sidebar's tools menu — quick open, existing tabs, new space, private tab, archive, library,
+/// settings — shared by the full sidebar's bottom row and the compact rail, so both stay in reach.
 struct SidebarToolsMenu: View {
     @Environment(Browser.self) private var browser
     var size: CGFloat = 28
 
+    /// Existing tabs stay in their own privacy context: a regular window never lists private tabs.
+    private var tabSpaces: [Space] {
+        browser.library.spaces.filter { $0.isPrivate == browser.currentSpace.isPrivate && !$0.allTabs.isEmpty }
+    }
+
     var body: some View {
         Menu {
             Group {
+                Menu("Quick Open", systemImage: "globe") {
+                    Button("Radar", systemImage: "dot.radiowaves.left.and.right") { browser.openRadar() }
+                    Button("GitHub", systemImage: "globe") { open(site: "https://github.com") }
+                    Button("GitLab", systemImage: "globe") { open(site: "https://gitlab.com") }
+                }
+                Menu("Open Tab", systemImage: "arrow.right.square") {
+                    if tabSpaces.isEmpty {
+                        Text("No Open Tabs")
+                    } else {
+                        ForEach(tabSpaces) { space in
+                            Menu(space.name, systemImage: space.symbol) {
+                                ForEach(space.allTabs) { tab in
+                                    Button(tab.displayTitle, systemImage: tab.isPinned ? "pin.fill" : "doc") {
+                                        browser.select(tab)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Divider()
                 Button("New Space", systemImage: "plus.rectangle.on.rectangle") { withAnimation(Motion.spring) { browser.addSpace() } }
                 Button("New Private Tab", systemImage: "eye.slash") { browser.run(command: "private") }
                 Divider()
@@ -1526,6 +1591,11 @@ struct SidebarToolsMenu: View {
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .help("Spaces and more")
+    }
+
+    private func open(site address: String) {
+        guard let url = URL(string: address) else { return }
+        browser.openDestination(url)
     }
 }
 

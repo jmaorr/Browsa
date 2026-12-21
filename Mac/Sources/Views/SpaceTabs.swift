@@ -8,7 +8,7 @@ import BrowserEngine
 struct SpaceTabs: View {
     @Environment(Browser.self) private var browser
     @Environment(SidebarDragging.self) private var dragging
-    private var density: TabDensity { browser.tabDensity }
+    private var density: TabDensity { browser.displayedTabDensity }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
     @State private var offset: CGFloat = 0
@@ -564,7 +564,7 @@ private struct NewTabRow: View {
     let space: Space
     @State private var hovering = false
 
-    private var density: TabDensity { browser.tabDensity }
+    private var density: TabDensity { browser.displayedTabDensity }
     private var compact: Bool { density == .compact }
 
     private var canClear: Bool {
@@ -804,6 +804,12 @@ struct CompactTabRow: View {
         return tileFrame.minY < dragging.railListTop + Self.badgeOverhang
     }
 
+    /// Keep the preview arrow below the close badge. A tucked badge sits 6pt lower, so it needs
+    /// the bottom attachment; the regular badge clears at three-quarters down the row.
+    private var previewAttachmentAnchor: PopoverAttachmentAnchor {
+        .point(UnitPoint(x: 1, y: badgeTucked ? 1 : 0.75))
+    }
+
     /// The tile around the icon: square, so a rail tab reads as an icon tile rather than a
     /// stretched rectangle.
     private var tile: CGFloat { TabDensity.compact.rowHeight }
@@ -928,8 +934,10 @@ struct CompactTabRow: View {
         .contextMenu { TabMenu(tab: tab, rename: nil) }
         // The tile has no room for a title, so the tooltip carries the tab's name.
         .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
-        // Resting the pointer on the row previews the page, in a card beside the rail.
-        .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
+        // Resting the pointer on the row previews the page, in a card beside the rail. Attach
+        // below the close badge so the popover arrow never paints over the badge.
+        .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing,
+                         attachmentAnchor: previewAttachmentAnchor)
     }
 }
 

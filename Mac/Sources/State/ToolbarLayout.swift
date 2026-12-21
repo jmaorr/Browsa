@@ -2,8 +2,8 @@ import BrowserCore
 import Foundation
 import SwiftUI
 
-/// The four meaningful toolbar arrangements. Top tabs and side tabs are mutually exclusive:
-/// Multiple toolbars means side tabs plus a top navigation/address bar, never a second tab strip.
+/// Legacy layout presets kept for the command menu and saved command IDs. Rendering reads the
+/// independent tab, address and density preferences instead of these coupled combinations.
 enum ToolbarLayout: String, CaseIterable, Identifiable, Hashable, Sendable {
     case single
     case multiple
@@ -32,7 +32,6 @@ enum ToolbarLayout: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
-    /// The command menu's glyph; the settings cards use ToolbarLayoutPreview instead.
     var symbol: String {
         switch self {
         case .single: "sidebar.left"
@@ -42,25 +41,9 @@ enum ToolbarLayout: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
-    /// The legacy rendering flags are kept in sync for the existing row and drag code.
     var tabLayout: TabLayout { self == .tabBarOnly ? .top : .sidebar }
     var tabDensity: TabDensity { self == .collapsed ? .compact : .comfortable }
     var showsTopControlsBar: Bool { self == .multiple || self == .collapsed }
-
-    /// Read the unified choice, migrating the old independent flags without ever restoring a
-    /// top-tab-strip + side-tab-strip combination. A legacy docked top layout becomes Multiple:
-    /// its side tabs stay, while the duplicate top tab strip becomes navigation/address controls.
-    static func stored(_ defaults: UserDefaults) -> ToolbarLayout {
-        if let saved = defaults.string(forKey: preferencesKey).flatMap(ToolbarLayout.init(rawValue:)) {
-            return saved
-        }
-        if TabDensity.stored(defaults) == .compact { return .collapsed }
-        if TabLayout.stored(defaults) == .top {
-            let docked = defaults.object(forKey: "topBarSidebarDocked") as? Bool ?? false
-            return docked ? .multiple : .tabBarOnly
-        }
-        return .single
-    }
 
     static func store(_ layout: ToolbarLayout, in defaults: UserDefaults) {
         defaults.set(layout.rawValue, forKey: preferencesKey)
@@ -68,13 +51,9 @@ enum ToolbarLayout: String, CaseIterable, Identifiable, Hashable, Sendable {
 }
 
 extension Library {
-    /// Apply the unified choice to the legacy flags and every already-open window. Side-toolbar
-    /// modes use the saved docked choice; Only tab bar always collapses the sidebar column.
+    /// Every open window picks up the independent choices and its own saved docked state.
     func applyToolbarLayout() {
-        let layout = toolbarLayout
-        tabLayout = layout.tabLayout
-        tabDensity = layout.tabDensity
-        for window in windows { window.applyToolbarLayout(layout) }
+        for window in windows { window.applyToolbarLayout() }
     }
 }
 
@@ -84,17 +63,78 @@ extension Browser {
         set { library.toolbarLayout = newValue }
     }
 
-    fileprivate func applyToolbarLayout(_ layout: ToolbarLayout) {
-        setLayoutDockState(layout == .tabBarOnly ? false : Preferences.sidebarDocked)
+    /// Exact preset matching for the command-menu checkmark. New independent combinations simply
+    /// have no checkmark rather than claiming to be one of the old coupled layouts.
+    func matchesToolbarLayout(_ layout: ToolbarLayout) -> Bool {
+        switch layout {
+        case .single:
+            return library.tabLayout == .sidebar && library.tabDensity == .comfortable
+                && library.addressBarPlacement != .top && library.addressBarPlacement != .tabBar
+        case .multiple:
+            return library.tabLayout == .sidebar && library.tabDensity == .comfortable
+                && library.addressBarPlacement == .top
+        case .collapsed:
+            return library.tabLayout == .sidebar && library.tabDensity == .compact
+                && library.addressBarPlacement == .top
+        case .tabBarOnly:
+            return library.tabLayout == .top && library.addressBarPlacement == .tabBar
+        }
+    }
+
+    fileprivate func applyToolbarLayout() {
+        setLayoutDockState(showsTopTabBar ? false : Preferences.sidebarDocked)
         isSidebarPeeking = false
+        resetFloatingBar()
     }
 }
 
-/// A miniature of the actual window arrangement, not a generic toolbar glyph. The diagrams keep
-/// the same geometry as BrowserWindow: top bars span the window, while side tabs sit below them.
-private struct ToolbarLayoutPreview: View {
+/// The two primary choices. Address placement and sidebar density are separate controls below.
+struct TabPlacementPicker: View {
+    @Binding var selection: TabLayout
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(Array(TabLayout.allCases), id: \.self) { layout in
+                let selected = selection == layout
+                Button { selection = layout } label: {
+                    VStack(alignment: .leading, spacing: 9) {
+                        TabPlacementPreview(layout: layout, selected: selected)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 62)
+                        Text(layout == .sidebar ? "Sidebar Tabs" : "Traditional Tabs")
+                            .font(.callout.weight(selected ? .semibold : .regular))
+                        Text(layout == .sidebar
+                             ? "Tabs, spaces and tools in a sidebar that can expand, collapse or hide."
+                             : "Tab chips across the top, with the address bar chosen separately.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+                    .background {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(selected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.028))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.09),
+                                          lineWidth: selected ? 1.5 : 0.5)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(layout == .sidebar ? "Sidebar Tabs" : "Traditional Tabs")
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+        }
+    }
+}
+
+private struct TabPlacementPreview: View {
     @Environment(\.colorScheme) private var colorScheme
-    let layout: ToolbarLayout
+    let layout: TabLayout
     let selected: Bool
 
     private var ink: Color { colorScheme == .dark ? Color.white : Color.black }
@@ -103,100 +143,50 @@ private struct ToolbarLayoutPreview: View {
     private var line: Color { ink.opacity(0.20) }
     private var row: Color { ink.opacity(0.075) }
     private var active: Color { selected ? Color.accentColor.opacity(0.75) : ink.opacity(0.20) }
-    private var address: Color { selected ? Color.accentColor.opacity(0.35) : ink.opacity(0.13) }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(page)
-            content
+            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(page)
+            content.padding(5)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(ink.opacity(0.16), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(ink.opacity(0.14), lineWidth: 0.75)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 
     @ViewBuilder private var content: some View {
-        switch layout {
-        case .single: single
-        case .multiple: multiple
-        case .collapsed: collapsed
-        case .tabBarOnly: tabBarOnly
-        }
-    }
-
-    /// Navigation, address, and tab rows all live in the full-height sidebar.
-    private var single: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                windowButtons
-                addressPill
-                tabList
-                Spacer(minLength: 0)
-            }
-            .padding(4)
-            .frame(width: 30)
-            .background(chrome)
-            pageContent
-        }
-        .padding(4)
-    }
-
-    /// A window-level navigation/address bar above the full sidebar and page.
-    private var multiple: some View {
-        VStack(spacing: 0) {
-            topControls
+        if layout == .sidebar {
             HStack(spacing: 0) {
-                fullSidebar
+                VStack(alignment: .leading, spacing: 4) {
+                    windowButtons
+                    Capsule().fill(ink.opacity(0.13)).frame(height: 5)
+                    tabRows
+                    Spacer(minLength: 0)
+                }
+                .padding(4)
+                .frame(width: 38)
+                .background(chrome)
+                pageContent
+            }
+        } else {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    windowButtons
+                    tabChip(current: true)
+                    tabChip(current: false)
+                    tabChip(current: false)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 4)
+                .frame(height: 17)
+                .background(chrome)
                 pageContent
             }
         }
-        .padding(4)
-    }
-
-    /// The same top controls as Multiple, but only a narrow favicon rail below them.
-    private var collapsed: some View {
-        VStack(spacing: 0) {
-            topControls
-            HStack(spacing: 0) {
-                iconRail
-                pageContent
-            }
-        }
-        .padding(4)
-    }
-
-    /// Top tab chips and page only: deliberately no address pill and no sidebar column.
-    private var tabBarOnly: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 3) {
-                windowButtons
-                tabChip(current: true)
-                tabChip(current: false)
-                tabChip(current: false)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4)
-            .frame(height: 14)
-            .background(chrome)
-            pageContent
-        }
-        .padding(4)
-    }
-
-    private var topControls: some View {
-        HStack(spacing: 3) {
-            windowButtons
-            navigationButtons
-            addressPill
-        }
-        .padding(.horizontal, 4)
-        .frame(height: 14)
-        .background(chrome)
     }
 
     private var windowButtons: some View {
@@ -208,52 +198,12 @@ private struct ToolbarLayoutPreview: View {
         .frame(height: 4)
     }
 
-    private var navigationButtons: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "chevron.left")
-            Image(systemName: "chevron.right")
-        }
-        .font(.system(size: 5, weight: .semibold))
-        .foregroundStyle(line)
-        .frame(height: 5)
-    }
-
-    private var addressPill: some View {
-        Capsule()
-            .fill(address)
-            .frame(height: 5)
-            .frame(maxWidth: .infinity)
-    }
-
-    private var fullSidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            tabList
-            Spacer(minLength: 0)
-        }
-        .padding(4)
-        .frame(width: 30)
-        .background(chrome)
-    }
-
-    private var iconRail: some View {
-        VStack(spacing: 4) {
-            railIcon(current: true)
-            railIcon(current: false)
-            railIcon(current: false)
-            Spacer(minLength: 0)
-        }
-        .padding(4)
-        .frame(width: 14)
-        .background(chrome)
-    }
-
-    private var tabList: some View {
+    private var tabRows: some View {
         VStack(spacing: 3) {
             tabRow(current: true)
             tabRow(current: false)
             tabRow(current: false)
         }
-        .frame(maxWidth: .infinity)
     }
 
     private func tabRow(current: Bool) -> some View {
@@ -262,7 +212,7 @@ private struct ToolbarLayoutPreview: View {
             Capsule().fill(line.opacity(0.8)).frame(height: 1.5).frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 2)
-        .frame(height: 5)
+        .frame(height: 6)
         .frame(maxWidth: .infinity)
         .background(current ? active : row, in: RoundedRectangle(cornerRadius: 1.5, style: .continuous))
     }
@@ -270,77 +220,23 @@ private struct ToolbarLayoutPreview: View {
     private func tabChip(current: Bool) -> some View {
         HStack(spacing: 2) {
             Circle().fill(line).frame(width: 2, height: 2)
-            Capsule().fill(line.opacity(0.8)).frame(width: 7, height: 1.5)
+            Capsule().fill(line.opacity(0.8)).frame(width: 9, height: 1.5)
         }
-        .padding(.horizontal, 2)
-        .frame(width: 18, height: 7)
+        .padding(.horizontal, 3)
+        .frame(width: 24, height: 8)
         .background(current ? active : row, in: RoundedRectangle(cornerRadius: 2, style: .continuous))
     }
 
-    private func railIcon(current: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-            .fill(current ? active : row)
-            .frame(width: 6, height: 6)
-            .overlay { Circle().fill(line).frame(width: 2, height: 2) }
-    }
-
     private var pageContent: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Capsule().fill(line).frame(width: 24, height: 2)
+        VStack(alignment: .leading, spacing: 4) {
+            Capsule().fill(line).frame(width: 28, height: 2)
             Capsule().fill(line.opacity(0.75)).frame(height: 2).frame(maxWidth: .infinity)
-            Capsule().fill(line.opacity(0.75)).frame(width: 32, height: 2)
+            Capsule().fill(line.opacity(0.75)).frame(width: 38, height: 2)
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(row)
-                .frame(height: 8)
-                .frame(maxWidth: .infinity)
+                .fill(row).frame(height: 12).frame(maxWidth: .infinity)
         }
-        .padding(5)
+        .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(page)
-    }
-}
-
-/// Four explicit choices instead of independent "show tabs in" and "sidebar rows" controls.
-struct ToolbarLayoutPicker: View {
-    @Binding var selection: ToolbarLayout
-    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-
-    var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(ToolbarLayout.allCases) { layout in
-                let selected = selection == layout
-                Button { selection = layout } label: {
-                    HStack(alignment: .center, spacing: 12) {
-                        ToolbarLayoutPreview(layout: layout, selected: selected)
-                            .frame(width: 96, height: 60)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(layout.title)
-                                .font(.callout.weight(selected ? .semibold : .regular))
-                                .lineLimit(1)
-                            Text(layout.detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-                    .padding(10)
-                    .background {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(selected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.035))
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.1),
-                                          lineWidth: selected ? 1.5 : 0.5)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(layout.detail)
-                .accessibilityLabel(layout.title)
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-            }
-        }
     }
 }

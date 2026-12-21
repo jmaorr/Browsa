@@ -64,6 +64,9 @@ final class Browser {
     /// The floating address bar is tucked away by auto-hide. Callers also check
     /// `addressBarAutoHide`, so switching auto-hide off mid-hide can't leave the bar stuck away.
     var floatingBarHidden = false
+    /// The first auto-hide stage: a small capsule before the bar disappears completely.
+    var floatingBarCompact = false
+    @ObservationIgnored private var floatingBarHideTask: Task<Void, Never>?
     /// The last moment the bar was revealed or used, for the idle half of auto-hide.
     @ObservationIgnored var floatingBarLastActivity = Date.now
     /// Downward scroll accumulated while the bar is up, so a trackpad's jitter doesn't hide it.
@@ -75,26 +78,23 @@ final class Browser {
     private(set) var isSidebarMoving = false
     var sidebarWidth: CGFloat { didSet { Preferences.sidebarWidth = sidebarWidth } }
     /// The actual column width while a divider is tracked, so SwiftUI controls follow the drag live.
-    /// Cleared before the drag-end save; unlike `sidebarWidth`, this transient value is never persisted.
+    /// Kept through the drag-end commit and width animation so geometry never jumps to a stale
+    /// resting value; unlike `sidebarWidth`, this transient value is never persisted.
     var liveSidebarWidth: CGFloat? = nil
-    /// Legacy rendering flag, derived from the unified toolbar layout so existing row and drag code
-    /// keeps working. Choosing `.top` selects Only tab bar; choosing `.sidebar` there selects Single.
-    /// Top tabs and side tabs are never independent choices.
+    /// Where windows show their tabs. The library validates the address/density combinations.
     var tabLayout: TabLayout {
-        get { library.toolbarLayout.tabLayout }
-        set {
-            if newValue == .top { library.toolbarLayout = .tabBarOnly }
-            else if library.toolbarLayout == .tabBarOnly { library.toolbarLayout = .single }
-        }
+        get { library.tabLayout }
+        set { library.tabLayout = newValue }
     }
-    /// How much room a sidebar tab row takes: comfortable (icon and title) or compact (icon only,
-    /// with the title in the hover preview).
+    /// Comfortable rows or the compact icon rail.
     var tabDensity: TabDensity {
-        get { library.toolbarLayout.tabDensity }
-        set {
-            if newValue == .compact { library.toolbarLayout = .collapsed }
-            else if library.toolbarLayout == .collapsed { library.toolbarLayout = .single }
-        }
+        get { library.tabDensity }
+        set { library.tabDensity = newValue }
+    }
+    /// Address and navigation placement, independent of the tab strip.
+    var addressBarPlacement: AddressBarPlacement {
+        get { library.addressBarPlacement }
+        set { library.addressBarPlacement = newValue }
     }
     /// Hovering a tab shows a preview of its page.
     var tabHoverPreviews: Bool {
@@ -124,18 +124,38 @@ final class Browser {
         get { library.addressBarAutoHide }
         set { library.addressBarAutoHide = newValue }
     }
-    /// The single-sidebar layout can trade its address pill for the floating bar. Multiple already
-    /// has a top address bar, and Only tab bar deliberately has no second toolbar.
-    var usesFloatingAddressBar: Bool { floatingAddressBar && toolbarLayout == .single }
-    /// Top tabs are exclusive to Only tab bar; side tabs belong to the other three arrangements.
-    var showsTopTabBar: Bool { toolbarLayout == .tabBarOnly }
-    /// Multiple and Collapsed use the top navigation/address controls, never a top tab strip.
-    var showsTopControlsBar: Bool { toolbarLayout.showsTopControlsBar }
-    /// The sidebar column's width: the rail in compact mode, the live drag width when present,
-    /// and the saved width at rest.
+    /// Floating is valid for an expanded sidebar or top tabs; the library coerces other combinations.
+    var usesFloatingAddressBar: Bool { addressBarPlacement == .floating }
+    var showsTopTabBar: Bool { tabLayout == .top }
+    /// Sidebar layouts with a top address use CompactTopBar. Top tabs fold their optional address
+    /// row into TopTabBar instead, so the two window-level bars never stack.
+    var showsTopControlsBar: Bool { tabLayout == .sidebar && addressBarPlacement == .top }
+    /// The layout rendered while a divider drag crosses the density threshold. Logical
+    /// preferences remain untouched until release; all chrome and sidebar views read this same
+    /// preview so they cannot change ownership in different frames.
+    private var sidebarPreviewLayout: LayoutPreferences?
+    func setSidebarPreviewLayout(_ layout: LayoutPreferences?) { sidebarPreviewLayout = layout }
+    /// One equatable value drives every layout-owned view through the same SwiftUI transaction.
+    var displayedLayout: LayoutPreferences {
+        sidebarPreviewLayout ?? LayoutPreferences(
+            tabLayout: tabLayout,
+            tabDensity: tabDensity,
+            addressBarPlacement: addressBarPlacement
+        )
+    }
+    var displayedTabDensity: TabDensity { displayedLayout.tabDensity }
+    var displayedTabLayout: TabLayout { displayedLayout.tabLayout }
+    var displayedAddressBarPlacement: AddressBarPlacement { displayedLayout.addressBarPlacement }
+    var displayedShowsTopTabBar: Bool { displayedTabLayout == .top }
+    var displayedShowsTopControlsBar: Bool {
+        displayedTabLayout == .sidebar && displayedAddressBarPlacement == .top
+    }
+    var displayedUsesFloatingAddressBar: Bool { displayedAddressBarPlacement == .floating }
+    /// The sidebar column's width: the live drag/animation width when present, then the rail in
+    /// compact mode or the saved comfortable width at rest.
     var effectiveSidebarWidth: CGFloat {
-        if tabDensity == .compact { return TabDensity.compactRailWidth }
-        return liveSidebarWidth ?? sidebarWidth
+        if let liveSidebarWidth { return liveSidebarWidth }
+        return displayedTabDensity == .compact ? TabDensity.compactRailWidth : sidebarWidth
     }
     /// Find on page, when the find bar is open.
     var find: FindState?
@@ -188,7 +208,7 @@ final class Browser {
         self.library = library
         self.windowKey = windowKey
         self.isNewWindow = isNewWindow
-        isSidebarDocked = library.toolbarLayout == .tabBarOnly ? false : Preferences.sidebarDocked
+        isSidebarDocked = library.tabLayout == .top ? false : Preferences.sidebarDocked
         sidebarWidth = max(Preferences.sidebarWidth, Sidebar.minimumWidth)
         panelWidth = Preferences.panelWidth
         let request = library.takeWindowRequest()
@@ -265,24 +285,41 @@ final class Browser {
     /// Brings the floating bar back and counts as activity for the idle timer. Scrolling up, the
     /// pointer at the top of the page, a tab switch and the command bar all come through here.
     func revealFloatingBar() {
+        floatingBarHideTask?.cancel()
+        floatingBarHideTask = nil
         floatingBarLastActivity = .now
         floatingScrollAccum = 0
-        guard floatingBarHidden else { return }
-        withAnimation(Motion.snappy) { floatingBarHidden = false }
+        guard floatingBarHidden || floatingBarCompact else { return }
+        withAnimation(Motion.dock) {
+            floatingBarHidden = false
+            floatingBarCompact = false
+        }
     }
 
     /// Any use of the bar itself (hovering it, pressing its buttons) keeps it alive.
     func noteFloatingBarActivity() { floatingBarLastActivity = .now }
 
-    /// The front page scrolled. Positive is down: past a small threshold the bar tucks away;
-    /// scrolling back up brings it straight back, like Safari's bar.
+    /// Clear both hide stages when the layout changes or the bar's owning tab changes.
+    func resetFloatingBar() {
+        floatingBarHideTask?.cancel()
+        floatingBarHideTask = nil
+        floatingBarHidden = false
+        floatingBarCompact = false
+        floatingBarLastActivity = .now
+        floatingScrollAccum = 0
+    }
+
+    /// The front page scrolled. Positive is down: past a small threshold the bar shrinks, then
+    /// disappears; scrolling back up brings it straight back, like Safari's bar.
     func notePageScrolled(_ delta: CGFloat) {
-        guard usesFloatingAddressBar, addressBarAutoHide else { return }
+        guard usesFloatingAddressBar, addressBarAutoHide, delta.isFinite else { return }
         if delta > 0 {
+            // Once hidden, leave the accumulator alone; the next upward gesture starts fresh.
+            guard !floatingBarHidden else { return }
             floatingScrollAccum += delta
-            guard floatingScrollAccum >= 30, !floatingBarHidden else { return }
+            guard floatingScrollAccum >= 30 else { return }
             floatingScrollAccum = 0
-            withAnimation(Motion.snappy) { floatingBarHidden = true }
+            tuckFloatingBar()
         } else if delta < 0 {
             revealFloatingBar()
         }
@@ -292,9 +329,28 @@ final class Browser {
     /// seconds with no pointer on the bar and no command bar open, it tucks itself away.
     func hideFloatingBarIfIdle(hovering: Bool, idleSeconds: TimeInterval) {
         guard usesFloatingAddressBar, addressBarAutoHide, !floatingBarHidden else { return }
-        guard !hovering, commandBar == nil else { floatingBarLastActivity = .now; return }
+        guard commandBar == nil else { floatingBarLastActivity = .now; return }
+        // Hovering pauses the idle clock; it must not keep rewriting the timestamp forever.
+        // FloatingAddressBar records fresh activity when the pointer leaves the capsule.
+        guard !hovering else { return }
         guard Date.now.timeIntervalSince(floatingBarLastActivity) >= idleSeconds else { return }
-        withAnimation(Motion.snappy) { floatingBarHidden = true }
+        tuckFloatingBar()
+    }
+
+    /// iOS-style two-stage dismissal: first a small capsule, then a complete hide after a short
+    /// hold. Further scroll or idle events don't keep postponing the second stage.
+    private func tuckFloatingBar() {
+        guard usesFloatingAddressBar, addressBarAutoHide, !floatingBarHidden, !floatingBarCompact else { return }
+        withAnimation(Motion.dock) { floatingBarCompact = true }
+        floatingBarHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled, let self, self.floatingBarCompact, !self.floatingBarHidden else { return }
+            guard self.addressBarAutoHide else {
+                self.floatingBarCompact = false
+                return
+            }
+            withAnimation(Motion.snappy) { self.floatingBarHidden = true }
+        }
     }
 
     func isFavorite(_ url: URL) -> Bool { library.isFavorite(url) }
@@ -748,6 +804,29 @@ final class Browser {
         return tab
     }
 
+    /// Opens a fixed sidebar destination, reusing the most recently active tab on the same host
+    /// in this privacy context instead of making a duplicate. New tabs use the normal routing rules.
+    func openDestination(_ url: URL) {
+        guard let host = Self.destinationHost(url) else {
+            newTab(url: url, source: .bookmark)
+            return
+        }
+        let existing = library.allTabs
+            .filter { $0.isPrivate == currentSpace.isPrivate && Self.destinationHost($0.url) == host }
+            .max { $0.lastActive < $1.lastActive }
+        if let existing {
+            select(existing)
+        } else {
+            newTab(url: url, source: .bookmark)
+        }
+    }
+
+    private static func destinationHost(_ url: URL?) -> String? {
+        guard var host = url?.host()?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host
+    }
+
     /// Says where a routed tab went. The first time a site moves, with a way to keep it where you were.
     private func announceRoute(_ match: SpaceRouter.Match, tab: BrowserTab, from: Space, quiet: Bool) {
         let first = SpaceRouter.shared.shouldAnnounce(match.pattern)
@@ -872,27 +951,40 @@ final class Browser {
 
     // MARK: Sidebar
 
+    /// Hold the page at its widest layout while AppKit animates a sidebar column.
+    func beginSidebarMove() {
+        sidebarMoveTask?.cancel()
+        sidebarMoveTask = nil
+        isSidebarMoving = true
+    }
+
+    /// Release the held page width after the column animation (or after a toggle's duration).
+    func endSidebarMove(after delay: TimeInterval) {
+        sidebarMoveTask?.cancel()
+        sidebarMoveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(max(0, delay) * 1000)))
+            guard !Task.isCancelled else { return }
+            self?.isSidebarMoving = false
+            self?.sidebarMoveTask = nil
+        }
+    }
+
     /// Call it without `withAnimation`: the split view animates the column itself, and the window's
     /// `.animation(value:)` covers the rest. `withAnimation` first flushes any pending SwiftUI update,
     /// and a change made during that flush was sometimes dropped, so ⌘S (or the button) did nothing.
     func toggleSidebar() {
-        // Never dock a second tab strip beside TopTabBar. Asking for the sidebar from Only tab bar
-        // changes to the single-sidebar arrangement instead.
-        if toolbarLayout == .tabBarOnly {
+        // Never dock a second tab strip beside TopTabBar. Asking for the sidebar from top tabs
+        // switches to sidebar tabs; the library gives the address a valid sidebar placement.
+        if showsTopTabBar {
             // This is an explicit Show Sidebar request, not a layout visit: honor it even when
             // the saved preference was a floating sidebar, and remember the new choice.
             Preferences.sidebarDocked = true
-            toolbarLayout = .single
+            tabLayout = .sidebar
             return
         }
         // The page holds its width while the sidebar moves, then resizes once (see PageHost).
-        sidebarMoveTask?.cancel()
-        isSidebarMoving = true
-        sidebarMoveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(Int(Motion.dockDuration * 1000) + 40))
-            guard !Task.isCancelled else { return }
-            self?.isSidebarMoving = false
-        }
+        beginSidebarMove()
+        endSidebarMove(after: Motion.dockDuration + 0.04)
         isSidebarDocked.toggle()
         isSidebarPeeking = false
     }
@@ -907,7 +999,7 @@ final class Browser {
     /// The shared toolbar layout changed under this window: pick up its docked choice and close any
     /// peek. Call it without `withAnimation`, as `toggleSidebar` asks.
     func adoptLayoutDockState() {
-        setLayoutDockState(toolbarLayout == .tabBarOnly ? false : Preferences.sidebarDocked)
+        setLayoutDockState(showsTopTabBar ? false : Preferences.sidebarDocked)
         isSidebarPeeking = false
     }
 
@@ -1051,13 +1143,6 @@ enum Preferences {
         set { d.set(Double(newValue), forKey: "sidebarWidth") }
     }
 
-    /// Off by default: resting the pointer on a tab previews its page once turned on in
-    /// Settings › Tabs & Windows.
-    static var tabHoverPreviews: Bool {
-        get { d.object(forKey: "tabHoverPreviews") as? Bool ?? false }
-        set { d.set(newValue, forKey: "tabHoverPreviews") }
-    }
-
     /// Legacy master key, retained so older builds see the current on/off state.
     static var liquidGlass: Bool {
         get { d.object(forKey: LiquidGlassConfiguration.legacyPreferencesKey) as? Bool ?? false }
@@ -1073,20 +1158,6 @@ enum Preferences {
     static var proledBottomCorners: Bool {
         get { d.object(forKey: "proledBottomCorners") as? Bool ?? true }
         set { d.set(newValue, forKey: "proledBottomCorners") }
-    }
-
-    /// Off by default: with the expanded sidebar, a capsule floating over the page carries the
-    /// address instead of the pill at the top of the sidebar.
-    static var floatingAddressBar: Bool {
-        get { d.object(forKey: "floatingAddressBar") as? Bool ?? false }
-        set { d.set(newValue, forKey: "floatingAddressBar") }
-    }
-
-    /// Off by default: the floating address bar tucks itself away on scroll-down or idle, and
-    /// comes back on scroll-up or with the pointer at the top of the page.
-    static var addressBarAutoHide: Bool {
-        get { d.object(forKey: "addressBarAutoHide") as? Bool ?? false }
-        set { d.set(newValue, forKey: "addressBarAutoHide") }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.
@@ -1187,6 +1258,12 @@ extension Browser {
     /// Opens a tool in the panel, or hides the panel if that tool is already showing.
     func showPanel(_ id: String, toggles: Bool = false) {
         withAnimation(Motion.dock) { panel = toggles && panel == id ? nil : id }
+    }
+
+    /// Radar is off on new installs; asking for it here is also consent to turn it on.
+    func openRadar() {
+        if !library.workbench.isEnabled("radar") { library.workbench.setEnabled("radar", true) }
+        showPanel("radar")
     }
 
     /// A horizontal two-finger swipe in the panel moves through the visible tools in rail order.

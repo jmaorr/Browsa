@@ -15,16 +15,24 @@ struct BrowserWindow: View {
         // Side-toolbar modes follow the window's docked choice and can peek from the left edge.
         // Only tab bar never has a sidebar column, even if an older saved dock flag says otherwise;
         // ⌘S switches to Single toolbar instead of docking a second tab strip.
-        let docked = browser.isSidebarDocked && !browser.showsTopTabBar
+        let docked = browser.isSidebarDocked && !browser.displayedShowsTopTabBar
         VStack(spacing: 0) {
             // Multiple and Collapsed share the top navigation/address controls. Only tab bar uses
-            // TopTabBar instead; the two tab strips are never rendered together.
-            if browser.showsTopControlsBar { CompactTopBar() }
-            if browser.showsTopTabBar { TopTabBar() }
+            // TopTabBar instead; the two tab strips are never rendered together. During a divider
+            // drag every chrome view reads the same preview layout, so ownership changes once.
+            if browser.displayedShowsTopControlsBar { CompactTopBar().transition(.identity) }
+            if browser.displayedShowsTopTabBar { TopTabBar().transition(.identity) }
+            // AppKit keeps the logical density while dragging; feeding it the preview would
+            // call updateSidebarDensity and fight the divider's own frame updates.
             WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
                           sidebarCompact: browser.tabDensity == .compact)
         }
         .background { background }
+        // A single page's beam is above both the page column and the window-level address bar, so
+        // its upward falloff can reflect in the URL pill instead of being clipped at the page card.
+        .overlay(alignment: .topLeading) {
+            WindowProgressGlow(browser: browser, topChromeHeight: topChromeHeight)
+        }
         // Two-finger swipes at the screen's right edge open and close the right-hand panel.
         .overlay { PanelEdgeSwipe() }
         .overlay(alignment: .leading) {
@@ -35,17 +43,15 @@ struct BrowserWindow: View {
             // so the card never covers the bar's traffic lights.
             // Only tab bar offers no edge peek: ⌘S switches to Single toolbar instead, so the
             // peek stays out of the way there.
-            if !docked, !browser.showsTopTabBar {
-                let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
-                    : (browser.showsTopControlsBar ? CompactTopBar.outerHeight : 0)
+            if !docked, !browser.displayedShowsTopTabBar {
+                let barHeight = topChromeHeight
                 peekingSidebar
                     .padding(.top, barHeight)
             }
         }
         // Over the page's top-left corner, below any bar above the page, near the site icon it flies into.
         .overlay(alignment: .topLeading) {
-            let barHeight = browser.showsTopTabBar ? TopTabBar.outerHeight
-                : (browser.showsTopControlsBar ? CompactTopBar.outerHeight : 0)
+            let barHeight = topChromeHeight
             BoostHint()
                 .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
                 .padding(.top, barHeight + PageCard.inset + 12)
@@ -66,6 +72,10 @@ struct BrowserWindow: View {
         }
         .animation(Motion.snappy, value: browser.commandBar)
         .animation(Motion.dock, value: browser.isSidebarDocked)
+        // One layout value drives the window-level chrome and the columns together. Layout-owned
+        // bars use explicit identity transitions: an outgoing native window-button host must not
+        // remain alive beside the incoming sidebar's buttons while SwiftUI animates the frames.
+        .animation(Motion.dock, value: browser.displayedLayout)
         .ignoresSafeArea()
         .background(WindowAccessor { window in configure(window) })
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
@@ -103,6 +113,14 @@ struct BrowserWindow: View {
         .onChange(of: SpacePalette.appearance(for: browser.currentSpace)?.name) {
             if let window = browser.nsWindow { configure(window) }
         }
+    }
+
+    /// Total window-level chrome above the page. The derived flags keep the bars mutually exclusive,
+    /// but summing makes the overlay geometry correct if that ever changes.
+    private var topChromeHeight: CGFloat {
+        (browser.displayedShowsTopControlsBar ? CompactTopBar.outerHeight : 0)
+            + (browser.displayedShowsTopTabBar
+               ? TopTabBar.height(for: browser.displayedAddressBarPlacement) : 0)
     }
 
     /// The space's colour and shade over the window material. It tints the sidebar and the frame
@@ -257,6 +275,29 @@ struct BrowserWindow: View {
         configure(window)
         // AppKit finishes moving the title bar after the notification; check the buttons once more.
         DispatchQueue.main.async { configure(window) }
+    }
+}
+
+/// The single-page reflection at window level. Its 24 pt drawing region puts the page's top edge
+/// 12 pt down from the region's top; the shader draws only a short, quiet pool into the chrome.
+private struct WindowProgressGlow: View {
+    let browser: Browser
+    let topChromeHeight: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            if browser.shownTabs.count == 1, let tab = browser.currentTab {
+                let docked = browser.isSidebarDocked && !browser.displayedShowsTopTabBar
+                let leading = (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset
+                let trailing = (browser.panel == nil ? 0 : browser.panelWidth) + PageCard.inset
+                let width = max(0, proxy.size.width - leading - trailing)
+                ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress,
+                             beamHeight: 24, coreY: 12, upwardOnly: true)
+                    .frame(width: width, height: 24)
+                    .offset(x: leading, y: topChromeHeight + PageCard.inset - 12)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

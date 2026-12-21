@@ -51,21 +51,85 @@ final class Library {
             if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
         }
     }
-    /// The single toolbar arrangement shared by every window. Top tabs and side tabs are mutually
-    /// exclusive; the older flags below are rendering/storage compatibility, not separate choices.
+    /// Tab placement, address placement, and sidebar density are independent preferences. The
+    /// old four-layout enum remains as a command/presets compatibility API below.
+    @ObservationIgnored private var applyingLayout = false
+    var tabLayout: TabLayout { didSet { updateLayout() } }
+    var tabDensity: TabDensity { didSet { updateLayout() } }
+    var addressBarPlacement: AddressBarPlacement { didSet { updateLayout() } }
+
     var toolbarLayout: ToolbarLayout {
-        didSet {
-            ToolbarLayout.store(toolbarLayout, in: .standard)
-            applyToolbarLayout()
+        get {
+            if tabLayout == .top { return .tabBarOnly }
+            if tabDensity == .compact { return .collapsed }
+            return addressBarPlacement == .top ? .multiple : .single
+        }
+        set {
+            updateLayout {
+                switch newValue {
+                case .single:
+                    tabLayout = .sidebar
+                    tabDensity = .comfortable
+                    if addressBarPlacement != .floating { addressBarPlacement = .sidebar }
+                case .multiple:
+                    tabLayout = .sidebar
+                    tabDensity = .comfortable
+                    addressBarPlacement = .top
+                case .collapsed:
+                    tabLayout = .sidebar
+                    tabDensity = .compact
+                    addressBarPlacement = .top
+                case .tabBarOnly:
+                    tabLayout = .top
+                    tabDensity = .comfortable
+                    addressBarPlacement = .tabBar
+                }
+            }
         }
     }
-    /// Where windows show their tabs: the sidebar, or a strip across the top of the page
-    /// (Settings › Tabs & Windows). Shared by every window, like the docked sidebar's width.
-    var tabLayout: TabLayout { didSet { TabLayout.store(tabLayout, in: .standard) } }
-    /// How much room a sidebar tab row takes: comfortable (icon and title) or compact (icon only).
-    var tabDensity: TabDensity { didSet { TabDensity.store(tabDensity, in: .standard) } }
-    /// Resting the pointer on a tab shows a preview of its page.
-    var tabHoverPreviews: Bool { didSet { Preferences.tabHoverPreviews = tabHoverPreviews } }
+
+    /// Resting the pointer on a tab shows a preview. Compact and top tabs default to on until the
+    /// reader chooses an explicit override in Settings › Tabs & Windows › Advanced.
+    var tabHoverPreviews: Bool {
+        didSet {
+            guard !applyingLayout else { return }
+            LayoutPreferences.setTabHoverPreviews(tabHoverPreviews, in: .standard)
+        }
+    }
+
+    /// Apply a complete layout without validating intermediate density/address combinations.
+    /// Divider snaps use this to restore the exact layout that preceded the compact rail.
+    func applyLayoutPreferences(_ layout: LayoutPreferences) {
+        updateLayout {
+            tabLayout = layout.tabLayout
+            tabDensity = layout.tabDensity
+            addressBarPlacement = layout.addressBarPlacement
+        }
+    }
+
+    private func updateLayout(_ changes: () -> Void = {}) {
+        guard !applyingLayout else { return }
+        applyingLayout = true
+        defer { applyingLayout = false }
+        changes()
+        let valid = LayoutPreferences(tabLayout: tabLayout, tabDensity: tabDensity,
+                                      addressBarPlacement: addressBarPlacement).validated()
+        tabLayout = valid.tabLayout
+        tabDensity = valid.tabDensity
+        addressBarPlacement = valid.addressBarPlacement
+        if LayoutPreferences.tabHoverPreviewsOverride(in: .standard) == nil {
+            tabHoverPreviews = LayoutPreferences.tabHoverPreviews(in: .standard,
+                                                                  tabLayout: valid.tabLayout,
+                                                                  tabDensity: valid.tabDensity)
+        }
+        if LayoutPreferences.addressBarAutoHideOverride(in: .standard) == nil {
+            addressBarAutoHide = LayoutPreferences.addressBarAutoHide(in: .standard,
+                                                                      placement: valid.addressBarPlacement)
+        }
+        valid.store(in: .standard)
+        ToolbarLayout.store(toolbarLayout, in: .standard)
+        applyToolbarLayout()
+    }
     /// Liquid Glass master switch and per-element configuration, shared by every window.
     var liquidGlassConfiguration: LiquidGlassConfiguration {
         didSet { Preferences.liquidGlassConfiguration = liquidGlassConfiguration }
@@ -83,10 +147,25 @@ final class Library {
     }
     /// Optional override for the automatic PROLED XDR bottom-corner behavior.
     var proledBottomCorners: Bool { didSet { Preferences.proledBottomCorners = proledBottomCorners } }
-    /// With the expanded sidebar, a capsule floating over the page carries the address instead.
-    var floatingAddressBar: Bool { didSet { Preferences.floatingAddressBar = floatingAddressBar } }
-    /// The floating address bar tucks itself away on scroll-down or idle.
-    var addressBarAutoHide: Bool { didSet { Preferences.addressBarAutoHide = addressBarAutoHide } }
+    /// Compatibility for older callers; rendering reads `addressBarPlacement` directly.
+    var floatingAddressBar: Bool {
+        get { addressBarPlacement == .floating }
+        set {
+            guard newValue != floatingAddressBar else { return }
+            if newValue {
+                addressBarPlacement = .floating
+            } else {
+                addressBarPlacement = tabLayout == .top ? .tabBar : (tabDensity == .compact ? .top : .sidebar)
+            }
+        }
+    }
+    /// Auto-hide defaults on for a floating bar until the reader chooses an explicit override.
+    var addressBarAutoHide: Bool {
+        didSet {
+            guard !applyingLayout else { return }
+            LayoutPreferences.setAddressBarAutoHide(addressBarAutoHide, in: .standard)
+        }
+    }
     /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
     private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
@@ -261,15 +340,17 @@ final class Library {
         globalPrivacyControl = Preferences.globalPrivacyControl
         clearDataOnQuit = Preferences.clearDataOnQuit
         windowsShareTabs = Preferences.windowsShareTabs
-        let storedToolbarLayout = ToolbarLayout.stored(.standard)
-        toolbarLayout = storedToolbarLayout
-        tabLayout = storedToolbarLayout.tabLayout
-        tabDensity = storedToolbarLayout.tabDensity
-        tabHoverPreviews = Preferences.tabHoverPreviews
+        let layout = LayoutPreferences.stored(.standard)
+        tabLayout = layout.tabLayout
+        tabDensity = layout.tabDensity
+        addressBarPlacement = layout.addressBarPlacement
+        tabHoverPreviews = LayoutPreferences.tabHoverPreviews(in: .standard,
+                                                              tabLayout: layout.tabLayout,
+                                                              tabDensity: layout.tabDensity)
+        addressBarAutoHide = LayoutPreferences.addressBarAutoHide(in: .standard,
+                                                                  placement: layout.addressBarPlacement)
         liquidGlassConfiguration = Preferences.liquidGlassConfiguration
         proledBottomCorners = Preferences.proledBottomCorners
-        floatingAddressBar = Preferences.floatingAddressBar
-        addressBarAutoHide = Preferences.addressBarAutoHide
         developerTools = Preferences.developerTools
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio

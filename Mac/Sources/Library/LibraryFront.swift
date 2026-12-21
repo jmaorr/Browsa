@@ -390,8 +390,9 @@ struct AddExtensionSlot: View {
                 Text("Add Extension").font(.system(size: 13, weight: .semibold))
                 Text("Paste a Chrome Web Store link").font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 68)
+            .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
+            .frame(height: LibraryPage.extensionCardHeight)
             .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(.primary.opacity(hovering ? 0.07 : 0.05))

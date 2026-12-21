@@ -10,6 +10,9 @@ import BrowserEngine
 /// everywhere, and the whole page works from the keyboard, like Raycast's Store.
 enum LibraryPage {
     static let url = URL(string: "browsa://library")!
+    /// Verified and Add Extension cards share one height. The longest Safari-only copy needs 147pt
+    /// at the grid's 300pt minimum width, so 148pt keeps every card equal without clipping it.
+    static let extensionCardHeight: CGFloat = 148
     /// browsa://library, or a page in it: browsa://library/agent-pack, browsa://library/notes, or an
     /// added extension by its Chrome Web Store id.
     static func isLibrary(_ url: URL?) -> Bool { url?.scheme == "browsa" && url?.host() == "library" }
@@ -905,6 +908,7 @@ private struct VerifiedCard: View {
             }
         }
         .padding(14)
+        .frame(height: LibraryPage.extensionCardHeight)
         .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
         .modifier(FocusRing(on: isFocused, radius: 14))

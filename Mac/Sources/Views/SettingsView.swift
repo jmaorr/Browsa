@@ -102,7 +102,7 @@ private struct GeneralSettings: View {
                     let value = appearance
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
                 }
-                Text("Auto follows your Mac. A Space can set its own.")
+                Text("System follows your Mac. A Space can set its own.")
                     .font(.caption).foregroundStyle(.secondary)
                 LiquidGlassSettingsRow()
                 if PROLEDDisplay.hasPROLEDHardware {
@@ -253,35 +253,50 @@ private struct TabsSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
-            Section("Toolbar layout") {
-                ToolbarLayoutPicker(selection: $browser.toolbarLayout)
-                Toggle(isOn: $browser.tabHoverPreviews) {
-                    VStack(alignment: .leading) {
-                        Text("Preview a tab on hover")
-                        Text("Rest the pointer on a tab to see its page.")
-                            .font(.caption).foregroundStyle(.secondary)
+            Section("Layout") {
+                TabPlacementPicker(selection: $browser.tabLayout)
+                if browser.tabLayout == .sidebar {
+                    Picker("Sidebar", selection: $browser.tabDensity) {
+                        Text("Expanded").tag(TabDensity.comfortable)
+                        Text("Collapsed").tag(TabDensity.compact)
                     }
+                    .pickerStyle(.segmented)
                 }
-            }
-            if browser.toolbarLayout == .single {
-                Section("Address bar") {
-                    Toggle(isOn: $browser.floatingAddressBar) {
+                if addressPlacements.count == 1 {
+                    LabeledContent("Address bar") {
+                        Text(addressPlacements[0].title).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Picker("Address bar", selection: $browser.addressBarPlacement) {
+                        ForEach(addressPlacements, id: \.self) { placement in
+                            Text(placement.title).tag(placement)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Text(addressPlacementDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("Advanced layout options") {
+                    Toggle(isOn: $browser.tabHoverPreviews) {
                         VStack(alignment: .leading) {
-                            Text("Floating address bar")
-                            Text("With the expanded sidebar, a capsule floats over the page instead of the address pill at the top of the sidebar.")
+                            Text("Preview tabs on hover")
+                            Text("Compact and top tabs start with this on. Rest the pointer briefly to see the page.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if browser.floatingAddressBar {
+                    if browser.addressBarPlacement == .floating {
                         Toggle(isOn: $browser.addressBarAutoHide) {
                             VStack(alignment: .leading) {
-                                Text("Auto-hide")
-                                Text("Scrolling down or a few idle seconds tucks the bar away; scrolling up or pointing at the top of the page brings it back.")
+                                Text("Auto-hide floating address bar")
+                                Text("On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back.")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
+                .disclosureGroupStyle(.row)
             }
             Section("Tabs") {
                 Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
@@ -330,6 +345,31 @@ private struct TabsSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var addressPlacements: [AddressBarPlacement] {
+        if browser.tabLayout == .top { return [.tabBar, .top, .floating] }
+        if browser.tabDensity == .compact { return [.top] }
+        return [.sidebar, .top, .floating]
+    }
+
+    private var addressPlacementDetail: String {
+        switch (browser.tabLayout, browser.addressBarPlacement) {
+        case (.sidebar, .sidebar):
+            "Navigation and the address pill stay in the expanded sidebar."
+        case (.sidebar, .top):
+            browser.tabDensity == .compact
+                ? "The collapsed rail keeps navigation and the address pill in the top bar. Choose Expanded above to restore the sidebar, or use its button to hide it."
+                : "Navigation and the address pill sit in a top bar above the sidebar and page."
+        case (.top, .top):
+            "A navigation and address row sits below the tab chips, inside the same top bar."
+        case (.top, .tabBar):
+            "Press the current tab to edit or copy its address; there is no separate address pill."
+        case (_, .floating):
+            "A glass capsule floats over the page. Auto-hide starts on and can be changed in Advanced."
+        default:
+            "Choose where navigation and the address pill live."
+        }
     }
 }
 

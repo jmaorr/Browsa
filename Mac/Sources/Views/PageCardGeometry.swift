@@ -19,12 +19,12 @@ struct PageCardRadii: Equatable, Sendable {
         PageCardRadii(topLeft: radius, topRight: radius, bottomLeft: radius, bottomRight: radius)
     }
 
-    /// macOS 27's PROLED behavior: each outer bottom corner eases from 16pt toward 26pt as that
+    /// macOS 27's PROLED behavior: each outer bottom corner eases from 16pt toward 30pt as that
     /// corner approaches the corresponding physical display corner. The card is inset by 6pt, so
-    /// its inner radius eases from 10pt toward 20pt; inner = outer - inset keeps the curves
+    /// its inner radius eases from 10pt toward 24pt; inner = outer - inset keeps the curves
     /// concentric instead of giving both curves the same radius. The normal inset counts as flush.
     static func proLED(frame: CGRect, screenFrame: CGRect, baseRadius: CGFloat, enabled: Bool,
-                       maximumRadius: CGFloat = 26, transitionDistance: CGFloat = 120,
+                       maximumRadius: CGFloat = 30, transitionDistance: CGFloat = 120,
                        inset: CGFloat = PageCard.inset) -> PageCardRadii {
         guard enabled else { return .flat(baseRadius) }
         let bottom = max(0, frame.minY - screenFrame.minY - inset)

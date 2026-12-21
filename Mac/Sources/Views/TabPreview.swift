@@ -4,7 +4,7 @@ import BrowserCore
 import BrowserEngine
 
 /// How long the pointer has to rest on a tab before its preview shows.
-private let hoverDelay: Duration = .milliseconds(350)
+private let hoverDelay: Duration = .milliseconds(600)
 
 extension View {
     /// Shows a preview of `tab`'s page when the pointer rests on this view for a moment, if
@@ -12,8 +12,12 @@ extension View {
     /// snapshot when it's already loaded: hovering mustn't wake a tab (that would mark it used).
     /// `arrowEdge` is the anchor edge the card hangs from — sidebar rows pass `.trailing`, so the
     /// card opens over the page beside the sidebar rather than on top of the tab list.
-    func tabHoverPreview(tab: BrowserTab, browser: Browser, arrowEdge: Edge = .bottom) -> some View {
-        TabPreviewAnchor(content: self, tab: tab, browser: browser, arrowEdge: arrowEdge)
+    /// `attachmentAnchor` defaults to the whole view; compact rows lower the point to clear their
+    /// close badge without moving the card away from the rail.
+    func tabHoverPreview(tab: BrowserTab, browser: Browser, arrowEdge: Edge = .bottom,
+                         attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds)) -> some View {
+        TabPreviewAnchor(content: self, tab: tab, browser: browser, arrowEdge: arrowEdge,
+                         attachmentAnchor: attachmentAnchor)
     }
 }
 
@@ -23,6 +27,7 @@ private struct TabPreviewAnchor<Content: View>: View {
     let tab: BrowserTab
     let browser: Browser
     let arrowEdge: Edge
+    let attachmentAnchor: PopoverAttachmentAnchor
     @State private var hovering = false
     @State private var preview = false
     @State private var timer: Task<Void, Never>?
@@ -42,7 +47,7 @@ private struct TabPreviewAnchor<Content: View>: View {
                     preview = false
                 }
             }
-            .popover(isPresented: $preview, arrowEdge: arrowEdge) {
+            .popover(isPresented: $preview, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge) {
                 TabPreviewCard(tab: tab)
                     .environment(browser)
             }

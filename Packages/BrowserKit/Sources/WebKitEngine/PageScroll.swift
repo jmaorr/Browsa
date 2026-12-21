@@ -31,18 +31,38 @@ enum PageScroll {
     (function () {
       if (window.__browsaScroll) return;
       window.__browsaScroll = true;
-      var last = window.scrollY || 0, scheduled = 0;
+      // Capture phase also sees overflow containers, whose scroll events do not bubble to window.
+      var last = new WeakMap(), pending = 0, scheduled = 0;
+      var initialY = window.scrollY || 0;
+      last.set(window, initialY);
+      last.set(document, initialY);
+      function position(target) {
+        if (target === window || target === document || target === document.scrollingElement) {
+          var root = document.documentElement, body = document.body;
+          return window.scrollY || (root ? root.scrollTop : 0) || (body ? body.scrollTop : 0) || 0;
+        }
+        return target && target.nodeType === 1 ? target.scrollTop || 0 : null;
+      }
       function report() {
         scheduled = 0;
-        var y = window.scrollY || 0, d = y - last;
+        var d = pending;
+        pending = 0;
         if (!d) return;
-        last = y;
         try { webkit.messageHandlers.\(messageName).postMessage(d); } catch (e) {}
       }
-      window.addEventListener('scroll', function () {
-        if (scheduled) return;
-        scheduled = setTimeout(report, 50);
-      }, { passive: true });
+      window.addEventListener('scroll', function (event) {
+        var target = event.target || document;
+        var y = position(target);
+        if (y === null) return;
+        // Document, window and scrollingElement can alternate as event targets; they are one position.
+        var key = (target === window || target === document || target === document.scrollingElement) ? document : target;
+        var previous = last.has(key) ? last.get(key) : 0;
+        var d = y - previous;
+        last.set(key, y);
+        if (!d) return;
+        pending += d;
+        if (!scheduled) scheduled = setTimeout(report, 50);
+      }, { passive: true, capture: true });
     })();
     """
 }
