@@ -29,8 +29,6 @@ struct SidebarView: View {
             // over the page.
             ZStack {
                 spaceTabs(space)
-                    .offset(x: swipeOffset)
-                    .opacity(1 - min(abs(swipeOffset) / max(sidebarWidth, 1), 1) * 0.6)
             }
             .clipped()
 
@@ -64,10 +62,11 @@ struct SidebarView: View {
     private func finishSwipe(dx: CGFloat, velocity: CGFloat) {
         let far = abs(dx) > min(sidebarWidth * 0.3, 90) || (abs(velocity) > 500 && abs(dx) > 20)
         if far, let next = neighbour(towards: dx) {
-            // The list's own Space-change transition takes it from here, so the offset goes at once.
-            var t = Transaction(); t.disablesAnimations = true
-            withTransaction(t) { swipeOffset = 0 }
-            withAnimation(Motion.spring) { browser.selectSpace(next) }
+            // Together, so the zero is the new list's. The old one keeps its offset and leaves from there.
+            withAnimation(Motion.spring) {
+                swipeOffset = 0
+                browser.selectSpace(next)
+            }
         } else {
             withAnimation(Motion.spring) { swipeOffset = 0 }
         }
@@ -103,9 +102,13 @@ struct SidebarView: View {
         // Pinned, so the selected tab's taller background never changes the spacing between tabs.
         .environment(\.defaultMinListRowHeight, TabRow.pitch)
         .scrollContentBackground(.hidden)
+        // The swipe moves this space's list, not whichever list is showing: on release the old one leaves
+        // from where the finger left it, and the new one starts in place.
+        .offset(x: swipeOffset)
+        .opacity(1 - min(abs(swipeOffset) / max(sidebarWidth, 1), 1) * 0.6)
         // A new list per space, so its rows arrive fresh and the old ones leave together.
         .id(space.id)
-        .transition(.spaceListChange(forward: browser.lastSpaceSwitch?.forward ?? true))
+        .transition(SpaceListChange(browser: browser))
         .frame(maxHeight: .infinity)
         .padding(.horizontal, 12)
         // Tabs moving between spaces stay inside the sidebar, and run right up to its edge.
