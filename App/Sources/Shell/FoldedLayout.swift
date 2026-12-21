@@ -22,7 +22,10 @@ struct FoldedLayout: View {
     private var outerDisplay: some View {
         NavigationStack {
             // The bar floats over the page (it doesn't resize it), so collapsing it never reflows the page.
-            WebContentView(bottomObscuredInset: BarMetrics.underCapsuleInset)
+            // In a ZStack of its own: the page inside is a different view for each tab, and an overlay put
+            // straight on it would be made again with each page. Then a Space picked in the gallery swapped
+            // the page, made a new gallery, and closed the old one as the old page left.
+            ZStack { WebContentView(bottomObscuredInset: BarMetrics.underCapsuleInset) }
                 // Edge to edge like Safari: the page runs under the status area and the bar.
                 .ignoresSafeArea(.all, edges: .vertical)
                 // Part of the page, so the system's bars stay above it and keep working.
