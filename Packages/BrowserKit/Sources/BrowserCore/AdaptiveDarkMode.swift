@@ -10,8 +10,14 @@ import WebKit
 /// WebKit calls it "AX Custom Color Mode". The switch is private (`-[WKPreferences _setAXCustomColorModeEnabled:]`,
 /// iOS 27.3) and the colour work lives in Apple's closed part of WebKit, so it only works on Apple's own WebKit.
 /// On older systems the selector isn't there and nothing happens.
+///
+/// WebKit's switch doesn't look at Light and Dark Mode itself: while it's on, pages are repainted dark
+/// either way. So it's on only while the setting is on *and* the system is in Dark Mode (`BrowserState
+/// .adaptiveDarkModeIsActive`), set again on every live page when either changes, and each page load is
+/// told the same (`_forceDisableAXCustomColorMode`), so a reload or a new page always matches.
 enum AdaptiveDarkMode {
     private static var setter: Selector { NSSelectorFromString("_setAXCustomColorModeEnabled:") }
+    private static var forceDisableSetter: Selector { NSSelectorFromString("_setForceDisableAXCustomColorMode:") }
 
     /// True when this system's WebKit has the switch.
     static var isAvailable: Bool { WKPreferences.instancesRespond(to: setter) }
@@ -22,6 +28,15 @@ enum AdaptiveDarkMode {
         typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
         let set = unsafeBitCast(method_getImplementation(method), to: Setter.self)
         set(preferences, setter, on)
+    }
+
+    /// For one page load: keeps it out of Adaptive Dark Mode when `off`, whatever the preferences say.
+    @MainActor
+    static func setForceDisabled(_ off: Bool, in preferences: WKWebpagePreferences) {
+        guard let method = class_getInstanceMethod(WKWebpagePreferences.self, forceDisableSetter) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        let set = unsafeBitCast(method_getImplementation(method), to: Setter.self)
+        set(preferences, forceDisableSetter, off)
     }
 }
 
@@ -39,5 +54,13 @@ extension WebViewPool {
 extension BrowserState {
     /// Settings shows the switch only where the system's WebKit can do it (iOS 27.3 and later).
     public var adaptiveDarkModeAvailable: Bool { AdaptiveDarkMode.isAvailable }
+
+    /// The setting is on and the system is in Dark Mode: pages are repainted now.
+    public var adaptiveDarkModeIsActive: Bool { settings.adaptiveDarkMode && systemIsDark }
+
+    /// Sets Adaptive Dark Mode on new tabs and every live page from the setting and the system's appearance.
+    func applyAdaptiveDarkMode() {
+        pool.setAdaptiveDarkMode(adaptiveDarkModeIsActive)
+    }
 }
 #endif
