@@ -67,10 +67,18 @@ public final class BrowserState {
                 || settings.blockingDisabledHosts != oldValue.blockingDisabledHosts {
                 applyContentBlocking()
             }
+            if settings.adaptiveDarkMode != oldValue.adaptiveDarkMode {
+                applyAdaptiveDarkMode()
+            }
             scheduleSave()
         }
     }
     public var searchEngine: SearchEngine { settings.searchEngine }
+    /// The system is in Dark Mode. Set by the app from its window's appearance; Adaptive Dark Mode
+    /// only repaints pages while it's true.
+    public var systemIsDark = false {
+        didSet { if systemIsDark != oldValue { applyAdaptiveDarkMode() } }
+    }
 
     /// When and which way the space last changed, so tab lists can cascade in from that side.
     public struct SpaceSwitch: Equatable, Sendable {
@@ -152,6 +160,7 @@ public final class BrowserState {
         }
         suggest = makeSuggestEngine()
         applyContentBlocking()
+        applyAdaptiveDarkMode()
         loadSavedThumbnails()
     }
 

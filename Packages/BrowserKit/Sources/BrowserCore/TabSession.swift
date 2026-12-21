@@ -324,6 +324,9 @@ extension TabSession: WKNavigationDelegate {
                 webView.load(request)
                 return (.cancel, preferences)
             }
+            // Adaptive Dark Mode for this load: off unless the setting is on and the system is dark, so a
+            // reload or a new page matches the current appearance (WebKit's own switch ignores it).
+            if isMainFrame, let browser { AdaptiveDarkMode.setForceDisabled(!browser.adaptiveDarkModeIsActive, in: preferences) }
             // An http:// address is tried over https first, and loaded as written only if that fails.
             if #available(iOS 18.2, macOS 15.2, *) { preferences.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP }
             // Desktop site on the inner display, mobile on the outer (per-site overrides win).
