@@ -54,10 +54,13 @@ private struct TabPreviewAnchor<Content: View>: View {
             #if DEBUG
             // SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas
             // ignore posted events), so DEBUG builds can force the selected tab's preview —
-            // same trick as `CompactRowForceHover` in SpaceTabs.swift.
+            // same trick as `CompactRowForceHover` in SpaceTabs.swift. Once per launch only:
+            // rows reappear on every space swipe, and the card mustn't keep popping up then.
             .onAppear {
                 guard UserDefaults.standard.bool(forKey: "TabPreviewForceShow"),
+                      !TabPreviewDebug.forcedOnce,
                       browser.selectedTabID(in: browser.currentSpace) == tab.id else { return }
+                TabPreviewDebug.forcedOnce = true
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(800))
                     preview = true
@@ -66,6 +69,11 @@ private struct TabPreviewAnchor<Content: View>: View {
             #endif
     }
 }
+
+#if DEBUG
+/// The forced preview (`TabPreviewForceShow`) has shown this launch.
+@MainActor private enum TabPreviewDebug { static var forcedOnce = false }
+#endif
 
 /// Main-actor box for a snapshot in flight, so the card's bounded wait can poll it.
 private final class SnapshotBox {
