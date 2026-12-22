@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Let Claude Code, Codex or Cursor use your everyday browser | Browsa</title>
+<meta name="description" content="Connect a coding agent to the browser you’re signed in to. How to set up Browsa’s local MCP server, what an agent can and can’t do, and how to point at a component.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f4f1">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121211">
+<link rel="canonical" href="https://browsa.app/guides/let-claude-code-use-your-browser/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Browsa">
+<meta property="og:title" content="Let Claude Code, Codex or Cursor use your everyday browser | Browsa">
+<meta property="og:description" content="Connect a coding agent to the browser you’re signed in to. How to set up Browsa’s local MCP server, what an agent can and can’t do, and how to point at a component.">
+<meta property="og:url" content="https://browsa.app/guides/let-claude-code-use-your-browser/">
+<meta property="og:image" content="https://browsa.app/media/browsa-mac.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/styles.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Article","headline":"Let Claude Code, Codex or Cursor use your everyday browser","description":"Connect a coding agent to the browser you’re signed in to. How to set up Browsa’s local MCP server, what an agent can and can’t do, and how to point at a component.","datePublished":"2026-12-22","dateModified":"2026-12-22","mainEntityOfPage":"https://browsa.app/guides/let-claude-code-use-your-browser/","inLanguage":"en-AU","image":"https://browsa.app/media/browsa-mac.webp","author":{"@type":"Person","name":"Joshua Orr","url":"https://orriginal.me"},"publisher":{"@type":"Organization","name":"Browsa","url":"https://browsa.app/","logo":"https://browsa.app/favicon.png"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Guides","item":"https://browsa.app/guides/"},{"@type":"ListItem","position":2,"name":"Let Claude Code, Codex or Cursor use your everyday browser","item":"https://browsa.app/guides/let-claude-code-use-your-browser/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Can the agent see my passwords?","acceptedAnswer":{"@type":"Answer","text":"No tool gives an agent your saved passwords or cookies. It works through pages, though, so it can see whatever is on a page it opens while you’re signed in."}},{"@type":"Question","name":"Does this work with any MCP client?","acceptedAnswer":{"@type":"Answer","text":"Yes, if it can connect to an MCP server over HTTP with a token. Settings › Agents has a setup you can copy."}},{"@type":"Question","name":"Does it cost anything?","acceptedAnswer":{"@type":"Answer","text":"Browsa is free and open source. You pay for your agent as you normally would."}}]}]}</script>
+</head>
+<!-- Built by scripts/build-guides.mjs from guides/*.md. Edit those, not this file. -->
+<body>
+<a class="skip" href="#main">Skip to the guide</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/media/orb.webp" alt="" width="26" height="26">Browsa</a>
+  <nav aria-label="Main">
+    <a href="/">iPhone</a>
+    <a href="/mac/">Mac</a>
+    <a href="/whats-new/">What’s New</a>
+    <a class="nav-guides" href="/guides/" aria-current="page">Guides</a>
+    <a href="/download/">Download</a>
+    <a class="nav-gh" href="https://github.com/jmaorr/Browsa">GitHub</a>
+  </nav>
+</header>
+
+<main class="policy guide" id="main">
+  <p class="crumb"><a href="/guides/">Guides</a></p>
+  <h1>Let Claude Code, Codex or Cursor use your everyday browser</h1>
+  <p class="updated">By Joshua Orr · <time datetime="2026-12-22">22 December 2026</time></p>
+  <p class="lead">Browsa runs a local MCP server, so Claude Code, Codex, Cursor or VS Code can open pages, read them and test your work in the browser you’re already signed in to. You connect it with one button, agents work in a Space of their own, and you can stop them at any time.</p>
+  <p>Coding agents can already drive a browser. It’s usually a separate one, though, without your logins or your password manager. So you end up working in one browser and testing in another. Browsa brings the agent to the browser you use every day.</p>
+  <h2 id="connect-your-agent">Connect your agent</h2>
+  <ol><li>Open the Library in Browsa and turn on the <strong>Agent Pack</strong>.</li><li>Go to Settings › Agents and press <strong>Add</strong> next to Claude Code, Codex, Cursor or VS Code.</li><li>Start a session with your agent. Its row shows Connected when it reaches Browsa.</li></ol>
+  <p>If you’d rather do it by hand, this is the command for Claude Code. Copy your token from Settings › Agents.</p>
+  <pre tabindex="0"><code>claude mcp add --scope user --transport http browsa \
+  http://127.0.0.1:47913/mcp \
+  --header &quot;Authorization: Bearer &lt;your token&gt;&quot;</code></pre>
+  <p>The <a href="/mac/developers/#connect">developer page</a> has the settings for the others.</p>
+  <p>Then ask for something, such as “open localhost:3000 and check the sign-in form”.</p>
+  <h2 id="what-an-agent-can-do">What an agent can do</h2>
+  <div class="table" tabindex="0"><table><thead><tr><th scope="col">Tools</th><th scope="col">What they’re for</th></tr></thead><tbody><tr><th scope="row"><code>tab_open</code>, <code>tabs_list</code>, <code>page_navigate</code></th><td>Opening pages and finding its way around</td></tr><tr><th scope="row"><code>page_read</code>, <code>page_screenshot</code></th><td>Reading a page, or seeing it</td></tr><tr><th scope="row"><code>page_click</code>, <code>page_type</code></th><td>Using a page</td></tr><tr><th scope="row"><code>page_eval</code></th><td>Running JavaScript, on localhost only</td></tr><tr><th scope="row"><code>notes_list</code>, <code>notes_add</code>, <code>notes_reply</code>, <code>notes_resolve</code></th><td>Working through your notes</td></tr></tbody></table></div>
+  <h2 id="how-you-stay-in-control">How you stay in control</h2>
+  <ul><li><strong>It has its own Space.</strong> Agents open pages in an Agent Space, and your window only goes there if you choose to watch.</li><li><strong>Your tabs ask first.</strong> Using one of your own tabs, or listing them, needs your permission.</li><li><strong>You can see every step.</strong> Each call shows in the Agents panel as a plain sentence.</li><li><strong>Stop is always there.</strong> It sits at the top of the sidebar while an agent is working, and refuses everything that changes a page until you resume.</li><li><strong>It’s local.</strong> The server only answers programs on your Mac that hold its token.</li></ul>
+  <p>Browsa doesn’t send anything to an AI service itself. But whatever an agent reads goes wherever that agent sends it, under its own terms, so treat it the way you’d treat a colleague at your keyboard. Be careful with accounts that can spend money or delete things.</p>
+  <h2 id="point-at-a-component-not-just-a-div">Point at a component, not just a div</h2>
+  <p>Describing a problem on a page is slow. With Notes, you pick the thing itself and leave a comment on it. Press ⇧⌘M to start.</p>
+  <p>Your agent gets the note along with ways to find that element in your code. In React, Vue, Svelte and Angular projects, that includes the component and the ones around it. On many development builds it includes the file and line too. It makes the change, replies to the note and marks it resolved.</p>
+  <p>React 19 no longer gives the file and line by itself, so for those projects you’ll need a build plugin that adds them, such as react-dev-inspector.</p>
+  <h2 id="find-your-dev-servers">Find your dev servers</h2>
+  <p>Radar is part of the same pack. It lists the dev servers running on your Mac by project and branch, worktrees included, and reloads a tab when its server comes back.</p>
+  <h2 id="questions">Questions</h2>
+  <h3 id="can-the-agent-see-my-passwords">Can the agent see my passwords?</h3>
+  <p>No tool gives an agent your saved passwords or cookies. It works through pages, though, so it can see whatever is on a page it opens while you’re signed in.</p>
+  <h3 id="does-this-work-with-any-mcp-client">Does this work with any MCP client?</h3>
+  <p>Yes, if it can connect to an MCP server over HTTP with a token. Settings › Agents has a setup you can copy.</p>
+  <h3 id="does-it-cost-anything">Does it cost anything?</h3>
+  <p>Browsa is free and open source. You pay for your agent as you normally would.</p>
+  <aside class="guide-get">
+    <p><strong>Browsa is free and open source.</strong> For Macs on macOS 26 or later, and for iPhone and iPad.</p>
+    <p><a class="button" href="/download/">Download Browsa</a></p>
+  </aside>
+  <nav class="guide-more" aria-labelledby="more">
+    <h2 id="more">More guides</h2>
+    <ul><li><a href="/guides/block-ads-without-an-extension/">Block ads, trackers and cookie banners without an extension</a></li><li><a href="/guides/change-how-a-website-looks/">Change how any website looks with your own CSS</a></li><li><a href="/guides/sync-tabs-between-iphone-and-mac/">Keep tabs in sync between iPhone and Mac, live</a></li></ul>
+  </nav>
+</main>
+
+<footer class="foot">
+  <span class="brand"><img src="/media/orb.webp" alt="" width="20" height="20">Browsa</span>
+  <span>Made by <a href="https://orriginal.me">Joshua Orr</a></span>
+  <a href="/whats-new/">What’s New</a>
+  <a href="/guides/">Guides</a>
+  <a href="/privacy/">Privacy</a>
+  <a href="/support/">Support</a>
+  <a href="https://github.com/jmaorr/Browsa">GitHub</a>
+  <a href="mailto:hello@orriginal.me">Contact</a>
+</footer>
+</body>
+</html>

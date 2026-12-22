@@ -2,7 +2,7 @@
 
 > A free, open source (MIT) web browser for Mac, written in Swift on WebKit, with Arc's way of working: a sidebar,
 > Spaces, Favourites, pinned tabs, Split View, Glance, Boosts and Arc's keyboard shortcuts. Current release: 1.4.3
-> (26 November 2026), for macOS 26 or later.
+> (21 December 2026), for macOS 26 or later.
 
 For a feature-by-feature account of the released Mac app, with the version each feature arrived in and the source
 files, tests and clips that show it, read the feature list first. It says No where the answer is no.
@@ -14,6 +14,17 @@ files, tests and clips that show it, read the feature list first. It says No whe
 - [Extensions tested](https://github.com/jmaorr/Browsa/blob/main/docs/web-extensions.md): which Chrome extensions work and which don't
 - [What's New](https://browsa.app/whats-new/): each release's features, with a short clip of each
 - [Release notes](https://github.com/jmaorr/Browsa/tree/main/docs/release-notes/mac)
+
+## Guides
+
+- [Arc is shutting down: how to move to a new Mac browser](https://browsa.app/guides/leaving-arc/): Arc shuts down on 22 December 2026. How to bring your Spaces, pinned tabs, folders and favourites to Browsa, what doesn't come across, and what to save first.
+- [How to stop echo on Google Meet without headphones](https://browsa.app/guides/stop-echo-on-google-meet/): Why people hear themselves when you take a call on your Mac's speakers, quick fixes that work in any browser, and how Browsa's own audio engine removes the echo.
+- [Chrome extensions that work in a WebKit browser](https://browsa.app/guides/chrome-extensions-on-webkit/): Browsa runs Chrome extensions on WebKit, the engine behind Safari. The extensions we've tested, the ones that are only partly checked, and what won't work.
+- [How to keep work and personal logins separate on a Mac](https://browsa.app/guides/separate-work-and-personal-logins/): Stay signed in to two Google accounts, or two of anything, in one browser window. How profiles and Space Routing keep work and personal apart in Browsa.
+- [Let Claude Code, Codex or Cursor use your everyday browser](https://browsa.app/guides/let-claude-code-use-your-browser/): Connect a coding agent to the browser you're signed in to. How to set up Browsa's local MCP server, what an agent can and can't do, and how to point at a component.
+- [Block ads, trackers and cookie banners without an extension](https://browsa.app/guides/block-ads-without-an-extension/): Browsa blocks ads and trackers, skips YouTube ads, declines cookie banners and cleans links from the start. What each part does and how to turn it off for one site.
+- [Change how any website looks with your own CSS](https://browsa.app/guides/change-how-a-website-looks/): Use Boosts in Browsa to change a site's font and colour, hide the parts you don't want, or write your own CSS and scripts. With three examples you can copy.
+- [Keep tabs in sync between iPhone and Mac, live](https://browsa.app/guides/sync-tabs-between-iphone-and-mac/): Browse on your iPhone and watch your Mac follow. How Browsa Sync keeps Spaces, tabs, favourites and history together, how to set it up, and what it stores.
 
 ## Facts
 

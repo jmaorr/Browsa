@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://browsa.app/sitemap.xml

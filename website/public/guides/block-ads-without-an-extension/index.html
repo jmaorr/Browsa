@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Block ads, trackers and cookie banners without an extension | Browsa</title>
+<meta name="description" content="Browsa blocks ads and trackers, skips YouTube ads, declines cookie banners and cleans links from the start. What each part does and how to turn it off for one site.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f4f1">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121211">
+<link rel="canonical" href="https://browsa.app/guides/block-ads-without-an-extension/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Browsa">
+<meta property="og:title" content="Block ads, trackers and cookie banners without an extension | Browsa">
+<meta property="og:description" content="Browsa blocks ads and trackers, skips YouTube ads, declines cookie banners and cleans links from the start. What each part does and how to turn it off for one site.">
+<meta property="og:url" content="https://browsa.app/guides/block-ads-without-an-extension/">
+<meta property="og:image" content="https://browsa.app/media/bento/verge-clean.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/styles.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Article","headline":"Block ads, trackers and cookie banners without an extension","description":"Browsa blocks ads and trackers, skips YouTube ads, declines cookie banners and cleans links from the start. What each part does and how to turn it off for one site.","datePublished":"2026-12-22","dateModified":"2026-12-22","mainEntityOfPage":"https://browsa.app/guides/block-ads-without-an-extension/","inLanguage":"en-AU","image":"https://browsa.app/media/bento/verge-clean.jpg","author":{"@type":"Person","name":"Joshua Orr","url":"https://orriginal.me"},"publisher":{"@type":"Organization","name":"Browsa","url":"https://browsa.app/","logo":"https://browsa.app/favicon.png"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Guides","item":"https://browsa.app/guides/"},{"@type":"ListItem","position":2,"name":"Block ads, trackers and cookie banners without an extension","item":"https://browsa.app/guides/block-ads-without-an-extension/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does it work on iPhone and iPad?","acceptedAnswer":{"@type":"Answer","text":"Yes. Browsa on iPhone and iPad blocks ads and trackers, declines cookie banners and cleans links too."}},{"@type":"Question","name":"Does declining cookie banners sign me out of anything?","acceptedAnswer":{"@type":"Answer","text":"No. It turns down optional cookies, using the site’s own banner. The cookies that keep you signed in aren’t affected."}},{"@type":"Question","name":"Does Browsa make money from ads or data?","acceptedAnswer":{"@type":"Answer","text":"No. It has no advertising and no analytics. It’s free and open source, and the privacy policy lists every service it talks to."}}]}]}</script>
+</head>
+<!-- Built by scripts/build-guides.mjs from guides/*.md. Edit those, not this file. -->
+<body>
+<a class="skip" href="#main">Skip to the guide</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/media/orb.webp" alt="" width="26" height="26">Browsa</a>
+  <nav aria-label="Main">
+    <a href="/">iPhone</a>
+    <a href="/mac/">Mac</a>
+    <a href="/whats-new/">What’s New</a>
+    <a class="nav-guides" href="/guides/" aria-current="page">Guides</a>
+    <a href="/download/">Download</a>
+    <a class="nav-gh" href="https://github.com/jmaorr/Browsa">GitHub</a>
+  </nav>
+</header>
+
+<main class="policy guide" id="main">
+  <p class="crumb"><a href="/guides/">Guides</a></p>
+  <h1>Block ads, trackers and cookie banners without an extension</h1>
+  <p class="updated">By Joshua Orr · <time datetime="2026-12-22">22 December 2026</time></p>
+  <p class="lead">Browsa has ad and tracker blocking built in and switched on from the start, so there’s no extension to install. It also declines cookie banners for you, skips ads on YouTube and takes tracking tags off links.</p>
+  <h2 id="what-s-blocked">What’s blocked</h2>
+  <div class="table" tabindex="0"><table><thead><tr><th scope="col"></th><th scope="col">What Browsa does</th></tr></thead><tbody><tr><th scope="row">Ads and trackers</th><td>Blocks them before the page draws, using AdGuard’s filter lists</td></tr><tr><th scope="row">YouTube ads</th><td>Skips them, without the blank wait</td></tr><tr><th scope="row">Cookie banners</th><td>Says no for you and closes them, using DuckDuckGo’s open source Autoconsent</td></tr><tr><th scope="row">Links</th><td>Removes tracking tags such as <code>utm_source</code> and <code>fbclid</code></td></tr><tr><th scope="row">Your data</th><td>Sends Global Privacy Control, which asks sites not to sell or share it</td></tr></tbody></table></div>
+  <p>It all happens on your device. The filter lists are downloaded, but the pages you visit are never sent anywhere to be checked.</p>
+  <h2 id="if-a-site-looks-broken">If a site looks broken</h2>
+  <p>Blocking sometimes takes out something a page needs.</p>
+  <ol><li>Click the site menu in the address bar.</li><li>Click <strong>Block Ads and Trackers</strong> to take the tick off.</li><li>Reload the page.</li></ol>
+  <p>The site stays that way until you change it, and everything else is still blocked. To turn off one part everywhere, such as cookie banners, go to Settings › Privacy.</p>
+  <h2 id="why-build-it-in">Why build it in</h2>
+  <p>An ad blocking extension has to be able to read and change every page you visit. When blocking is part of the browser, you don’t have to give anyone else that access. It also runs before a page draws, so ads don’t flash up and disappear.</p>
+  <p>You can still use an extension if you prefer. uBlock Origin Lite is <a href="/guides/chrome-extensions-on-webkit/">one of the ones we’ve tested</a>.</p>
+  <h2 id="what-it-can-t-do">What it can’t do</h2>
+  <ul><li><strong>YouTube changes often.</strong> We test against it, but there may be times when an ad gets through before we catch up.</li><li><strong>Ads that are part of the content stay.</strong> A sponsor read out in a video, or a sponsored article, isn’t something a filter list can spot.</li><li><strong>It isn’t a VPN.</strong> Sites and your internet provider can still see your IP address.</li></ul>
+  <h2 id="questions">Questions</h2>
+  <h3 id="does-it-work-on-iphone-and-ipad">Does it work on iPhone and iPad?</h3>
+  <p>Yes. Browsa on iPhone and iPad blocks ads and trackers, declines cookie banners and cleans links too.</p>
+  <h3 id="does-declining-cookie-banners-sign-me-out-of-anything">Does declining cookie banners sign me out of anything?</h3>
+  <p>No. It turns down optional cookies, using the site’s own banner. The cookies that keep you signed in aren’t affected.</p>
+  <h3 id="does-browsa-make-money-from-ads-or-data">Does Browsa make money from ads or data?</h3>
+  <p>No. It has no advertising and no analytics. It’s free and open source, and the <a href="/privacy/">privacy policy</a> lists every service it talks to.</p>
+  <aside class="guide-get">
+    <p><strong>Browsa is free and open source.</strong> For Macs on macOS 26 or later, and for iPhone and iPad.</p>
+    <p><a class="button" href="/download/">Download Browsa</a></p>
+  </aside>
+  <nav class="guide-more" aria-labelledby="more">
+    <h2 id="more">More guides</h2>
+    <ul><li><a href="/guides/change-how-a-website-looks/">Change how any website looks with your own CSS</a></li><li><a href="/guides/sync-tabs-between-iphone-and-mac/">Keep tabs in sync between iPhone and Mac, live</a></li><li><a href="/guides/leaving-arc/">Arc is shutting down: how to move to a new Mac browser</a></li></ul>
+  </nav>
+</main>
+
+<footer class="foot">
+  <span class="brand"><img src="/media/orb.webp" alt="" width="20" height="20">Browsa</span>
+  <span>Made by <a href="https://orriginal.me">Joshua Orr</a></span>
+  <a href="/whats-new/">What’s New</a>
+  <a href="/guides/">Guides</a>
+  <a href="/privacy/">Privacy</a>
+  <a href="/support/">Support</a>
+  <a href="https://github.com/jmaorr/Browsa">GitHub</a>
+  <a href="mailto:hello@orriginal.me">Contact</a>
+</footer>
+</body>
+</html>

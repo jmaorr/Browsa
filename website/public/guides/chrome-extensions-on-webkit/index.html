@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chrome extensions that work in a WebKit browser | Browsa</title>
+<meta name="description" content="Browsa runs Chrome extensions on WebKit, the engine behind Safari. The extensions we’ve tested, the ones that are only partly checked, and what won’t work.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f4f1">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121211">
+<link rel="canonical" href="https://browsa.app/guides/chrome-extensions-on-webkit/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Browsa">
+<meta property="og:title" content="Chrome extensions that work in a WebKit browser | Browsa">
+<meta property="og:description" content="Browsa runs Chrome extensions on WebKit, the engine behind Safari. The extensions we’ve tested, the ones that are only partly checked, and what won’t work.">
+<meta property="og:url" content="https://browsa.app/guides/chrome-extensions-on-webkit/">
+<meta property="og:image" content="https://browsa.app/media/whats-new/library.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/whats-new.js"></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Article","headline":"Chrome extensions that work in a WebKit browser","description":"Browsa runs Chrome extensions on WebKit, the engine behind Safari. The extensions we’ve tested, the ones that are only partly checked, and what won’t work.","datePublished":"2026-12-22","dateModified":"2026-12-22","mainEntityOfPage":"https://browsa.app/guides/chrome-extensions-on-webkit/","inLanguage":"en-AU","image":"https://browsa.app/media/whats-new/library.webp","author":{"@type":"Person","name":"Joshua Orr","url":"https://orriginal.me"},"publisher":{"@type":"Organization","name":"Browsa","url":"https://browsa.app/","logo":"https://browsa.app/favicon.png"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Guides","item":"https://browsa.app/guides/"},{"@type":"ListItem","position":2,"name":"Chrome extensions that work in a WebKit browser","item":"https://browsa.app/guides/chrome-extensions-on-webkit/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Can Safari use Chrome extensions?","acceptedAnswer":{"@type":"Answer","text":"Not from the Chrome Web Store. Safari has its own extensions, which come from the App Store. Browsa uses the same engine as Safari but adds the Chrome Web Store."}},{"@type":"Question","name":"Does 1Password work in Browsa?","acceptedAnswer":{"@type":"Answer","text":"Yes. The Chrome extension signs in, syncs, fills passwords and handles passkeys. It can also unlock with the 1Password app, once you add Browsa under Settings › Browser in 1Password."}},{"@type":"Question","name":"An extension I use isn’t on the list. Will it work?","acceptedAnswer":{"@type":"Answer","text":"Probably. Add it from the Chrome Web Store and try it. If it doesn’t work, tell us on GitHub or on r/Browsa."}}]}]}</script>
+</head>
+<!-- Built by scripts/build-guides.mjs from guides/*.md. Edit those, not this file. -->
+<body>
+<a class="skip" href="#main">Skip to the guide</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/media/orb.webp" alt="" width="26" height="26">Browsa</a>
+  <nav aria-label="Main">
+    <a href="/">iPhone</a>
+    <a href="/mac/">Mac</a>
+    <a href="/whats-new/">What’s New</a>
+    <a class="nav-guides" href="/guides/" aria-current="page">Guides</a>
+    <a href="/download/">Download</a>
+    <a class="nav-gh" href="https://github.com/jmaorr/Browsa">GitHub</a>
+  </nav>
+</header>
+
+<main class="policy guide" id="main">
+  <p class="crumb"><a href="/guides/">Guides</a></p>
+  <h1>Chrome extensions that work in a WebKit browser</h1>
+  <p class="updated">By Joshua Orr · <time datetime="2026-12-22">22 December 2026</time></p>
+  <p class="lead">You can use Chrome extensions without using Chrome. Browsa installs them straight from the Chrome Web Store and runs them on WebKit, the engine behind Safari. We’ve tested 13 that work, and most others run too.</p>
+  <div class="wn-media"><img src="/media/whats-new/library.webp" alt="" aria-hidden="true"><video muted loop autoplay playsinline preload="metadata" data-loop poster="/media/whats-new/library.webp" aria-label="The Library in Browsa, with cards for its own tools and for extensions, being turned on one at a time."><source src="/media/whats-new/library.mp4" type="video/mp4"></video></div>
+  <h2 id="extensions-we-ve-tested">Extensions we’ve tested</h2>
+  <div class="table" tabindex="0"><table><thead><tr><th scope="col">Extension</th><th scope="col">What it’s for</th></tr></thead><tbody><tr><th scope="row">1Password</th><td>Passwords and passkeys</td></tr><tr><th scope="row">Proton Pass</th><td>Passwords</td></tr><tr><th scope="row">Proton VPN</th><td>VPN for your browsing</td></tr><tr><th scope="row">uBlock Origin Lite</th><td>Ad and tracker blocking</td></tr><tr><th scope="row">Dark Reader</th><td>Dark mode for any site</td></tr><tr><th scope="row">Grammarly</th><td>Writing help</td></tr><tr><th scope="row">Google Translate</th><td>Translating selected text</td></tr><tr><th scope="row">Vimium</th><td>Browsing from the keyboard</td></tr><tr><th scope="row">JSON Formatter</th><td>Reading JSON</td></tr><tr><th scope="row">Lighthouse</th><td>Checking a page’s performance</td></tr><tr><th scope="row">Paper Snapshot</th><td>Copying pages into Paper</td></tr><tr><th scope="row">Save to Cosmos</th><td>Saving to Cosmos</td></tr><tr><th scope="row">Mailtrack</th><td>Email tracking in Gmail</td></tr></tbody></table></div>
+  <p>We’ve run each of these in Browsa. That’s a check that they work, not a review of their privacy.</p>
+  <p><strong>Only partly checked:</strong> LastPass, Dashlane and Bitwarden install and reach their log-in screens, but we haven’t tested them signed in.</p>
+  <h2 id="how-to-add-one">How to add one</h2>
+  <ol><li>Open the Library from the menu at the bottom of the sidebar, or press ⌘K and then Tab.</li><li>Choose a tested extension and add it with one click, or paste a link from the Chrome Web Store.</li><li>Check what it’s asking to do, then add it.</li></ol>
+  <p>Browsa checks for updates once a day. If an update wants more permissions, it waits until you say yes.</p>
+  <h2 id="what-won-t-work">What won’t work</h2>
+  <ul><li><strong>Developer tools panels</strong>, and extensions that use <code>chrome.debugger</code></li><li><strong>Blocking with <code>webRequest</code>.</strong> Extensions that use the newer <code>declarativeNetRequest</code> rules work</li><li><strong>Some links to desktop apps.</strong> An extension that talks to an app on your Mac needs that app to accept Browsa</li><li><strong>Notifications and side panels.</strong> Extensions that use them still run, but those parts don’t do anything yet</li></ul>
+  <h2 id="how-it-works">How it works</h2>
+  <p>WebKit supports most of what an extension needs, but extensions made for Chrome expect a few things it doesn’t have. Browsa fills those in with a small compatibility layer, without changing the extension’s own files. The <a href="https://github.com/jmaorr/Browsa/blob/main/docs/web-extensions.md">full notes and test results</a>, failures included, are on GitHub.</p>
+  <p>You may not need as many extensions as before. Ad blocking, cookie banners, <a href="/guides/change-how-a-website-looks/">custom styles</a>, Picture in Picture and screenshots are all built in.</p>
+  <h2 id="questions">Questions</h2>
+  <h3 id="can-safari-use-chrome-extensions">Can Safari use Chrome extensions?</h3>
+  <p>Not from the Chrome Web Store. Safari has its own extensions, which come from the App Store. Browsa uses the same engine as Safari but adds the Chrome Web Store.</p>
+  <h3 id="does-1password-work-in-browsa">Does 1Password work in Browsa?</h3>
+  <p>Yes. The Chrome extension signs in, syncs, fills passwords and handles passkeys. It can also unlock with the 1Password app, once you add Browsa under Settings › Browser in 1Password.</p>
+  <h3 id="an-extension-i-use-isn-t-on-the-list-will-it-work">An extension I use isn’t on the list. Will it work?</h3>
+  <p>Probably. Add it from the Chrome Web Store and try it. If it doesn’t work, <a href="https://github.com/jmaorr/Browsa/issues">tell us on GitHub</a> or on <a href="https://www.reddit.com/r/Browsa/">r/Browsa</a>.</p>
+  <aside class="guide-get">
+    <p><strong>Browsa is free and open source.</strong> For Macs on macOS 26 or later, and for iPhone and iPad.</p>
+    <p><a class="button" href="/download/">Download Browsa</a></p>
+  </aside>
+  <nav class="guide-more" aria-labelledby="more">
+    <h2 id="more">More guides</h2>
+    <ul><li><a href="/guides/separate-work-and-personal-logins/">How to keep work and personal logins separate on a Mac</a></li><li><a href="/guides/let-claude-code-use-your-browser/">Let Claude Code, Codex or Cursor use your everyday browser</a></li><li><a href="/guides/block-ads-without-an-extension/">Block ads, trackers and cookie banners without an extension</a></li></ul>
+  </nav>
+</main>
+
+<footer class="foot">
+  <span class="brand"><img src="/media/orb.webp" alt="" width="20" height="20">Browsa</span>
+  <span>Made by <a href="https://orriginal.me">Joshua Orr</a></span>
+  <a href="/whats-new/">What’s New</a>
+  <a href="/guides/">Guides</a>
+  <a href="/privacy/">Privacy</a>
+  <a href="/support/">Support</a>
+  <a href="https://github.com/jmaorr/Browsa">GitHub</a>
+  <a href="mailto:hello@orriginal.me">Contact</a>
+</footer>
+</body>
+</html>
