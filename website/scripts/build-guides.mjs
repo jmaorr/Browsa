@@ -18,7 +18,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = join(root, "public");
 const SITE = "https://browsa.app";
 // The how-tos' groups, in the order the page shows them.
-const TOPICS = ["Tabs", "Favourites and pinned tabs", "Spaces", "Pages", "Privacy", "Set up"];
+const TOPICS = ["Tabs", "Favourites and pinned tabs", "Spaces", "Pages", "Calls", "Tools and extensions", "Privacy", "Set up"];
 const withDrafts = process.argv.includes("--drafts");
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

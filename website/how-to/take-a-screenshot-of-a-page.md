@@ -5,6 +5,9 @@ answer: In Browsa for Mac, choose View › Capture › Capture Full Page. To cap
 topic: Pages
 date: 2026-12-22
 order: 21
+video: /media/whats-new/capture.mp4
+poster: /media/whats-new/capture.webp
+alt: Choosing Capture Area from the site icon's menu dims the page, dragging over part of an issue list opens it in its own window, a red circle and an arrow are drawn on it, and clicking PNG saves it to Downloads.
 ---
 ## On Mac
 

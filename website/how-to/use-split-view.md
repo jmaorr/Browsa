@@ -5,6 +5,9 @@ answer: In Browsa for Mac, right-click a tab and choose Open in Split View. The 
 topic: Tabs
 date: 2026-12-22
 order: 9
+video: /media/whats-new/split-view.mp4
+poster: /media/whats-new/split-view.webp
+alt: Right-clicking a GitHub tab and choosing Add to Split View puts it beside Linear, the two tabs become one row in the sidebar, and dragging between them makes Linear wider.
 ---
 ## On Mac
 

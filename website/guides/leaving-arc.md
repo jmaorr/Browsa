@@ -40,9 +40,9 @@ To do it later, choose Import from Another Browser in Settings › General. Impo
 |---|---|
 | Spaces and Profiles | Spaces, each with [its own profile](/guides/separate-work-and-personal-logins/) if you want one |
 | Split View | Split View, with two or three pages side by side |
-| Peek | Glance. Option-click a link |
-| Little Arc | Little Window. Turn it on in Settings › Tabs & Windows |
-| Air Traffic Control | Space Routing. Turn it on in Settings › Routing |
+| Peek | [Glance](/how-to/look-at-a-link-with-glance/). Option-click a link |
+| Little Arc | [Little Window](/how-to/open-links-in-a-little-window/). Turn it on in Settings › Tabs & Windows |
+| Air Traffic Control | [Space Routing](/how-to/open-sites-in-the-right-space/). Turn it on in the Library |
 | Boosts | [Boosts](/guides/change-how-a-website-looks/), with fonts, colours, Zap, CSS and scripts |
 | Command bar | ⌘T, or ⌘K for tabs and commands together |
 | Auto-archiving tabs | The same, and ⌘Y brings them back |

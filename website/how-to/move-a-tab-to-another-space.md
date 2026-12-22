@@ -21,4 +21,4 @@ If the two Spaces use different profiles, the page opens again with the new Spac
 
 ## Send a site there every time
 
-On a Mac, [Space Routing](/guides/separate-work-and-personal-logins/#send-sites-to-the-right-space) opens a site in the same Space whenever you go to it.
+On a Mac, [Space Routing](/how-to/open-sites-in-the-right-space/) opens a site in the same Space whenever you go to it.

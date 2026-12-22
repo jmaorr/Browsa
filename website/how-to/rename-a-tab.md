@@ -5,6 +5,9 @@ answer: On a Mac, double-click the tab in the sidebar and type a name. On iPhone
 topic: Tabs
 date: 2026-12-22
 order: 5
+video: /media/whats-new/rename-tabs.mp4
+poster: /media/whats-new/rename-tabs.webp
+alt: Double-clicking the pinned tab Inbox · My issues · Linear selects its name, typing Team inbox and pressing Return renames it.
 ---
 ## On Mac
 

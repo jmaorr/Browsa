@@ -14,7 +14,7 @@ order: 25
 
 You can also change it in System Settings › Desktop & Dock, under Default web browser.
 
-**Choose where links open.** [Space Routing](/guides/separate-work-and-personal-logins/#send-sites-to-the-right-space) sends each site to the Space it belongs to. Or turn on the little window in Settings › Tabs & Windows, so a link opens in a small window you can read and close.
+**Choose where links open.** [Space Routing](/how-to/open-sites-in-the-right-space/) sends each site to the Space it belongs to. Or turn on the little window in Settings › Tabs & Windows, so a link opens in a small window you can read and close.
 
 ## On iPhone and iPad
 

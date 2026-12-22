@@ -5,6 +5,9 @@ answer: On a Mac, just change tabs while a video is playing with sound, and it m
 topic: Pages
 date: 2026-12-22
 order: 22
+video: /media/whats-new/picture-in-picture.mp4
+poster: /media/whats-new/picture-in-picture.webp
+alt: Switching from a playing YouTube tab to Notion pops the video into a floating window; the sidebar's pause button pauses and plays it, and going back to the tab puts the video back in the page.
 ---
 ## On Mac
 

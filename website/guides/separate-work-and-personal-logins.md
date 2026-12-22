@@ -30,7 +30,7 @@ Swipe sideways on the sidebar to move between Spaces. Each one stays signed in t
 
 Space Routing opens each site in the Space it belongs to. Work sites like Linear, Figma and GitHub land in Work. News, games and everything else land in Personal.
 
-1. Turn it on in Settings › Routing.
+1. Open the Library and turn on Space Routing.
 2. Start from the sets Browsa gives you, or add your own sites.
 3. Add a full address, such as `github.com/your-company`, when only part of a site is for work.
 

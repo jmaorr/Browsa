@@ -5,6 +5,9 @@ answer: On a Mac, right-click a pinned tab, choose Move to, then New Folder. The
 topic: Favourites and pinned tabs
 date: 2026-12-22
 order: 4
+video: /media/whats-new/pinned-folders.mp4
+poster: /media/whats-new/pinned-folders.webp
+alt: Choosing New Folder with Tab puts Linear in a Work folder, Vercel is dragged in under it, and closing the folder shows a count of 2 while Linear, the open tab, stays in view.
 ---
 ## On Mac
 
