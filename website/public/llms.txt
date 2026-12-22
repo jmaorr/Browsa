@@ -25,6 +25,7 @@ files, tests and clips that show it, read the feature list first. It says No whe
 - [Block ads, trackers and cookie banners without an extension](https://browsa.app/guides/block-ads-without-an-extension/): Browsa blocks ads and trackers, skips YouTube ads, declines cookie banners and cleans links from the start. What each part does and how to turn it off for one site.
 - [Change how any website looks with your own CSS](https://browsa.app/guides/change-how-a-website-looks/): Use Boosts in Browsa to change a site's font and colour, hide the parts you don't want, or write your own CSS and scripts. With three examples you can copy.
 - [Keep tabs in sync between iPhone and Mac, live](https://browsa.app/guides/sync-tabs-between-iphone-and-mac/): Browse on your iPhone and watch your Mac follow. How Browsa Sync keeps Spaces, tabs, favourites and history together, how to set it up, and what it stores.
+- [How-tos](https://browsa.app/guides/): short steps for tabs, favourites, Spaces, privacy and setup, on Mac, iPhone and iPad
 
 ## Facts
 

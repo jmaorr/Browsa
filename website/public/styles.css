@@ -341,3 +341,21 @@ td:last-child, th:last-child { padding-right: 0; }
 .guide-list h2 a:hover { text-decoration: underline; }
 .guide-list p { color: var(--ink-2); }
 @media (max-width: 640px) { .bar nav .nav-guides { display: none; } }
+.guide-home .guide-search { margin-top: 28px; }
+.guide-search label { display: block; font-size: .9375rem; font-weight: 500; margin-bottom: 8px; }
+.guide-search input { width: 100%; min-height: 48px; padding: 0 16px; font: inherit; color: var(--ink); background: var(--raised); border: 1px solid color-mix(in srgb, var(--ink) 45%, transparent); border-radius: 12px; }
+.guide-search input::placeholder { color: var(--ink-2); opacity: 1; }
+.guide-search [role="status"] { margin-top: 8px; min-height: 1.5em; font-size: .9375rem; color: var(--ink-2); }
+.guide-home [hidden] { display: none; }
+.guide-home section > h2 { margin-top: 40px; scroll-margin-top: 24px; }
+.guide-home section.guide-long > h2 { margin-top: 56px; }
+.how-topic ul { list-style: none; padding: 0; }
+.how-topic li { border-top: 1px solid var(--line); }
+.policy .how-topic li + li { margin-top: 0; }
+.how-topic li a { display: block; padding-block: 11px; text-decoration: none; }
+.how-topic li a:hover { text-decoration: underline; }
+.guide-long .guide-list { margin-top: 12px; }
+.guide-list h3 { margin: 0 0 6px; font-size: 1.125rem; }
+.guide-list h3 a { color: var(--ink); text-decoration: none; }
+.guide-list h3 a:hover { text-decoration: underline; }
+.guide > .guide-help { margin-top: 40px; color: var(--ink-2); }

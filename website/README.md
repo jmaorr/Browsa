@@ -14,8 +14,8 @@ npx wrangler deploy   # publish to browsa.app
 - `/whats-new/` is built from one Markdown file per entry in `whats-new/` by
   `scripts/build-whats-new.mjs`, which Wrangler runs before every dev and deploy. Entries stay off
   the page while they say `draft: true`. How to add one: `whats-new/README.md`.
-- `/guides/` is built from one Markdown file per guide in `guides/` by `scripts/build-guides.mjs`, which also
-  writes `sitemap.xml`. How to add one: `guides/README.md`.
+- `/guides/` and `/how-to/` are built from one Markdown file per page in `guides/` and `how-to/` by
+  `scripts/build-guides.mjs`, which also writes `sitemap.xml`. `/guides/` lists them all. How to add one: `guides/README.md`.
 - The Mac pages draw the window in HTML and CSS (`desktop.js`, `desktop.css`) instead of using
   footage, so they never go stale. A frame with `data-mw` gets a window; `data-scene` picks what
   it shows and `data-cycle="sidebar focus"` loops through scenes. Swap one for a `<video>` when

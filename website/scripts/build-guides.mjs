@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Builds the guides (public/guides/) from guides/*.md, one Markdown file each, and the sitemap.
+// Builds the guides (public/guides/) from guides/*.md, the how-tos (public/how-to/) from how-to/*.md,
+// one Markdown file each, and the sitemap. The page at /guides/ lists both.
 // Wrangler runs it before every `wrangler dev` and `wrangler deploy` (see wrangler.jsonc):
 //
 //   node scripts/build-guides.mjs            # the pages as they will ship
@@ -14,9 +15,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const guidesDir = join(root, "guides");
 const publicDir = join(root, "public");
 const SITE = "https://browsa.app";
+// The how-tos' groups, in the order the page shows them.
+const TOPICS = ["Tabs", "Favourites and pinned tabs", "Spaces", "Pages", "Privacy", "Set up"];
 const withDrafts = process.argv.includes("--drafts");
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -73,8 +75,9 @@ const render = (b) => {
   }
 };
 
-function parse(file) {
-  const raw = readFileSync(join(guidesDir, file), "utf8").replace(/\r\n/g, "\n");
+// `section` is the folder and the first part of the address: guides or how-to.
+function parse(section, file) {
+  const raw = readFileSync(join(root, section, file), "utf8").replace(/\r\n/g, "\n");
   const m = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!m) throw new Error(`${file}: needs front matter between --- lines`);
   const meta = {};
@@ -89,7 +92,8 @@ function parse(file) {
   if (meta.description.length > 165) throw new Error(`${file}: description is ${meta.description.length} characters; search results cut it at about 160`);
   for (const key of ["video", "poster"]) if (meta[key] && !existsSync(join(publicDir, meta[key]))) throw new Error(`${file}: ${meta[key]} isn't in public/`);
   if (meta.video && !(meta.alt && meta.poster)) throw new Error(`${file}: a clip needs poster: and alt:`);
-  return { ...meta, updated: meta.updated ?? meta.date, draft: meta.draft === "true", slug: file.replace(/\.md$/, ""), blocks: blocks(m[2]) };
+  if (section === "how-to" && !TOPICS.includes(meta.topic)) throw new Error(`${file}: topic: is one of ${TOPICS.join(", ")}`);
+  return { ...meta, section, updated: meta.updated ?? meta.date, draft: meta.draft === "true", slug: file.replace(/\.md$/, ""), blocks: blocks(m[2]) };
 }
 
 // The questions under "## Questions", each a ### heading and the paragraphs below it.
@@ -104,7 +108,8 @@ function questions(g) {
   return found;
 }
 
-const url = (g) => `${SITE}/guides/${g.slug}/`;
+const path = (g) => `/${g.section}/${g.slug}/`;
+const url = (g) => SITE + path(g);
 const formatDate = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 function structuredData(g) {
@@ -119,7 +124,8 @@ function structuredData(g) {
     {
       "@type": "BreadcrumbList", itemListElement: [
         { "@type": "ListItem", position: 1, name: "Guides", item: `${SITE}/guides/` },
-        { "@type": "ListItem", position: 2, name: plain(g.title), item: url(g) },
+        ...(g.topic ? [{ "@type": "ListItem", position: 2, name: g.topic, item: `${SITE}/guides/#${slugify(g.topic)}` }] : []),
+        { "@type": "ListItem", position: g.topic ? 3 : 2, name: plain(g.title), item: url(g) },
       ],
     },
   ];
@@ -151,7 +157,7 @@ function page({ title, description, path, image, type, head, main, script }) {
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.png">
 <link rel="stylesheet" href="/styles.css">
-${script ? `<script type="module" src="/whats-new.js"></script>\n` : ""}${head}
+${script ? `<script type="module" src="${script}"></script>\n` : ""}${head}
 </head>
 <!-- Built by scripts/build-guides.mjs from guides/*.md. Edit those, not this file. -->
 <body>
@@ -185,52 +191,71 @@ ${main}
 `;
 }
 
-const guides = readdirSync(guidesDir).filter((f) => f.endsWith(".md") && !f.startsWith("_") && f !== "README.md").map(parse)
-  .filter((g) => withDrafts || !g.draft)
+const load = (section) => readdirSync(join(root, section)).filter((f) => f.endsWith(".md") && !f.startsWith("_") && f !== "README.md")
+  .map((f) => parse(section, f)).filter((g) => withDrafts || !g.draft)
   .sort((a, b) => Number(a.order ?? 999) - Number(b.order ?? 999) || a.slug.localeCompare(b.slug));
+const guides = load("guides");
+const howTos = load("how-to");
+const topics = TOPICS.map((name) => ({ name, items: howTos.filter((h) => h.topic === name) })).filter((t) => t.items.length);
 
 const clip = (g) => g.video ? `
   <div class="wn-media"><img src="${esc(g.poster)}" alt="" aria-hidden="true"><video muted loop autoplay playsinline preload="metadata" data-loop poster="${esc(g.poster)}" aria-label="${esc(g.alt)}"><source src="${esc(g.video)}" type="video/mp4"></video></div>` : "";
 
 function guidePage(g) {
-  const others = guides.filter((o) => o !== g);
-  // The next three in the list, going round, so every guide is linked from others.
+  const isHowTo = g.section === "how-to";
+  // The rest of a how-to's topic, or the next three guides in the list, going round, so every page is linked from others.
   const at = guides.indexOf(g);
-  const more = others.length ? [1, 2, 3].map((n) => guides[(at + n) % guides.length]).filter((o, i, all) => o !== g && all.indexOf(o) === i) : [];
+  const more = isHowTo ? topics.find((t) => t.name === g.topic).items.filter((o) => o !== g)
+    : [1, 2, 3].map((n) => guides[(at + n) % guides.length]).filter((o, i, all) => o !== g && all.indexOf(o) === i);
+  const dated = `<time datetime="${g.updated}">${formatDate(g.updated)}</time>`;
   return page({
-    title: `${plain(g.title)} | Browsa`, description: plain(g.description), path: `/guides/${g.slug}/`, image: g.poster ?? "/media/browsa-mac.webp",
-    type: "article", script: Boolean(g.video), head: structuredData(g),
+    title: `${plain(g.title)} | Browsa`, description: plain(g.description), path: path(g), image: g.poster ?? "/media/browsa-mac.webp",
+    type: "article", script: g.video ? "/whats-new.js" : "", head: structuredData(g),
     main: `<main class="policy guide" id="main">
-  <p class="crumb"><a href="/guides/">Guides</a></p>
+  <p class="crumb"><a href="/guides/">Guides</a>${isHowTo ? ` › <a href="/guides/#${slugify(g.topic)}">${esc(g.topic)}</a>` : ""}</p>
   <h1>${inline(g.title)}</h1>
-  <p class="updated">By Joshua Orr · <time datetime="${g.updated}">${g.updated === g.date ? "" : "Updated "}${formatDate(g.updated)}</time></p>
+  <p class="updated">${isHowTo ? `Checked ${dated}` : `By Joshua Orr · ${g.updated === g.date ? "" : "Updated "}${dated}`}</p>
   <p class="lead">${inline(g.answer)}</p>${clip(g)}
   ${g.blocks.map(render).join("\n  ")}
-  <aside class="guide-get">
+  ${isHowTo ? `<p class="guide-help">Still stuck? <a href="/support/">Get help</a>, or ask on <a href="https://www.reddit.com/r/Browsa/">r/Browsa</a>.</p>` : `<aside class="guide-get">
     <p><strong>Browsa is free and open source.</strong> For Macs on macOS 26 or later, and for iPhone and iPad.</p>
     <p><a class="button" href="/download/">Download Browsa</a></p>
-  </aside>
+  </aside>`}
   <nav class="guide-more" aria-labelledby="more">
-    <h2 id="more">More guides</h2>
-    <ul>${more.map((o) => `<li><a href="/guides/${o.slug}/">${inline(o.title)}</a></li>`).join("")}</ul>
+    <h2 id="more">${isHowTo ? `More on ${esc(g.topic === "Set up" ? "setting up" : g.topic.toLowerCase().replace("spaces", "Spaces"))}` : "More guides"}</h2>
+    <ul>${more.map((o) => `<li><a href="${path(o)}">${inline(o.title)}</a></li>`).join("")}</ul>
   </nav>
 </main>`,
   });
 }
 
-const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
-for (const g of guides) write(join(publicDir, "guides", g.slug, "index.html"), guidePage(g));
+const write = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+for (const g of [...guides, ...howTos]) write(join(publicDir, g.section, g.slug, "index.html"), guidePage(g));
 
-const listDescription = "Practical guides to browsing on Mac and iPhone with Browsa: moving from Arc, fixing call echo, extensions, logins, agents, ad blocking and sync.";
+// Words for the search box to look through that the title leaves out.
+const words = (g) => esc(plain([g.description, g.answer, ...g.blocks.filter((b) => b.type === "h2").map((b) => b.text)].join(" ")).toLowerCase());
 write(join(publicDir, "guides", "index.html"), page({
-  title: "Guides | Browsa", description: listDescription, path: "/guides/", image: "/media/browsa-mac.webp", type: "website", script: false,
-  head: jsonLd({ "@context": "https://schema.org", "@type": "ItemList", itemListElement: guides.map((g, i) => ({ "@type": "ListItem", position: i + 1, url: url(g), name: plain(g.title) })) }),
-  main: `<main class="policy guide" id="main">
+  title: "Guides and how-tos | Browsa", path: "/guides/", image: "/media/browsa-mac.webp", type: "website", script: "/guides.js",
+  description: "How to do things in Browsa on Mac, iPhone and iPad: tabs, favourites, Spaces, privacy and setup, plus longer guides to moving from Arc, calls and sync.",
+  head: jsonLd({ "@context": "https://schema.org", "@type": "ItemList", itemListElement: [...guides, ...howTos].map((g, i) => ({ "@type": "ListItem", position: i + 1, url: url(g), name: plain(g.title) })) }),
+  main: `<main class="policy guide guide-home" id="main">
   <h1>Guides</h1>
-  <p class="lead">How to get things done in Browsa, and why some of them work the way they do.</p>
-  <ul class="guide-list">${guides.map((g) => `
-    <li><h2><a href="/guides/${g.slug}/">${inline(g.title)}</a></h2><p>${inline(g.description)}</p></li>`).join("")}
-  </ul>
+  <p class="lead">How to do things in Browsa on Mac, iPhone and iPad.</p>
+  <div class="guide-search" hidden>
+    <label for="find">Search the guides</label>
+    <input id="find" type="search" placeholder="Pin a tab, private, downloads…" autocomplete="off">
+    <p role="status" id="found"></p>
+  </div>
+  ${topics.map((t) => `<section class="how-topic" data-group>
+    <h2 id="${slugify(t.name)}">${esc(t.name)}</h2>
+    <ul>${t.items.map((h) => `<li data-words="${words(h)}"><a href="${path(h)}">${inline(h.title)}</a></li>`).join("")}</ul>
+  </section>`).join("\n  ")}
+  <section class="guide-long" data-group>
+    <h2 id="in-depth">In depth</h2>
+    <ul class="guide-list">${guides.map((g) => `
+      <li data-words="${words(g)}"><h3><a href="${path(g)}">${inline(g.title)}</a></h3><p>${inline(g.description)}</p></li>`).join("")}
+    </ul>
+  </section>
 </main>`,
 }));
 
@@ -238,8 +263,8 @@ write(join(publicDir, "guides", "index.html"), page({
 const newest = readdirSync(join(root, "whats-new")).map((f) => f.match(/^\d{4}-\d{2}-\d{2}/)?.[0]).filter(Boolean).sort().at(-1);
 const pages = [
   { path: "/" }, { path: "/mac/" }, { path: "/download/" }, { path: "/whats-new/", date: newest },
-  { path: "/guides/", date: guides.map((g) => g.updated).sort().at(-1) },
-  ...guides.map((g) => ({ path: `/guides/${g.slug}/`, date: g.updated })),
+  { path: "/guides/", date: [...guides, ...howTos].map((g) => g.updated).sort().at(-1) },
+  ...[...guides, ...howTos].map((g) => ({ path: path(g), date: g.updated })),
   { path: "/mac/developers/" }, { path: "/support/" }, { path: "/privacy/" },
 ];
 write(join(publicDir, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
@@ -247,4 +272,4 @@ write(join(publicDir, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 ${pages.map((p) => `  <url><loc>${SITE}${p.path}</loc>${p.date ? `<lastmod>${p.date}</lastmod>` : ""}</url>`).join("\n")}
 </urlset>
 `);
-console.log(`Guides: ${guides.length} published → public/guides/, and public/sitemap.xml`);
+console.log(`Guides: ${guides.length} guides and ${howTos.length} how-tos published → public/guides/, public/how-to/ and public/sitemap.xml`);

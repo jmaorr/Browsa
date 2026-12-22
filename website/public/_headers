@@ -21,6 +21,9 @@
 /guides/*
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 
+/how-to/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+
 /whats-new/
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 

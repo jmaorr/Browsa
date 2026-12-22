@@ -24,9 +24,8 @@ Blocking sometimes takes out something a page needs.
 
 1. Click the site menu in the address bar.
 2. Click **Block Ads and Trackers** to take the tick off.
-3. Reload the page.
 
-The site stays that way until you change it, and everything else is still blocked. To turn off one part everywhere, such as cookie banners, go to Settings › Privacy.
+The page reloads by itself. The site stays that way until you change it, and everything else is still blocked. To turn off one part everywhere, such as cookie banners, go to Settings › Privacy.
 
 ## Why build it in
 
