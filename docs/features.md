@@ -51,7 +51,8 @@ from the repository root.
 | Address bar in the page, in the page's own colour (Integrated) | No | #169 | `Mac/Sources/Views/PageSurface.swift`, Settings › Appearance › Address bar |
 | Grain in a Space's theme | No | #169 | `themeGrain` in `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `SurfaceGrain` in `Mac/Sources/Support/Style.swift`; synced |
 | Arc, Dia, Zen and Firefox shortcut presets | No | #169 | `Mac/Sources/State/Shortcuts.swift` |
-| Turn features on and off during onboarding, AI included | No | #169 | `Mac/Sources/Welcome/WelcomeLibrary.swift` |
+| Turn features on and off during onboarding, AI included and never needed; an add-on asks one question at most | No | #169 | `Mac/Sources/Welcome/WelcomeLibrary.swift`, `WelcomeQuestions.swift` |
+| Pick a look during onboarding: tab layout, colour, light or dark, Liquid Glass on or off | No | #169 | `Mac/Sources/Welcome/WelcomeLook.swift` |
 | Command bar (⌘T, ⌘K) with sums and !bangs | Yes | 1.0, bangs 1.1 | `Mac/Sources/Views/CommandBar.swift`, `Packages/BrowserKit/Sources/Suggest/Bangs.swift`; tests `BangsAndCalculatorTests.swift` |
 | Rules that send links to a Space (Space Routing) | Yes | 1.1 | `Mac/Sources/State/SpaceRouting.swift`, [`docs/space-routing.md`](space-routing.md) |
 | **Boosts** (a site's font, colour and look; zap parts of a page; your own CSS and scripts) | **Yes** | **1.2.1, make your own 1.3** | `Packages/BrowserKit/Sources/BrowserEngine/Boosts.swift`, `Mac/Sources/State/UserBoosts.swift`, `Mac/Sources/Views/BoostPanel.swift`, [`docs/boosts.md`](boosts.md); `website/whats-new/2026-11-25-your-own-boosts.md` |
