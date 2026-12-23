@@ -1,16 +1,7 @@
 import SwiftUI
+import BrowserCore
 
-/// Why the layout is being asked about, which only changes the words and whether it can be put off.
-enum LayoutWelcomeOccasion: String, Identifiable {
-    /// The first thing a new person sees.
-    case firstLaunch
-    /// Someone who already uses Browsa, after the update that brought the choice.
-    case newFeature
-    /// Opened from Settings.
-    case settings
-
-    var id: String { rawValue }
-
+extension LayoutWelcomeOccasion {
     var eyebrow: LocalizedStringKey? { self == .newFeature ? "New in Browsa" : nil }
     var title: LocalizedStringKey {
         switch self {

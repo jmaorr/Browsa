@@ -13,11 +13,11 @@ struct PhoneLayout: View {
     @State private var topInset: CGFloat = 0
     @State private var bottomInset: CGFloat = 0
 
-    private var compact: Bool { GutterlessTrial.shared.isCompact(browser.currentTab) }
+    private var compact: Bool { browser.currentTab?.isChromeCompact ?? false }
 
     var body: some View {
         ZStack {
-            WebContentView(topObscuredInset: GutterlessTrial.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
+            WebContentView(topObscuredInset: DuoLayout.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             TabGridOverlay()
             // The gallery has its own bar (Done, Spaces, new tab) while it's up. This one comes back
@@ -25,7 +25,7 @@ struct PhoneLayout: View {
             Color.clear
                 .allowsHitTesting(false)
                 .overlay(alignment: .bottom) {
-                    if !browser.isTabSwitcherPresented && !browser.tabGridIsOnScreen { GutterlessTrialBar { bar }.transition(.opacity) }
+                    if !browser.isTabSwitcherPresented && !browser.tabGridIsOnScreen { bar.transition(.opacity) }
                 }
         }
         .pageColoredSurroundings(browser.tabGridLandingTab ?? browser.currentTab, galleryIsUp: browser.tabGridCoversPage)

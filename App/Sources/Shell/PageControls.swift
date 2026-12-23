@@ -179,7 +179,6 @@ struct PageMenu: View {
                     }
                 }
             }
-            GutterlessTrialMenu()
             Section {
                 Button("Saved", systemImage: "bookmark") { presenting { browser.isSavedPresented = true } }
                 Button("Downloads", systemImage: "arrow.down.circle") { presenting { browser.isDownloadsPresented = true } }

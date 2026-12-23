@@ -55,7 +55,7 @@ struct UnfoldedWideLayout: View {
                 if verticalBarEdge == nil {
                     // Docked, the page already starts below the ring round it.
                     let top = space.isSidebarOpen ? max(0, statusInset - SidebarContainer<EmptyView, EmptyView>.gap) : topInset
-                    WebContentView(topObscuredInset: GutterlessTrial.shared.pageTop(top),
+                    WebContentView(topObscuredInset: DuoLayout.shared.pageTop(top),
                                    bottomObscuredInset: BarMetrics.underCapsuleInset)
                 } else {
                     WebContentView(bottomObscuredInset: space.isSidebarOpen ? BarMetrics.dockedPageInset : BarMetrics.underCapsuleInset)
@@ -66,7 +66,7 @@ struct UnfoldedWideLayout: View {
             .overlay(alignment: .bottom) {
                 if verticalBarEdge == nil {
                     // Across the page, beside the sidebar when it's docked.
-                    GutterlessTrialBar { NoGutterBar(bottomInset: bottomInset) { toggleSidebar() } }
+                    NoGutterBar(bottomInset: bottomInset) { toggleSidebar() }
                         .padding(.leading, space.isSidebarOpen ? SidebarContainer<EmptyView, EmptyView>.defaultWidth : 0)
                 } else if !space.isSidebarOpen {
                     // The sidebar holds the address; with it hidden, the same capsule as the outer display.

@@ -109,7 +109,7 @@ struct WebContentView: View {
             WebViewHost(session: browser.session(for: tab), topObscuredInset: topObscuredInset,
                         bottomObscuredInset: bottomObscuredInset,
                         // Fixed footers ride above the bar, and drop down with it when it shrinks.
-                        bottomCoveredInset: GutterlessTrial.shared.isClear(tab) ? 0 : GutterlessTrial.shared.isCompact(tab)
+                        bottomCoveredInset: tab.isChromeCompact
                             ? min(bottomObscuredInset, BarMetrics.compactCoveredInset) : bottomObscuredInset)
                 .id(tab.id)
                 // Swipe between tabs on the bottom pill slides the pages too.

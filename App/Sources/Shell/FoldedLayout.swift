@@ -117,7 +117,7 @@ struct BottomBar: View {
     @State private var dragX: CGFloat = 0
 
     /// Collapsed to a small centred pill while the page scrolls down (Safari-style).
-    private var compact: Bool { GutterlessTrial.shared.isCompact(browser.currentTab) }
+    private var compact: Bool { browser.currentTab?.isChromeCompact ?? false }
 
     @State private var copies = 0
 
@@ -179,7 +179,7 @@ struct BottomBar: View {
         }
         .onTapGesture {
             if compact, let tab = browser.currentTab {
-                GutterlessTrial.shared.open(tab, in: browser)
+                withAnimation(Motion.collapse) { browser.session(for: tab).expandChrome() }
             } else {
                 browser.presentAddressEditor()
             }
@@ -192,8 +192,6 @@ struct BottomBar: View {
                     let t = v.translation
                     if t.height < -40, abs(t.height) > abs(t.width) {
                         browser.isTabSwitcherPresented = true
-                    } else if t.height > 30, abs(t.height) > abs(t.width), GutterlessTrial.shared.style == .clear {
-                        withAnimation(Motion.collapse) { GutterlessTrial.shared.putAway = true }
                     } else if abs(t.width) > 60 {
                         switchTab(by: t.width < 0 ? 1 : -1)
                     }
