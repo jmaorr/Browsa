@@ -141,8 +141,9 @@ final class Library {
     @ObservationIgnored var liveTask: Task<Void, Never>?
     /// The periodic check that unloads idle tabs' pages (`startTabUnloader`).
     @ObservationIgnored private var unloadLoop: Task<Void, Never>?
-    /// When each tab was last seen on screen by that check. `lastActive` is only set when a tab is picked, so
-    /// without this a page read for two hours would count as two hours idle the moment you left it.
+    /// When each tab was last on screen: set when you leave it, and by the check above while it shows.
+    /// `lastActive` is only set when a tab is picked, so without this a page read for two hours would count
+    /// as two hours idle the moment you left it.
     @ObservationIgnored private var lastOnScreen: [UUID: Date] = [:]
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
@@ -369,6 +370,7 @@ final class Library {
     func unregister(_ window: Browser) {
         // AppKit's close and SwiftUI's onDisappear both land here; the first one counts.
         guard windowsByAge.contains(where: { $0 === window }) else { return }
+        wereOnScreen(window.shownTabIDs)
         windows.removeAll { $0 === window }
         windowsByAge.removeAll { $0 === window }
         if let observer = window.closeObserver { NotificationCenter.default.removeObserver(observer) }
@@ -633,7 +635,7 @@ final class Library {
         let onScreen = Set(windows.flatMap { $0.shownTabIDs })
         // Kept up while unloading is off too, so turning it on doesn't unload what you've just read.
         lastOnScreen = lastOnScreen.filter { controllers[$0.key] != nil }
-        for id in onScreen { lastOnScreen[id] = now }
+        wereOnScreen(onScreen, at: now)
         guard unloadAfterMinutes > UnloadRules.never else { return }
         let idle = controllers.values.filter { c in
             !onScreen.contains(c.tab.id) && !c.tab.isPinned && !c.tab.media.isPictureInPicture
@@ -644,6 +646,10 @@ final class Library {
         guard !idle.isEmpty else { return }
         for c in idle { unload(c.tab.id) }
         scheduleSave()
+    }
+
+    func wereOnScreen(_ ids: Set<UUID>, at now: Date = .now) {
+        for id in ids { lastOnScreen[id] = now }
     }
 
     /// Looks for idle tabs once a minute. The first look comes a minute after launch, so pages

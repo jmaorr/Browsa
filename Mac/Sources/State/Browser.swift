@@ -386,6 +386,8 @@ final class Browser {
     /// Runs a change to what this window shows, then tells picture in picture which tab it left and which it
     /// came to, once, however many steps the change took.
     private func changingShownTab(_ change: () -> Void) {
+        // The tabs being left were on screen until now, so their idle time starts here.
+        if shownChangeDepth == 0 { library.wereOnScreen(shownTabIDs) }
         if shownChangeDepth == 0 { tabBeforeChange = currentTab; spaceBeforeChange = currentSpace.id }
         shownChangeDepth += 1
         change()
