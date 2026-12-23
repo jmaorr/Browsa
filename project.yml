@@ -4,7 +4,7 @@ name: Browsa
 options:
   bundleIdPrefix: com.orriginal
   deploymentTarget:
-    iOS: "27.1"
+    iOS: "26.0"
     macOS: "26.0"
   xcodeVersion: "27.2"
   createIntermediateGroups: true
@@ -47,6 +47,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only uses the system's HTTPS, which is exempt, so uploads skip the export compliance question.
         ITSAppUsesNonExemptEncryption: false
+        # Lets animations run at the screen's full 120 frames a second. iPhones hold them to 60 without it.
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
         # Downloads land in Documents/Downloads and show up in the Files app.
         # Audio and picture-in-picture keep going when you leave the app, like Safari.
@@ -54,6 +56,8 @@ targets:
         NSCameraUsageDescription: Websites you allow can use the camera, for example for video calls.
         NSMicrophoneUsageDescription: Websites you allow can use the microphone, for example for video calls.
         NSLocationWhenInUseUsageDescription: Websites you allow can see your location, for example to show nearby places.
+        # iOS asks before an app first reaches a device on the home network (a router, Home Assistant).
+        NSLocalNetworkUsageDescription: Browsa connects to devices on your network when you open their web pages, such as a router or Home Assistant.
         # Touch and hold a picture, then Save to Photos (the web view's own menu). Without this
         # iOS ends the app the moment it tries to save.
         NSPhotoLibraryAddUsageDescription: Browsa saves pictures you choose from a web page to your photo library.
@@ -85,19 +89,17 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orriginal.browsa
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.0.1"
+        CURRENT_PROJECT_VERSION: "4"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: Browsa
         # Release: Clerk's production instance on clerk.browsa.app (a public key) and the production sync
         # server. Josh's go, 2 Dec 2026. Nothing built against the development instance may ship.
         BROWSA_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsuYnJvd3NhLmFwcCQ
         BROWSA_SYNC_SERVER_URL: https://sync.browsa.app
-      configs:
-        # Clerk's development instance (a public key) and the staging sync server.
-        Debug:
-          BROWSA_CLERK_PUBLISHABLE_KEY: pk_test_YWNjZXB0ZWQtbG9uZ2hvcm4tMzc2Mi5jbGVyay5hY2NvdW50cy5kZXYk
-          BROWSA_SYNC_SERVER_URL: https://browsa-sync-staging.joshua-orr.workers.dev
+      # Debug builds use the same account and sync server as the public app (Josh, 20 Dec 2026), so one
+      # sign-in works everywhere. To test risky sync changes against the throwaway setup instead, add a
+      # Debug config here with Clerk's development key and the staging server (both in docs/account.md).
     scheme:
       testTargets:
         - package: BrowserKit/SuggestTests
@@ -211,9 +213,7 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.orriginal.browsa.dev
           BROWSA_APP_NAME: Browsa Dev
-          # Clerk's development instance (a public key) and the staging sync server.
-          BROWSA_CLERK_PUBLISHABLE_KEY: pk_test_YWNjZXB0ZWQtbG9uZ2hvcm4tMzc2Mi5jbGVyay5hY2NvdW50cy5kZXYk
-          BROWSA_SYNC_SERVER_URL: https://browsa-sync-staging.joshua-orr.workers.dev
+          # The Clerk key and sync server are the release ones, as for iOS above: one account everywhere.
     postBuildScripts:
       # Only the daily-driver build offers itself as a web browser. Dev and test builds drop the
       # http/https and HTML handlers, so they never show up in System Settings' default browser list

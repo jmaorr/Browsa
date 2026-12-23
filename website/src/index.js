@@ -7,12 +7,12 @@
 // "coming soon" notes disappear. /download/mac and /download/ios always redirect to the current one.
 const DOWNLOADS = {
   mac: null, // Set while there's a release in the bucket: see macDownload() below.
-  ios: null, // e.g. "https://apps.apple.com/app/browsa/id0000000000"
+  ios: "https://apps.apple.com/app/browsa/id6829981583", // Region-free: Apple sends each visitor to their own country's store.
 };
 // Counting, without tracking. The only numbers the site keeps are how many times the Mac app
-// checked for updates (by app version) and how many downloads started (by file). Each one is a
-// row in Workers Analytics Engine with no IP address, no user agent, no location and no ID, so
-// rows can't be joined up into a person. Sparkle checks about once a day, so update checks per
+// checked for updates (by app version, from Browsa's own updater only) and how many downloads
+// started (by file). Each one is a row in Workers Analytics Engine with no IP address, no user
+// agent, no location and no ID, so rows can't be joined up into a person. Sparkle checks about once a day, so update checks per
 // day are a rough count of Macs running Browsa. scripts/usage.sh reads them back, and the same
 // counts go to the Browsa dashboard in PostHog.
 const BOTS = /bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless/i;
@@ -40,7 +40,7 @@ function count(env, ctx, request, kind, version) {
     }).catch(() => {}));
   }
 }
-// Sparkle's user agent is "Browsa/<version> Sparkle/<version>"; anything else counts as unknown.
+// Sparkle's user agent is "Browsa/<version> Sparkle/<version>"; anything else is "unknown" and isn't counted.
 function appVersion(request) {
   return request.headers.get("User-Agent")?.match(/^Browsa(?: Dev)?\/([0-9][0-9A-Za-z.\-]{0,20})\s/)?.[1] ?? "unknown";
 }
@@ -122,7 +122,10 @@ export default {
     if (REDIRECTS[url.pathname]) return Response.redirect(new URL(REDIRECTS[url.pathname], url).toString(), 302);
 
     if (url.pathname === "/mac/appcast.xml") {
-      count(env, ctx, request, "update-check", appVersion(request));
+      // Only Browsa's own updater counts. Browsers, feed readers and scanners that open the
+      // appcast don't send a Browsa version, and counting them as "unknown" swamped the real checks.
+      const version = appVersion(request);
+      if (version !== "unknown") count(env, ctx, request, "update-check", version);
       return serveRelease(request, env, "mac/appcast.xml");
     }
     if (url.pathname.startsWith("/mac/releases/")) {

@@ -4,7 +4,10 @@ import OSLog
 /// Every iPhone Duo-specific API call lives in this file, so if an API name differs from what's
 /// written here, this is the only file to fix.
 ///
-/// APIs used (iOS 27.1+):
+/// Browsa runs on iOS 26, and these came in iOS 27.1, the first version for the Duo. On anything older they
+/// do nothing, which is right: no device that runs it has a vertical bar.
+///
+/// APIs used:
 ///   - EnvironmentValues.toolbarVerticalEdge                    -> HorizontalEdge? (nil = no vertical bar)
 ///   - View.toolbarVerticalBehavior(_:)                         -> .automatic / .disabled
 ///   - View.toolbarVerticalCompressionBehavior(_:)              -> .prefersToolbarItems
@@ -74,31 +77,31 @@ struct PostureReader<Content: View>: View {
 
 extension View {
     /// Unfolded layout: keep the sidebar toggle + plus in the system vertical bar, never in overflow.
-    func duoVerticalBarPrefersOurItems() -> some View {
+    @ViewBuilder func duoVerticalBarPrefersOurItems() -> some View {
         #if NO_DUO_SDK
         self
         #else
-        toolbarVerticalCompressionBehavior(.prefersToolbarItems)
+        if #available(iOS 27.1, *) { toolbarVerticalCompressionBehavior(.prefersToolbarItems) } else { self }
         #endif
     }
 
-    /// Folded layout: we draw our own Arc-style bottom bar, so switch the system vertical bar off.
-    func duoDisableVerticalBar() -> some View {
+    /// Switches the system vertical bar off, which puts the status bar back along the top.
+    @ViewBuilder func duoVerticalBar(isOff: Bool) -> some View {
         #if NO_DUO_SDK
         self
         #else
-        toolbarVerticalBehavior(.disabled)
+        if #available(iOS 27.1, *) { toolbarVerticalBehavior(isOff ? .disabled : .automatic) } else { self }
         #endif
     }
 }
 
 extension ToolbarContent {
     /// Pin an item to the vertical bar and keep it out of the overflow menu.
-    func duoPinnedToVerticalBar() -> some ToolbarContent {
+    @ToolbarContentBuilder func duoPinnedToVerticalBar() -> some ToolbarContent {
         #if NO_DUO_SDK
         self
         #else
-        self.axisBehavior(.verticalPreferred).visibilityPriority(.high)
+        if #available(iOS 27.1, *) { self.axisBehavior(.verticalPreferred).visibilityPriority(.high) } else { self }
         #endif
     }
 }
@@ -107,13 +110,21 @@ extension ToolbarContent {
 private struct VerticalEdgeStandIn: EnvironmentKey { static let defaultValue: HorizontalEdge? = nil }
 #endif
 
+private struct GutterIsOffKey: EnvironmentKey { static let defaultValue = false }
+
 extension EnvironmentValues {
+    /// We've switched the vertical bar off. The system goes on reporting the edge it would use.
+    var gutterIsOff: Bool {
+        get { self[GutterIsOffKey.self] }
+        set { self[GutterIsOffKey.self] = newValue }
+    }
+
     /// Which edge the system put its vertical bar on (nil when there isn't one).
     var duoToolbarVerticalEdge: HorizontalEdge? {
         #if NO_DUO_SDK
-        self[VerticalEdgeStandIn.self]
+        gutterIsOff ? nil : self[VerticalEdgeStandIn.self]
         #else
-        toolbarVerticalEdge
+        if #available(iOS 27.1, *) { gutterIsOff ? nil : toolbarVerticalEdge } else { nil }
         #endif
     }
 }

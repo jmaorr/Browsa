@@ -3,7 +3,7 @@ import BrowserCore
 
 /// Every Space's icon in a row, the current one raised. Shared by the sidebar and the tab gallery.
 /// Long press a Space: New Space, Rename, Colour (the Mac's eight hue presets), Delete; Private:
-/// New Space, Close Private Tabs. New Space is here so a phone, which has no sidebar menu, can make one.
+/// New Space, New Private Tab, Close Private Tabs. New Space is here so a phone, which has no sidebar menu, can make one.
 /// Scrolls sideways when there are more Spaces than fit.
 struct SpaceSwitcher: View {
     @Environment(BrowserState.self) private var browser
@@ -67,8 +67,14 @@ struct SpaceSwitcher: View {
         }
         Divider()
         if space.isPrivate {
-            Button("Close Private Tabs", systemImage: "xmark", role: .destructive) {
-                withAnimation(Motion.spring) { browser.closePrivateSpace() }
+            Button("New Private Tab", systemImage: "plus") {
+                browser.newTab(url: nil, isPrivate: true)
+                browser.presentAddressEditor()
+            }
+            if !space.allTabs.isEmpty {
+                Button("Close Private Tabs", systemImage: "xmark", role: .destructive) {
+                    withAnimation(Motion.spring) { browser.closePrivateTabs() }
+                }
             }
         } else {
             Button("Rename", systemImage: "pencil") {

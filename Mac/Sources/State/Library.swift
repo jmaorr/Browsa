@@ -51,16 +51,21 @@ final class Library {
             if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
         }
     }
-    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
-    /// page is unloaded to free memory (`UnloadRules`, in minutes). Never (0) turns automatic
-    /// unloading off. An hour to start, like the archive's 12 hours: long enough that a tab you
-    /// left for lunch comes back as it was.
-    var unloadAfterMinutes: Double {
+    /// Settings › Tabs & Windows › "Share pinned tabs across Spaces". On, every Space has the same pinned tabs
+    /// and folders; each Space keeps its own copy of each pin, which uses that Space's profile (see `SharedPins`).
+    var sharesPinnedTabs: Bool {
         didSet {
-            guard unloadAfterMinutes != oldValue else { return }
-            Preferences.unloadAfterMinutes = unloadAfterMinutes
+            guard sharesPinnedTabs != oldValue else { return }
+            Preferences.sharesPinnedTabs = sharesPinnedTabs
+            sharedPins = nil
+            if sharesPinnedTabs { sharePinnedTabs() } else { forgetPinKeys() }
+            scheduleSave()
         }
     }
+    /// What every Space agreed on after the last `sharePinnedTabs()`, so the next one can tell which Space changed.
+    var sharedPins: SharedPins.Shared?
+    /// True while `sharePinnedTabs()` is changing Spaces, so the saves it sets off don't start it again.
+    var isSharingPins = false
     /// While windows share tabs: the window (`Browser.id`) that last picked each tab, so it's the one with the page.
     private var pageClaims: [UUID: UUID] = [:]
     /// Inspect Element on every page.
@@ -136,8 +141,12 @@ final class Library {
     @ObservationIgnored var liveTask: Task<Void, Never>?
     /// The periodic check that unloads idle tabs' pages (`startTabUnloader`).
     @ObservationIgnored private var unloadLoop: Task<Void, Never>?
+    /// When each tab was last seen on screen by that check. `lastActive` is only set when a tab is picked, so
+    /// without this a page read for two hours would count as two hours idle the moment you left it.
+    @ObservationIgnored private var lastOnScreen: [UUID: Date] = [:]
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
+    @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
     @ObservationIgnored var gitHubAutoChecking = false
     @ObservationIgnored var gitHubAutoLastCheck: [UUID: Date] = [:]
     @ObservationIgnored var liveFocusObserver: (any NSObjectProtocol)?
@@ -158,6 +167,10 @@ final class Library {
     }
     var gitHubFilters: Set<GitHubPulls.Filter> = Library.savedGitHubFilters() {
         didSet { UserDefaults.standard.set(gitHubFilters.map(\.rawValue), forKey: Library.gitHubFiltersKey) }
+    }
+    /// What the Merge Requests folders show. Saved; all three to start.
+    var gitLabFilters: Set<GitLabMergeRequests.Filter> = Library.savedGitLabFilters() {
+        didSet { UserDefaults.standard.set(gitLabFilters.map(\.rawValue), forKey: Library.gitLabFiltersKey) }
     }
     /// Open windows, oldest first. The oldest one lists Today tabs that no open window owns.
     private(set) var windowsByAge: [Browser] = []
@@ -237,8 +250,9 @@ final class Library {
         globalPrivacyControl = Preferences.globalPrivacyControl
         clearDataOnQuit = Preferences.clearDataOnQuit
         windowsShareTabs = Preferences.windowsShareTabs
-        unloadAfterMinutes = Preferences.unloadAfterMinutes
+        sharesPinnedTabs = Preferences.sharesPinnedTabs
         developerTools = Preferences.developerTools
+        unloadAfterMinutes = Preferences.unloadAfterMinutes
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
         boosts = Preferences.boosts
@@ -286,9 +300,10 @@ final class Library {
         BuiltInTools.register(in: workbench)
         PerformanceMonitor.shared.start(library: self)
         SpaceRouter.register(in: workbench, library: self)
+        startTabUnloader()
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
-        startTabUnloader()
+        sharePinnedTabs()
         #if !SPIKE
         // SpikeBrowsa sets mock servers instead. Radar only looks at this Mac's ports while it's on
         // (it's in the Agent Pack, off for new installs).
@@ -597,6 +612,17 @@ final class Library {
         lru.removeAll { $0 == id }
     }
 
+    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
+    /// page is unloaded to free memory (`UnloadRules`, in minutes). Never (0) turns automatic
+    /// unloading off. An hour to start, like the archive's 12 hours: long enough that a tab you
+    /// left for lunch comes back as it was.
+    var unloadAfterMinutes: Double {
+        didSet {
+            guard unloadAfterMinutes != oldValue else { return }
+            Preferences.unloadAfterMinutes = unloadAfterMinutes
+        }
+    }
+
     /// Unloads the pages of tabs left unlooked-at for longer than `unloadAfterMinutes`: the
     /// back/forward list and scroll position stay on the tab, and the page reloads when you go
     /// back to it. Never a page on screen, nor a pinned tab's (a pinned tab is kept
@@ -604,12 +630,16 @@ final class Library {
     /// engine), nor a busy one (a call, playing audio, a half-written message) — the same
     /// protection the page limit gives.
     func unloadIdleTabs(now: Date = .now) {
-        guard unloadAfterMinutes > UnloadRules.never else { return }
         let onScreen = Set(windows.flatMap { $0.shownTabIDs })
+        // Kept up while unloading is off too, so turning it on doesn't unload what you've just read.
+        lastOnScreen = lastOnScreen.filter { controllers[$0.key] != nil }
+        for id in onScreen { lastOnScreen[id] = now }
+        guard unloadAfterMinutes > UnloadRules.never else { return }
         let idle = controllers.values.filter { c in
             !onScreen.contains(c.tab.id) && !c.tab.isPinned && !c.tab.media.isPictureInPicture
                 && c.engineID == engine.info.id && !c.page.state.isBusy
-                && UnloadRules.isIdle(lastActive: c.tab.lastActive, now: now, afterMinutes: unloadAfterMinutes)
+                && UnloadRules.isIdle(lastActive: max(c.tab.lastActive, lastOnScreen[c.tab.id] ?? .distantPast),
+                                       now: now, afterMinutes: unloadAfterMinutes)
         }
         guard !idle.isEmpty else { return }
         for c in idle { unload(c.tab.id) }
@@ -767,6 +797,8 @@ final class Library {
     func move(_ tab: BrowserTab, before target: BrowserTab?, pinned: Bool, fallback: Space) {
         guard let from = space(containing: tab) else { return }
         let to = target.flatMap(space(containing:)) ?? fallback
+        // While pins are shared, every Space already has this pin: it can't be pinned into another one.
+        if sharesPinnedTabs, tab.isPinned, pinned, from.id != to.id, !to.isPrivate { return }
         guard TabRules.move(tab, before: target, pinned: pinned, from: from, to: to) else { return }
         // Dropped in Today: it joins the window it was dropped in.
         if !pinned { tab.windowKey = activeWindow?.windowKey ?? target?.windowKey }
@@ -1085,6 +1117,8 @@ final class Library {
     // MARK: Persistence
 
     func scheduleSave() {
+        // Every change to the Spaces comes through here, so this is where shared pins catch up.
+        sharePinnedTabs()
         guard snapshotURL != nil else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in

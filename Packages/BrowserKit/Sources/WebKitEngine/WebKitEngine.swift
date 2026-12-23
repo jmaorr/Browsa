@@ -2,6 +2,7 @@
 import AppKit
 import WebKit
 import OSLog
+import Network
 import BrowserEngine
 import BrowserCore
 
@@ -147,6 +148,13 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         staticConfiguration = Self.makeConfiguration(store: .nonPersistent())
         staticConfiguration.defaultWebpagePreferences.allowsContentJavaScript = false
         downloads.engine = self
+        // An extension's chrome.proxy (Proton VPN) lands here and is applied to the data stores. Set last:
+        // the closure captures self, which Swift allows only once every stored property has a value.
+        if #available(macOS 15.4, *) {
+            ExtensionProxy.apply = { [weak self] config, includePrivate in
+                self?.applyExtensionProxy(config, includePrivate: includePrivate)
+            }
+        }
     }
 
     static func makeConfiguration(store: WKWebsiteDataStore) -> WKWebViewConfiguration {
@@ -212,12 +220,30 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             if let c = profileConfigurations[id] { return c }
             let c = standardConfiguration.copy() as! WKWebViewConfiguration
             c.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
+            if #available(macOS 14.0, *) { c.websiteDataStore.proxyConfigurations = ExtensionProxy.configurations(for: pendingExtensionProxy) }
             if #available(macOS 15.4, *) { c.webExtensionController = webExtensions?.controller }
             Self.setDeveloperExtras(developerToolsEnabled, on: c)
             profileConfigurations[id] = c
             install(on: c.userContentController)
             return c
         }
+    }
+
+    /// The proxy an extension set with chrome.proxy (ExtensionProxy), applied to every profile's
+    /// website data store and remembered for stores made later. Private windows get it only when the
+    /// extension that set it is allowed in private windows; Browsa's own internal pages
+    /// (`staticConfiguration`) never do.
+    private var pendingExtensionProxy: nw_proxy_config_t?
+    private var extensionProxyInPrivate = false
+    func applyExtensionProxy(_ config: nw_proxy_config_t?, includePrivate: Bool) {
+        guard #available(macOS 14.0, *) else { return }
+        pendingExtensionProxy = config
+        extensionProxyInPrivate = includePrivate && config != nil
+        let configs = ExtensionProxy.configurations(for: config)
+        for store in [standardConfiguration.websiteDataStore] + profileConfigurations.values.map(\.websiteDataStore) {
+            store.proxyConfigurations = configs
+        }
+        ephemeralConfiguration.websiteDataStore.proxyConfigurations = extensionProxyInPrivate ? configs : []
     }
 
     /// A popup WebKit asked for. It must be built from WebKit's own configuration.
@@ -498,6 +524,9 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         // Web views copy their configuration when made, so the next private page gets a fresh
         // store and keeps the same rules and scripts.
         ephemeralConfiguration.websiteDataStore = .nonPersistent()
+        if #available(macOS 14.0, *), extensionProxyInPrivate {
+            ephemeralConfiguration.websiteDataStore.proxyConfigurations = ExtensionProxy.configurations(for: pendingExtensionProxy)
+        }
     }
 }
 

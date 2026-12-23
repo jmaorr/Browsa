@@ -15,7 +15,8 @@ A native WebKit browser for iPhone Duo, iPhone and iPad, open source under the [
 is, or fork it as a starting point for your own browser. See it at [browsa.app](https://browsa.app). It brings Arc's navigation model to iOS:
 
 - **Unfolded (inner display):** a collapsible sidebar with spaces, pinned tabs and today tabs. The
-  sidebar toggle and a one-tap **New Tab** sit in the Duo's system vertical bar.
+  sidebar toggle and a one-tap **New Tab** sit in the Duo's system vertical bar. Drag the sidebar's
+  edge to resize it.
 - **Folded (outer display):** a phone layout with an address pill and an Arc-style **plus** button
   at the bottom. Swipe the pill sideways to switch tabs, or up to see all tabs.
 - **iPhone:** one bottom bar with back, the address capsule, tabs and plus. **iPad** and the Duo's
@@ -25,8 +26,14 @@ is, or fork it as a starting point for your own browser. See it at [browsa.app](
 - **New-tab sheet:** the keyboard is up right away and favourites appear above it. You get
   suggestions from the first keystroke (favourites, open tabs, history ranked by frecency, a
   bundled list of popular sites and search-engine suggestions), plus inline autocomplete like Safari's.
-- **Private browsing:** a Private space that appears with your first private tab (hold any plus
-  button) and goes away, with its cookies and storage, when the last one closes.
+- **Private browsing:** a Private space at the end of your Spaces. Its cookies and storage go when
+  its last tab closes. Settings can hide it while it's empty.
+- **Zoom:** smaller and bigger in a page's ⋯ menu (or ⌘− and ⌘+), remembered for each site.
+- **Layout for one site (iPhone Duo):** a page's ⋯ menu switches that site between full width and side
+  controls, whichever you normally use. Website settings lists the sites you've changed.
+- **Light, Dark or Automatic:** Settings sets it for Browsa and for websites with a dark mode of their own.
+- **Home devices:** a router or Home Assistant with its own certificate opens with Visit Anyway, which
+  trusts that one certificate. Settings can allow every device on your own network.
 - **Saved:** Save in a page's ⋯ menu keeps it in a flat, newest-first list (⋯ > Saved).
 - **Reader:** a distraction-free view of the page, in a sheet or full screen, using Readability.js.
 - **Video:** fullscreen hands the video to the system player, with picture-in-picture and AirPlay.
@@ -85,7 +92,7 @@ xcodegen            # generates Browsa.xcodeproj from project.yml
 open Browsa.xcodeproj
 ```
 
-You need Xcode 27.2 or later and the iOS 27.2 SDK. The app runs on iOS 27.1 or later, on an iPhone
+You need Xcode 27.2 or later and the iOS 27.2 SDK. The app runs on iOS 26 or later, on an iPhone
 Duo, other iPhones and iPad, or their simulators.
 
 To build your own copy, change `DEVELOPMENT_TEAM` and `bundleIdPrefix` in `project.yml`, and the
@@ -170,7 +177,6 @@ leaves the list and then closes the sheet.
 
 Good places to start if you'd like to extend it:
 
-- Resizing the sidebar by dragging its edge
 - Drag and drop of links and favourites between the sidebar and other apps
 - CloudKit sync (the Mac app already has a profile for each space; the iOS app doesn't yet)
 - Storing history in SQLite with full-text search (GRDB + FTS5) instead of JSON, once history gets big
@@ -203,6 +209,12 @@ xcodegen && open Browsa.xcodeproj   # then pick the BrowsaMac scheme and Run
 - **Engine.** The Mac app is written against `BrowserEngine`, a small engine-neutral API, with
   WebKit as the only implementation. See [docs/engines.md](docs/engines.md) for what we learned
   trying Chromium and Chrome extensions.
+- **Extensions.** Chrome Web Store (and Firefox) extensions from the Library, with the tested ones
+  one click away. Password managers fill (1Password, Proton Pass), ad blockers and dark mode work,
+  and VPN extensions really route: `chrome.proxy` is bridged to WebKit's proxy configurations, with
+  the extension's proxy credentials attached in memory (Proton VPN). Extensions update themselves
+  from the store, at most once a day, and an update that asks for new permissions waits for your yes.
+  See [docs/web-extensions.md](docs/web-extensions.md).
 - **Passkeys.** WKWebView only runs passkeys and security keys in apps Apple has granted the web
   browser entitlement. Until then sites fall back to passwords and codes.
 

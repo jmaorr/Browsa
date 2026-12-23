@@ -11,6 +11,10 @@ struct RootView: View {
     @Environment(SyncCoordinator.self) private var sync: SyncCoordinator?
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
     @AppStorage(ReaderView.fullScreenKey) private var readerFullScreen = false
+    /// Light, Dark or Automatic, from Settings.
+    @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.automatic
+    /// The window's appearance, for Adaptive Dark Mode, which repaints pages only in Dark Mode.
+    @Environment(\.colorScheme) private var colorScheme
     /// Reader is between its sheet and its full-screen cover.
     @State private var readerSwapping = false
 
@@ -23,7 +27,7 @@ struct RootView: View {
                 case .folded: FoldedLayout()
                 }
             }
-            // New pages ask for the desktop site on the inner display, mobile on the outer.
+            // Pages ask for the desktop site on the inner display, mobile on the outer.
             .onChange(of: posture, initial: true) { _, p in
                 browser.isUnfolded = (p == .unfolded)
             }
@@ -50,6 +54,9 @@ struct RootView: View {
         .sheet(item: readerBinding(fullScreen: false)) { ReaderView(article: $0) }
         .fullScreenCover(item: readerBinding(fullScreen: true)) { ReaderView(article: $0) }
         .onChange(of: readerFullScreen) { swapReaderPresentation() }
+        .background { WindowAppearance(choice: appearance).accessibilityHidden(true) }
+        // Adaptive Dark Mode follows Light and Dark Mode, which WebKit's switch doesn't by itself.
+        .onChange(of: colorScheme, initial: true) { _, scheme in browser.systemIsDark = scheme == .dark }
         .sheet(isPresented: $browser.isDownloadsPresented) {
             DownloadsView()
         }
@@ -157,17 +164,19 @@ private extension CGColor {
     }
 }
 
-/// Empty state: big plus, plus favourites for one-tap access.
+/// Empty state: big plus, plus favourites for one-tap access. In Private, it says what that means.
 struct StartPage: View {
     @Environment(BrowserState.self) private var browser
 
     var body: some View {
+        let isPrivate = browser.currentSpace.isPrivate
         VStack(spacing: 24) {
             Spacer()
+            if isPrivate { PrivateNote() }
             FavoriteTiles()
                 .frame(maxWidth: 420)
             Button { browser.presentNewTab() } label: {
-                Label("New Tab", systemImage: "plus")
+                Label(isPrivate ? "New Private Tab" : "New Tab", systemImage: "plus")
                     .font(.headline)
                     .padding(.horizontal, 20).padding(.vertical, 12)
             }
@@ -177,6 +186,26 @@ struct StartPage: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
+    }
+}
+
+/// What the empty Private Space says about itself.
+private struct PrivateNote: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "eye.slash")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("Private")
+                .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            Text("Browsa doesn't keep history from private tabs. Their cookies and sign-ins go when you close the last one.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+        }
     }
 }
 

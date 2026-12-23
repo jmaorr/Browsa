@@ -293,12 +293,13 @@ struct TabGridOverlay: View {
                     }
                     .scrollTargetLayout()
                     if listed.isEmpty && !hasPinned {
-                        ContentUnavailableView("No tabs", systemImage: "square.on.square",
+                        ContentUnavailableView(space.isPrivate ? "No private tabs" : "No tabs",
+                                               systemImage: space.isPrivate ? "eye.slash" : "square.on.square",
                                                description: Text("Tap plus to open one."))
                     }
                 }
                 .id(space.id)
-                .transition(.spaceListChange(forward: browser.lastSpaceSwitch?.forward ?? true))
+                .transition(SpaceListChange(browser: browser))
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
@@ -320,6 +321,13 @@ struct TabGridOverlay: View {
         .opacity(cardsVisible ? 1 : 0)   // stays laid out so the picture has a card to fly to
         .animation(Motion.snappy, value: listed.map(\.id))
         .onKeyPress(.escape) { close(into: browser.currentTab); return .handled }
+    }
+
+    /// Leaves the grid where it is. The grid otherwise still follows the card it last scrolled to, and
+    /// scrolls after that card (sideways too) when the cards change order.
+    private func holdScroll() {
+        guard let numbers = cardFrames.scrollNumbers else { return }
+        instantly { position.scrollTo(y: numbers.offset + numbers.insetTop) }
     }
 
     private func scroll(to target: GalleryTarget) {
@@ -386,6 +394,7 @@ struct TabGridOverlay: View {
             }
             .dropDestination(for: String.self) { items, _ in
                 guard let raw = items.first, let id = UUID(uuidString: raw), let moved = self.tab(id) else { return false }
+                holdScroll()
                 withAnimation(Motion.snappy) { browser.moveTab(moved, before: tab) }
                 return true
             }

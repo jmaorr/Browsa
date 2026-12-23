@@ -65,6 +65,16 @@ which Browsa can't connect it to.
    websites still see Browsa's. The compat script is also loaded into the extension's own HTML pages
    (popup, options), which use the same missing APIs.
 
+8. **Request rules with alternatives.** WebKit turns `declarativeNetRequest` rules into its content blocker,
+   whose patterns have no alternation, so a rule whose `regexFilter` has `a|b` is refused ("not a supported
+   regular expression"). The compat script adds such a rule as one rule per alternative (up to eight). The
+   first keeps the rule's id; the others get ids worked out from it (1,000,000,000 + id × 8 + n), so removing
+   or replacing the rule takes them with it, and `getDynamicRules`/`getSessionRules` leave them out.
+   Alternatives under a quantifier or a lookahead can't be split and are passed on as they are. It also adds
+   Chrome's names for rule strings (`RuleActionType`, `ResourceType`, `RequestMethod`, `HeaderOperation`,
+   `DomainType`) and `runtime.OnInstalledReason`. Mailtrack needs both: its two rules stop your own views of
+   a sent message counting as the recipient opening it.
+
 ## Compatibility
 
 ### In the released app (1.3, November 2026)
@@ -76,6 +86,19 @@ history, and where they disagree with this table, this table is right.
 |---|---|---|
 | Grammarly | Signs in and checks writing in text fields. It didn't work before 1.3 (see the passes below). | ✅ Works |
 | 1Password | Signs in, fills, and can unlock with the 1Password app | ✅ Works |
+
+### Mailtrack (2026-12-09)
+
+Browsa Dev from main (7679770) with fix 8, same harness, nobody signed in. Mailtrack 12.106.4 installs, its
+background starts without errors and stays up, and its popup shows "Sign in with Google". Before fix 8 its
+background threw twice at startup (the missing constants, then the refused rule). Not tried yet, because it
+needs a Gmail and a Mailtrack account: signing in, the ticks and compose button in Gmail, and whether an
+email it tracks reports opens. Its per-account block rule also names `tabIds`, which WebKit doesn't have.
+
+Then signed in (Josh, 2026-12-09 to 2026-12-21, Mailtrack 12.108.0 in Browsa Dev): it signs in with Google,
+runs in Gmail and tracks sent email, and Mailtrack's dashboard shows it installed. Listed in
+`verified-extensions.json` from 1.4.3. The `tabIds` part of its per-account rule is still ignored; it hasn't
+shown up as a problem.
 
 ### First pass (2026-11-09)
 
@@ -124,14 +147,86 @@ New in this pass:
 - **`storage.managed`** stand-in also answers Chrome's callback form. Grammarly's "Manage storage
   timeout" log lines still appear: its 3 s timer logs even when the answer came first.
 
-Open leads for the two that don't work yet:
+Open leads for the one that doesn't work yet:
 
 - **Bitwarden.** No error in the popup or background. It opens a `session` port to the background and
   then waits. Next: attach Safari's Web Inspector to the popup and background (they're inspectable in
   Debug builds) and see what it's waiting on.
-- **Proton Pass.** The popup's extension API is there when the page loads (Browsa's diagnostics log
-  through it), but Proton's own code replaces `chrome` afterwards and its activation message never
-  reaches the background. Proton logs nothing. Next: the same, with Web Inspector.
+
+### Third pass (2026-12-08): the extensions from issue #167
+
+All four were downloaded from the Chrome Web Store and run in a WebKit harness with Browsa's
+prepared copy (compat script in front of the background), then listed in `verified-extensions.json`.
+
+| Extension | Store id | Version | Result in the harness |
+|---|---|---|---|
+| Proton Pass | `ghmbeldphafepmbegfdlkpapadhbakde` | 1.45.0 | Background boots and stays up; popup's `ENDPOINT_INIT` and `popup-…` port arrive; no errors |
+| Proton VPN | `jplgfhpmjnbigmhklmmbgecoobifkmpa` | 1.3.14 | Background boots and stays up (10 s heartbeat); popup renders its onboarding |
+| Save to Cosmos | `mgjneceglphcpbbfbhjplkpgfapebmdg` | 6.15.10 | Background boots clean and stays up |
+| Lighthouse | `blipmdconlkpinefehnmjammfjpmpbjk` | 100.0.0.5 | No background; popup renders and reports via the PSI backend |
+
+Three root causes, all fixed:
+
+1. **Worker liveness (Proton Pass's "first press only" popup and missing autofill).** WebKit stops a
+   service worker that gets no events, and once stopped its own timers never run again — the
+   keep-alive page's first ping came 20 s after load, too late, so the worker logged "started" and
+   was gone before its 10 s heartbeat. The popup then raced a cold background ("having difficulties
+   activating"), and the in-page orchestrator had no background to ask for credentials. Fixes: the
+   keep-alive page pings at once and every 5 s for its first minute (then Browsa's 20 s timer
+   carries on), and the toolbar action pokes the keep-alive before the popup opens
+   (`WebKitExtensions.pokeKeepAlive`).
+2. **Classic workers in a subfolder (Save to Cosmos's "Load failed").** A classic worker's relative
+   `importScripts` resolve against its own URL, so the generated entry now sits next to the original
+   service worker (`js/_browsa_background.js`), not at the extension root (`ExtensionCompat.swift`).
+3. **Missing namespaces and event fields.** Added to the compat script: `proxy` (bridged, below;
+   when the bridge refuses, `settings.set` fails with `lastError` rather than being undefined,
+   which Proton VPN would treat as success and show "connected" while traffic goes direct), `commands`, `system`,
+   `tabCapture`, `desktopCapture`, and the MV2 `pageAction`/`browserAction` aliases (their
+   `onClicked` shares `chrome.action.onClicked`, so a toolbar click on an extension with no popup
+   still fires — Save to Cosmos's save button). webNavigation event details now get Chrome's
+   `transitionType`/`transitionQualifiers` fields filled in (some extensions' `onCommitted` listeners threw
+   on them). WebKit has `cookies`, `contextMenus` and `declarativeNetRequest` natively once the
+   permissions are granted.
+
+**Proton VPN's proxy is bridged for real** (`ExtensionProxy.swift`, `browsa.proxy`): WebKit has no
+`chrome.proxy`, but it does have `WKWebsiteDataStore.proxyConfigurations`, so a `fixed_servers` set
+becomes a Network.framework proxy configuration on every data store. WebKit never fires
+`webRequest.onAuthRequired` (verified: the event exists but no proxy challenge reaches it, and the
+navigation delegate isn't called for them either), so the compat script records the extension's own
+`onAuthRequired` listeners and replays one with a synthetic proxy challenge when a proxy is set; the
+credentials come back over the bridge and are attached with
+`nw_proxy_config_set_username_and_password`. Proven end to end against a local auth-requiring proxy:
+WebKit's CONNECT got a 407, retried with the extension's credentials, and went through. Notes: PAC
+scripts have no Network.framework equivalent and are refused; tabs opened before the proxy was set
+keep their old connections, so reload them; proxy credentials live in memory only.
+
+Because a proxy sees every page you load, the bridge keeps Chrome's rules (`ExtensionProxy.swift`):
+
+- Only an extension whose own manifest asks for the `proxy` permission may use it. Browsa's prepared
+  copy gives every extension `nativeMessaging` for its own bridges, so that can't be the test.
+- One extension controls the proxy: the one that set it. Another's `set` or `clear` is refused, and
+  `proxy.settings.get` answers Chrome's `levelOfControl` so an extension can tell.
+- The proxy goes when that extension is turned off or removed, or the extensions are reloaded.
+- Private windows use it only when that extension is allowed in private windows (as Chrome does for
+  incognito), and Browsa's own internal pages never do.
+
+**2FA/TOTP autofill with Proton Pass works** — no extra WebKit support is needed, because Proton Pass
+does it all in-page: its content script detects OTP fields (`autocomplete="one-time-code"` plus
+heuristics), asks the worker `AUTOFILL_OTP_CHECK`, and if a vault item for the current site has a
+TOTP secret the worker generates the code itself (`OTP_CODE_GENERATE`, in-worker crypto — the WASM
+loads via the `WebAssembly.instantiate` fallback in WebKit) and the content script fills the field
+or shows its inline OTP prompt. Verified in the harness up to the signed-in boundary: the content
+script loads on a page with a `one-time-code` input and messages the (now keep-alive'd) worker. It
+needs a signed-in vault, obviously, and an item for that site with a TOTP.
+
+Extension context menus need no bridge either: WebKit puts `contextMenus.create` items into the page's
+right-click menu itself, under a submenu named after the extension (verified in the harness — clicking
+one fired `onClicked` in the worker with page URL, link/src URLs and tab id).
+
+Known limits in WebKit, documented rather than faked: screen recording can't work (`tabCapture`/
+`desktopCapture` don't exist, and `getDisplayMedia` needs a user gesture and can't capture system
+audio on macOS), and passkeys through extensions need the MAIN-world content script. Signed-in
+behaviour was reported by the contributor; check it signed in before a release.
 
 The first launch after installing can be slow (Dashlane's and Dark Reader's popups were still loading
 after 8 s on the first run, fine on the next).

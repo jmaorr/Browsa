@@ -5,12 +5,12 @@ feature, the version it arrived in, and where the evidence is: the source, a tes
 has a short clip on [browsa.app/whats-new](https://browsa.app/whats-new/)). The rows that say **No** are as
 deliberate as the ones that say Yes.
 
-Current release: **1.4.2** (4 December 2026). Release notes: [`docs/release-notes/mac`](release-notes/mac/). Paths are
+Current release: **1.4.3** (21 December 2026). Release notes: [`docs/release-notes/mac`](release-notes/mac/). Paths are
 from the repository root.
 
 ## Organising tabs
 
-| Feature | In 1.4.2 | Since | Evidence |
+| Feature | In 1.4.3 | Since | Evidence |
 |---|---|---|---|
 | Vertical sidebar, hideable | Yes | 1.0 | `Mac/Sources/Views/Sidebar.swift`, `Mac/Sources/Views/BrowserWindow.swift` |
 | Spaces, each with its own pinned and Today tabs | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `Mac/Sources/Views/SpaceTabs.swift` |
@@ -18,19 +18,20 @@ from the repository root.
 | **A profile for each Space** (separate cookies and logins; several Spaces can share one) | **Yes** | **1.3** | `Mac/Sources/State/Library.swift` (`// MARK: Profiles`, `profile(for:)`), Settings › Spaces; `website/whats-new/2026-11-25-space-profiles.md`. History, site permissions and extensions are shared by every profile. |
 | Favourites shared by every Space (20 at most, since 1.4) | Yes | 1.0 | `Mac/Sources/Views/Sidebar.swift`, `Packages/BrowserKit/Sources/BrowserCore/FavoriteRules.swift` |
 | **Pinned tabs in folders, and folders in folders** | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/PinnedFolders.swift`, `Mac/Sources/State/Library+PinnedFolders.swift`; tests `PinnedFoldersTests.swift`; `website/whats-new/2026-11-25-pinned-folders.md` |
-| **Live Folders** (GitHub pull requests and review requests; a site's feed) | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/LiveFolders.swift`, `Mac/Sources/State/Library+LiveFolders.swift`; tests `LiveFoldersTests.swift`; `website/whats-new/2026-11-25-live-folders.md`. Off until turned on in the Library. |
+| **Live Folders** (GitHub pull requests and review requests; GitLab merge requests; a site's feed) | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/LiveFolders.swift`, `Packages/BrowserKit/Sources/BrowserCore/GitLab.swift`, `Mac/Sources/State/Library+LiveFolders.swift`; tests `LiveFoldersTests.swift`; `website/whats-new/2026-11-25-live-folders.md`. Off until turned on in the Library. |
 | Tabs archive themselves and can be brought back | Yes | 1.0 | `Mac/Sources/State/Library.swift` |
 | **Automatic tab unloading** (a tab you haven't looked at for a while gives up its page's memory, and reloads as it was when you go back to it) | No | **1.5** | `UnloadRules` in `Packages/BrowserKit/Sources/BrowserCore/TabLifecycle.swift` (tests `UnloadRulesTests.swift`), `Library.unloadIdleTabs` in `Mac/Sources/State/Library.swift`; Settings › Tabs & Windows › "Unload inactive tabs after" — an hour to start, Never turns it off, and pinned tabs, busy ones (a call, playing audio, a half-written message) and a video floated out always stay |
 | A colour and shade for each Space | Yes | 1.2 | `Mac/Sources/Views/SpaceTheme.swift` |
 
 ## Browsing
 
-| Feature | In 1.4.2 | Since | Evidence |
+| Feature | In 1.4.3 | Since | Evidence |
 |---|---|---|---|
 | **Split View** (two or three tabs side by side, one row in the sidebar) | **Yes** | **1.3** | `Mac/Sources/State/SplitView.swift`, `Mac/Sources/Views/SplitPages.swift`; `website/whats-new/2026-11-25-split-view.md` |
 | Link preview (Glance, ⌥-click) | Yes | 1.1 | `Mac/Sources/Views/Glance.swift`, [`docs/glance.md`](glance.md) |
 | Little window: a small window with one page and no sidebar, for links from other apps or a quick look-up (Arc's Little Arc) | **Yes**, off until turned on | **1.4.1** | `Mac/Sources/State/LittleWindow.swift`, rules in `Packages/BrowserKit/Sources/BrowserCore/LittleWindowRules.swift`. Settings › Tabs & Windows › "Use a little window" sends links from other apps there, unless a Space Routing rule claims the link ([`docs/space-routing.md`](space-routing.md)). File › New Little Window (or ⌘K) opens an empty one to type in; it has no key until given one in Settings › Shortcuts. In the window: ⌘O (or ⌘Return) keeps the page as a tab in the Space links go to, ⌘W closes and forgets it, ⌘L edits the address, ⌘R reloads, ⌘[ and ⌘] go back and forward. It uses that Space's sign-ins. What you look at there isn't added to history, synced or reopened at launch. A site asking for the camera, microphone or location for the first time is refused there: open it as a tab to be asked. |
 | Windows that share tabs, and moving a tab to another open window | **Yes**, sharing off until turned on | **1.4.2** | Settings › Tabs & Windows › "Share tabs across windows" (`Library.windowsShareTabs`). Off, each window keeps its own Today tabs, and a Today tab's right-click Move to › lists the other open windows (`Browser.move(_:toWindow:)`). On, every window lists all Today tabs and closing a window archives nothing. A page can only be in one window: a tab picked in two shows in the one that picked it last (`Library.window(showing:)`), and the other shows a note with Show Here and Go to Window (`ShownElsewherePage` in `Mac/Sources/Views/PageArea.swift`). |
+| Pinned tabs shared across Spaces | **Yes**, off until turned on | **1.4.3** | Settings › Tabs & Windows › Spaces › "Share pinned tabs across Spaces" (`Preferences.sharesPinnedTabs`, device-only). Every Space gets the same pins and folders, each a copy of its own signed in with that Space's profile; Live Folders stay per Space. Rules: `Packages/BrowserKit/Sources/BrowserCore/SharedPins.swift` (`SharedPins.reconcile`, tests in `SharedPinsTests`); applied by `Mac/Sources/State/Library+SharedPins.swift`. |
 | Command bar (⌘T, ⌘K) with sums and !bangs | Yes | 1.0, bangs 1.1 | `Mac/Sources/Views/CommandBar.swift`, `Packages/BrowserKit/Sources/Suggest/Bangs.swift`; tests `BangsAndCalculatorTests.swift` |
 | Rules that send links to a Space (Space Routing) | Yes | 1.1 | `Mac/Sources/State/SpaceRouting.swift`, [`docs/space-routing.md`](space-routing.md) |
 | **Boosts** (a site's font, colour and look; zap parts of a page; your own CSS and scripts) | **Yes** | **1.2.1, make your own 1.3** | `Packages/BrowserKit/Sources/BrowserEngine/Boosts.swift`, `Mac/Sources/State/UserBoosts.swift`, `Mac/Sources/Views/BoostPanel.swift`, [`docs/boosts.md`](boosts.md); `website/whats-new/2026-11-25-your-own-boosts.md` |
@@ -48,10 +49,10 @@ from the repository root.
 
 ## Compatibility and moving in
 
-| Feature | In 1.4.2 | Since | Evidence |
+| Feature | In 1.4.3 | Since | Evidence |
 |---|---|---|---|
 | Import from Arc (Spaces, pinned and open tabs, favourites) | Yes | 1.0 | `Mac/Sources/Import/BrowserImport.swift` |
-| Chrome Web Store extensions | Yes | 1.0 | `Packages/BrowserKit/Sources/WebKitEngine/WebKitExtensions.swift`, `ExtensionCompat.swift`; tested extensions and results, failures included: [`docs/web-extensions.md`](web-extensions.md). 1Password, Grammarly, uBlock Origin Lite and Dark Reader work; Proton Pass doesn't. |
+| Chrome Web Store extensions | Yes | 1.0 | `Packages/BrowserKit/Sources/WebKitEngine/WebKitExtensions.swift`, `ExtensionCompat.swift`; tested extensions and results, failures included: [`docs/web-extensions.md`](web-extensions.md). 1Password, Proton Pass, Proton VPN, Save to Cosmos, Lighthouse, Mailtrack, Grammarly, uBlock Origin Lite and Dark Reader work. |
 | **DRM streaming** (FairPlay) | **Yes** | 1.0 | [`docs/drm.md`](drm.md): FairPlay is offered by Browsa's own bundled WebKit (a check anyone can run, `tools/drm-check`), and Netflix, Disney+, Apple TV+ and BritBox were played in 1.3 |
 | Passkeys | Partly | | WebKit's own passkeys need Apple's browser entitlement, which the build doesn't have (`Packages/BrowserKit/Sources/WebKitEngine/WebKitEngine.swift`). Passkeys through 1Password's extension work ([`docs/web-extensions.md`](web-extensions.md)). |
 | **Sync between Macs** (Spaces, tabs, favourites and history; optional, email-code sign-in, not end-to-end encrypted; iPhone and iPad to follow) | **Yes** | **1.4** | `Packages/BrowserKit/Sources/Sync`, `Packages/BrowserKit/Sources/SyncWiring`, `Mac/Sources/Views/SyncSettings.swift`, server in `sync/`; `docs/sync.md`; Settings › Sync; what it stores: [privacy](https://browsa.app/privacy/#sync); `website/whats-new/2026-12-03-sync.md` |
@@ -60,7 +61,7 @@ from the repository root.
 
 ## Extras
 
-| Feature | In 1.4.2 | Since | Evidence |
+| Feature | In 1.4.3 | Since | Evidence |
 |---|---|---|---|
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Change any keyboard shortcut; Arc, Chrome and Safari presets | Yes | 1.0 | `Mac/Sources/State/Shortcuts.swift` |
@@ -70,7 +71,7 @@ from the repository root.
 
 ## Extension formats
 
-| Format | In 1.4.2 | Evidence |
+| Format | In 1.4.3 | Evidence |
 |---|---|---|
 | Manifest V3 | Yes | [`docs/web-extensions.md`](web-extensions.md) |
 | Manifest V2 | Not tested | The manifest reader accepts it (`Packages/BrowserKit/Sources/Extensibility/ExtensionManifest.swift`); no MV2 extension has been tried |

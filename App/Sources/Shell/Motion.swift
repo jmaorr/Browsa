@@ -66,12 +66,21 @@ private struct SpaceCascade: ViewModifier {
     }
 }
 
-/// The outgoing list leaves toward the side away from the new space.
-extension AnyTransition {
-    static func spaceListChange(forward: Bool) -> AnyTransition {
-        guard !Motion.reduced else { return .opacity }
-        return .asymmetric(insertion: .identity,
-                           removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity))
+/// The outgoing list leaves toward the side away from the new space. The new one is just there, and its
+/// rows arrive on their own (`spaceCascade`).
+///
+/// The direction is read as the list leaves, not passed in. A leaving view keeps the transition from its
+/// last update, which was before this switch, so a direction passed in would be the previous switch's.
+struct SpaceListChange: Transition {
+    let browser: BrowserState
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let leaving = phase == .didDisappear
+        let side: CGFloat = browser.lastSpaceSwitch?.forward ?? true ? -1 : 1
+        let slides = leaving && !Motion.reduced
+        content
+            .opacity(leaving || (Motion.reduced && !phase.isIdentity) ? 0 : 1)
+            .visualEffect { view, geometry in view.offset(x: slides ? side * geometry.size.width : 0) }
     }
 }
 
