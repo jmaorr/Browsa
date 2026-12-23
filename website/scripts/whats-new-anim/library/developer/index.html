@@ -1,0 +1,61 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/library.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../shared/library.js"></script>
+<style>
+  .wall { background-image:url(../shared/wallpaper.jpg); background-position:center 35%; }
+  /* Developer: what to fix, the page's colours, its pictures. */
+  .win { --tint:#5856d6; }
+  .tabs5 { display:flex; padding:2px; border-radius:15px; background:rgb(255 255 255 / .08); } .tabs5 span { flex:1; height:25px; display:grid; place-items:center; border-radius:13px; font-size:11.5px; font-weight:500; color:rgb(255 255 255 / .6); } .tabs5 span.on { background:rgb(255 255 255 / .17); color:#fff; }
+  .tab { position:absolute; left:0; right:0; top:38px; }
+  .hit { padding:9px 11px; font-size:11.5px; line-height:1.35; color:rgb(255 255 255 / .6); } .hit b { display:block; margin:2px 0; font-size:13.5px; color:#fff; }
+  .fix { height:22px; display:flex; align-items:center; font-size:12.5px; } .sec { display:flex; align-items:center; gap:10px; height:27px; font-size:12.5px; font-weight:500; } .sec svg { width:14px; height:14px; opacity:.6; } .sec em { margin-left:auto; font-style:normal; font-weight:400; color:rgb(255 255 255 / .5); } .sec svg:last-child { width:10px; }
+  .sw { display:grid; grid-template-columns:repeat(5,1fr); gap:8px 6px; } .sw div { font:9px ui-monospace, Menlo, monospace; text-align:center; color:rgb(255 255 255 / .65); } .sw i { display:block; height:27px; margin-bottom:4px; border-radius:7px; box-shadow:inset 0 0 0 1px rgb(255 255 255 / .12); }
+  .md { display:grid; grid-template-columns:repeat(3,1fr); gap:9px 8px; } .md div { text-align:center; font-size:10px; color:rgb(255 255 255 / .55); } .md b { display:block; font-weight:500; color:#fff; } .md i { display:grid; place-items:center; height:62px; margin-bottom:5px; border-radius:9px; background:rgb(255 255 255 / .08); } .md i span { display:block; width:44px; height:32px; border-radius:7px; }
+  .toast2 { position:absolute; left:50%; bottom:16px; padding:8px 16px; border-radius:18px; background:rgb(48 46 50 / .94); color:#fff; font-size:13px; display:flex; gap:8px; align-items:center; } .toast2 i { width:14px; height:14px; border-radius:4px; background:#5e6ad2; }
+</style></head>
+<body><div class="stage" id="stage">
+  <div class="wall"></div>
+  <div class="win"><div class="side" id="side"></div><div class="page split" id="page"></div></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+$("side").innerHTML = sidebar({ addr: address("linear.app/browsa/design"),
+  body: `<div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear", "sel")}${R(img("figma.com"), "Library · Figma")}
+    <div class="sect">Today</div>${R(img("github.com"), "Pull requests · GitHub")}${R(img("notion.so"), "Standup notes · Notion")}` });
+const S = (icon, name, n) => `<div class="sec">${icon}${name}<em>${n}</em>${I.chev}</div>`;
+const DOC = L(`<path d="M6 3.500h8l4 4V20H6zM9 11h6M9 15h6"/>`), LINK = L(`<path d="M10 14a4 4 0 005.500 0l3-3a4 4 0 00-5.500-5.500l-1 1M14 10a4 4 0 00-5.500 0l-3 3a4 4 0 005.500 5.500l1-1"/>`), PIC = L(`<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M4 16l4.500-4 4 4 3-2.500 4.500 4"/>`), HEADS = L(`<path d="M5 18V6M13 18V6M5 12h8M17 18v-7"/>`);
+const COLOURS = ["1F2023", "6B6F76", "E8E8EA", "F3F3F5", "FFFFFF", "5E6AD2", "E2A03F", "4CB782", "BB87FC", "EB5757"];
+const PICS = [["#5856d6,#9b8cff", "PNG", "128 × 128"], ["#ff9f0a,#ff375f", "PNG", "640 × 400"], ["#0a84ff,#64d2ff", "SVG", "24 × 24"], ["#30d158,#a4f4c5", "JPG", "372 × 252"], ["#d7a17a,#8a5a3a", "JPG", "96 × 96"], ["#8fb3d9,#3f628a", "JPG", "96 × 96"]];
+$("page").innerHTML = `<div class="site-wrap">${site("linear")}<div class="toast2" id="toast"><i></i>Copied 5E6AD2</div></div>
+  ${panel("developer", "Developer", `<div class="tabs5" id="tabs"><span>SEO</span><span id="tD">Design</span><span>Inspect</span><span id="tM">Media</span><span>Sizes</span></div>
+    <div class="tab" id="p0"><div class="lbl" style="margin-top:0">In Search</div><div class="card hit">linear.app › browsa › design<b>My issues</b>Issues, projects and cycles for the Browsa design team.</div>
+      <div class="lbl">To Fix</div><div class="fix">Title is short: 9 characters</div><div class="fix">2 images without a description</div>
+      <div style="height:8px"></div>${S(DOC, "Page Details", "")}${S(HEADS, "Headings", 9)}${S(LINK, "Links", 42)}${S(PIC, "Images", 14)}</div>
+    <div class="tab" id="p1"><div class="sec" style="margin-bottom:4px">${I.boosts}Colours<em>10</em></div><div class="sw">${COLOURS.map((c) => `<div><i id="c${c}" style="background:#${c}"></i>${c}</div>`).join("")}</div>
+      <div style="height:9px"></div>${S(HEADS, "Fonts", 2)}${S(DOC, "Font Files", 4)}${S(I.sliders, "CSS Variables", 142)}${S(I.folder, "Files", 31)}${S(I.search, "Contrast", "")}</div>
+    <div class="tab" id="p2"><div class="md">${PICS.map(([g, k, z]) => `<div><i><span style="background:linear-gradient(135deg,${g})"></span></i><b>${k}</b>${z}</div>`).join("")}</div></div>`, I.reload)}<div class="ring" id="ring" style="border-color:rgb(255 255 255 / .8);box-shadow:0 0 0 1px rgb(0 0 0 / .2)"></div><div class="ptr" id="ptr">${POINTER("#161513")}</div>`;
+// The pointer: goes to each stop [time it arrives, x, y, click?] and rings where it clicks.
+const page = $("page").getBoundingClientRect();
+const at = (el, dx = 0, dy = 0) => { const r = el.getBoundingClientRect(); return [r.left - page.left + r.width / 2 + dx, r.top - page.top + r.height / 2 + dy]; };
+const move = (t, stops) => {
+  let [, x, y] = stops[0];
+  for (let i = 1; i < stops.length; i++) { const [a, ax, ay] = stops[i], d = Math.min(0.8, a - stops[i - 1][0]); const m = eio(ph(t, a - d, d)); x = mix(x, ax, m); y = mix(y, ay, m); }
+  $("ptr").style.left = x + "px"; $("ptr").style.top = y + "px";
+  let o = 0;
+  for (const [a, cx, cy, c] of stops) if (c && t > a + 0.12 && t < a + 0.57) { const k = ph(t, a + 0.12, 0.45); o = 1 - k; $("ring").style.left = cx + "px"; $("ring").style.top = cy + "px"; $("ring").style.transform = `scale(${0.4 + 0.7 * k})`; }
+  $("ring").style.opacity = o;
+  $("ptr").style.opacity = Math.min(ph(t, 0.3, 0.3), 1 - ph(t, TOTAL - 1, 0.4));
+};
+
+window.TOTAL = 10;
+window.render = (t) => {
+  move(t, [[0.3, 300, 380], [2.8, ...at($("tD")), 1], [4.6, ...at($("c5E6AD2"), 0, 4), 1], [6.8, ...at($("tM")), 1], [8.4, 330, 390]]);
+  const i = t < 2.95 ? 0 : t < 6.95 ? 1 : 2;
+  [...$("tabs").children].forEach((e, k) => e.classList.toggle("on", k === [0, 1, 3][i]));
+  [0, 1, 2].forEach((k) => { $("p" + k).style.opacity = k === i ? Math.max(ph(t, [-1, 2.95, 6.95][k], 0.25), 0) : 0; });
+  const o = Math.min(ph(t, 4.75, 0.25), 1 - ph(t, 6.3, 0.3));
+  $("toast").style.opacity = o; $("toast").style.transform = `translateX(-50%) translateY(${(1 - ph(t, 4.75, 0.25)) * 8}px)`;
+  const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
+};
+camera("#7c6cff", [5.2, 882, 172, 350], [[0, 882, 150, 420], [2.8, 882, 150, 420], [4.2, 882, 172, 350], [5.5, 690, 330, 720], [6.9, 882, 172, 400]]);
+render(0);
+</script></body></html>

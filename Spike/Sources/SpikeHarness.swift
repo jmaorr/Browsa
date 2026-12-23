@@ -423,6 +423,13 @@ enum SpikeHarness {
         case "appGlance":
             // {"host":"github.com"} opens that favourite's glance; {} closes it.
             NotificationCenter.default.post(name: .init("AppPreviewForceShow"), object: j["host"] as? String)
+        case "pickColour":
+            // The colour picker over the page, its lens at x, y.
+            guard let page = browser.currentController?.page, let picture = await page.snapshot(rect: nil) else { return .json(["ok": false]) }
+            let picker = ColorPickerOverlay()
+            picker.present(over: page.view, snapshot: picture, at: CGPoint(x: j["x"] as? Double ?? 300, y: j["y"] as? Double ?? 300), onPick: { _, _, _, _ in }, onCancel: {})
+            Task { try? await Task.sleep(for: .seconds(j["seconds"] as? Double ?? 5)); picker.cancel() }
+            return .json(["window": picker.windowNumber])
         case "downloads":
             return .json(["files": browser.downloads.map(\.filename)])
         case "menuAt":
