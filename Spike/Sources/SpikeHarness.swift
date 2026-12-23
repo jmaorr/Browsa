@@ -397,6 +397,36 @@ enum SpikeHarness {
             // {"tool":"developer","section":"Design"} opens Developer on one of its tabs.
             if let section = j["section"] as? String { UserDefaults.standard.set(section, forKey: "developerPanelSection") }
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
+        case "easel":
+            // A new easel with a page, a note, some text and a drawing on it.
+            let easel = Easel.with(UUID())
+            easel.file.title = "Kitchen ideas"
+            easel.addPage(URL(string: "https://www.rijksmuseum.nl/en")!, title: "Rijksmuseum", browser: browser)
+            easel.update(easel.file.items[0].id) { $0.x = 60; $0.y = 90 }
+            easel.add(EaselItem(kind: .note, x: 580, y: 96, w: 200, h: 150, text: "Ask about the blue tiles", color: 0))
+            easel.add(EaselItem(kind: .text, x: 582, y: 280, w: 300, h: 50, text: "Delft, but modern"))
+            easel.add(EaselItem(kind: .drawing, x: 590, y: 340, w: 220, h: 60, color: 1, points: (0...40).map { [Double($0) / 40, 0.5 + 0.45 * sin(Double($0) / 4)] }))
+            // {"shapes":true}: every shape instead, with words inside.
+            if j["shapes"] as? Bool == true {
+                easel.file.items = EaselShape.allCases.enumerated().map { n, s in
+                    var style = EaselTextStyle(for: .shape)
+                    style.side = [.center, .leading, .trailing][n % 3]; style.height = [nil, .top, .bottom][n % 3]
+                    return EaselItem(kind: .shape, x: 60 + Double(n % 4) * 240, y: 90 + Double(n / 4) * 210, w: s.size.width, h: s.size.height, text: "Words inside", color: [0, 6, 7, 8, EaselColor.custom(hex: "#0B6E4F")!, 5, 2, 1][n],
+                                     style: style, shape: s, isOutline: n == 3 || n == 6 ? true : nil)
+                }
+            }
+            // {"lines":true}: boxes with lines between them in every direction, near and far.
+            if j["lines"] as? Bool == true {
+                easel.file.title = "Lines"
+                func box(_ x: Double, _ y: Double, _ t: String) -> EaselItem { EaselItem(kind: .shape, x: x, y: y, w: 140, h: 70, text: t, color: 3, shape: .square) }
+                let b = [box(400, 60, "Start"), box(120, 160, "Low left"), box(700, 168, "Low right"), box(400, 330, "Below"), box(720, 420, "Far"), box(110, 420, "Beside"), box(290, 424, "Near")]
+                easel.file.items = b
+                for (n, l) in [(0, 1, false), (0, 2, false), (0, 3, false), (3, 4, true), (6, 5, true), (3, 6, false)].enumerated() {
+                    easel.file.items.append(EaselItem(kind: .link, x: 0, y: 0, w: 0, h: 0, text: n == 1 ? "No" : n == 0 ? "Yes" : "", isDashed: n == 3 ? true : nil, heads: n == 2 ? 2 : nil, isAcross: l.2, from: b[l.0].id, to: b[l.1].id))
+                }
+                easel.file.items.append(EaselItem(kind: .link, x: 0, y: 0, w: 0, h: 0, ink: 1, ends: [120, 560, 360, 610]))
+            }
+            easel.save(); browser.openEasel(easel.id)
         case "toastAction": browser.toastActions.first?.run()
         case "folderLook":
             // {"name":"Kitchen","out":path}: the colour and icon picker of that folder, drawn to a picture.
@@ -413,6 +443,92 @@ enum SpikeHarness {
         case "ungroup":
             // {"names":["Swift"]}: those folders go, their tabs stay.
             for f in browser.currentSpace.todayFolders where (j["names"] as? [String] ?? []).contains(f.name) { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
+        case "easelCursors":
+            // {"path":file} writes the drawing pointers side by side, on light and dark: a screenshot leaves the pointer out.
+            guard let path = j["path"] as? String else { return .error("Needs a path") }
+            let all = EaselPen.allCases.flatMap { p in p.widths.enumerated().map { EaselCursor.image(p, color: $0.offset, width: $0.element) } }
+            let sheet = NSImage(size: NSSize(width: 1240, height: 220), flipped: false) { _ in
+                for (row, paper) in [NSColor.white, NSColor(white: 0.12, alpha: 1)].enumerated() {
+                    paper.setFill(); NSRect(x: 0, y: row * 110, width: 1240, height: 110).fill()
+                    for (n, c) in all.enumerated() {
+                        let spot = NSPoint(x: 40 + n * 100, y: row * 110 + 50)
+                        c.0.draw(at: NSPoint(x: spot.x - c.1.x * c.0.size.width, y: spot.y - (1 - c.1.y) * c.0.size.height), from: .zero, operation: .sourceOver, fraction: 1)
+                    }
+                }
+                return true
+            }
+            guard let tiff = sheet.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return .error("No picture") }
+            try? png.write(to: URL(fileURLWithPath: path))
+            return .json(["ok": true])
+        case "easelView":
+            // {"pan":[x,y],"scale":n,"select":n,"angles":[..]}: moves the easel in front without the pointer; answers with what's on it.
+            guard let id = EaselPage.id(browser.currentTab?.url) else { return .error("Open an easel") }
+            let seen = Easel.with(id)
+            if let h = j["hold"] as? Int { SpikeInput.holds = h }
+            if let p = j["pan"] as? [Double], p.count == 2 { seen.isFitted = false; seen.offset.width += p[0]; seen.offset.height += p[1] }
+            if let s = j["scale"] as? Double { seen.isFitted = false; seen.zoom(to: s) }
+            if let n = j["select"] as? Int { seen.selection = seen.file.items.indices.contains(n) ? seen.file.items[n].id : nil }
+            for (n, a) in ((j["angles"] as? [Double]) ?? []).enumerated() where seen.file.items.indices.contains(n) { seen.file.items[n].angle = a == 0 ? nil : a }
+            // {"pick":[x,y,w,h]} chooses as dragging over the paper does; {"do":name}; {"wheel":[dx,dy]} drags with the wheel held.
+            if let r = j["pick"] as? [Double], r.count == 4 { seen.pick(in: CGRect(x: r[0], y: r[1], width: r[2], height: r[3])) }
+            switch j["do"] as? String {
+            case "group": seen.group()
+            case "table": seen.addTable([["Item", "Who", "Cost"], ["Tiles", "Ana", "240"], ["Lamp", "Bo", "85"]], color: 2)
+            case "line": seen.drawLine(from: CGPoint(x: 0, y: 520), to: CGPoint(x: 260, y: 600), ink: 1)
+            // {"do":"keep","path":folder} keeps easels in a folder, without a path on this Mac only again.
+            // {"do":"trash"} as the button on it in the sidebar; {"do":"untrash"} presses Undo.
+            case "trash": browser.deleteEasel(id, title: seen.file.title); return .json(["toast": browser.toast ?? ""])
+            case "keep": if let p = j["path"] as? String { print("keep", EaselCloud.shared.use(URL(fileURLWithPath: p))) } else { EaselCloud.shared.stop() }
+            case "ask": if let p = j["path"] as? String { seen.take([URL(fileURLWithPath: p)], at: nil, browser: browser) }
+            case "save": if let p = j["path"] as? String { try? seen.pdf()?.write(to: URL(fileURLWithPath: p + ".pdf")); try? seen.rendered()?.tiffRepresentation?.write(to: URL(fileURLWithPath: p + ".tiff")) }
+            case "export": print(seen.diagram?.mermaid ?? "no diagram", seen.csv ?? "no words")
+            case "magic": await seen.perform(EaselMagic(rawValue: j["what"] as? String ?? "") ?? .mermaid, j["words"] as? String ?? "", browser: browser)
+            case "file": if let p = j["path"] as? String { seen.asked = ([URL(fileURLWithPath: p)], nil); seen.takeAsked(asLinks: j["link"] as? Bool == true, browser: browser); try? await Task.sleep(for: .seconds(1)) }
+            case "picture": if let p = j["path"] as? String, let i = NSImage(contentsOfFile: p) { seen.addPicture(i, name: "", at: nil) }
+            case "page": if let i = seen.file.items.last(where: { $0.kind == .file }) { seen.turnPage(i, by: 1) }
+            case "ungroup": seen.ungroup()
+            case "section": seen.enclose(seen.chosen, color: 2)
+            case "duplicate": seen.duplicate(seen.chosen)
+            case "copy": seen.copy(seen.chosen)
+            case "remove": seen.remove(seen.chosen)
+            case "undo": seen.undo.undo()
+            case "draw", "mark":
+                let mark = j["do"] as? String == "mark"
+                if let i = EaselItem(drawing: (0...20).map { CGPoint(x: Double($0) * 30, y: mark ? -60 : -100) }, color: mark ? 8 : 6, line: mark ? 16 : 3, marker: mark) { seen.add(i) }
+            case "erase": let was = seen.file; seen.erase(from: CGPoint(x: 300, y: -130), to: CGPoint(x: 300, y: -30), radius: 12); seen.registerUndo(was)
+            default: break
+            }
+            if let w = j["wheel"] as? [Double], w.count == 2 { await SpikeInput.wheelDrag(from: (800, 400), by: (w[0], w[1])) }
+            return .json(["offset": [seen.offset.width, seen.offset.height], "scale": seen.scale, "cloud": "\(EaselCloud.shared.state)", "id": id.uuidString, "keys": String(describing: NSApp.mainWindow?.firstResponder.map { type(of: $0) }), "chosen": seen.chosen.count, "groups": Set(seen.file.items.compactMap(\.group)).count,
+                          "items": seen.file.items.map { ["kind": $0.kind.rawValue, "frame": [$0.x, $0.y, $0.w, $0.h], "angle": $0.turned, "points": $0.points.count, "color": $0.color, "line": $0.line ?? 0, "marker": $0.isMarker, "text": $0.text, "cells": $0.cells ?? [], "remarks": ($0.remarks ?? []).map(\.text), "page": $0.page ?? 0, "size": seen.picture($0.id).map { [$0.size.width, $0.size.height] } ?? []] }])
+        case "easelShare":
+            // {} shares the easel in front and returns the invitation; {"join":text} joins one; {"leave":true} stops.
+            if let t = j["join"] as? String { guard let i = LiveInvite(t) else { return .error("Bad invitation") }; browser.joinEasel(i); return .json(["ok": true]) }
+            guard let id = EaselPage.id(browser.currentTab?.url) else { return .error("Open an easel") }
+            let easel = Easel.with(id)
+            if j["leave"] as? Bool == true { easel.leave(); return .json(["ok": true]) }
+            easel.share()
+            return .json(["invite": easel.live?.invite.text ?? "", "state": "\(easel.live!.state)", "people": easel.live?.people.map(\.name) ?? []])
+        case "easelItems":
+            // What's on the easel in front. {"select":n} picks one, {"template":"plan"} fills it, {"pdf":path} writes one.
+            guard let id = EaselPage.id(browser.currentTab?.url) else { return .error("Open an easel") }
+            let easel = Easel.with(id)
+            if let t = (j["template"] as? String).flatMap(EaselTemplate.init) { easel.change { $0.items = t.items }; easel.zoomToFit() }
+            if let n = j["select"] as? Int, easel.file.items.indices.contains(n) { easel.selection = easel.file.items[n].id }
+            if let a = j["connect"] as? [Int], a.count == 2 { easel.connect(easel.file.items[a[0]].id, to: easel.file.items[a[1]].id) }
+            if let f = j["file"] as? String { _ = await easel.addFile(URL(filePath: f), at: nil) }
+            if j["sort"] as? Bool == true { await easel.sortIntoColumns(browser: browser) }
+            if let out = j["pdf"] as? String { try? easel.pdf()?.write(to: URL(filePath: out)) }
+            return .json(["items": easel.file.items.map { "\($0.kind.rawValue) \(Int($0.x)),\(Int($0.y)) \(Int($0.w))x\(Int($0.h)) \($0.column == nil ? "" : "in column ")\($0.text.prefix(30))" }])
+        case "easelZoom":
+            guard let id = EaselPage.id(browser.currentTab?.url) else { return .error("Open an easel") }
+            let easel = Easel.with(id)
+            if let to = j["to"] as? Double { easel.zoom(to: to, at: CGPoint(x: j["x"] as? Double ?? 0, y: j["y"] as? Double ?? 0)) } else { easel.zoomToFit() }
+            return .json(["scale": easel.scale, "x": easel.offset.width, "y": easel.offset.height])
+        case "easelPicture":
+            guard let id = EaselPage.id(browser.currentTab?.url), let out = j["out"] as? String, let tiff = Easel.with(id).rendered()?.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return .error("Open an easel and give out") }
+            try? png.write(to: URL(filePath: out))
         case "appPicture":
             // {"url":"https://…","out":"/path.png"}: what a glance would show, without the card.
             guard let url = (j["url"] as? String).flatMap(URL.init(string:)), let out = j["out"] as? String else { return .error("Give url and out") }

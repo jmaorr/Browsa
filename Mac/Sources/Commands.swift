@@ -36,6 +36,10 @@ struct BrowserCommands: Commands {
             .keyboardShortcut(keys.shortcut(.privateTab))
             Divider()
             // Easels
+            if library.workbench.isEnabled("easels") {
+                Button("New Easel") { browser?.openEasel() }.disabled(browser == nil)
+                Menu("Open Easel") { EaselMenuItems(browser: browser) }.disabled(browser == nil)
+            }
             Button("New Note") { browser?.openNote() }.disabled(browser == nil)
             Divider()
             Button("Open Location…") { newTab(.editCurrent) }

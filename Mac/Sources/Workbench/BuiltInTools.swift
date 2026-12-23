@@ -28,6 +28,18 @@ enum BuiltInTools {
             panel: { AnyView(DownloadsPanel()) }))
 
         // Easels
+        workbench.register(Tool(
+            id: "easels", title: String(localized: "Easels"), symbol: "scribble.variable",
+            summary: String(localized: "A canvas for pages, notes and drawings"),
+            panel: { AnyView(EaselShelfPanel()) },
+            commands: [
+                ToolCommand(id: "new", title: String(localized: "New Easel"), symbol: "scribble.variable", keywords: ["canvas", "whiteboard", "board", "moodboard", "draw"]) { $0.openEasel() },
+                ToolCommand(id: "add", title: String(localized: "Add Page to Easel"), symbol: "macwindow.badge.plus", keywords: ["canvas", "capture", "board"]) { $0.addPageToEasel() },
+            ],
+            liveCommands: {
+                Easel.list().prefix(30).map { e in ToolCommand(id: "open:" + e.id.uuidString, title: e.title, subtitle: String(localized: "Easel"), symbol: "scribble.variable") { $0.openEasel(e.id) } }
+            }))
+
         // Meetings
         workbench.register(Tool(
             id: "boosts", title: String(localized: "Boosts"), symbol: "paintbrush.pointed",

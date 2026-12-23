@@ -207,6 +207,8 @@ struct PageCardView: View {
                 LibraryView()
             } else if let tab, NotePage.isNote(tab.url) {
                 NoteTabView(tab: tab).id(tab.id)
+            } else if let tab, EaselPage.isEasel(tab.url) {
+                EaselTabView(tab: tab).id(tab.id)
             } else if let tab, let other = browser.windowHolding(tab) {
                 ShownElsewherePage(tab: tab, other: other)
             } else if let tab {
