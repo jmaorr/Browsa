@@ -46,6 +46,7 @@ import Testing
         #expect(s.certificateExceptions.isEmpty)
         #expect(!s.allowLocalCertificateErrors)
         #expect(s.siteZoom.isEmpty)
+        #expect(s.siteFullWidth.isEmpty)
         // Everyone gets the permanent Private Space, people updating included.
         #expect(!s.hidesEmptyPrivateSpace)
     }
@@ -57,6 +58,7 @@ import Testing
         s.certificateExceptions["192.168.3.4:8123"] = "ab12"
         s.allowLocalCertificateErrors = true
         s.siteZoom["example.com"] = 1.25
+        s.siteFullWidth["example.com"] = false
         s.hidesEmptyPrivateSpace = true
         let back = try JSONDecoder().decode(BrowserSettings.self, from: JSONEncoder().encode(s))
         #expect(back == s)

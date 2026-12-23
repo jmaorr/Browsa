@@ -178,6 +178,7 @@ struct PageMenu: View {
                     Button("Find on Page", systemImage: "doc.text.magnifyingglass") { presenting { browser.findInPage() } }
                     Button(tab.isDesktopSite ? "Request Mobile Site" : "Request Desktop Site",
                            systemImage: tab.isDesktopSite ? "iphone" : "desktopcomputer") { browser.toggleDesktopSite() }
+                    if DuoLayout.shared.isDuo, url.host()?.isEmpty == false { siteLayoutButton }
                     Button("Reload", systemImage: "arrow.clockwise") { browser.reload() }
                 }
                 Section {
@@ -199,6 +200,16 @@ struct PageMenu: View {
             } else {
                 Label("More", systemImage: "ellipsis")
             }
+        }
+    }
+
+    /// The other layout, for a site that looks wrong in this one.
+    private var siteLayoutButton: some View {
+        let duo = DuoLayout.shared
+        let goesFullWidth = !duo.isFullWidth
+        return Button(goesFullWidth ? "Use Full Width for This Site" : "Use Side Controls for This Site",
+                      systemImage: goesFullWidth ? "arrow.left.and.right.square" : "sidebar.trailing") {
+            presenting { browser.setSiteFullWidth(goesFullWidth, usually: duo.isUsuallyFullWidth) }
         }
     }
 }

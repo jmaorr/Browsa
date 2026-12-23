@@ -12,6 +12,8 @@ import BrowserCore
     private(set) var layout: BrowsingLayout {
         didSet { UserDefaults.standard.set(layout.rawValue, forKey: Self.layoutKey) }
     }
+    /// The layout picked for the site you're on, if it isn't the usual one. True is full width.
+    fileprivate(set) var siteFullWidth: Bool?
     /// Full width also hides the time, signal and battery, unless Settings says not to.
     var hidesClock: Bool { didSet { UserDefaults.standard.set(hidesClock, forKey: Self.clockKey) } }
 
@@ -27,7 +29,8 @@ import BrowserCore
     }
 
     var isDuo: Bool { reveal.isDuo }
-    var isFullWidth: Bool { isDuo && layout == .fullWidth }
+    var isUsuallyFullWidth: Bool { layout == .fullWidth }
+    var isFullWidth: Bool { isDuo && (siteFullWidth ?? isUsuallyFullWidth) }
     var hidesStatusBar: Bool { isFullWidth && hidesClock }
 
     /// How far down a page starts. The system goes on keeping the status bar's strip clear with the time and
@@ -78,6 +81,7 @@ private struct BrowserRoot: View {
             .statusBarHidden(duo.hidesStatusBar)
             .environment(\.gutterIsOff, duo.isFullWidth)
             .modifier(LayoutWelcome())
+            .modifier(FollowsSiteLayout())
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .background: duo.reveal.wentToBackground()
@@ -100,6 +104,27 @@ private extension BrowserState {
     var isShowingSheet: Bool {
         isNewTabSheetPresented || isSettingsPresented || isArchivePresented || isDownloadsPresented || isSavedPresented
             || isTabSwitcherPresented || readerArticle != nil
+    }
+}
+
+/// Changes to a site's own layout as you go to it, and back as you leave. Apart from the root, so a new
+/// address doesn't redraw the browser.
+private struct FollowsSiteLayout: ViewModifier {
+    @Environment(BrowserState.self) private var browser
+
+    private struct Want: Equatable { let tab: UUID?, fullWidth: Bool?, waits: Bool }
+
+    func body(content: Content) -> some View {
+        // The tab gallery zooms into the page, so the page holds still until the gallery has gone.
+        let want = Want(tab: browser.currentTab?.id, fullWidth: browser.siteFullWidth, waits: browser.tabGridIsOnScreen)
+        content.onChange(of: want, initial: true) { old, want in
+            let duo = DuoLayout.shared
+            guard !want.waits, duo.siteFullWidth != want.fullWidth else { return }
+            // Another tab, or the first one at launch, arrives already in its own layout. The page you're on
+            // moves from one to the other.
+            let isSamePage = old.tab == want.tab && old != want
+            withAnimation(isSamePage ? Motion.spring : nil) { duo.siteFullWidth = want.fullWidth }
+        }
     }
 }
 

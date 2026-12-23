@@ -111,6 +111,9 @@ public final class BrowserState {
     /// "Visit Anyway" answers given in private tabs, like `settings.certificateExceptions`. Never saved, and
     /// dropped when the last private tab closes.
     @ObservationIgnored var privateCertificateExceptions: [String: String] = [:]
+    /// Layouts picked for sites in private tabs, like `settings.siteFullWidth`. Never saved, and dropped with
+    /// the private tabs.
+    var privateSiteFullWidth: [String: Bool] = [:]
     /// The space you were in before going into Private, to go back to when it closes.
     @ObservationIgnored var spaceBeforePrivate: UUID?
 
@@ -239,6 +242,7 @@ public final class BrowserState {
         space.selectedTabID = nil
         pool.resetPrivateStore()
         privateCertificateExceptions = [:]
+        privateSiteFullWidth = [:]
         fitPrivateSpace()
         scheduleSave()
     }

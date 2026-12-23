@@ -197,6 +197,9 @@ public struct BrowserSettings: Codable, Equatable, Sendable {
     /// iOS: how big each site is shown, keyed by host, where it isn't actual size (`PageZoom`). Per device,
     /// as the right size depends on the screen. The Mac keeps its own in its preferences.
     public var siteZoom: [String: Double] = [:]
+    /// iPhone Duo: sites that don't use the usual layout, keyed by host. true = full width, false = side
+    /// controls (`SiteLayout`). Per device, like the layout itself.
+    public var siteFullWidth: [String: Bool] = [:]
     /// iOS: the Private Space shows only while it has tabs. Off, it's always there, last in the list.
     public var hidesEmptyPrivateSpace = false
     /// Remembered camera/microphone/motion answers, keyed by host then permission.
@@ -241,6 +244,7 @@ public struct BrowserSettings: Codable, Equatable, Sendable {
         adaptiveDarkMode = try c.decodeIfPresent(Bool.self, forKey: .adaptiveDarkMode) ?? true
         siteDesktopOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .siteDesktopOverrides) ?? [:]
         siteZoom = try c.decodeIfPresent([String: Double].self, forKey: .siteZoom) ?? [:]
+        siteFullWidth = try c.decodeIfPresent([String: Bool].self, forKey: .siteFullWidth) ?? [:]
         hidesEmptyPrivateSpace = try c.decodeIfPresent(Bool.self, forKey: .hidesEmptyPrivateSpace) ?? false
         sitePermissions = try c.decodeIfPresent([String: [String: Bool]].self, forKey: .sitePermissions) ?? [:]
         declineCookieBanners = try c.decodeIfPresent(Bool.self, forKey: .declineCookieBanners) ?? true

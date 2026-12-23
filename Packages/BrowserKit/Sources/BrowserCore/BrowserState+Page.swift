@@ -103,6 +103,29 @@ extension BrowserState {
         }
     }
 
+    // MARK: Layout for one site (iPhone Duo)
+
+    /// The current site's own layout, or nil when it goes with the usual one. True is full width.
+    public var siteFullWidth: Bool? {
+        guard let tab = currentTab, let url = tab.url else { return nil }
+        let host = URLNormalizer.displayHost(url)
+        let here = tab.isPrivate ? SiteLayout.fullWidth(for: host, in: privateSiteFullWidth) : nil
+        return here ?? SiteLayout.fullWidth(for: host, in: settings.siteFullWidth)
+    }
+
+    /// Picks a layout for the current site, remembered until it's changed. In a private tab it lasts until
+    /// the private tabs close, as saving it would record where you'd been.
+    public func setSiteFullWidth(_ fullWidth: Bool, usually: Bool) {
+        guard let tab = currentTab, let url = tab.url, url.host()?.isEmpty == false else { return }
+        let host = URLNormalizer.displayHost(url)
+        if tab.isPrivate {
+            privateSiteFullWidth[host] = fullWidth
+        } else {
+            SiteLayout.remember(fullWidth, for: host, usually: usually, in: &settings.siteFullWidth)
+        }
+        showToast(fullWidth ? "Full width for \(host)" : "Side controls for \(host)")
+    }
+
     // MARK: Current page actions
 
     public func goBack() { currentTab.map { session(for: $0).webView.goBack() } }
