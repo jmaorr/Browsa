@@ -60,9 +60,9 @@ struct PanelEdgeSwipe: NSViewRepresentable {
             guard let screen = window.screen else { return false }
             // Only at the screen's right edge, and below the window's top bars, which keep their
             // own sideways swipe (space switching).
-            guard screen.frame.maxX - screenPoint.x <= PanelEdgeSwipe.edgeZone,
+            guard (ReadingDirection.isRightToLeft ? screenPoint.x - screen.frame.minX : screen.frame.maxX - screenPoint.x) <= PanelEdgeSwipe.edgeZone,
                   window.frame.maxY - screenPoint.y > 50 else { return false }
-            dx += event.scrollingDeltaX
+            dx += event.scrollingDeltaX * ReadingDirection.sign
             dy += event.scrollingDeltaY
             if event.phase == .ended || event.phase == .cancelled { dx = 0; dy = 0; return false }
             let horizontal = abs(dx) > abs(dy) * 2

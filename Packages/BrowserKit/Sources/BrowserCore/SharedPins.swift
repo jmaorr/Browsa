@@ -279,7 +279,7 @@ public enum SharedPins {
             case .tab(let id): return keyOf[id].map(PinnedNode.tab)
             case .folder(let f):
                 guard f.live == nil else { return nil }
-                var k = PinnedFolder(id: folderKey(f.id), name: f.name, isOpen: f.isOpen)
+                var k = PinnedFolder(id: folderKey(f.id), name: f.name, isOpen: f.isOpen, color: f.color, symbol: f.symbol, strength: f.strength)
                 k.children = byKey(f.children, keyOf: keyOf, folderKey: folderKey)
                 return .folder(k)
             }
@@ -291,7 +291,7 @@ public enum SharedPins {
             switch node {
             case .tab(let key): return .tab(pin(key))
             case .folder(let f):
-                var out = PinnedFolder(id: folder(f.id), name: f.name, isOpen: f.isOpen)
+                var out = PinnedFolder(id: folder(f.id), name: f.name, isOpen: f.isOpen, color: f.color, symbol: f.symbol, strength: f.strength)
                 out.children = byID(f.children, pin: pin, folder: folder)
                 return .folder(out)
             }

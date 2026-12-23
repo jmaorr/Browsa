@@ -48,7 +48,7 @@ struct IntroOverlay: View {
                 }
                 .frame(width: rect.width, height: rect.height)
                 .clipShape(.rect(cornerRadius: settling ? PageCard.radius : 0, style: .continuous))
-                .offset(x: rect.minX, y: rect.minY)
+                .offset(x: ReadingDirection.rect(rect, in: full.width).minX, y: rect.minY)
                 .animation(IntroPhase.settleCurve, value: settling)
                 Text("Welcome to Browsa")
                     .font(.system(size: 60, weight: .semibold))
@@ -109,63 +109,63 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .spaces: "Spaces"
-        case .newTab: "⌘T opens anything"
-        case .commands: "⌘K launches plugins"
-        case .importing: "Bring your stuff"
-        case .tour: "See it in action"
-        case .library: "Unlock more with Library"
-        case .agents: "Let your agents in"
-        case .makeDefault: "Make it yours"
+        case .spaces: String(localized: "Spaces")
+        case .newTab: String(localized: "⌘T opens anything")
+        case .commands: String(localized: "⌘K launches plugins")
+        case .importing: String(localized: "Bring your stuff")
+        case .tour: String(localized: "See it in action")
+        case .library: String(localized: "Unlock more with Library")
+        case .agents: String(localized: "Let your agents in")
+        case .makeDefault: String(localized: "Make it yours")
         }
     }
 
     var detail: String {
         switch self {
-        case .spaces: "A place to keep your tabs organised for Work, Personal, and anything else."
-        case .newTab: "Search, type an address, or jump to a tab you already have open."
-        case .commands: "Launch powerful plugins like Radar, Comments and more, without leaving the keyboard."
-        case .importing: "Bring over your bookmarks and history, and from Arc, your spaces and tabs. Your old browser stays as it is."
-        case .tour: "Browsa's film: Spaces, notes on any page, and your agents at work. Sound on."
-        case .library: "Powerful plugins, extensions and MCPs built for the hustle."
-        case .agents: "Browsa runs an MCP server on your Mac, so your agents can open tabs, read pages and leave notes."
-        case .makeDefault: "Links from Mail, Slack and everywhere else will open here."
+        case .spaces: String(localized: "A place to keep your tabs organised for Work, Personal, and anything else.")
+        case .newTab: String(localized: "Search, type an address, or jump to a tab you already have open.")
+        case .commands: String(localized: "Launch powerful plugins like Radar, Comments and more, without leaving the keyboard.")
+        case .importing: String(localized: "Bring over your bookmarks and history, and from Arc, your spaces and tabs. Your old browser stays as it is.")
+        case .tour: String(localized: "Browsa's film: Spaces, notes on any page, and your agents at work. Sound on.")
+        case .library: String(localized: "Powerful plugins, extensions and MCPs built for the hustle.")
+        case .agents: String(localized: "Browsa runs an MCP server on your Mac, so your agents can open tabs, read pages and leave notes.")
+        case .makeDefault: String(localized: "Links from Mail, Slack and everywhere else will open here.")
         }
     }
 
     /// The opened card's headline, and its one real challenge.
     var headline: String {
         switch self {
-        case .spaces: "One window, many lives"
-        case .newTab: "Open anything from one bar"
-        case .commands: "Every tool, one shortcut"
-        case .importing: "Everything comes with you"
-        case .tour: "A quick look at the rest"
-        case .library: "Unlock more with Library"
-        case .agents: "Your agents can browse too"
-        case .makeDefault: "Make Browsa your browser"
+        case .spaces: String(localized: "One window, many lives")
+        case .newTab: String(localized: "Open anything from one bar")
+        case .commands: String(localized: "Every tool, one shortcut")
+        case .importing: String(localized: "Everything comes with you")
+        case .tour: String(localized: "A quick look at the rest")
+        case .library: String(localized: "Unlock more with Library")
+        case .agents: String(localized: "Your agents can browse too")
+        case .makeDefault: String(localized: "Make Browsa your browser")
         }
     }
 
     var challenge: String {
         switch self {
-        case .spaces: "Swipe to another space"
-        case .newTab: "Press ⌘T"
-        case .commands: "Press ⌘K"
-        case .importing: "Import from another browser"
-        case .tour: "Watch the film"
-        case .library: "Turn on the Agent Pack"
-        case .agents: "Connect an agent"
-        case .makeDefault: "Set Browsa as your default browser"
+        case .spaces: String(localized: "Swipe to another space")
+        case .newTab: String(localized: "Press ⌘T")
+        case .commands: String(localized: "Press ⌘K")
+        case .importing: String(localized: "Import from another browser")
+        case .tour: String(localized: "Watch the film")
+        case .library: String(localized: "Turn on the Agent Pack")
+        case .agents: String(localized: "Connect an agent")
+        case .makeDefault: String(localized: "Set Browsa as your default browser")
         }
     }
 
     var time: String {
         switch self {
-        case .newTab, .commands, .makeDefault: "10 sec"
-        case .spaces: "30 sec"
-        case .tour: "40 sec"
-        case .importing, .library, .agents: "1 min"
+        case .newTab, .commands, .makeDefault: String(localized: "10 sec")
+        case .spaces: String(localized: "30 sec")
+        case .tour: String(localized: "40 sec")
+        case .importing, .library, .agents: String(localized: "1 min")
         }
     }
 
@@ -202,7 +202,7 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
 enum WelcomeLevel: Int, CaseIterable {
     case rookie, pro, master, savant
 
-    var name: String { ["Rookie", "Pro", "Master", "Savant"][rawValue] }
+    var name: String { [String(localized: "Rookie"), String(localized: "Pro"), String(localized: "Master"), String(localized: "Savant")][rawValue] }
     /// Stops done to reach it.
     var threshold: Int { [0, 3, 6, 8][rawValue] }
     var symbol: String { ["circle.fill", "bolt.fill", "flame.fill", "star.fill"][rawValue] }
@@ -440,7 +440,7 @@ struct WelcomePage: View {
     }
 
     private func complete(_ stop: WelcomeStop) {
-        if let level = progress.complete(stop) { browser.showToast("New level · \(level.name)") }
+        if let level = progress.complete(stop) { browser.showToast(String(localized: "New level · \(level.name)")) }
     }
 
     /// Asks macOS to make Browsa the default browser. macOS confirms with the person first.
@@ -566,7 +566,13 @@ private struct GalleryCard: View {
     @State private var swipeTravel = 0.0
     @State private var swipeLatched = false
 
-    private var height: CGFloat { stop == .spaces ? 320 : 300 }
+    private var height: CGFloat {
+        switch stop {
+        case .spaces: 320
+        case .library: 460   // Room for its list of switches.
+        default: 300
+        }
+    }
 
     var body: some View {
         let surface = stop.surface
@@ -575,7 +581,7 @@ private struct GalleryCard: View {
             if vertical {
                 VStack(spacing: 0) {
                     text
-                    hero.frame(height: 210).frame(maxWidth: .infinity)
+                    hero.frame(height: stop == .library ? 420 : 210).frame(maxWidth: .infinity)
                 }
             } else {
                 HStack(spacing: 0) {
@@ -636,7 +642,7 @@ private struct GalleryCard: View {
                   abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.2 || swipeTravel != 0 else { return event }
             // One space per gesture: the momentum after a quick flick never moves another.
             if event.momentumPhase != [] { return nil }
-            swipeTravel += event.scrollingDeltaX
+            swipeTravel += event.scrollingDeltaX * ReadingDirection.sign
             if !swipeLatched, abs(swipeTravel) > 60 {
                 swipeLatched = true
                 // Natural direction: fingers moving left bring in the next space.
@@ -737,7 +743,7 @@ private struct GalleryCard: View {
                     // The film itself, playing in the card.
                     FilmPanel(complete: complete)
                 } else if stop == .library {
-                    // The Agent Pack, for real: one switch turns on Radar, Notes and Agents.
+                    // The real switches: the Agent Pack at once, or any feature by itself.
                     AgentPackPanel(done: done, complete: complete).environment(\.colorScheme, scheme)
                 } else if stop == .agents {
                     // So does the real agent connector, on the card's dark surface.
@@ -801,7 +807,7 @@ private struct GalleryCard: View {
     @ViewBuilder private var instruction: some View {
         switch stop {
         case .spaces:
-            Instruction(kind: .tryIt, done: done, title: "Swipe to switch spaces") {
+            Instruction(kind: .tryIt, done: done, title: String(localized: "Swipe to switch spaces")) {
                 HStack(spacing: 4) {
                     Text("or press").foregroundStyle(.secondary)
                     KeyCap(text: "⌃1"); KeyCap(text: "⌃2"); KeyCap(text: "⌃3")
@@ -809,8 +815,8 @@ private struct GalleryCard: View {
             } trailing: { Trackpad() } below: { EmptyView() }
         case .newTab, .commands:
             let t = stop == .newTab
-            Instruction(kind: .tryIt, done: done, title: t ? "Press ⌘T to open anything" : "Press ⌘K to launch a plugin") {
-                Text(t ? "Type a site, a search, or a tab's name" : "Radar, Comments and every plugin").foregroundStyle(.secondary)
+            Instruction(kind: .tryIt, done: done, title: t ? String(localized: "Press ⌘T to open anything") : String(localized: "Press ⌘K to launch a plugin")) {
+                Text(t ? String(localized: "Type a site, a search, or a tab's name") : String(localized: "Radar, Comments and every plugin")).foregroundStyle(.secondary)
             } trailing: {
                 HStack(spacing: 4) { BigKey(text: "⌘"); BigKey(text: t ? "T" : "K") }
             } below: { EmptyView() }
@@ -818,7 +824,7 @@ private struct GalleryCard: View {
             ImportLead(done: done, skip: complete)
         case .tour:
             let filmPlaying = WelcomeFilm.shared.isPlaying
-            Instruction(kind: .watch, done: done, title: "Watch the film") {
+            Instruction(kind: .watch, done: done, title: String(localized: "Watch the film")) {
                 Text("Under forty seconds, with sound.").foregroundStyle(.secondary)
             } trailing: {
                 Button(action: act) {
@@ -831,15 +837,15 @@ private struct GalleryCard: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(filmPlaying ? "Pause the film" : "Play the film")
+                .accessibilityLabel(filmPlaying ? String(localized: "Pause the film") : String(localized: "Play the film"))
             } below: { EmptyView() }
         case .library:
             LibraryLead(done: done)
         case .agents:
             AgentsLead(done: done)
         case .makeDefault:
-            Instruction(kind: .tryIt, done: done, title: done ? "Browsa is your default" : "Make Browsa your default") {
-                Text(done ? "Links from everywhere open here." : "Click the menu on the right. macOS will ask you to confirm.").foregroundStyle(.secondary)
+            Instruction(kind: .tryIt, done: done, title: done ? String(localized: "Browsa is your default") : String(localized: "Make Browsa your default")) {
+                Text(done ? String(localized: "Links from everywhere open here.") : String(localized: "Click the menu on the right. macOS will ask you to confirm.")).foregroundStyle(.secondary)
             } trailing: { EmptyView() } below: { EmptyView() }
         }
     }
@@ -871,11 +877,11 @@ private struct DefaultCard: View {
             }
             .anchorPreference(key: WelcomeTileAnchors.self, value: .center) { [.makeDefault: $0] }
             VStack(spacing: 6) {
-                Text(done ? "Browsa is your default" : "Set Browsa as your default")
+                Text(done ? String(localized: "Browsa is your default") : String(localized: "Set Browsa as your default"))
                     .font(.system(size: 26, weight: .bold))
                     .tracking(-0.6)
-                Text(done ? "Links from Mail, Slack and everywhere else now open here."
-                          : "Links from Mail, Slack and everywhere else will open here.")
+                Text(done ? String(localized: "Links from Mail, Slack and everywhere else now open here.")
+                          : String(localized: "Links from Mail, Slack and everywhere else will open here."))
                     .font(.system(size: 14))
                     .foregroundStyle(.white.opacity(0.82))
             }
@@ -1081,11 +1087,11 @@ struct TryBadge: View {
     let done: Bool
 
     private var label: (String, String) {
-        if done { return ("Done", "checkmark") }
+        if done { return (String(localized: "Done"), "checkmark") }
         switch kind {
-        case .tryIt: return ("Try it", "hand.tap.fill")
-        case .watch: return ("Watch", "play.fill")
-        case .choose: return ("Choose", "hand.point.up.left.fill")
+        case .tryIt: return (String(localized: "Try it"), "hand.tap.fill")
+        case .watch: return (String(localized: "Watch"), "play.fill")
+        case .choose: return (String(localized: "Choose"), "hand.point.up.left.fill")
         }
     }
 

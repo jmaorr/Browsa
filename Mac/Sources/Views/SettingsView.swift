@@ -19,16 +19,17 @@ struct SettingsView: View {
     }
 
     static let panes: [Pane] = [
-        Pane(id: "general", title: "General", symbol: "gearshape"),
-        Pane(id: "tabs", title: "Tabs & Windows", symbol: "macwindow.on.rectangle"),
-        Pane(id: "spaces", title: "Spaces", symbol: "square.stack"),
-        Pane(id: "privacy", title: "Privacy", symbol: "hand.raised"),
-        // Still "audio": the id is saved, and other places open the pane by it.
-        Pane(id: "audio", title: "Media & Calls", symbol: "waveform"),
-        Pane(id: "shortcuts", title: "Shortcuts", symbol: "keyboard"),
-        Pane(id: "agents", title: "Agents", symbol: AgentIdentity.symbol),
-        Pane(id: "sync", title: "Sync", symbol: "arrow.triangle.2.circlepath"),
-        Pane(id: "engine", title: "Advanced", symbol: "gearshape.2"),
+        Pane(id: "general", title: String(localized: "General"), symbol: "gearshape"),
+        Pane(id: "appearance", title: String(localized: "Appearance"), symbol: "circle.lefthalf.filled"),
+        Pane(id: "tabs", title: String(localized: "Tabs"), symbol: "macwindow.on.rectangle"),
+        Pane(id: "spaces", title: String(localized: "Spaces"), symbol: "square.stack"),
+        Pane(id: "privacy", title: String(localized: "Privacy"), symbol: "hand.raised"),
+        Pane(id: "accessibility", title: String(localized: "Accessibility"), symbol: "accessibility"),
+        Pane(id: "shortcuts", title: String(localized: "Shortcuts"), symbol: "keyboard"),
+        // Chat and coding agents. Still "agents": the id is saved, and other places open the pane by it.
+        Pane(id: "agents", title: String(localized: "AI"), symbol: "sparkles"),
+        Pane(id: "sync", title: String(localized: "Sync"), symbol: "arrow.triangle.2.circlepath"),
+        Pane(id: "engine", title: String(localized: "Advanced"), symbol: "gearshape.2"),
     ]
 
     var body: some View {
@@ -40,9 +41,23 @@ struct SettingsView: View {
                     .tag(pane.id)
             }
         }
-        .frame(width: 660)
+        .frame(width: width)
         // Routing moved to the Library (Space Routing).
-        .onAppear { if !visiblePanes.contains(where: { $0.id == tab }) { tab = "general" } }
+        .onAppear {
+            if tab == "chat" { tab = "agents" }
+            if tab == "audio" { tab = "engine" }   // Media & Calls: now in Tabs and Advanced.
+            if !visiblePanes.contains(where: { $0.id == tab }) { tab = "general" }
+        }
+    }
+
+    /// Wide enough for every tab in the toolbar, whatever the language: the ones that don't fit would go
+    /// behind a "»".
+    private var width: CGFloat {
+        let font = NSFont.systemFont(ofSize: 11)
+        let tabs = visiblePanes.reduce(CGFloat(0)) { sum, pane in
+            sum + max(57, ceil((pane.title as NSString).size(withAttributes: [.font: font]).width) + 15)
+        }
+        return min(1200, max(660, tabs + 24))
     }
 
     /// Sync only in a build that can sign in: a Release build without account keys shows no trace of it.
@@ -52,12 +67,13 @@ struct SettingsView: View {
 
     @ViewBuilder private func paneView(_ id: String) -> some View {
         switch id {
+        case "appearance": AppearanceSettings()
         case "tabs": TabsSettings()
         case "spaces": SpacesSettings()
         case "shortcuts": ShortcutSettings()
         case "privacy": PrivacySettings()
-        case "audio": AudioSettings()
-        case "agents": AgentSettings()
+        case "accessibility": AccessibilitySettings()
+        case "agents": AISettings()
         case "sync": SyncSettings()
         case "engine": EngineSettings()
         default: GeneralSettings()
@@ -70,8 +86,10 @@ private struct GeneralSettings: View {
     @Environment(Updates.self) private var updates
     @State private var isDefault = false
     @State private var importing = false
-    @AppStorage(BrowsaAppearance.key) private var appearance = ""
+    @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
+    @State private var showsWebApps = false
     @AppStorage(Library.opensDownloadsKey) private var opensDownloadsWhenFinished = true
+    @AppStorage(SystemScreenshots.key) private var listsSystemScreenshots = true
 
     var body: some View {
         @Bindable var browser = browser
@@ -90,29 +108,23 @@ private struct GeneralSettings: View {
                         .sheet(isPresented: $importing) { ImportSheet().environment(browser) }
                 }
             }
-            Section("Appearance") {
-                HStack(alignment: .top) {
-                    Text("Appearance")
-                    Spacer(minLength: 16)
-                    AppearanceCards(value: $appearance)
+            Section("Links") {
+                Picker("Open links from other apps in", selection: $browser.settings.externalLinksSpaceID) {
+                    Text("Current space").tag(UUID?.none)
+                    ForEach(browser.regularSpaces) { s in Text(s.name).tag(UUID?.some(s.id)) }
                 }
-                // Apply after the selection ring updates; changing every window in the same transaction
-                // redraws Settings before the new state is visible.
-                .onChange(of: appearance) {
-                    let value = appearance
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
-                }
-                Text("System follows your Mac. A Space can set its own.")
-                    .font(.caption).foregroundStyle(.secondary)
-                LiquidGlassSettingsRow()
-                if PROLEDDisplay.hasPROLEDHardware {
-                    Toggle(isOn: $browser.proledBottomCorners) {
-                        VStack(alignment: .leading) {
-                            Text("PROLED bottom corners")
-                            Text("Keep the page card’s bottom corners concentric with the display near the bottom edge, like macOS 27.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+                Toggle(isOn: $linksInLittleWindow) {
+                    VStack(alignment: .leading) {
+                        Text("Use a little window for them")
+                        Text("A small window with just the page. ⌘O keeps it as a tab. Space Routing comes first.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
+                }
+                LabeledContent {
+                    Button("Open…") { openLibrary("space-routing") }
+                } label: {
+                    Text("Space Routing")
+                    Text("For sites you open in Browsa itself: each goes to the Space it belongs to.")
                 }
             }
             Section("Search") {
@@ -143,18 +155,21 @@ private struct GeneralSettings: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            }
-            Section("Library") {
-                LabeledContent {
-                    Button("Open Library") {
-                        guard let window = browser.windows.first(where: { $0.nsWindow?.isVisible == true }) ?? browser.windows.first else { return }
-                        window.openLibrary()
-                        window.nsWindow?.makeKeyAndOrderFront(nil)
+                Toggle(isOn: $listsSystemScreenshots) {
+                    VStack(alignment: .leading) {
+                        Text("List screenshots you take")
+                        Text("Those from ⇧⌘3, ⇧⌘4 and ⇧⌘5 appear in Downloads, ready to drag onto a page.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                        .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle)
+                }
+                .onChange(of: listsSystemScreenshots) { SystemScreenshots.shared.apply() }
+            }
+            Section("Tools and extensions") {
+                LabeledContent {
+                    Button("Open Library") { openLibrary() }
                 } label: {
-                    Text("Boosts and Space Routing")
-                    Text("In the Library, with Live Folders and extensions.").font(.caption).foregroundStyle(.secondary)
+                    Text("Library")
+                    Text("Turn tools on or off, add extensions, and edit your Boosts and Live Folders.")
                 }
             }
             if Updates.isEnabled {
@@ -170,6 +185,13 @@ private struct GeneralSettings: View {
         .onAppear(perform: refreshDefault)
     }
 
+    /// Settings has no browser window of its own, so the Library opens in the one behind it.
+    private func openLibrary(_ page: String? = nil) {
+        guard let window = browser.windows.first(where: { $0.nsWindow?.isVisible == true }) ?? browser.windows.first else { return }
+        window.openLibrary(page)
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+    }
+
     private func refreshDefault() {
         let handler = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
         isDefault = handler?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
@@ -183,76 +205,115 @@ private struct GeneralSettings: View {
     }
 }
 
-/// The master Liquid Glass switch, with per-element configuration immediately beside it.
+/// "Configure" under a main switch: opens to a switch for each part. The word opens it too, not just the arrow.
+private struct ConfigureGroup<Content: View>: View {
+    @State private var isOpen = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isOpen) {
+            VStack(spacing: 12) { content() }
+                .padding(.top, 14)
+                .padding(.bottom, 6)
+        } label: {
+            Text("Configure")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture { withAnimation(Motion.snappy) { isOpen.toggle() } }
+        }
+    }
+}
+
+/// One part under Configure: a symbol, its name, a line on what it is, and its switch.
+private struct ConfigureToggle: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// The master Liquid Glass switch, and under it one for each element. The set is kept while the master is
+/// off, so turning it on again brings back the same elements.
 private struct LiquidGlassSettingsRow: View {
     @Environment(Library.self) private var library
-    @State private var configuring = false
 
     var body: some View {
-        @Bindable var library = library
-        LabeledContent {
-            HStack(spacing: 8) {
-                Button("Configure", systemImage: "slider.horizontal.3") {
-                    configuring.toggle()
+        Toggle(isOn: Binding(get: { library.liquidGlass }, set: { library.setLiquidGlassMaster($0) }).animation(Motion.snappy)) {
+            Text("Liquid Glass")
+            Text("macOS 26 glass on the elements you choose.").font(.caption)
+        }
+        if library.liquidGlass {
+            ConfigureGroup {
+                ForEach(LiquidGlassElement.allCases, id: \.self) { element in
+                    ConfigureToggle(title: element.title, detail: detail(element), symbol: symbol(element), isOn: Binding(
+                        get: { library.liquidGlassConfiguration.selectedElements.contains(element) },
+                        set: { library.setLiquidGlass(element, enabled: $0) }
+                    ))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Choose which elements use Liquid Glass")
-                .popover(isPresented: $configuring, arrowEdge: .bottom) {
-                    LiquidGlassConfigurationView()
-                        .environment(library)
-                }
-                Toggle("Liquid Glass", isOn: Binding(
-                    get: { library.liquidGlass },
-                    set: { library.setLiquidGlassMaster($0) }
-                ))
-                .labelsHidden()
-                .help("Turn all elements on or off, or restore the last configuration")
             }
-        } label: {
-            VStack(alignment: .leading) {
-                Text("Liquid Glass")
-                Text("macOS 26 glass on the elements you choose.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+        }
+    }
+
+    private func detail(_ element: LiquidGlassElement) -> String {
+        switch element {
+        case .activeTab: String(localized: "The tab you’re on, in the sidebar or the top bar.")
+        case .addressBar: String(localized: "The address in the sidebar, and the floating one.")
+        case .spaceSwitcher: String(localized: "The row of Spaces at the bottom of the sidebar.")
+        case .pinnedTabs: String(localized: "The grid of icons at the top of the sidebar.")
+        case .radar: String(localized: "The Radar card, and the agent card above it.")
+        }
+    }
+
+    private func symbol(_ element: LiquidGlassElement) -> String {
+        switch element {
+        case .activeTab: "macwindow"
+        case .addressBar: "link"
+        case .spaceSwitcher: "square.stack"
+        case .pinnedTabs: "square.grid.2x2"
+        case .radar: "dot.radiowaves.left.and.right"
         }
     }
 }
 
-/// The retained element set edited by the Configure button. These toggles remain editable while the
-/// master is off, so the next master-on restores exactly what is shown here.
-private struct LiquidGlassConfigurationView: View {
-    @Environment(Library.self) private var library
-
-    var body: some View {
-        @Bindable var library = library
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Liquid Glass elements")
-                .font(.headline)
-            Text("The main switch controls all elements until you customize this set, then restores your last configuration.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            ForEach(LiquidGlassElement.allCases, id: \.self) { element in
-                Toggle(element.title, isOn: Binding(
-                    get: { library.liquidGlassConfiguration.selectedElements.contains(element) },
-                    set: { library.setLiquidGlass(element, enabled: $0) }
-                ))
-            }
-        }
-        .padding(16)
-        .frame(width: 280)
-    }
-}
-
-/// Tabs & Windows: how tabs open, age and switch, what windows share, and where links from other apps go.
-private struct TabsSettings: View {
+/// How Browsa looks, and where its tabs and address bar go.
+private struct AppearanceSettings: View {
     @Environment(Library.self) private var browser
-    @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
-    @AppStorage(Browser.recentTabsKey) private var controlTabRecentOrder = true
+    @AppStorage(BrowsaAppearance.key) private var appearance = ""
 
     var body: some View {
         @Bindable var browser = browser
         Form {
+            Section("Look") {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Appearance")
+                        Text("System follows your Mac. A Space can set its own.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 16)
+                    AppearanceCards(value: $appearance)
+                }
+                // Apply after the selection ring updates; changing every window in the same transaction
+                // redraws Settings before the new state is visible.
+                .onChange(of: appearance) {
+                    let value = appearance
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
+                }
+                LiquidGlassSettingsRow()
+            }
             Section("Layout") {
                 TabPlacementPicker(selection: $browser.tabLayout)
                 if browser.tabLayout == .sidebar {
@@ -272,32 +333,66 @@ private struct TabsSettings: View {
                             Text(placement.title).tag(placement)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
                 }
                 Text(addressPlacementDetail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                DisclosureGroup("Advanced layout options") {
-                    Toggle(isOn: $browser.tabHoverPreviews) {
+                if browser.addressBarPlacement == .floating {
+                    Toggle(isOn: $browser.addressBarAutoHide) {
                         VStack(alignment: .leading) {
-                            Text("Preview tabs on hover")
-                            Text("Compact and top tabs start with this on. Rest the pointer briefly to see the page.")
+                            Text("Auto-hide floating address bar")
+                            Text("On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if browser.addressBarPlacement == .floating {
-                        Toggle(isOn: $browser.addressBarAutoHide) {
-                            VStack(alignment: .leading) {
-                                Text("Auto-hide floating address bar")
-                                Text("On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
                 }
-                .disclosureGroupStyle(.row)
             }
+            if browser.tabLayout == .sidebar {
+                CollapsedSidebarSettings()
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var addressPlacements: [AddressBarPlacement] { browser.addressBarPlacements }
+
+    private var addressPlacementDetail: String {
+        switch (browser.tabLayout, browser.addressBarPlacement) {
+        case (.sidebar, .sidebar):
+            String(localized: "Navigation and the address pill stay in the expanded sidebar.")
+        case (.sidebar, .top):
+            browser.tabDensity == .compact
+                ? String(localized: "The collapsed rail keeps navigation and the address pill in the top bar. Choose Expanded above to restore the sidebar, or use its button to hide it.")
+                : String(localized: "Navigation and the address pill sit in a top bar above the sidebar and page.")
+        case (.top, .top):
+            String(localized: "A navigation and address row sits below the tab chips, inside the same top bar.")
+        case (.top, .tabBar):
+            String(localized: "Press the current tab to edit or copy its address; there is no separate address pill.")
+        case (_, .integrated):
+            String(localized: "A plain bar across the top of the page, in the page's own colour, with the address and the page's title.")
+        case (_, .floating):
+            String(localized: "A glass bar floats over the page. It can tuck itself away while you read.")
+        default:
+            String(localized: "Choose where navigation and the address pill live.")
+        }
+    }
+}
+
+/// How tabs open, age and switch, and what windows share.
+private struct TabsSettings: View {
+    @Environment(Library.self) private var browser
+    @AppStorage(TidyPrompt.key) private var offersToTidy = true
+    @AppStorage(Browser.recentTabsKey) private var controlTabRecentOrder = true
+    @AppStorage(VideoPiP.autoKey) private var videoPiPOnTabSwitch = true
+    @AppStorage(VideoPiP.spaceKey) private var videoPiPOnSpaceSwitch = true
+
+    @AppStorage(AppPreview.key) private var previewsPinnedApps = false
+
+    var body: some View {
+        @Bindable var browser = browser
+        Form {
             Section("Tabs") {
                 Picker("New tabs open", selection: $browser.settings.newTabsBelowCurrent) {
                     Text("At the top").tag(false)
@@ -313,10 +408,31 @@ private struct TabsSettings: View {
                         Text(other).tag(browser.settings.archiveAfterHours)
                     }
                 }
+                Toggle(isOn: $offersToTidy) {
+                    VStack(alignment: .leading) {
+                        Text("Offer to tidy old tabs")
+                        Text("Once a day at most, when \(TidyPrompt.enough) or more tabs haven’t been used for three days.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Toggle(isOn: $controlTabRecentOrder) {
                     VStack(alignment: .leading) {
                         Text("⌃Tab by recent use")
                         Text("Off, ⌃Tab moves down the sidebar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $browser.tabHoverPreviews) {
+                    VStack(alignment: .leading) {
+                        Text("Preview tabs on hover")
+                        Text("Compact and top tabs start with this on. Rest the pointer briefly to see the page.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $previewsPinnedApps) {
+                    VStack(alignment: .leading) {
+                        Text("Glance at pinned web apps")
+                        Text("Rest the pointer on a pinned or favourite mail, calendar or work app to see it as it is now. A calendar shows your next meeting.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -330,55 +446,25 @@ private struct TabsSettings: View {
                     }
                 }
             }
-            Section("Spaces") {
-                Toggle(isOn: $browser.sharesPinnedTabs) {
+            Section("Picture in picture") {
+                Toggle(isOn: $videoPiPOnTabSwitch) {
                     VStack(alignment: .leading) {
-                        Text("Share pinned tabs across Spaces")
-                        Text("Every Space has the same pinned tabs and folders, signed in with that Space's profile. Live Folders stay in their own Space.")
+                        Text("Pop out on tab switch")
+                        Text("For video playing with sound. It goes back when you return. ⌥⌘P pops out any video.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            }
-            Section("Links from other apps") {
-                Picker("Open in", selection: $browser.settings.externalLinksSpaceID) {
-                    Text("Current space").tag(UUID?.none)
-                    ForEach(browser.regularSpaces) { s in Text(s.name).tag(UUID?.some(s.id)) }
-                }
-                Toggle(isOn: $linksInLittleWindow) {
+                Toggle(isOn: $videoPiPOnSpaceSwitch) {
                     VStack(alignment: .leading) {
-                        Text("Use a little window")
-                        Text("A small window with just the page. ⌘O keeps it as a tab. Space Routing rules still apply.")
+                        Text("Also on Space switch")
+                        Text("Off, the video stays in its Space and keeps playing.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                .disabled(!videoPiPOnTabSwitch)
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var addressPlacements: [AddressBarPlacement] {
-        if browser.tabLayout == .top { return [.tabBar, .top, .floating] }
-        if browser.tabDensity == .compact { return [.top] }
-        return [.sidebar, .top, .floating]
-    }
-
-    private var addressPlacementDetail: String {
-        switch (browser.tabLayout, browser.addressBarPlacement) {
-        case (.sidebar, .sidebar):
-            "Navigation and the address pill stay in the expanded sidebar."
-        case (.sidebar, .top):
-            browser.tabDensity == .compact
-                ? "The collapsed rail keeps navigation and the address pill in the top bar. Choose Expanded above to restore the sidebar, or use its button to hide it."
-                : "Navigation and the address pill sit in a top bar above the sidebar and page."
-        case (.top, .top):
-            "A navigation and address row sits below the tab chips, inside the same top bar."
-        case (.top, .tabBar):
-            "Press the current tab to edit or copy its address; there is no separate address pill."
-        case (_, .floating):
-            "A glass capsule floats over the page. Auto-hide starts on and can be changed in Advanced."
-        default:
-            "Choose where navigation and the address pill live."
-        }
     }
 }
 
@@ -428,6 +514,8 @@ private struct SpacesSettings: View {
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.roundedRectangle)
                 }
+                SharedBetweenSpaces()
+                    .padding(.top, 10)
                 ProfilesSettings()
                     .padding(.top, 10)
             }
@@ -495,12 +583,33 @@ private struct SpaceEditor: View {
             SpaceThemeButton(space: space) { browser.scheduleSave() }
                 .padding(.horizontal, 4)
             SpaceProfileMenu(space: space)
-            Button(role: .destructive) { browser.deleteSpace(space) } label: { Image(systemName: "trash") }
-                .buttonStyle(.borderless)
+            DeleteIconButton { browser.deleteSpace(space) }
+                .accessibilityLabel("Delete \(space.name)")
                 .disabled(browser.regularSpaces.count < 2)
                 .help("Delete space and its tabs")
         }
         .onChange(of: space.name) { browser.scheduleSave() }
+    }
+}
+
+/// A trash can that turns red under the pointer.
+private struct DeleteIconButton: View {
+    @Environment(\.isEnabled) private var enabled
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let lit = hovering && enabled
+        Button(role: .destructive, action: action) {
+            Image(systemName: "trash")
+                .foregroundStyle(lit ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .frame(width: 26, height: 26)
+                .background(.red.opacity(lit ? 0.15 : 0), in: .rect(cornerRadius: 7, style: .continuous))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.4)
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
     }
 }
 
@@ -534,6 +643,41 @@ private struct SpaceProfileMenu: View {
         .buttonBorderShape(.roundedRectangle)
         .fixedSize()
         .help("Profile: which logins and cookies this space uses")
+    }
+}
+
+/// What every Space shows, and what stays in one.
+private struct SharedBetweenSpaces: View {
+    @Environment(Library.self) private var browser
+    @AppStorage("keepsFavouritesToSpace") private var keepsFavourites = false
+
+    var body: some View {
+        @Bindable var browser = browser
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Shared between Spaces").font(.headline)
+            VStack(spacing: 0) {
+                row(String(localized: "Share pinned tabs across Spaces"),
+                    String(localized: "Every Space has the same pinned tabs and folders, signed in with that Space's profile. Live Folders stay in their own Space."),
+                    isOn: $browser.sharesPinnedTabs)
+                Divider().padding(.leading, 12)
+                row(String(localized: "Keep new favourites in the Space you add them in"),
+                    String(localized: "Otherwise they show in every Space. Right-click a favourite to change one."),
+                    isOn: $keepsFavourites)
+            }
+            .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func row(_ title: String, _ detail: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
     }
 }
 
@@ -591,7 +735,7 @@ private struct ProfilesSettings: View {
                 .frame(width: 20)
             name()
             Spacer()
-            Text(spaces.isEmpty ? "No spaces" : spaces.map(\.name).joined(separator: ", "))
+            Text(spaces.isEmpty ? String(localized: "No spaces") : spaces.map(\.name).joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(1)
             trailing()
@@ -678,10 +822,63 @@ private struct SpaceIconPicker: View {
 private struct PrivacySettings: View {
     @Environment(Library.self) private var browser
     @State private var clearing = false
+    @State private var confirmsHistory = false
+    @State private var confirmsData = false
+
+    /// Something that's always on.
+    private func protection(_ title: String, _ detail: String) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("On").foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
 
     var body: some View {
         @Bindable var browser = browser
         Form {
+            Section {
+                protection(String(localized: "Cross-site cookies and tracking"), String(localized: "WebKit blocks other sites’ cookies, and learns on this Mac which sites follow you."))
+                Toggle(isOn: $browser.protectsPrivateWindows) {
+                    VStack(alignment: .leading) {
+                        Text("Extra protection in private windows")
+                        Text("Always blocks known trackers and takes tracking codes out of links.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $browser.asksBeforeHTTP) {
+                    VStack(alignment: .leading) {
+                        Text("Ask before opening unencrypted sites")
+                        Text("Browsa always tries a secure connection first.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Picker(selection: $browser.lookupService) {
+                    Text("Off").tag(LookupService?.none)
+                    Divider()
+                    ForEach(LookupService.allCases) { Text($0.title).tag(LookupService?.some($0)) }
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text("Encrypted site lookups")
+                        Text("Hides the sites you look up from your network. The service you pick sees them instead.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if browser.lookupService != nil {
+                    Text("Sites that only open on a work or hotel network may not load. A VPN extension does its own lookups.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                protection(String(localized: "New extensions see nothing until you click them"), String(localized: "Change it for each extension in the Library."))
+            } header: {
+                Text("Protection")
+            } footer: {
+                Text("A blocked tracker is never contacted, so it doesn’t see your IP address. Sites you visit do.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Blocking") {
                 Toggle("Block ads and trackers", isOn: $browser.settings.blockContent)
                 if browser.settings.blockContent {
@@ -786,8 +983,7 @@ private struct PrivacySettings: View {
                         }
                         Spacer()
                         Button("Forget") { browser.settings.certificateExceptions[site] = nil }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.capsule)
+                            .buttonStyle(.borderless)
                     }
                 }
             } header: {
@@ -795,20 +991,30 @@ private struct PrivacySettings: View {
             }
             Section {
                 Toggle("Clear data on quit", isOn: $browser.clearDataOnQuit)
-                Button("Clear History", role: .destructive) {
-                    Task { await browser.clearHistory(bySettings: true); browser.activeWindow?.showToast("History cleared") }
-                }
-                Button(clearing ? "Clearing…" : "Clear Cookies and Website Data", role: .destructive) {
-                    clearing = true
-                    Task {
-                        await browser.clearWebsiteData()
-                        clearing = false
-                        browser.activeWindow?.showToast("Website data cleared")
+                Button("Clear History…", role: .destructive) { confirmsHistory = true }
+                    .confirmationDialog("Clear your history?", isPresented: $confirmsHistory) {
+                        Button("Clear History", role: .destructive) {
+                            Task { await browser.clearHistory(bySettings: true); browser.activeWindow?.showToast(String(localized: "History cleared")) }
+                        }
+                    } message: {
+                        Text(browser.syncCoordinator == nil ? String(localized: "Your archived tabs go too. This can’t be undone.") : String(localized: "Your archived tabs go too, here and on your other devices. This can’t be undone."))
                     }
-                }
-                .disabled(clearing)
+                Button(clearing ? String(localized: "Clearing…") : String(localized: "Clear Cookies and Website Data…"), role: .destructive) { confirmsData = true }
+                    .disabled(clearing)
+                    .confirmationDialog("Clear all cookies and website data?", isPresented: $confirmsData) {
+                        Button("Clear Website Data", role: .destructive) {
+                            clearing = true
+                            Task {
+                                await browser.clearWebsiteData()
+                                clearing = false
+                                browser.activeWindow?.showToast(String(localized: "Website data cleared"))
+                            }
+                        }
+                    } message: { Text("You’ll be signed out of every site. This can’t be undone.") }
+            } header: {
+                Text("Clear data")
             } footer: {
-                Text("History and website data. Clearing website data signs you out of sites.")
+                Text("On quit, clears history and website data, which signs you out of sites.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -817,12 +1023,12 @@ private struct PrivacySettings: View {
 
     private static func title(_ permission: EnginePermission) -> String {
         switch permission {
-        case .camera: "Camera"
-        case .microphone: "Microphone"
-        case .cameraAndMicrophone: "Camera and microphone"
-        case .location: "Location"
-        case .notifications: "Notifications"
-        case .screen: "Screen sharing"
+        case .camera: String(localized: "Camera")
+        case .microphone: String(localized: "Microphone")
+        case .cameraAndMicrophone: String(localized: "Camera and microphone")
+        case .location: String(localized: "Location")
+        case .notifications: String(localized: "Notifications")
+        case .screen: String(localized: "Screen sharing")
         }
     }
 
@@ -835,24 +1041,23 @@ private struct PrivacySettings: View {
             }
         }
         var parts: [String] = perms.filter { !TabController.isOpenAppKey($0.key) }.sorted { $0.key < $1.key }.map { k, v in
+            if k == Library.soundKey { return String(localized: "Sound off") }
             let name = EnginePermission(rawValue: k).map(Self.title) ?? k
-            return "\(name): \(v ? "Allowed" : "Denied")"
+            return "\(name): \(v ? String(localized: "Allowed") : String(localized: "Denied"))"
         }
         // Open-in-app answers: Always Open or Don't Open.
         for (scheme, open) in TabController.openAppAnswers(perms).sorted(by: { $0.key < $1.key }) {
             let app = TabController.appName(forScheme: scheme)
-            parts.append(open ? "Always opens in \(app)" : "Doesn't open \(app)")
+            parts.append(open ? String(localized: "Always opens in \(app)") : String(localized: "Doesn't open \(app)"))
         }
-        return parts.isEmpty ? "Asks before opening apps" : parts.joined(separator: ", ")
+        return parts.isEmpty ? String(localized: "Asks before opening apps") : parts.joined(separator: ", ")
     }
 }
 
-/// Settings › Audio. The Browsa Audio Engine is Browsa's own WebKit with call audio built in (echo removal, noise
+/// The call audio part of Settings › Advanced. The Browsa Audio Engine is Browsa's own WebKit with call audio built in (echo removal, noise
 /// reduction, a steady mic level), on by default where this Mac can run it (Mac/Sources/PatchedWebKit.swift). Off, or
 /// where it can't run, calls use WebKit's default audio engine (Apple's, as in Safari). The engine is chosen when Browsa starts.
-private struct AudioSettings: View {
-    @AppStorage(VideoPiP.autoKey) private var videoPiPOnTabSwitch = true
-    @AppStorage(VideoPiP.spaceKey) private var videoPiPOnSpaceSwitch = true
+private struct CallAudioSections: View {
     /// What the next launch will do (the running one was decided at launch).
     @State private var engineOn = PatchedWebKit.enabled
     #if DEBUG || BROWSA_CALL_RECORDING
@@ -862,24 +1067,7 @@ private struct AudioSettings: View {
     #endif
 
     var body: some View {
-        Form {
-            Section("Picture in picture") {
-                Toggle(isOn: $videoPiPOnTabSwitch) {
-                    VStack(alignment: .leading) {
-                        Text("Pop out on tab switch")
-                        Text("For video playing with sound. It goes back when you return. ⌥⌘P pops out any video.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Toggle(isOn: $videoPiPOnSpaceSwitch) {
-                    VStack(alignment: .leading) {
-                        Text("Also on Space switch")
-                        Text("Off, the video stays in its Space and keeps playing.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!videoPiPOnTabSwitch)
-            }
+        Group {
             Section {
                 // Where it can't run, the switch shows off (greyed out) whatever the saved choice is.
                 Toggle(isOn: PatchedWebKit.engineAvailable ? $engineOn : .constant(false)) {
@@ -909,7 +1097,7 @@ private struct AudioSettings: View {
                     Toggle("Record calls for tuning", isOn: $recordCalls)
                         .onChange(of: recordCalls) { _, on in CallRecordings.enabled = on }
                     HStack {
-                        Text(recordingCount == 0 ? "No recordings" : "\(recordingCount) recording\(recordingCount == 1 ? "" : "s")")
+                        Text(recordingCount == 0 ? String(localized: "No recordings") : recordingCount == 1 ? String(localized: "1 recording") : String(localized: "\(recordingCount) recordings"))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("Show") { CallRecordings.reveal() }
@@ -927,7 +1115,6 @@ private struct AudioSettings: View {
             }
             #endif
         }
-        .formStyle(.grouped)
         #if DEBUG || BROWSA_CALL_RECORDING
         .onAppear { recordingCount = CallRecordings.recordings.count }
         #endif
@@ -937,6 +1124,8 @@ private struct AudioSettings: View {
 /// Settings › Advanced: which engine is running, and the switches only some people want.
 private struct EngineSettings: View {
     @Environment(Library.self) private var browser
+
+    @AppStorage(LocalSites.key) private var developerModeOnLocalhost = true
 
     var body: some View {
         let info = browser.engine.info
@@ -955,11 +1144,19 @@ private struct EngineSettings: View {
             if info.capabilities.contains(.developerTools) {
                 Section {
                     Toggle("Show Inspect Element", isOn: Bindable(browser).developerTools)
+                    Toggle(isOn: $developerModeOnLocalhost) {
+                        VStack(alignment: .leading) {
+                            Text("Developer mode on localhost")
+                            Text("Sites on this Mac show their whole address, with developer tools beside it.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 } footer: {
                     Text("In the right-click menu on pages.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
+            CallAudioSections()
         }
         .formStyle(.grouped)
     }
@@ -972,8 +1169,10 @@ private struct EngineSettings: View {
 /// large rounded glass buttons side by side.
 struct AddExtensionSheet: View {
     let preview: Library.ExtensionPreview
-    let add: () -> Void
+    let add: (ExtensionSiteAccess) -> Void
     let cancel: () -> Void
+    /// Nothing until you click it, unless you say so here.
+    @State private var access = ExtensionSiteAccess.whenClicked
 
     var body: some View {
         VStack(spacing: 16) {
@@ -999,6 +1198,15 @@ struct AddExtensionSheet: View {
                     .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
                 }
             }
+            if !preview.manifest.hostPermissions.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent("Sites it can see") { SiteAccessPicker(access: $access) }
+                    Text(access.detail + (access == .whenClicked ? String(localized: " Password managers and blockers need every site to work by themselves.") : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout)
+            }
             if preview.item.id == OnePasswordSetup.catalogID { OnePasswordTip() }
             if preview.item.source.isFromStore {
                 Text("Browsa keeps it up to date, and asks again if an update wants more.")
@@ -1010,7 +1218,7 @@ struct AddExtensionSheet: View {
                 Button(action: cancel) { Text("Not Now").frame(maxWidth: .infinity) }
                     .buttonStyle(.glass)
                     .keyboardShortcut(.cancelAction)
-                Button(action: add) { Text("Add Extension").frame(maxWidth: .infinity) }
+                Button { add(access) } label: { Text("Add Extension").frame(maxWidth: .infinity) }
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
             }
@@ -1072,7 +1280,7 @@ struct VerifiedTag: View {
         // Only the seal carries the colour; the words stay in the normal label colour on a neutral
         // capsule, so they read in light and dark mode (green on green didn't).
         Label {
-            Text(isVerified ? "Works in Browsa" : "Not tested in Browsa yet")
+            Text(isVerified ? String(localized: "Works in Browsa") : String(localized: "Not tested in Browsa yet"))
                 .foregroundStyle(isVerified ? Color.primary : Color.secondary)
         } icon: {
             Image(systemName: isVerified ? "checkmark.seal.fill" : "questionmark.circle")
@@ -1087,18 +1295,46 @@ struct VerifiedTag: View {
 // MARK: - Agents
 
 /// Coding agents over MCP: on or off, how to connect, which sites they may act on.
-private struct AgentSettings: View {
+/// Settings › AI: chat about the page you're on, then the coding agents that can use the browser.
+private struct AISettings: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: Binding(get: { AIFeature.anyOn(in: library) }, set: { AIFeature.setAll($0, in: library) })) {
+                    Text("AI features")
+                    Text(AIFeature.anyOn(in: library) ? String(localized: "Turn this off and nothing in Browsa uses AI.") : String(localized: "Everything that uses AI is off.")).font(.caption)
+                }
+                if AIFeature.anyOn(in: library) {
+                    ConfigureGroup {
+                        ForEach(AIFeature.allCases) { feature in
+                            ConfigureToggle(title: feature.title, detail: feature.detail, symbol: feature.symbol,
+                                            isOn: Binding(get: { feature.isOn(in: library) }, set: { feature.set($0, in: library) }))
+                        }
+                    }
+                }
+            }
+            if AIFeature.agents.isOn(in: library) { AgentSettingsSections() }
+        }
+        .formStyle(.grouped)
+        .animation(Motion.snappy, value: AIFeature.allCases.map { $0.isOn(in: library) })
+        // What each agent has: added, with which token. Again when agents are turned on.
+        .task(id: library.agents.isEnabled) { if library.agents.isEnabled { await library.agents.refreshSetup() } }
+    }
+}
+
+private struct AgentSettingsSections: View {
     @Environment(Library.self) private var library
     @State private var revealToken = false
     private var agents: AgentBridge { library.agents }
 
     var body: some View {
-        Form {
+        Group {
             Section {
-                Toggle("Allow coding agents", isOn: Bindable(agents).isEnabled)
-                if agents.isEnabled {
-                    LabeledContent("Status", value: agents.problemDescription ?? (agents.isRunning ? "Ready on port \(AgentBridge.port)" : "Starting…"))
-                }
+                LabeledContent("Status", value: agents.problemDescription ?? (agents.isRunning ? String(localized: "Ready on port \(String(AgentBridge.port))") : String(localized: "Starting…")))
+            } header: {
+                Text("Coding agents")
             } footer: {
                 Text("Claude Code, Codex, Grok Build and others connect over MCP, from this Mac only. They work in their own Agent space and ask before touching your tabs.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1117,17 +1353,22 @@ private struct AgentSettings: View {
                     LabeledContent("URL") {
                         HStack(spacing: 8) {
                             Text(agents.endpoint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            CopyCapsule(title: "Copy", text: agents.endpoint, systemStyle: true).controlSize(.small)
+                            CopyCapsule(title: String(localized: "Copy"), text: agents.endpoint, systemStyle: true).controlSize(.small)
                         }
                     }
                     LabeledContent("Header") {
                         HStack(spacing: 8) {
-                            Button(revealToken ? "Hide" : "Show") { revealToken.toggle() }
-                                .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle).controlSize(.small)
-                            Spacer()
-                            Text("Authorization: Bearer " + (revealToken ? agents.token : String(repeating: "•", count: 12)))
+                            // Shown, it takes as many lines as it needs: a token cut short is no use to read or select.
+                            Text("Authorization: Bearer " + (revealToken ? agents.token : String(repeating: "•", count: 8)))
                                 .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            CopyCapsule(title: "Copy", text: "Authorization: Bearer \(agents.token)", systemStyle: true).controlSize(.small)
+                                .multilineTextAlignment(.trailing)
+                                .lineLimit(revealToken ? nil : 1)
+                                .fixedSize(horizontal: !revealToken, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                            Button(revealToken ? String(localized: "Hide") : String(localized: "Show")) { revealToken.toggle() }
+                                .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle).controlSize(.small)
+                                .fixedSize()
+                            CopyCapsule(title: String(localized: "Copy"), text: "Authorization: Bearer \(agents.token)", systemStyle: true).controlSize(.small)
                         }
                     }
                 } header: {
@@ -1140,7 +1381,7 @@ private struct AgentSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
-                    Text(agents.allowedTabCount == 0 ? "None of your tabs" : agents.allowedTabCount == 1 ? "1 of your tabs" : "\(agents.allowedTabCount) of your tabs")
+                    Text(agents.allowedTabCount == 0 ? String(localized: "None of your tabs") : agents.allowedTabCount == 1 ? String(localized: "1 of your tabs") : String(localized: "\(agents.allowedTabCount) of your tabs"))
                     if agents.grants.contains(.yourTabs) { Text("The list of your open tabs") }
                     if !agents.grants.isEmpty { Button("Forget All") { agents.forgetGrants() }.buttonStyle(.glass).buttonBorderShape(.capsule) }
                 } header: {
@@ -1151,16 +1392,13 @@ private struct AgentSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        // What each agent has: added, with which token. Again when agents are turned on.
-        .task(id: agents.isEnabled) { if agents.isEnabled { await agents.refreshSetup() } }
     }
 }
 
 
 // MARK: - Shortcuts
 
-/// Settings › Shortcuts: a preset (Arc's keys, Chrome's or Safari's), then any key you like.
+/// Settings › Shortcuts: a preset (Browsa's keys or another browser's), then any key you like.
 private struct ShortcutSettings: View {
     private var shortcuts: Shortcuts { Shortcuts.shared }
     /// What the last recording did to another action ("Taken from Pin Tab").
@@ -1183,7 +1421,7 @@ private struct ShortcutSettings: View {
                     // Large is the macOS 26 capsule in Liquid Glass; regular is the older squared control.
                     .controlSize(.large)
                     .fixedSize()
-                    Text(shortcuts.preset.summary + " Changing the preset clears the keys you've changed.")
+                    Text(shortcuts.preset.summary + String(localized: " Changing the preset clears the keys you've changed."))
                         .font(.caption).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1193,7 +1431,7 @@ private struct ShortcutSettings: View {
                 .listRowBackground(Color.clear)
             }
             ForEach(ShortcutAction.Group.allCases) { group in
-                Section(group.rawValue) {
+                Section(group.title) {
                     ForEach(ShortcutAction.allCases.filter { $0.group == group }) { action in
                         row(action)
                     }
@@ -1265,9 +1503,9 @@ private struct ShortcutRecorder: View {
     }
 
     private var label: String {
-        if recording { return "Type Shortcut" }
+        if recording { return String(localized: "Type Shortcut") }
         let keys = shortcuts.keys(for: action)
-        return keys.isEmpty ? "None" : keys.map(\.display).joined(separator: "  ")
+        return keys.isEmpty ? String(localized: "None") : keys.map(\.display).joined(separator: "  ")
     }
 
     private func start() {
@@ -1298,12 +1536,12 @@ private struct ShortcutRecorder: View {
         guard let combo = KeyCombo(event: event),
               !combo.modifiers.isDisjoint(with: [.command, .control]) else { NSSound.beep(); return }
         if let owner = KeyCombo.reserved[combo] {
-            recorded("\(combo.display) is kept for \(owner)")
+            recorded(String(localized: "\(combo.display) is kept for \(owner)"))
             stop()
             return
         }
         let taken = shortcuts.set(action, to: combo)
-        recorded(taken.map { "Taken from \($0.title)" })
+        recorded(taken.map { String(localized: "Taken from \($0.title)") })
         stop()
     }
 }
@@ -1368,9 +1606,9 @@ private struct SystemNotificationsRow: View {
     private var caption: String {
         switch status {
         case .checking: ""
-        case .notAsked: "Not turned on yet"
-        case .on: "On in macOS"
-        case .off: "Off in macOS, so sites you allow can't notify you"
+        case .notAsked: String(localized: "Not turned on yet")
+        case .on: String(localized: "On in macOS")
+        case .off: String(localized: "Off in macOS, so sites you allow can't notify you")
         }
     }
 
@@ -1391,7 +1629,37 @@ extension GeneralSettings {
     static func unlistedArchivePeriod(_ hours: Double) -> String? {
         guard !listedArchiveHours.contains(hours) else { return nil }
         if let period = ArchiveRules.periods.first(where: { $0.hours == hours }) { return period.title }
-        guard let whole = ArchiveRules.wholeHours(hours) else { return "Never" }
-        return whole % 24 == 0 && whole >= 48 ? "\(whole / 24) days" : (whole == 1 ? "1 hour" : "\(whole) hours")
+        guard let whole = ArchiveRules.wholeHours(hours) else { return String(localized: "Never") }
+        return whole % 24 == 0 && whole >= 48 ? String(localized: "\(whole / 24) days") : (whole == 1 ? String(localized: "1 hour") : String(localized: "\(whole) hours"))
+    }
+}
+
+/// What the collapsed sidebar (the rail) shows, chosen apart from the expanded sidebar: the rail is
+/// narrow, so you may want only some of it there.
+private struct CollapsedSidebarSettings: View {
+    // Settings windows carry the Library, not a window's Browser.
+    @Environment(Library.self) private var library
+    @AppStorage(RailShows.favoritesKey) private var favorites = true
+    @AppStorage(RailShows.agentKey) private var agent = true
+    @AppStorage(RailShows.downloadsKey) private var downloads = true
+    @AppStorage(RailShows.hiddenToolsKey) private var hiddenTools = ""
+
+    var body: some View {
+        Section {
+            Toggle("Favourites", isOn: $favorites)
+            Toggle("Agent controls", isOn: $agent)
+            ForEach(library.workbench.sidebarTools) { tool in
+                Toggle(tool.title, isOn: Binding(
+                    get: { !RailShows.hidden(hiddenTools).contains(tool.id) },
+                    set: { hiddenTools = RailShows.setting(tool.id, shown: $0, in: hiddenTools) }
+                ))
+            }
+            Toggle("Side panel button", isOn: $downloads)
+        } header: {
+            Text("Collapsed sidebar shows")
+        } footer: {
+            Text("Separate from the expanded sidebar. Tools appear here only when they're in the sidebar.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

@@ -9,6 +9,8 @@ struct BrowserWindow: View {
     /// Slides the hidden sidebar out once the pointer has rested at the window's edge for a moment.
     /// Cancelled if the pointer moves on first.
     @State private var peekReveal: Task<Void, Never>?
+    /// The floating sidebar's corners.
+    @State private var peekRadii = PageCardRadii.flat(PageCard.radius)
 
     var body: some View {
         @Bindable var browser = browser
@@ -16,6 +18,8 @@ struct BrowserWindow: View {
         // Only tab bar never has a sidebar column, even if an older saved dock flag says otherwise;
         // ⌘S switches to Single toolbar instead of docking a second tab strip.
         let docked = browser.isSidebarDocked && !browser.displayedShowsTopTabBar
+        // Handoff: the page in front is offered to your other devices. Never a private one.
+        let handoff = browser.currentTab.flatMap { t in t.isPrivate || t.url?.host() == nil || !["http", "https"].contains(t.url?.scheme) ? nil : t.url }
         VStack(spacing: 0) {
             // Multiple and Collapsed share the top navigation/address controls. Only tab bar uses
             // TopTabBar instead; the two tab strips are never rendered together. During a divider
@@ -25,8 +29,9 @@ struct BrowserWindow: View {
             // AppKit keeps the logical density while dragging; feeding it the preview would
             // call updateSidebarDensity and fight the divider's own frame updates.
             WindowColumns(browser: browser, sidebarDocked: docked, panelOpen: browser.panel != nil,
-                          sidebarCompact: browser.tabDensity == .compact)
+                          sidebarCompact: browser.tabDensity == .compact, tabLifted: browser.isDraggingTab)
         }
+        .userActivity(NSUserActivityTypeBrowsingWeb, element: handoff) { url, activity in activity.webpageURL = url }
         .background { background }
         // A single page's beam is above both the page column and the window-level address bar, so
         // its upward falloff can reflect in the URL pill instead of being clipped at the page card.
@@ -35,6 +40,10 @@ struct BrowserWindow: View {
         }
         // Two-finger swipes at the screen's right edge open and close the right-hand panel.
         .overlay { PanelEdgeSwipe() }
+        // Near that edge, a small handle says the panel is there; a click or a pull opens it.
+        .overlay(alignment: .trailing) {
+            if browser.panel == nil { PanelPullTab().transition(.move(edge: .trailing).combined(with: .opacity)) }
+        }
         .overlay(alignment: .leading) {
             // While the sidebar is undocked it peeks over the page from the left edge. In compact
             // mode the rail is the sidebar, so the peek slides the rail itself out — the same
@@ -123,20 +132,23 @@ struct BrowserWindow: View {
                ? TopTabBar.height(for: browser.displayedAddressBarPlacement) : 0)
     }
 
-    /// The space's colour and shade over the window material. It tints the sidebar and the frame
+    /// The space's colour and shade, or a coloured split's, over the window material. It tints the sidebar and the frame
     /// around the page, never the icons or the page itself.
     private var surface: (color: NSColor, opacity: Double, isDark: Bool) {
-        SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
+        browser.windowSurface(dark: colorScheme == .dark)
     }
 
     private var background: some View {
         ZStack {
             WindowMaterial(material: .sidebar)
             // Neutral until the intro reaches the sidebar, then the tint comes in.
-            Color(nsColor: surface.color)
+            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark))
                 .opacity(browser.isIntroHoldingSidebar ? 0 : surface.opacity)
                 .animation(Motion.spring, value: browser.selectedSpaceID)
+                .animation(Motion.spring, value: browser.tintedSplit?.id)
                 .animation(.easeInOut(duration: 0.5), value: browser.isIntroHoldingSidebar)
+            SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
+                .opacity(browser.isIntroHoldingSidebar ? 0 : 1)
         }
         .ignoresSafeArea()
     }
@@ -165,13 +177,17 @@ struct BrowserWindow: View {
                     .background {
                         ZStack {
                             WindowMaterial(material: .popover)
-                            Color(nsColor: surface.color).opacity(surface.opacity)
+                            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark)).opacity(surface.opacity)
+                            SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
                         }
                     }
-                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.08)))
+                    // Let go of while a tab is dragged, so it can be taken out over the page.
+                    .clipShape(PeekClip(radii: peekRadii, open: browser.isDraggingTab))
+                    // Twice the width, as the clip keeps only its inner half.
+                    .overlay(PageCardShape(radii: peekRadii).stroke(.primary.opacity(0.08), lineWidth: 2)
+                        .clipShape(PageCardShape(radii: peekRadii)).allowsHitTesting(false))
                     .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
-                    .padding(6)
+                    .padding(PageCard.inset)
                     .contentShape(.rect)
                     .transition(.move(edge: .leading))
             }
@@ -193,7 +209,7 @@ struct BrowserWindow: View {
                     popoverOpen: sidebarPopoverOpen,
                     // A menu or a drag runs the main run loop in this mode until it ends.
                     tracking: RunLoop.main.currentMode == .eventTracking,
-                    heldOpen: browser.isSidebarPeekHeld)
+                    heldOpen: browser.isSidebarPeekHeld || browser.isDraggingTab)
                 away = SidebarPeek.away(after: holds, previous: away, step: SidebarPeek.checkEvery)
                 if SidebarPeek.shouldHide(away: away) {
                     withAnimation(Motion.peek) { browser.isSidebarPeeking = false }
@@ -210,7 +226,8 @@ struct BrowserWindow: View {
     private func pointerInLeftEdge(width: CGFloat) -> Bool {
         guard let window = browser.nsWindow, let content = window.contentView else { return false }
         let p = window.mouseLocationOutsideOfEventStream
-        return p.x >= -1 && p.x <= width && p.y >= 0 && p.y <= content.bounds.height
+        let x = ReadingDirection.x(p.x, in: content.bounds.width)
+        return x >= -1 && x <= width && p.y >= 0 && p.y <= content.bounds.height
     }
 
     /// A popover from the sidebar (extensions, say) is open. It reaches past the sidebar, and hiding
@@ -278,23 +295,21 @@ struct BrowserWindow: View {
     }
 }
 
-/// The single-page reflection at window level. Its 24 pt drawing region puts the page's top edge
-/// 12 pt down from the region's top; the shader draws only a short, quiet pool into the chrome.
+/// The part of the page beam's light above the page edge, drawn in the chrome. Its 40 pt region puts
+/// the page's top edge 28 pt down and the beam's centre line 1 pt below that, as on the page; the
+/// shader draws only what's above the edge, so the two layers meet without a seam.
 private struct WindowProgressGlow: View {
     let browser: Browser
     let topChromeHeight: CGFloat
 
     var body: some View {
         GeometryReader { proxy in
-            if browser.shownTabs.count == 1, let tab = browser.currentTab {
-                let docked = browser.isSidebarDocked && !browser.displayedShowsTopTabBar
-                let leading = (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset
-                let trailing = (browser.panel == nil ? 0 : browser.panelWidth) + PageCard.inset
-                let width = max(0, proxy.size.width - leading - trailing)
+            // Not with the integrated bar: the page's top edge, and its line, are under the bar.
+            if !browser.displayedUsesIntegratedAddressBar, let tab = browser.currentTab, let span = browser.singlePageSpan(windowWidth: proxy.size.width) {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress,
-                             beamHeight: 24, coreY: 12, upwardOnly: true)
-                    .frame(width: width, height: 24)
-                    .offset(x: leading, y: topChromeHeight + PageCard.inset - 12)
+                             beamHeight: 40, coreY: 29, upwardOnly: true)
+                    .frame(width: span.upperBound - span.lowerBound, height: 40)
+                    .offset(x: span.lowerBound, y: topChromeHeight + PageCard.inset - 28)
             }
         }
         .allowsHitTesting(false)
@@ -329,5 +344,131 @@ enum WindowSizing {
             guard let screen = other?.screen ?? window.screen ?? NSScreen.main else { return }
             window.setFrame(screen.visibleFrame, display: true, animate: false)
         }
+    }
+}
+
+extension Browser {
+    /// The single shown page's horizontal span in window coordinates: what the page beam runs along.
+    /// Nil with two pages side by side, or before the window has a width.
+    func singlePageSpan(windowWidth: CGFloat) -> ClosedRange<CGFloat>? {
+        guard shownTabs.count == 1, windowWidth > 0 else { return nil }
+        let docked = isSidebarDocked && !displayedShowsTopTabBar
+        let leading = (docked ? effectiveSidebarWidth : 0) + PageCard.inset
+        let trailing = (panel == nil ? 0 : panelWidth) + PageCard.inset
+        return leading...max(leading, windowWidth - trailing)
+    }
+}
+
+/// The floating sidebar's rounded card, or no edge at all while a dragged tab may leave it.
+private struct PeekClip: Shape {
+    let radii: PageCardRadii
+    let open: Bool
+
+    func path(in rect: CGRect) -> Path {
+        open ? Path(rect.insetBy(dx: -10_000, dy: -10_000))
+            : PageCardShape(radii: radii).path(in: rect)
+    }
+}
+
+/// A slim bar that appears in the window's right edge, level with the pointer, while the panel is closed.
+/// The whole edge beside it takes the click, so there's nothing to aim for: push the pointer to the right
+/// and press. Pulling it left works too. The panel opens on the tool used last.
+struct PanelPullTab: View {
+    @Environment(Browser.self) private var browser
+    @State private var near = false
+    @State private var hovering = false
+    @State private var pull: CGFloat = 0
+    /// The pointer's height, from the top.
+    @State private var level: CGFloat = 0
+    @State private var reveal: Task<Void, Never>?
+
+    /// How close to the edge brings it out.
+    private static let reach: CGFloat = 56
+    /// The strip that takes the click: the window's own margin, and a little of the page once the bar shows.
+    private static let strip: CGFloat = 14
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            RightEdgeTracker { y in
+                if let y {
+                    // It appears where the pointer is, then follows it.
+                    if near { withAnimation(Motion.snappy) { level = y } } else { level = y }
+                }
+                let inside = y != nil
+                guard inside != near else { reveal?.cancel(); return }
+                reveal?.cancel()
+                // A moment's wait, so crossing the edge on the way out doesn't flash it.
+                reveal = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(inside ? 60 : 220))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(Motion.snappy) { near = inside }
+                }
+            }
+            .frame(width: Self.reach)
+            button
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private var button: some View {
+        let height: CGFloat = hovering ? 56 : 36
+        let shows = near || pull > 0
+        return Button { open() } label: {
+            GeometryReader { geo in
+                Capsule()
+                    .fill(.white.opacity(hovering ? 1 : 0.8))
+                    // Readable on a white page as well as on a dark one.
+                    .shadow(color: .black.opacity(0.45), radius: 1.5)
+                    .frame(width: (hovering ? 6 : 4) + pull / 4, height: height)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 2)
+                    .offset(x: -pull / 2, y: min(max(12, level - height / 2), max(12, geo.size.height - height - 12)))
+                    .opacity(shows ? 1 : 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .frame(width: shows ? Self.strip : PageCard.inset)
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .simultaneousGesture(DragGesture(minimumDistance: 3)
+            .onChanged { pull = min(40, max(0, -$0.translation.width * ReadingDirection.sign)) }
+            .onEnded { _ in
+                let far = pull > 16
+                withAnimation(Motion.snappy) { pull = 0 }
+                if far { open() }
+            })
+        .help(Shortcuts.shared.help(String(localized: "Show Tools"), .panel))
+        .accessibilityLabel("Show Tools")
+    }
+
+    private func open() { if browser.panel == nil { browser.togglePanel() } }
+}
+
+/// The pointer's height over this strip, whatever view is on top of it, or nil once it leaves. Never takes a click.
+private struct RightEdgeTracker: NSViewRepresentable {
+    let onChange: (CGFloat?) -> Void
+
+    func makeNSView(context: Context) -> Tracker { let v = Tracker(); v.onChange = onChange; return v }
+    func updateNSView(_ view: Tracker, context: Context) { view.onChange = onChange }
+
+    final class Tracker: NSView {
+        var onChange: (CGFloat?) -> Void = { _ in }
+        override var isFlipped: Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        }
+
+        private func report(_ event: NSEvent) {
+            // Not in the middle of a drag, such as the page's own scroll bar.
+            if NSEvent.pressedMouseButtons == 0 { onChange(convert(event.locationInWindow, from: nil).y) }
+        }
+
+        override func mouseEntered(with event: NSEvent) { report(event) }
+        override func mouseMoved(with event: NSEvent) { report(event) }
+        override func mouseExited(with event: NSEvent) { onChange(nil) }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

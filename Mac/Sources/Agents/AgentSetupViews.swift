@@ -15,17 +15,17 @@ struct AgentSetupStatus {
         let setup = agents.setup
         switch setup.state(client) {
         case .working:
-            self.init(text: "Adding…", tone: .waiting)
+            self.init(text: String(localized: "Adding…"), tone: .waiting)
         case .notInstalled:
-            self.init(text: "Browsa couldn't find the claude command. Copy the command and paste it into Terminal.", tone: .warning)
+            self.init(text: String(localized: "Browsa couldn't find the claude command. Copy the command and paste it into Terminal."), tone: .warning)
         case .failed(let why):
             self.init(text: why, tone: .bad)
         case .added, .idle:
             if agents.isConnected(client) {
-                self.init(text: "Connected", tone: .good)
+                self.init(text: String(localized: "Connected"), tone: .good)
             } else {
                 switch setup.found(client) {
-                case .oldToken: self.init(text: "Set up with an old token. Press Update to fix it.", tone: .warning)
+                case .oldToken: self.init(text: String(localized: "Set up with an old token. Press Update to fix it."), tone: .warning)
                 case .added: self.init(text: client.nextStep, tone: setup.state(client) == .added ? .waiting : .plain)
                 case .notAdded, .unknown: self.init(text: client.addHint, tone: .plain)
                 }
@@ -57,9 +57,9 @@ struct AgentAddButton: View {
         let working = setup.state(client) == .working
         Group {
             if setup.state(client) == .notInstalled {
-                CopyCapsule(title: "Copy Command", text: agents.setupText(for: client), prominent: true)
+                CopyCapsule(title: String(localized: "Copy Command"), text: agents.setupText(for: client), prominent: true)
             } else if found == .added && setup.state(client) != .working {
-                Label(agents.isConnected(client) ? "Connected" : "Added", systemImage: "checkmark")
+                Label(agents.isConnected(client) ? String(localized: "Connected") : String(localized: "Added"), systemImage: "checkmark")
                     .labelStyle(.titleAndIcon)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(agents.isConnected(client) ? Color.green : Color.secondary)
@@ -101,8 +101,8 @@ struct AgentManualSetup: View {
                 .padding(8)
                 .background(.primary.opacity(0.05), in: .rect(cornerRadius: 7))
             HStack(spacing: 8) {
-                CopyCapsule(title: "Copy", text: text)
-                Button(revealed ? "Hide Token" : "Show Token") { withAnimation(Motion.snappy) { revealed.toggle() } }
+                CopyCapsule(title: String(localized: "Copy"), text: text)
+                Button(revealed ? String(localized: "Hide Token") : String(localized: "Show Token")) { withAnimation(Motion.snappy) { revealed.toggle() } }
                     .buttonStyle(.glass).buttonBorderShape(.capsule)
             }
             .controlSize(.small)
@@ -119,7 +119,7 @@ struct CopyCapsule: View {
     @State private var copied = false
 
     var body: some View {
-        let button = Button(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "doc.on.doc") {
+        let button = Button(copied ? String(localized: "Copied") : title, systemImage: copied ? "checkmark" : "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             withAnimation(Motion.snappy) { copied = true }
@@ -171,7 +171,7 @@ struct AgentClientMenu: View {
             .background(.primary.opacity(0.06), in: .capsule)
             .contentShape(.capsule)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
@@ -204,14 +204,14 @@ struct AgentSettingsRow: View {
                 Spacer(minLength: 8)
                 AgentAddButton(client: client, agents: agents)
                 Menu {
-                    Button(showManual ? "Hide Setup" : "Set Up by Hand…") { withAnimation(Motion.snappy) { showManual.toggle() } }
+                    Button(showManual ? String(localized: "Hide Setup") : String(localized: "Set Up by Hand…")) { withAnimation(Motion.snappy) { showManual.toggle() } }
                     Button("Copy Setup") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(agents.setupText(for: client), forType: .string)
                     }
                     if agents.setup.found(client) == .added || agents.setup.found(client) == .oldToken {
                         Divider()
-                        Button("Update") { Task { await agents.add(client) } }
+                        Button(String(localized: "Update")) { Task { await agents.add(client) } }
                         Button("Remove from \(client.rawValue)") { Task { await agents.remove(client) } }
                     }
                 } label: {

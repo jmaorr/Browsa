@@ -12,6 +12,16 @@ import BrowserEngine
         #expect(WebKitPage.opensNewTab(kind: .link, flags: [], buttonNumber: 4, isPopupFirstLoad: false))
     }
 
+    @Test func shiftOrOptionClickPeeks() {
+        #expect(WebKitPage.wantsPeek(isLink: true, flags: .shift, buttonNumber: 1))
+        #expect(WebKitPage.wantsPeek(isLink: true, flags: .option, buttonNumber: 1))
+        #expect(!WebKitPage.wantsPeek(isLink: true, flags: [], buttonNumber: 1))
+        #expect(!WebKitPage.wantsPeek(isLink: false, flags: .shift, buttonNumber: 1))
+        // These are new tabs.
+        #expect(!WebKitPage.wantsPeek(isLink: true, flags: [.shift, .command], buttonNumber: 1))
+        #expect(!WebKitPage.wantsPeek(isLink: true, flags: .shift, buttonNumber: 4))
+    }
+
     @Test func aPlainClickStaysInThePage() {
         #expect(!WebKitPage.opensNewTab(kind: .link, flags: [], buttonNumber: 1, isPopupFirstLoad: false))
         #expect(!WebKitPage.opensNewTab(kind: .link, flags: [], buttonNumber: 0, isPopupFirstLoad: false))

@@ -12,6 +12,15 @@ enum ExtensionCompat {
     static let diagnosticsFile = "_browsa_diagnostics.js"
     static let keepAlivePage = "_browsa_keepalive.html"
 
+    /// Extensions whose background runs as a hidden page rather than a service worker. WebKit runs an
+    /// extension's worker on its web process's main thread, and saving a CryptoKey (to IndexedDB) from a
+    /// worker waits for that same thread, so the background stops for good and its popup never loads.
+    /// From a page the save doesn't wait. NordPass saves one as it starts. Only for a background that
+    /// is one plain script and uses nothing a page lacks (importScripts, clients, skipWaiting).
+    static let backgroundAsPage: Set<String> = [
+        "chrome:eiaeiblijfjekdanodkjadfinkhbfgcd", // NordPass
+    ]
+
     /// The prepared copy of `source`, under `root`. Re-made each time, so it follows the source.
     static func prepare(_ source: URL, id: String, in root: URL) throws -> URL {
         let fm = FileManager.default
@@ -84,7 +93,9 @@ enum ExtensionCompat {
         if var background = manifest["background"] as? [String: Any] {
             if let worker = background["service_worker"] as? String, isSafePath(worker) {
                 let module = (background["type"] as? String) == "module"
-                if module {
+                if backgroundAsPage.contains(id), !module {
+                    background = ["scripts": preludes + [worker]]
+                } else if module {
                     // Module specifiers resolve against the importing file, so the entry can sit at the root.
                     let entry = (preludes + [worker]).map { "import './\($0)';\n" }.joined()
                     try entry.write(to: target.appending(path: entryFile), atomically: true, encoding: .utf8)

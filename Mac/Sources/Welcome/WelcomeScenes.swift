@@ -259,7 +259,7 @@ struct StopHero: View {
             case .commands: ShortcutHero(t: t, letter: "K", mode: .commands)
             case .importing: ImportHero(t: t, from: choice ?? "Chrome", result: result, playing: playing)
             case .tour: TourHero(t: t, playing: playing)
-            case .library: WelcomeLibraryHero(t: t, kit: choice ?? "Developer")
+            case .library: WelcomeLibraryHero(t: t, kit: choice ?? String(localized: "Developer"))
             case .agents: AgentsHero(t: t, agent: choice ?? "Claude Code")
             case .makeDefault: DefaultHero(t: t)
             }
@@ -285,12 +285,12 @@ enum WelcomeBrowsers {
 
 enum WelcomeKits {
     static let all: [(name: String, items: [(String, String, Color)])] = [
-        ("Developer", [("JSON Viewer", "curlybraces", .orange), ("React Tools", "atom", .cyan),
-                       ("Radar", "dot.radiowaves.left.and.right", .green), ("Notes", "note.text", .yellow)]),
-        ("Agents", [("MCP Bridge", "point.3.connected.trianglepath.dotted", .purple), ("Agent Space", "pointer.arrow.ipad.rays", .indigo),
-                    ("Notes", "note.text", .yellow), ("Screenshots", "camera.viewfinder", .teal)]),
-        ("Writer", [("Reader", "book", .brown), ("Clipper", "scissors", .pink),
-                    ("Grammar", "textformat.abc", .green), ("Dictionary", "character.book.closed", .blue)]),
+        (String(localized: "Developer"), [(String(localized: "JSON Viewer"), "curlybraces", .orange), (String(localized: "React Tools"), "atom", .cyan),
+                       (String(localized: "Radar"), "dot.radiowaves.left.and.right", .green), (String(localized: "Notes"), "note.text", .yellow)]),
+        (String(localized: "Agents"), [(String(localized: "MCP Bridge"), "point.3.connected.trianglepath.dotted", .purple), (String(localized: "Agent Space"), "pointer.arrow.ipad.rays", .indigo),
+                    (String(localized: "Notes"), "note.text", .yellow), (String(localized: "Screenshots"), "camera.viewfinder", .teal)]),
+        (String(localized: "Writer"), [(String(localized: "Reader"), "book", .brown), (String(localized: "Clipper"), "scissors", .pink),
+                    (String(localized: "Grammar"), "textformat.abc", .green), (String(localized: "Dictionary"), "character.book.closed", .blue)]),
     ]
 }
 
@@ -533,14 +533,14 @@ struct MiniCommandBar: View {
     private var rows: [(icon: AnyView, title: String, sub: String?, hint: String?)] {
         if mode == .commands {
             return [
-                (AnyView(Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(.green)), "Radar", "Your local dev servers", nil),
-                (AnyView(Image(systemName: "text.bubble.fill").foregroundStyle(.yellow)), "Comment on Page", "Notes", nil),
-                (AnyView(Image(systemName: "pointer.arrow.ipad.rays").foregroundStyle(.orange)), "Agents", nil, nil),
+                (AnyView(Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(.green)), String(localized: "Radar"), String(localized: "Your local dev servers"), nil),
+                (AnyView(Image(systemName: "text.bubble.fill").foregroundStyle(.yellow)), String(localized: "Comment on Page"), String(localized: "Notes"), nil),
+                (AnyView(Image(systemName: "pointer.arrow.ipad.rays").foregroundStyle(.orange)), String(localized: "Agents"), nil, nil),
             ]
         }
         return [
             (AnyView(MiniFavicon(letter: "G", color: Color(white: 0.12), size: 15)), "jmaorr/Browsa", "github.com", nil),
-            (AnyView(Image(systemName: "square.on.square").foregroundStyle(.secondary)), "GitHub Actions", "Switch to Tab", nil),
+            (AnyView(Image(systemName: "square.on.square").foregroundStyle(.secondary)), String(localized: "GitHub Actions"), String(localized: "Switch to Tab"), nil),
             (AnyView(Image(systemName: "magnifyingglass").foregroundStyle(.secondary)), "github browsa", nil, nil),
         ]
     }
@@ -551,7 +551,7 @@ struct MiniCommandBar: View {
                 Image(systemName: mode == .commands ? "command" : "magnifyingglass")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 HStack(spacing: 0) {
-                    Text(typed.isEmpty ? (mode == .commands ? "Open a tool or run a command" : "Search or enter address") : typed)
+                    Text(typed.isEmpty ? (mode == .commands ? String(localized: "Open a tool or run a command") : String(localized: "Search or enter address")) : typed)
                         .foregroundStyle(typed.isEmpty ? .tertiary : .primary)
                     Rectangle().fill(Color.accentColor).frame(width: 1.2, height: 13)
                 }
@@ -627,12 +627,12 @@ private struct SpacesHero: View, @MainActor Animatable {
 
     typealias Space = (name: String, symbol: String, color: Color, tabs: [(String, String, Color)])
     static let spaces: [Space] = [
-        ("Work", "briefcase.fill", .orange, [("Linear", "L", .indigo), ("Figma", "F", .purple), ("PR #42 · checkout", "G", Color(white: 0.15)),
-                                              ("Standup notes", "N", .yellow), ("Sentry", "S", .pink), ("Calendar", "C", .red), ("Roadmap", "R", .blue)]),
-        ("Personal", "house.fill", .green, [("Welcome", "W", .orange), ("Recipes", "R", .green), ("YouTube", "Y", .red),
-                                             ("Flights to Tokyo", "F", .blue), ("Bank", "B", .teal), ("Spotify", "S", .green), ("News", "N", Color(white: 0.3))]),
-        ("Side project", "hammer.fill", .teal, [("localhost:3000", "N", .black), ("Docs", "D", .teal), ("Deploys", "V", Color(white: 0.2)),
-                                                 ("Stripe", "S", .indigo), ("Analytics", "A", .orange), ("GitHub Issues", "G", Color(white: 0.15)), ("Supabase", "S", .green)]),
+        (String(localized: "Work"), "briefcase.fill", .orange, [("Linear", "L", .indigo), ("Figma", "F", .purple), (String(localized: "PR #42 · checkout"), "G", Color(white: 0.15)),
+                                              (String(localized: "Standup notes"), "N", .yellow), (String(localized: "Sentry"), "S", .pink), (String(localized: "Calendar"), "C", .red), (String(localized: "Roadmap"), "R", .blue)]),
+        (String(localized: "Personal"), "house.fill", .green, [(String(localized: "Welcome"), "W", .orange), (String(localized: "Recipes"), "R", .green), ("YouTube", "Y", .red),
+                                             (String(localized: "Flights to Tokyo"), "F", .blue), (String(localized: "Bank"), "B", .teal), (String(localized: "Spotify"), "S", .green), (String(localized: "News"), "N", Color(white: 0.3))]),
+        (String(localized: "Side project"), "hammer.fill", .teal, [("localhost:3000", "N", .black), (String(localized: "Docs"), "D", .teal), (String(localized: "Deploys"), "V", Color(white: 0.2)),
+                                                 (String(localized: "Stripe"), "S", .indigo), (String(localized: "Analytics"), "A", .orange), (String(localized: "GitHub Issues"), "G", Color(white: 0.15)), (String(localized: "Supabase"), "S", .green)]),
     ]
 
     var body: some View {
@@ -705,8 +705,8 @@ private struct ImportHero: View {
         // While importing, the bar fills towards most of the way; the result finishes it.
         let prog = result != nil ? 1 : playing ? 0.85 * welcomeEase(t / 2.2) : 0
         let browser = WelcomeBrowsers.info(from)
-        let items: [(String, String, Int?)] = [("Bookmarks", "bookmark", result?.bookmarks), ("History", "clock", result?.history),
-                                               ("Favourites", "star", result?.favourites), ("Spaces", "sidebar.squares.left", result?.spaces)]
+        let items: [(String, String, Int?)] = [(String(localized: "Bookmarks"), "bookmark", result?.bookmarks), (String(localized: "History"), "clock", result?.history),
+                                               (String(localized: "Favourites"), "star", result?.favourites), (String(localized: "Spaces"), "sidebar.squares.left", result?.spaces)]
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
@@ -741,7 +741,7 @@ private struct ImportHero: View {
                 }
             HStack {
                 Spacer()
-                Text(prog >= 1 ? "Done" : playing ? "Importing…" : "Import")
+                Text(prog >= 1 ? String(localized: "Done") : playing ? String(localized: "Importing…") : String(localized: "Import"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(playing && prog < 1 ? .secondary : Color.white)
                     .padding(.horizontal, 12).padding(.vertical, 4)
@@ -764,11 +764,11 @@ private struct TourHero: View {
     var body: some View {
         let period = 10.0, local = t.truncatingRemainder(dividingBy: period)
         let scene = Int(local / 2.5), f = (local - Double(scene) * 2.5) / 2.5
-        let titles = ["Reader", "Notes on any page", "Radar", "Agents"]
+        let titles = [String(localized: "Reader"), String(localized: "Notes on any page"), String(localized: "Radar"), String(localized: "Agents")]
         VStack(spacing: 8) {
             MiniWindow(tint: .pink, sidebarWidth: 92) {
                 ForEach(0..<4, id: \.self) { i in
-                    MiniTabRow(title: ["Docs", "Shop", "Notes", "Agent"][i], letter: ["D", "S", "N", "A"][i],
+                    MiniTabRow(title: [String(localized: "Docs"), String(localized: "Shop"), String(localized: "Notes"), String(localized: "Agent")][i], letter: ["D", "S", "N", "A"][i],
                                color: [.blue, .orange, .yellow, .purple][i], selected: i == scene)
                 }
             } page: {
@@ -867,7 +867,7 @@ private struct WelcomeLibraryHero: View {
                         .font(.system(size: 9.5)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text(added ? "Added" : "Add Kit")
+                Text(added ? String(localized: "Added") : String(localized: "Add Kit"))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(added ? Color.secondary : Color.white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
@@ -951,7 +951,7 @@ private struct AgentsHero: View {
                 Image(systemName: "pointer.arrow.ipad.rays").font(.system(size: 10, weight: .semibold)).foregroundStyle(.purple)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(agent).font(.system(size: 10.5, weight: .semibold))
-                    Text(f > 0.75 ? "Filling the checkout form" : "Connected").font(.system(size: 9)).foregroundStyle(.secondary)
+                    Text(f > 0.75 ? String(localized: "Filling the checkout form") : String(localized: "Connected")).font(.system(size: 9)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 Circle().fill(.green).frame(width: 6, height: 6)

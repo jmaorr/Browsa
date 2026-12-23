@@ -47,6 +47,22 @@ import Testing
         }
     }
 
+    /// NordPass: saving a key from a worker stops it for good in WebKit, so its background is a page.
+    @Test func listedBackgroundRunsAsAPage() throws {
+        let nordPass = "chrome:eiaeiblijfjekdanodkjadfinkhbfgcd"
+        try withPreparedExtension(worker: "js/background.js", id: nordPass) { target, manifest in
+            let background = try #require(manifest["background"] as? [String: Any])
+            #expect(background["service_worker"] == nil)
+            #expect(background["scripts"] as? [String] == [ExtensionCompat.compatFile, "js/background.js"])
+            #expect(FileManager.default.fileExists(atPath: target.appending(path: ExtensionCompat.keepAlivePage).path))
+        }
+        // A module can't be listed among scripts, so one stays a worker.
+        try withPreparedExtension(worker: "js/background.js", type: "module", id: nordPass) { _, manifest in
+            let background = try #require(manifest["background"] as? [String: Any])
+            #expect(background["service_worker"] as? String == "_browsa_background.js")
+        }
+    }
+
     @Test func contentScriptsGetOnlyTheIdleCallbackPrelude() throws {
         let contentScripts: [[String: Any]] = [
             ["matches": ["https://*/*"], "js": ["orchestrator.js"], "run_at": "document_end", "all_frames": true],
@@ -125,7 +141,7 @@ import Testing
         #expect((0...50).contains(remaining))
     }
 
-    private func withPreparedExtension(worker: String, type: String? = nil,
+    private func withPreparedExtension(worker: String, type: String? = nil, id: String = "chrome:worker-path-test",
                                        contentScripts: [[String: Any]]? = nil,
                                        _ body: (URL, [String: Any]) throws -> Void) throws {
         let fm = FileManager.default
@@ -147,7 +163,7 @@ import Testing
         ]
         if let contentScripts { manifest["content_scripts"] = contentScripts }
         try JSONSerialization.data(withJSONObject: manifest).write(to: source.appending(path: "manifest.json"))
-        let target = try ExtensionCompat.prepare(source, id: "chrome:worker-path-test", in: root.appending(path: "prepared"))
+        let target = try ExtensionCompat.prepare(source, id: id, in: root.appending(path: "prepared"))
         let prepared = try JSONSerialization.jsonObject(with: Data(contentsOf: target.appending(path: "manifest.json")))
         try body(target, try #require(prepared as? [String: Any]))
     }

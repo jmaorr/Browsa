@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import BrowserEngine
 import UIKit
 import WebKit
 import Suggest
@@ -17,7 +18,7 @@ extension BrowserState {
         session(for: tab).load(url, source: .link)
         // Loading made it most-recently-used in the pool; the visible tab must stay ahead of it.
         if let current = currentTab { _ = session(for: current) }
-        showToast("Opened in background")
+        showToast(String(localized: "Opened in background"))
         scheduleSave()
     }
 
@@ -35,9 +36,13 @@ extension BrowserState {
 
     /// Desktop on the inner display, mobile on the outer, unless the site has an override.
     func prefersDesktop(for url: URL?) -> Bool {
-        if let host = url.map(URLNormalizer.displayHost), let o = settings.siteDesktopOverrides[host] { return o }
-        return isUnfolded && settings.desktopSitesWhenUnfolded
+        SiteMode.prefersDesktop(host: url.map(URLNormalizer.displayHost), choices: settings.siteDesktopOverrides,
+                                isUnfolded: isUnfolded, desktopWhenUnfolded: settings.desktopSitesWhenUnfolded)
     }
+
+    /// Only a phone's open page follows the fold. An iPad window changes size as it's dragged, and
+    /// loading the page again each time would be worse than leaving it.
+    var pagesFollowTheFold: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
     /// "Request Desktop Site" / "Request Mobile Site": remembered for the site, page reloads.
     public func toggleDesktopSite() {
@@ -49,6 +54,76 @@ extension BrowserState {
         settings.siteDesktopOverrides[host] = wantDesktop == natural ? nil : wantDesktop
         // reloadFromOrigin re-runs the navigation policy, so the new content mode applies.
         session(for: tab).webView.reloadFromOrigin()
+    }
+
+    // MARK: Video
+
+    public func togglePictureInPicture(_ tab: BrowserTab) { session(for: tab).togglePictureInPicture() }
+
+    // MARK: Certificates the system doesn't trust
+
+    func trusts(_ certificate: ServerCertificate, in tab: BrowserTab) -> Bool {
+        settings.trusts(certificate, privateExceptions: tab.isPrivate ? privateCertificateExceptions : [:])
+    }
+
+    /// "Visit Anyway" on a certificate error: trusts the certificate the site showed, then loads it again.
+    /// A private tab's answer lasts until the last private tab closes, and isn't saved.
+    public func visitAnyway(_ tab: BrowserTab) {
+        guard let error = tab.loadError, let fingerprint = error.certificateFingerprint,
+              let url = error.url, let host = url.host() else { return }
+        let site = ServerCertificate.site(host: host, port: url.port)
+        if tab.isPrivate {
+            privateCertificateExceptions[site] = fingerprint
+        } else {
+            settings.certificateExceptions[site] = fingerprint
+        }
+        session(for: tab).load(url)
+    }
+
+    // MARK: Zoom
+
+    /// Bigger, smaller or actual size, remembered for the site. A private tab zooms for now only, as
+    /// the saved size would record where it had been.
+    public func zoomPage(_ step: PageZoom.Step) {
+        guard let tab = currentTab, let url = tab.url else { return }
+        let zoom = PageZoom.step(from: tab.pageZoom, step)
+        if let host = url.host(), !host.isEmpty, !tab.isPrivate {
+            setZoom(zoom, for: URLNormalizer.displayHost(url))
+        } else {
+            session(for: tab).setZoom(zoom)
+        }
+        showToast(step == .actualSize ? "Actual Size" : "Zoom \(PageZoom.percent(zoom))")
+    }
+
+    /// Saves a site's size and shows its open tabs at it.
+    public func setZoom(_ zoom: Double, for host: String) {
+        PageZoom.remember(zoom, for: host, in: &settings.siteZoom)
+        for session in pool.allSessions where !session.tab.isPrivate {
+            if session.tab.url.map(URLNormalizer.displayHost) == host { session.setZoom(zoom) }
+        }
+    }
+
+    // MARK: Layout for one site (iPhone Duo)
+
+    /// The current site's own layout, or nil when it goes with the usual one. True is full width.
+    public var siteFullWidth: Bool? {
+        guard let tab = currentTab, let url = tab.url else { return nil }
+        let host = URLNormalizer.displayHost(url)
+        let here = tab.isPrivate ? SiteLayout.fullWidth(for: host, in: privateSiteFullWidth) : nil
+        return here ?? SiteLayout.fullWidth(for: host, in: settings.siteFullWidth)
+    }
+
+    /// Picks a layout for the current site, remembered until it's changed. In a private tab it lasts until
+    /// the private tabs close, as saving it would record where you'd been.
+    public func setSiteFullWidth(_ fullWidth: Bool, usually: Bool) {
+        guard let tab = currentTab, let url = tab.url, url.host()?.isEmpty == false else { return }
+        let host = URLNormalizer.displayHost(url)
+        if tab.isPrivate {
+            privateSiteFullWidth[host] = fullWidth
+        } else {
+            SiteLayout.remember(fullWidth, for: host, usually: usually, in: &settings.siteFullWidth)
+        }
+        showToast(fullWidth ? "Full width for \(host)" : "Side controls for \(host)")
     }
 
     // MARK: Current page actions

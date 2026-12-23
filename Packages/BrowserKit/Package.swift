@@ -32,6 +32,7 @@ let package = Package(
             name: "BrowserCore",
             dependencies: [
                 "Suggest",
+                "BrowserEngine",
             ],
             resources: [
                 .copy("Resources/blocklist.json"),
@@ -62,6 +63,9 @@ let package = Package(
         // engine, so it's testable on its own. See docs/extensibility.md.
         .target(name: "Extensibility"),
         .testTarget(name: "ExtensibilityTests", dependencies: ["Extensibility"]),
+
+        // Chat's parts that don't need the app: each AI's message format, tool calls, connectors (MCP over
+        // HTTP, with sign-in), skills and schedules. Foundation only.
 
         // Browsa Sync's client: records, change detection, merging and the socket. No UI and no app
         // code, so both apps share it. See docs/superpowers/plans/2026-11-30-sync-client-core.md.

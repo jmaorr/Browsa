@@ -16,25 +16,25 @@ enum ToolbarLayout: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .single: "Single toolbar"
-        case .multiple: "Multiple toolbars"
-        case .collapsed: "Collapsed toolbar"
-        case .tabBarOnly: "Only tab bar"
+        case .single: String(localized: "Sidebar Tabs")
+        case .multiple: String(localized: "Sidebar Tabs with a Top Bar")
+        case .collapsed: String(localized: "Collapsed Sidebar")
+        case .tabBarOnly: String(localized: "Tabs Across the Top")
         }
     }
 
     var detail: String {
         switch self {
-        case .single: "Tabs and navigation in one sidebar."
-        case .multiple: "Side tabs with a top navigation and address bar."
-        case .collapsed: "The compact icon rail with top navigation controls."
-        case .tabBarOnly: "Top tabs only; no sidebar tab strip."
+        case .single: String(localized: "Tabs and navigation in one sidebar.")
+        case .multiple: String(localized: "Side tabs with a top navigation and address bar.")
+        case .collapsed: String(localized: "The compact icon rail with top navigation controls.")
+        case .tabBarOnly: String(localized: "Top tabs only; no sidebar tab strip.")
         }
     }
 
     var symbol: String {
         switch self {
-        case .single: "sidebar.left"
+        case .single: "sidebar.leading"
         case .multiple: "rectangle.topthird.inset.filled"
         case .collapsed: "line.3.horizontal.decrease"
         case .tabBarOnly: "rectangle.topthird.inset.filled"
@@ -50,7 +50,30 @@ enum ToolbarLayout: String, CaseIterable, Identifiable, Hashable, Sendable {
     }
 }
 
+enum TabArrangement: String, CaseIterable, Identifiable {
+    case sidebar = "Sidebar", collapsed = "Collapsed Sidebar", top = "Across the Top"
+    var id: String { rawValue }
+}
+
 extension Library {
+    /// Where the address bar can go with the tabs where they are, for Settings and the View menu.
+    var addressBarPlacements: [AddressBarPlacement] {
+        if tabLayout == .top { return [.tabBar, .top, .floating, .integrated] }
+        return tabDensity == .compact ? [.top] : [.sidebar, .top, .floating, .integrated]
+    }
+
+    /// Where the tabs are, as the View menu's one choice.
+    var tabArrangement: TabArrangement {
+        get { tabLayout == .top ? .top : tabDensity == .compact ? .collapsed : .sidebar }
+        set {
+            switch newValue {
+            case .sidebar: tabLayout = .sidebar; tabDensity = .comfortable
+            case .collapsed: tabLayout = .sidebar; tabDensity = .compact
+            case .top: tabLayout = .top
+            }
+        }
+    }
+
     /// Every open window picks up the independent choices and its own saved docked state.
     func applyToolbarLayout() {
         for window in windows { window.applyToolbarLayout() }
@@ -102,11 +125,11 @@ struct TabPlacementPicker: View {
                         TabPlacementPreview(layout: layout, selected: selected)
                             .frame(maxWidth: .infinity)
                             .frame(height: 62)
-                        Text(layout == .sidebar ? "Sidebar Tabs" : "Traditional Tabs")
+                        Text(layout == .sidebar ? String(localized: "Sidebar Tabs") : String(localized: "Traditional Tabs"))
                             .font(.callout.weight(selected ? .semibold : .regular))
                         Text(layout == .sidebar
-                             ? "Tabs, spaces and tools in a sidebar that can expand, collapse or hide."
-                             : "Tab chips across the top, with the address bar chosen separately.")
+                             ? String(localized: "Tabs, spaces and tools in a sidebar that can expand, collapse or hide.")
+                             : String(localized: "Tab chips across the top, with the address bar chosen separately."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -125,7 +148,7 @@ struct TabPlacementPicker: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(layout == .sidebar ? "Sidebar Tabs" : "Traditional Tabs")
+                .accessibilityLabel(layout == .sidebar ? String(localized: "Sidebar Tabs") : String(localized: "Traditional Tabs"))
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
             }
         }
@@ -144,16 +167,23 @@ private struct TabPlacementPreview: View {
     private var row: Color { ink.opacity(0.075) }
     private var active: Color { selected ? Color.accentColor.opacity(0.75) : ink.opacity(0.20) }
 
+    /// The window outline's corner, and the inset to the window inside it: the window's corner is
+    /// the outline's less the inset, so the two curves run parallel (concentric).
+    private static let outerRadius: CGFloat = 9
+    private static let inset: CGFloat = 4
+
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(page)
-            content.padding(5)
+            RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous).fill(page)
+            content
+                .clipShape(RoundedRectangle(cornerRadius: Self.outerRadius - Self.inset, style: .continuous))
+                .padding(Self.inset)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous)
                 .strokeBorder(ink.opacity(0.14), lineWidth: 0.75)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous))
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
@@ -214,7 +244,7 @@ private struct TabPlacementPreview: View {
         .padding(.horizontal, 2)
         .frame(height: 6)
         .frame(maxWidth: .infinity)
-        .background(current ? active : row, in: RoundedRectangle(cornerRadius: 1.5, style: .continuous))
+        .background(current ? active : row, in: RoundedRectangle(cornerRadius: 2, style: .continuous))
     }
 
     private func tabChip(current: Bool) -> some View {
@@ -224,7 +254,7 @@ private struct TabPlacementPreview: View {
         }
         .padding(.horizontal, 3)
         .frame(width: 24, height: 8)
-        .background(current ? active : row, in: RoundedRectangle(cornerRadius: 2, style: .continuous))
+        .background(current ? active : row, in: Capsule())
     }
 
     private var pageContent: some View {
@@ -232,7 +262,7 @@ private struct TabPlacementPreview: View {
             Capsule().fill(line).frame(width: 28, height: 2)
             Capsule().fill(line.opacity(0.75)).frame(height: 2).frame(maxWidth: .infinity)
             Capsule().fill(line.opacity(0.75)).frame(width: 38, height: 2)
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(row).frame(height: 12).frame(maxWidth: .infinity)
         }
         .padding(6)

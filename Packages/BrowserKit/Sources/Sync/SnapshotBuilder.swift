@@ -191,6 +191,8 @@ public enum SnapshotBuilder {
             space.themeHue = body["themeHue"]?.numberValue
             space.themeShade = body["themeShade"]?.numberValue
             space.appearance = body["appearance"]?.stringValue
+            space.themeGrain = body["themeGrain"]?.numberValue
+            space.themeMix = body["themeMix"]?.stringValue.flatMap(ThemePoint.points)
 
             // Pinned tree from the records.
             var pinnedTabs: [UUID: TabRecord] = [:]
@@ -201,7 +203,8 @@ public enum SnapshotBuilder {
                     let (nid, place, b) = entry
                     if isFolder {
                         return .folder(PinnedFolder(id: nid, name: b["name"]?.stringValue ?? oldFolders[nid]?.name ?? "Folder",
-                                                    isOpen: oldFolders[nid]?.isOpen ?? true, children: children(nid.uuidString)))
+                                                    isOpen: oldFolders[nid]?.isOpen ?? true, children: children(nid.uuidString),
+                                                    color: b["color"]?.stringValue, symbol: b["symbol"]?.stringValue))
                     }
                     pinnedTabs[nid] = tabRecord(nid, place: place, body: b)
                     return .tab(nid)
@@ -304,10 +307,13 @@ public enum SnapshotBuilder {
         let orderedFavourites = favourites.sorted {
             ($0.body["position"]?.stringValue ?? "", $0.id.uuidString) < ($1.body["position"]?.stringValue ?? "", $1.id.uuidString)
         }
-        let newFavourites = orderedFavourites.enumerated().map { i, f in
+        let newFavourites = orderedFavourites.filter { !local.favourites.contains($0.id) }.enumerated().map { i, f in
             Favorite(id: f.id, url: URL(string: f.body["url"]!.stringValue!)!, title: f.body["title"]?.stringValue ?? "",
-                     customName: f.body["name"]?.stringValue, order: i)
+                     customName: f.body["name"]?.stringValue, order: i,
+                     spaceID: f.body["spaceId"]?.stringValue.flatMap(UUID.init(uuidString:)))
         }
+            // Kept to a Space this device doesn't sync: it was never sent.
+            + old.favorites.filter { $0.spaceID.map(local.spaces.contains) ?? false }
 
         // Settings: the synced ones from the records, the rest as they were.
         var newSettings = old.settings ?? BrowserSettings()

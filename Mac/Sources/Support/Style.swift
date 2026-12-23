@@ -43,12 +43,51 @@ enum SpacePalette {
         }
         let shade = space.isPrivate ? defaultShade : (space.themeShade ?? defaultShade)
         let lightness = dark ? 0.32 - shade * 0.16 : 0.88 - shade * 0.33
-        let color = hsl(hue(of: space), space.isPrivate ? 0 : (dark ? saturation * 0.8 : saturation), lightness)
+        let colors = SpaceColors.mix(of: space).map { hsl($0.hue, space.isPrivate ? 0 : (dark ? $0.saturation * 0.8 : $0.saturation), lightness) }
+        let color = average(colors)
         // Roughly how light the sidebar ends up, over the material, to pick dark or light text on it.
         let material = dark ? 0.2 : 0.9
         let result = material * (1 - tintOpacity) + luminance(color) * tintOpacity
         return (color, tintOpacity, result < 0.5)
     }
+
+    /// The colours of that layer, one to three, for `SurfaceTint`.
+    @MainActor static func surfaceColors(for space: Space, dark: Bool) -> [NSColor] {
+        let mix = SpaceColors.mix(of: space)
+        guard !space.isPrivate, mix.count > 1 else { return [surface(for: space, dark: dark).color] }
+        let lightness = dark ? 0.32 - (space.themeShade ?? defaultShade) * 0.16 : 0.88 - (space.themeShade ?? defaultShade) * 0.33
+        return mix.map { hsl($0.hue, dark ? $0.saturation * 0.8 : $0.saturation, lightness) }
+    }
+
+    /// The space's colours at full strength, for its swatch.
+    @MainActor static func swatch(for space: Space) -> [Color] {
+        guard !space.isPrivate, SpaceColors.isThemed(space) else { return [color(for: space)] }
+        return swatch(SpaceColors.mix(of: space))
+    }
+
+    static func swatch(_ mix: [ThemePoint]) -> [Color] { mix.map { Color(nsColor: hsl($0.hue, $0.saturation, SpaceColors.accentLightness)) } }
+
+    private static func average(_ colors: [NSColor]) -> NSColor {
+        guard colors.count > 1 else { return colors.first ?? .gray }
+        let n = CGFloat(colors.count)
+        return NSColor(srgbRed: colors.reduce(0) { $0 + $1.redComponent } / n, green: colors.reduce(0) { $0 + $1.greenComponent } / n,
+                       blue: colors.reduce(0) { $0 + $1.blueComponent } / n, alpha: 1)
+    }
+
+    /// Blends to start from.
+    static let mixes: [(name: LocalizedStringResource, points: [ThemePoint])] = [
+        ("Dusk", [.init(hue: 236, strength: 0.95), .init(hue: 300, strength: 0.7), .init(hue: 28, strength: 0.9)]),
+        ("Sunset", [.init(hue: 340, strength: 0.85), .init(hue: 24, strength: 0.9)]),
+        ("Citrus", [.init(hue: 46, strength: 0.9), .init(hue: 110, strength: 0.6)]),
+        ("Meadow", [.init(hue: 95, strength: 0.6), .init(hue: 165, strength: 0.75)]),
+        ("Lagoon", [.init(hue: 165, strength: 0.75), .init(hue: 208, strength: 0.9)]),
+        ("Ocean", [.init(hue: 190, strength: 0.8), .init(hue: 225, strength: 0.9), .init(hue: 262, strength: 0.75)]),
+        ("Berry", [.init(hue: 262, strength: 0.8), .init(hue: 330, strength: 0.85)]),
+        ("Aurora", [.init(hue: 150, strength: 0.75), .init(hue: 200, strength: 0.7), .init(hue: 290, strength: 0.75)]),
+    ]
+
+    /// How much grain a space's surface has, 0 to 1.
+    @MainActor static func grain(of space: Space) -> Double { space.isPrivate ? 0 : min(1, max(0, space.themeGrain ?? 0)) }
 
     /// The window appearance a space keeps to, or nil to follow Browsa's own setting.
     @MainActor static func appearance(for space: Space) -> NSAppearance? {
@@ -73,13 +112,53 @@ enum SpacePalette {
     static let symbols = SpaceSymbols.all
 }
 
+/// Fine film grain over a space's colour: light and dark specks, one to a screen pixel, so it reads as
+/// texture rather than dirt. Drawn from one small tile, made once.
+struct SurfaceGrain: View {
+    let amount: Double
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        if amount > 0.005 {
+            Image(decorative: Self.tile, scale: max(1, scale))
+                .resizable(resizingMode: .tile)
+                .opacity(amount)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private static let tile: CGImage = {
+        let side = 256
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        // Always the same specks, so the grain never shifts between launches.
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func random() -> Double {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Double(seed >> 11) / Double(1 << 53)
+        }
+        for i in 0..<(side * side) {
+            // Two added together: mostly faint specks, a few strong ones.
+            let speck = random() + random() - 1
+            let alpha = min(1, abs(speck)) * 0.34
+            let value: Double = speck > 0 ? alpha : 0
+            for c in 0..<3 { pixels[i * 4 + c] = UInt8(value * 255) }
+            pixels[i * 4 + 3] = UInt8(alpha * 255)
+        }
+        let data = CGDataProvider(data: Data(pixels) as CFData)!
+        return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: .init(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    }()
+}
+
 /// One motion vocabulary, shared with the iPhone app. Reduce Motion turns springs into short eases.
 enum Motion {
-    @MainActor static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    @MainActor static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || Preferences.reducesMotion }
     private static let calm = Animation.easeInOut(duration: 0.18)
 
     @MainActor static var spring: Animation { reduced ? calm : .interpolatingSpring(mass: 1, stiffness: 320, damping: 30) }
     @MainActor static var snappy: Animation { reduced ? calm : .snappy(duration: 0.26) }
+    @MainActor static var smooth: Animation { reduced ? calm : .smooth(duration: 0.35) }
     /// Quick and light, for opening and closing things in the sidebar (pinned folders).
     @MainActor static var quick: Animation { reduced ? calm : .snappy(duration: 0.2) }
     @MainActor static var bouncy: Animation { reduced ? calm : .bouncy(duration: 0.35, extraBounce: 0.08) }
@@ -88,6 +167,19 @@ enum Motion {
     @MainActor static var dock: Animation { reduced ? calm : .smooth(duration: dockDuration) }
     /// The undocked sidebar sliding over the page.
     @MainActor static var peek: Animation { reduced ? calm : .interpolatingSpring(mass: 1, stiffness: 380, damping: 34) }
+}
+
+/// Passes Browsa's own Reduce Motion on to views that ask SwiftUI (`accessibilityReduceMotion`).
+private struct ReducesMotion: ViewModifier {
+    @AppStorage("reducesMotion") private var isOn = false
+
+    func body(content: Content) -> some View {
+        content.transformEnvironment(\._accessibilityReduceMotion) { if isOn { $0 = true } }
+    }
+}
+
+extension View {
+    func followsReduceMotion() -> some View { modifier(ReducesMotion()) }
 }
 
 // MARK: - Space switch cascade
@@ -151,7 +243,7 @@ private struct SpaceContrast: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let dark = SpacePalette.surface(for: browser.currentSpace, dark: scheme == .dark).isDark
+        let dark = browser.windowSurface(dark: scheme == .dark).isDark
         content.environment(\.colorScheme, dark ? .dark : .light)
     }
 }
@@ -210,7 +302,11 @@ struct FaviconView: View {
     /// DuckDuckGo gives every Google app the plain "G". Google's own icon service tells Gmail, Meet,
     /// Drive, Calendar, Docs and Sheets apart by host and first path segment ("docs.google.com/
     /// spreadsheets"), so Google pages ask it, and send it no more than that.
-    private var iconURL: URL? {
+    var iconURL: URL? {
+        // Notion has nothing at /favicon.ico, on any of its addresses.
+        if let host = url.host()?.lowercased(), ["notion.com", "notion.so"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            return URL(string: "https://www.notion.com/front-static/favicon.ico")
+        }
         let h = host.lowercased()
         if h == "google.com" || h.hasSuffix(".google.com") {
             let first = url.pathComponents.dropFirst().first.map { "/\($0)/" } ?? "/"
@@ -228,7 +324,10 @@ struct FaviconView: View {
         // shows its icon straight away instead of flashing its letter while it loads again.
         FaviconImage(url: iconURL, isPrivate: isPrivate) { image in
             if let image {
+                // Every icon is a squircle, whatever shape the site sent. A little rounder than most sites' own
+                // rounding, so white corners baked into an icon are cut off with it.
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                    .clipShape(.rect(cornerRadius: size * (chip ? 0.21 : 0.28), style: .continuous))
                     .padding(chip ? size * 0.12 : 0)
                     .background(chip ? AnyShapeStyle(Color.white.opacity(0.92)) : AnyShapeStyle(.clear),
                                 in: .rect(cornerRadius: size * 0.28, style: .continuous))
@@ -237,7 +336,7 @@ struct FaviconView: View {
                     .font(.system(size: size * 0.6, weight: .semibold, design: .rounded))
                     .foregroundStyle(.primary.opacity(0.7))
                     .frame(width: size, height: size)
-                    .background(.quaternary, in: .rect(cornerRadius: size * 0.26, style: .continuous))
+                    .background(.quaternary, in: .rect(cornerRadius: size * 0.28, style: .continuous))
             }
         }
         .frame(width: size, height: size)
@@ -292,10 +391,20 @@ struct PanelFill: ShapeStyle {
 }
 
 /// A tab's icon: its favicon, or a globe before it has a page.
-@MainActor private enum FaviconCache {
+@MainActor enum FaviconCache {
     static var images: [URL: NSImage] = [:]
     /// No disk cache or cookies, for private tabs' icons.
     static let ephemeral = URLSession(configuration: .ephemeral)
+
+    /// A site's icon as a plain image, for places a view can't go, like a menu.
+    static func load(_ site: URL) async -> NSImage? {
+        guard let url = FaviconView(url: site).iconURL else { return nil }
+        if let hit = images[url] { return hit }
+        guard let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, let image = NSImage(data: data) else { return nil }
+        images[url] = image
+        return image
+    }
 }
 
 /// Loads a site icon once per launch and keeps it in memory.
@@ -325,8 +434,8 @@ struct TabIcon: View {
     var size: CGFloat = 16
 
     var body: some View {
-        if LibraryPage.isLibrary(tab.url) {
-            Image(systemName: "square.grid.2x2.fill")
+        if BuiltInPage.isOne(tab.url) {
+            Image(systemName: BuiltInPage.symbol(tab.url))
                 .font(.system(size: size * 0.75))
                 .foregroundStyle(.secondary)
                 .frame(width: size, height: size)
@@ -396,7 +505,7 @@ struct RowDisclosureStyle: DisclosureGroupStyle {
             Button { withAnimation(Motion.snappy) { configuration.isExpanded.toggle() } } label: {
                 HStack(spacing: 6) {
                     configuration.label
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.forward")
                         .font(.system(size: 9, weight: .semibold))
                         .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
                     Spacer(minLength: 0)
@@ -423,6 +532,71 @@ extension View {
             glassEffect(.regular, in: shape)
         } else {
             self
+        }
+    }
+}
+
+// MARK: - Close buttons on tabs
+
+/// Whether ⌘ is held, for buttons that offer something else while it is.
+@MainActor @Observable
+final class CommandKey {
+    static let shared = CommandKey()
+    private(set) var isDown = false
+    @ObservationIgnored private var monitor: Any?
+
+    private init() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let down = event.modifierFlags.contains(.command)
+            MainActor.assumeIsolated { self?.set(down) }
+            return event
+        }
+        // ⌘-Tab: the key goes up in another app, which this one never hears.
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.set(false) }
+        }
+    }
+
+    private func set(_ down: Bool) { if isDown != down { isDown = down } }
+}
+
+/// The sign on a tab's close button. A pinned tab's is a minus, as it only unloads the tab and leaves
+/// it in the list; with ⌘ held it turns into a cross, and closes the tab for good.
+struct TabCloseGlyph: View {
+    let tab: BrowserTab
+
+    var body: some View {
+        let offloads = tab.isPinned && !CommandKey.shared.isDown
+        Image(systemName: offloads ? "minus" : "xmark")
+            .contentTransition(Motion.reduced ? .identity : .symbolEffect(.replace.offUp))
+            .animation(Motion.snappy, value: offloads)
+            .accessibilityLabel(offloads ? String(localized: "Offload Tab") : String(localized: "Close Tab"))
+    }
+}
+
+// MARK: - Scroll bars
+
+/// A scroll view for pages of different lengths that take each other's place. With a mouse, macOS's
+/// scroll bar takes room beside the content, and only once there's something to scroll, so a long page
+/// sat further left than a short one. Here the content is always as wide as if the bar were there,
+/// with the same room on the other side, so it stays centred and never moves. It changes nothing with
+/// a trackpad, where the bar floats over the page.
+struct SteadyScrollView<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var style = NSScroller.preferredScrollerStyle
+
+    var body: some View {
+        let bar = style == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        GeometryReader { page in
+            ScrollView {
+                content
+                    .frame(width: max(0, page.size.width - bar * 2))
+                    .padding(.leading, bar)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+            style = NSScroller.preferredScrollerStyle
         }
     }
 }

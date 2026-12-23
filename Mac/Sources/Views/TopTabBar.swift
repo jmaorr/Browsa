@@ -63,7 +63,7 @@ struct TopTabBar: View {
                         Divider().frame(height: 18).padding(.horizontal, 2)
                     }
                     ForEach(browser.todayRows(in: space)) { chip($0) }
-                    TopBarButton(symbol: "plus", help: Shortcuts.shared.help("New Tab", .newTab)) {
+                    TopBarButton(symbol: "plus", help: Shortcuts.shared.help(String(localized: "New Tab"), .newTab)) {
                         browser.showCommandBar(.newTab)
                     }
                 }
@@ -84,14 +84,14 @@ struct TopTabBar: View {
     /// and doesn't duplicate those controls.
     private var addressRow: some View {
         HStack(spacing: 2) {
-            SidebarIconButton(symbol: "chevron.left", help: Shortcuts.shared.help("Back", .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
-            SidebarIconButton(symbol: "chevron.right", help: Shortcuts.shared.help("Forward", .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+            SidebarIconButton(symbol: "chevron.backward", help: Shortcuts.shared.help(String(localized: "Back"), .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+            SidebarIconButton(symbol: "chevron.forward", help: Shortcuts.shared.help(String(localized: "Forward"), .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
             if browser.currentTab?.isLoading == true {
-                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Stop", .stop)) { browser.stopLoading() }
+                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help(String(localized: "Stop"), .stop)) { browser.stopLoading() }
             } else {
-                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help("Reload", .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help(String(localized: "Reload"), .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
             }
-            AddressPill(showsExtensionsMenu: false, trailingInset: 8)
+            AddressPill(showsExtensionsMenu: false, trailingInset: 8, syncsWithPage: true)
                 .frame(maxWidth: .infinity)
                 .padding(.leading, 6)
         }
@@ -122,7 +122,7 @@ struct TopTabBar: View {
             }
             .contextMenu { TabMenu(tab: tab) }
             // The tooltip carries the tab's name, with the address only when there is no name.
-            .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
+            .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? String(localized: "New Tab")) : tab.displayTitle)
             .onDrag {
                 draggingID = tab.id
                 return NSItemProvider(object: tab.id.uuidString as NSString)
@@ -175,15 +175,15 @@ private struct TabChip: View {
                 }
             }
             .frame(width: 16, height: 16)
-            Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? "New Tab") : tab.displayTitle)
+            Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? String(localized: "New Tab")) : tab.displayTitle)
                 .font(.system(size: 13))
                 .lineLimit(1)
             // The close button always holds its slot and only pops in on hover: mounting it on
             // hover grew the chip by 28pt and shoved the whole strip sideways mid-reach. Same
             // size, rounded square and pop as the sidebar row's, in a slot that is always there,
             // so the chip's width never changes.
-            Button { withAnimation(Motion.snappy) { tab.isPinned ? browser.offload(tab) : browser.close(tab) } } label: {
-                Image(systemName: tab.isPinned ? "minus" : "xmark")
+            Button { withAnimation(Motion.snappy) { browser.closeFromRow(tab) } } label: {
+                TabCloseGlyph(tab: tab)
                     .font(.system(size: 10, weight: .bold))
                     .frame(width: 18, height: 18)
                     .background(.primary.opacity(closeHovering ? 0.16 : 0.08),
@@ -191,7 +191,7 @@ private struct TabChip: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help(tab.isPinned ? "Offload Tab" : Shortcuts.shared.help("Close Tab", .close))
+            .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
             .onHover { closeHovering = $0 }
             .opacity(showClose ? 1 : 0)
             .scaleEffect(showClose ? 1 : 0.5)

@@ -203,6 +203,33 @@
       return p;
     }, getRedirectURL: (p = '') => `https://${chrome.runtime.id}.chromiumapp.org/${p}`, onSignInChanged: event() }),
     contentSettings: () => ({}),
+    // Reading text aloud with the Mac's voices, through Browsa (ExtensionBridges.swift). DeepL's speaker
+    // button uses it from its background, where there's no speechSynthesis.
+    tts: () => ({
+      speak: (text, options, cb) => {
+        const o = (typeof options === 'object' && options) || {};
+        const done = typeof options === 'function' ? options : cb;
+        const tell = (e) => { try { if (typeof o.onEvent === 'function') o.onEvent(e); } catch (x) {} };
+        const body = { action: 'speak', text: String(text || ''), lang: String(o.lang || ''), voice: String(o.voiceName || ''), enqueue: !!o.enqueue };
+        for (const k of ['rate', 'pitch', 'volume']) if (typeof o[k] === 'number') body[k] = o[k];
+        tell({ type: 'start', charIndex: 0 });
+        // Browsa answers when it has finished, or was stopped.
+        bridge('browsa.tts', body).then((how) => tell({ type: how === 'end' ? 'end' : 'interrupted', charIndex: how === 'end' ? body.text.length : 0 }),
+          (e) => tell({ type: 'error', errorMessage: String((e && e.message) || e) }));
+        if (done) setTimeout(done);
+        return Promise.resolve();
+      },
+      stop: () => { bridge('browsa.tts', { action: 'stop' }).catch(() => {}); },
+      pause: () => { bridge('browsa.tts', { action: 'pause' }).catch(() => {}); },
+      resume: () => { bridge('browsa.tts', { action: 'resume' }).catch(() => {}); },
+      isSpeaking: (cb) => { const p = bridge('browsa.tts', { action: 'speaking' }).then((x) => !!x, () => false); if (cb) p.then(cb); return p; },
+      getVoices: (cb) => {
+        const p = bridge('browsa.tts', { action: 'voices' }).then((all) => (all || []).map((v) => ({ voiceName: v.name, lang: v.lang, remote: false, eventTypes: ['start', 'end', 'interrupted', 'error'] })), () => []);
+        if (cb) p.then(cb);
+        return p;
+      },
+      onVoicesChanged: event(),
+    }),
     // chrome.proxy, bridged for real: Browsa applies the configuration to its website data stores'
     // proxyConfigurations (ExtensionProxy.swift), so a VPN extension genuinely routes traffic.
     // WebKit never fires webRequest.onAuthRequired, so after a fixed_servers set we replay the
@@ -255,9 +282,18 @@
       memory: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
       storage: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onChange: event() },
     }),
-    // Screen/tab capture, for meeting recorders. WebKit has none; refuse rather than hang.
+    // Tab capture is sound only, and all of Browsa's rather than one tab's (ExtensionTabAudio.swift).
+    // Recording the picture isn't possible: refuse rather than hang.
     tabCapture: () => ({
-      capture: unsupported('tabCapture.capture'), getCapturedTabs: resolves([]),
+      capture: (options, cb) => {
+        const p = tabAudio(options);
+        if (typeof cb !== 'function') return p;
+        p.then((stream) => cb(stream), (e) => {
+          try { chrome.runtime.lastError = { message: String((e && e.message) || e) }; } catch (x) {}
+          try { cb(null); } finally { try { chrome.runtime.lastError = undefined; } catch (x) {} }
+        });
+      },
+      getCapturedTabs: resolves([]),
       getMediaStreamId: unsupported('tabCapture.getMediaStreamId'), onStatusChanged: event(),
     }),
     desktopCapture: () => ({
@@ -286,6 +322,64 @@
     permissions: ['onAdded', 'onRemoved'],
     commands: ['onCommand'],
   };
+  // The sound that's playing, as a MediaStream (a page only: a worker has no Web Audio, as in Chrome).
+  const tabStreams = new WeakSet();
+  const tabAudio = (options) => new Promise((resolve, reject) => {
+    if (!options || !options.audio || options.video) throw new Error('Browsa can capture a tab\'s sound, not its picture');
+    if (typeof AudioContext !== 'function') throw new Error('tabCapture.capture needs a page');
+    const context = new AudioContext();
+    const out = context.createMediaStreamDestination();
+    const port = chrome.runtime.connectNative('browsa.tabaudio');
+    let rate = 48000, next = 0, over = false;
+    const stop = () => {
+      if (over) return;
+      over = true;
+      try { port.disconnect(); } catch (e) {}
+      context.close().catch(() => {});
+    };
+    const refuse = (why) => { stop(); reject(new Error(why || 'Browsa couldn\'t listen to this tab')); };
+    port.onDisconnect.addListener(() => refuse(port.error && port.error.message));
+    port.onMessage.addListener((m) => {
+      if (over || !m) return;
+      if (m.type === 'error') refuse(m.reason);
+      else if (m.type === 'started') {
+        rate = m.rate;
+        context.resume().catch(() => {});
+        const track = out.stream.getAudioTracks()[0];
+        const end = track.stop.bind(track);
+        track.stop = () => { end(); stop(); };
+        tabStreams.add(out.stream);
+        resolve(out.stream);
+      } else if (m.type === 'audio') {
+        const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+        const samples = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+        const buffer = context.createBuffer(1, samples.length, rate);
+        const channel = buffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+        const piece = context.createBufferSource();
+        piece.buffer = buffer;
+        piece.connect(out);
+        // One after the other, a little behind so there are no gaps, and never far behind.
+        if (next < context.currentTime || next > context.currentTime + 1) next = context.currentTime + 0.15;
+        piece.start(next);
+        next += buffer.duration;
+      }
+    });
+    addEventListener('pagehide', stop, { once: true });
+  });
+  // Chrome silences a tab while it's captured, so extensions play the stream back. Browsa's keeps playing:
+  // the stream connected straight to the speakers would be heard twice, and captured again.
+  if (typeof AudioContext === 'function' && AudioContext.prototype.createMediaStreamSource) {
+    const original = AudioContext.prototype.createMediaStreamSource;
+    AudioContext.prototype.createMediaStreamSource = function (stream) {
+      const node = original.call(this, stream);
+      if (tabStreams.has(stream)) {
+        const connect = node.connect.bind(node);
+        node.connect = (to, ...rest) => (to === this.destination ? to : connect(to, ...rest));
+      }
+      return node;
+    };
+  }
   const offscreenCall = (action, url) => chrome.runtime.sendNativeMessage('browsa.offscreen', { action, url });
   const bridge = (name, body) => chrome.runtime.sendNativeMessage(name, body);
   const offscreenReasons = Object.fromEntries(['TESTING', 'AUDIO_PLAYBACK', 'IFRAME_SCRIPTING', 'DOM_SCRAPING', 'BLOBS', 'DOM_PARSER',
@@ -447,8 +541,10 @@
   }
   // Permissions Browsa provides itself (above) aren't ones WebKit knows: asking about them throws
   // ("'downloads' is not a valid permission"), which stopped FireShot saving. Answer yes for them,
-  // and pass the rest to WebKit.
-  const bridged = ['downloads', 'notifications', 'sidePanel'];
+  // and pass the rest to WebKit. clipboardRead is one WebKit doesn't know either: Proton Pass asks for
+  // it when you agree to have the clipboard cleared after copying a password, and the throw kept its
+  // answer from being saved, so it asked again on every copy.
+  const bridged = ['downloads', 'notifications', 'sidePanel', 'clipboardRead', 'tts'];
   // An extension given <all_urls> holds it as every website, *://*/* (WebKitExtensions.everyWebsite),
   // so other extensions' pages stay out of reach as in Chrome. Asking about <all_urls> asks about that.
   const websites = (origins) => origins.map((o) => (o === '<all_urls>' ? '*://*/*' : o));
@@ -586,6 +682,13 @@
     const chromeUA = ua.replace(/ Version\/[\d.]+/, '').replace(/ Safari\/[\d.]+/, '') + ' Chrome/156.0.0.0 Safari/537.36';
     try { Object.defineProperty(Object.getPrototypeOf(navigator), 'userAgent', { get: () => chromeUA, configurable: true }); } catch (e) {}
     try { Object.defineProperty(Object.getPrototypeOf(navigator), 'vendor', { get: () => 'Google Inc.', configurable: true }); } catch (e) {}
+  }
+
+  // navigator.connection, which WebKit doesn't have. Photoshop's background adds a listener to it and
+  // stopped there. Says what a good connection would; it never changes.
+  if (globalThis.navigator && navigator.connection === undefined && typeof EventTarget === 'function') {
+    const connection = keep(Object.assign(new EventTarget(), { effectiveType: '4g', downlink: 10, rtt: 50, saveData: false, onchange: null }));
+    try { Object.defineProperty(Object.getPrototypeOf(navigator), 'connection', { get: () => connection, configurable: true }); } catch (e) {}
   }
 
   // Copying from an extension page without a click (Chrome allows it with the clipboardWrite

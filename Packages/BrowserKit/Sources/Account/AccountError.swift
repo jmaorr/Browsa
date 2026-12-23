@@ -21,13 +21,13 @@ public enum AccountError: Error, Equatable, Sendable {
     /// A sentence for the person, in plain words.
     public var message: String {
         switch self {
-        case .unavailable: "Sync isn't available in this version of Browsa."
-        case .notSignedIn: "You're not signed in."
-        case .sessionLost: "You've been signed out. Sign in again to pick it back up."
-        case .unreachable: "Browsa couldn't reach the server. Check your connection and try again."
+        case .unavailable: String(localized: "Sync isn't available in this version of Browsa.")
+        case .notSignedIn: String(localized: "You're not signed in.")
+        case .sessionLost: String(localized: "You've been signed out. Sign in again to pick it back up.")
+        case .unreachable: String(localized: "Browsa couldn't reach the server. Check your connection and try again.")
         case .provider(let code, let message): AccountError.wording(code: code, message: message)
-        case .server(let status): "The sync server couldn't do that (error \(status)). Nothing was changed. Try again later."
-        case .failed: "Something went wrong. Try again."
+        case .server(let status): String(localized: "The sync server couldn't do that (error \(String(status))). Nothing was changed. Try again later.")
+        case .failed: String(localized: "Something went wrong. Try again.")
         }
     }
 
@@ -44,25 +44,25 @@ public enum AccountError: Error, Equatable, Sendable {
     static func wording(code: String, message: String?) -> String {
         switch code {
         case "form_code_incorrect":
-            "That code isn't right. Check it and try again."
+            String(localized: "That code isn't right. Check it and try again.")
         case "verification_expired":
-            "That code has expired. Send a new one."
+            String(localized: "That code has expired. Send a new one.")
         case "verification_failed", "too_many_attempts":
-            "Too many wrong codes. Send a new one."
+            String(localized: "Too many wrong codes. Send a new one.")
         case "form_identifier_not_found":
-            "No account uses this email address."
+            String(localized: "No account uses this email address.")
         case "form_identifier_exists":
-            "An account already uses this email address. Try signing in."
+            String(localized: "An account already uses this email address. Try signing in.")
         case "form_param_format_invalid", "form_param_nil", "form_identifier_invalid", "form_email_address_invalid":
-            "That doesn't look like an email address."
+            String(localized: "That doesn't look like an email address.")
         case "too_many_requests", "rate_limit_exceeded":
-            "Too many tries. Wait a minute and try again."
+            String(localized: "Too many tries. Wait a minute and try again.")
         case "session_exists":
-            "Browsa is already signed in on this \(ThisDevice.name)."
+            String(localized: "Browsa is already signed in on this \(ThisDevice.name).")
         case "strategy_for_user_invalid", "not_allowed_access":
-            "This email address can't be used to sign in to Browsa."
+            String(localized: "This email address can't be used to sign in to Browsa.")
         default:
-            if let message, !message.isEmpty { message } else { "Something went wrong. Try again." }
+            if let message, !message.isEmpty { message } else { String(localized: "Something went wrong. Try again.") }
         }
     }
 }

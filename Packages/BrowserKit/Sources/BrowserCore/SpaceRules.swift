@@ -9,10 +9,11 @@ public enum SpaceRules {
     /// A new Space: "Space N" after the regular Spaces, the first palette colour no Space uses yet
     /// (or, once all are used, the number of Spaces so far), and a plain circle for its symbol.
     public static func makeSpace(for spaces: [Space]) -> Space {
-        let used = Set(spaces.map(\.colorIndex))
-        let color = (0..<SpaceColors.paletteCount).first { !used.contains($0) } ?? spaces.count
-        let regular = spaces.filter { !$0.isPrivate }.count
-        return Space(name: "Space \(regular + 1)", symbol: "circle.fill", colorIndex: color)
+        // Private is grey and never uses up a colour.
+        let regular = spaces.filter { !$0.isPrivate }
+        let used = Set(regular.map(\.colorIndex))
+        let color = (0..<SpaceColors.paletteCount).first { !used.contains($0) } ?? regular.count
+        return Space(name: String(localized: "Space \(regular.count + 1)"), symbol: "circle.fill", colorIndex: color)
     }
 
     /// Puts a Space at the end of the list, but before Private, which always stays last.
@@ -26,6 +27,21 @@ public enum SpaceRules {
         let space = makeSpace(for: spaces)
         insert(space, into: &spaces)
         return space
+    }
+
+    /// The Private Space, which is never saved or synced.
+    public static func makePrivateSpace() -> Space {
+        Space(name: String(localized: "Private"), symbol: "eye.slash", colorIndex: 0, isPrivate: true)
+    }
+
+    /// Adds or takes away the empty Private Space (iOS). It's always there, last in the list, unless the
+    /// user hides it while it's empty. One with tabs in it stays either way.
+    public static func fitPrivateSpace(in spaces: inout [Space], showsWhenEmpty: Bool) {
+        if let i = spaces.firstIndex(where: \.isPrivate) {
+            if !showsWhenEmpty, spaces[i].allTabs.isEmpty { spaces.remove(at: i) }
+        } else if showsWhenEmpty {
+            spaces.append(makePrivateSpace())
+        }
     }
 
     /// Takes a regular Space out of the list, unless it's the last one. A Space that was where links
@@ -69,7 +85,7 @@ public enum SpaceRules {
     @discardableResult
     public static func ensureRegularSpace(in spaces: inout [Space]) -> Space? {
         guard !spaces.contains(where: { !$0.isPrivate }) else { return nil }
-        let space = Space(name: "Personal", symbol: "house.fill", colorIndex: 0)
+        let space = Space(name: String(localized: "Personal"), symbol: "house.fill", colorIndex: 0)
         spaces.insert(space, at: 0)
         return space
     }

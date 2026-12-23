@@ -42,26 +42,26 @@ enum ConnectionStatus: Equatable {
     var title: String {
         switch self {
         case .none: ""
-        case .unknown: "Connection status unavailable"
-        case .checking: "Checking connection…"
-        case .secure: "Connection is secure"
-        case .certificateAccepted: "Certificate accepted manually"
-        case .insecure: "Connection is not secure"
-        case .mixedContent: "Connection is not fully secure"
-        case .certificateError: "Certificate error"
+        case .unknown: String(localized: "Connection status unavailable")
+        case .checking: String(localized: "Checking connection…")
+        case .secure: String(localized: "Connection is secure")
+        case .certificateAccepted: String(localized: "Certificate accepted manually")
+        case .insecure: String(localized: "Connection is not secure")
+        case .mixedContent: String(localized: "Connection is not fully secure")
+        case .certificateError: String(localized: "Certificate error")
         }
     }
 
     var detail: String {
         switch self {
         case .none: ""
-        case .unknown: "Open the page to see whether its connection is secure."
-        case .checking: "Waiting for the page to finish loading."
-        case .secure: "This HTTPS page and its resources loaded over encrypted connections."
-        case .certificateAccepted: "This certificate failed system validation, but you or a setting allowed it. Traffic is encrypted, but the site’s identity is not fully trusted."
-        case .insecure: "This page uses plain HTTP. Data sent to it is not encrypted."
-        case .mixedContent: "This HTTPS page loaded some resources over insecure connections."
-        case .certificateError: "The site’s certificate failed validation. Inspect it before choosing whether to trust it."
+        case .unknown: String(localized: "Open the page to see whether its connection is secure.")
+        case .checking: String(localized: "Waiting for the page to finish loading.")
+        case .secure: String(localized: "This HTTPS page and its resources loaded over encrypted connections.")
+        case .certificateAccepted: String(localized: "This certificate failed system validation, but you or a setting allowed it. Traffic is encrypted, but the site’s identity is not fully trusted.")
+        case .insecure: String(localized: "This page uses plain HTTP. Data sent to it is not encrypted.")
+        case .mixedContent: String(localized: "This HTTPS page loaded some resources over insecure connections.")
+        case .certificateError: String(localized: "The site’s certificate failed validation. Inspect it before choosing whether to trust it.")
         }
     }
 
@@ -107,17 +107,17 @@ enum CertificatePanelPresenter {
         // The menu can stay open while a page navigates. Never show the previous site's chain
         // under the new site's address.
         guard let url = browser.currentTab?.url, url.scheme?.lowercased() == "https", let host = url.host() else {
-            browser.showToast("Certificate details aren’t available for this page")
+            browser.showToast(String(localized: "Certificate details aren’t available for this page"))
             return
         }
         let port = url.port ?? 443
         let chainSite = ServerCertificate.site(host: chain.host, port: chain.port == 0 ? port : chain.port)
         guard chainSite == ServerCertificate.site(host: host, port: port), let trust = trust(for: chain) else {
-            browser.showToast("Certificate details aren’t available for this page")
+            browser.showToast(String(localized: "Certificate details aren’t available for this page"))
             return
         }
         guard let panel = SFCertificatePanel.shared() else {
-            browser.showToast("Certificate details aren’t available for this page")
+            browser.showToast(String(localized: "Certificate details aren’t available for this page"))
             return
         }
         style(panel, in: browser)

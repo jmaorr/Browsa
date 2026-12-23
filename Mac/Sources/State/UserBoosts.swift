@@ -18,11 +18,11 @@ struct SiteBoost: Codable, Identifiable, Equatable {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .site: "Original"
-            case .system: "System"
-            case .serif: "Serif"
-            case .rounded: "Rounded"
-            case .mono: "Mono"
+            case .site: String(localized: "Original")
+            case .system: String(localized: "System")
+            case .serif: String(localized: "Serif")
+            case .rounded: String(localized: "Rounded")
+            case .mono: String(localized: "Mono")
             }
         }
         var family: String? {
@@ -118,11 +118,11 @@ struct SiteBoost: Codable, Identifiable, Equatable {
         var parts: [String] = []
         if font != .site { parts.append(font.title) }
         if look != .original { parts.append(look.title) }
-        if tint != nil { parts.append("Accent") }
-        if !zaps.isEmpty { parts.append("\(zaps.count) zapped") }
+        if tint != nil { parts.append(String(localized: "Accent")) }
+        if !zaps.isEmpty { parts.append(String(localized: "\(zaps.count) zapped")) }
         if !css.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append("CSS") }
-        if !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append("Script") }
-        return parts.isEmpty ? "Nothing yet" : parts.joined(separator: " · ")
+        if !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(String(localized: "Script")) }
+        return parts.isEmpty ? String(localized: "Nothing yet") : parts.joined(separator: " · ")
     }
 
     /// The part of the address a Boost is keyed by: the host without "www.".
@@ -226,8 +226,8 @@ final class BoostStore {
     static func approveScript(_ boost: inout SiteBoost) -> Bool {
         guard boost.awaitsScriptReview, boost.hasScript else { return true }
         let alert = NSAlert()
-        alert.messageText = "Run this Boost's script on \(boost.host)?"
-        alert.informativeText = "It came from a file someone shared. A Boost's script can read and change everything on \(boost.host) and its subdomains, including what you type, and can make requests there as you. Only turn it on if you trust where it came from."
+        alert.messageText = String(localized: "Run this Boost's script on \(boost.host)?")
+        alert.informativeText = String(localized: "It came from a file someone shared. A Boost's script can read and change everything on \(boost.host) and its subdomains, including what you type, and can make requests there as you. Only turn it on if you trust where it came from.")
         let code = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 160))
         code.string = String(boost.script.prefix(4000)) + (boost.script.count > 4000 ? "\n…" : "")
         code.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -237,8 +237,8 @@ final class BoostStore {
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         alert.accessoryView = scroll
-        alert.addButton(withTitle: "Turn On")
-        alert.addButton(withTitle: "Keep Off")
+        alert.addButton(withTitle: String(localized: "Turn On"))
+        alert.addButton(withTitle: String(localized: "Keep Off"))
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
         boost.awaitsScriptReview = false
         return true
@@ -332,14 +332,17 @@ final class BoostStore {
 
 /// Zap: point at something on the page and click to hide it. Esc stops.
 enum ZapPicker {
-    /// Resolves with `{ selector, label }` once something is clicked, or null on Esc.
-    static let script = """
+    /// Resolves with `{ selector, label }`, its frame and where it was clicked, or null on Esc. The element is still
+    /// there then, kept in `__browsaZapped`: `hide` takes it away.
+    static let script = picker(String(localized: "Click to zap · Esc to stop"), "255,59,48")
+
+    private static func picker(_ tip: String, _ rgb: String) -> String { """
     return await new Promise((resolve) => {
       const box = document.createElement('div');
-      box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff3b30;background:rgba(255,59,48,.12);border-radius:6px;transition:all .06s ease-out;';
+      box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid rgb(\(rgb));background:rgba(\(rgb),.12);border-radius:6px;transition:all .06s ease-out;';
       const tip = document.createElement('div');
-      tip.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;font:600 11px -apple-system;color:#fff;background:#ff3b30;padding:3px 8px;border-radius:999px;';
-      tip.textContent = 'Click to zap · Esc to stop';
+      tip.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;font:600 11px -apple-system;color:#fff;background:rgb(\(rgb));padding:3px 8px;border-radius:999px;';
+      tip.textContent = '\(tip)';
       document.documentElement.append(box, tip);
       let target = null;
       const describe = (el) => {
@@ -386,26 +389,100 @@ enum ZapPicker {
       const click = (e) => {
         e.preventDefault(); e.stopPropagation();
         if (!target) return finish(null);
-        target.style.setProperty('display', 'none', 'important');
-        finish({ selector: selectorFor(target), label: describe(target) });
+        const r = target.getBoundingClientRect();
+        window.__browsaZapped = target;
+        target.__browsaStyle = target.getAttribute('style');
+        finish({ selector: selectorFor(target), label: describe(target), x: r.left, y: r.top, w: r.width, h: r.height,
+                 cx: e.clientX, cy: e.clientY });
       };
       const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); finish(null); } };
       addEventListener('mousemove', move, true);
       addEventListener('click', click, true);
       addEventListener('keydown', key, true);
     });
+    """ }
+
+    /// Points at a part of the page without touching it, for Notify Me.
+    @MainActor static func choose(on page: any EnginePage) async -> SiteBoost.Zap? {
+        guard let raw = try? await page.evaluate(picker(String(localized: "Click the part to watch · Esc to stop"), "0,122,255"), inWorld: PageBoost.world) as? [String: Any],
+              let selector = raw["selector"] as? String, !selector.isEmpty else { return nil }
+        return SiteBoost.Zap(selector: selector, label: raw["label"] as? String ?? selector)
+    }
+
+    /// Takes the element away. With `slowly` it goes invisible at once, under its dust, and a moment later the page
+    /// closes the gap it leaves: only where it's a block on a row of its own, since anything else would jump about.
+    private static func hide(slowly: Bool) -> String {
+        """
+        const el = window.__browsaZapped;
+        if (!el) return false;
+        const set = (k, v) => el.style.setProperty(k, v, 'important');
+        if (\(slowly)) {
+          set('transition', 'none'); set('opacity', '0'); set('pointer-events', 'none');
+          await new Promise(done => setTimeout(done, 420));
+          const cs = getComputedStyle(el), up = el.parentElement ? getComputedStyle(el.parentElement) : null;
+          const ownRow = /^(block|flex|grid|flow-root|list-item)$/.test(cs.display) && /^(static|relative|sticky)$/.test(cs.position)
+            && cs.float === 'none' && up && (/^(block|flow-root|list-item)$/.test(up.display) || (up.display === 'flex' && up.flexDirection.startsWith('column')));
+          const h = el.getBoundingClientRect().height;
+          if (ownRow && h > 0 && h < innerHeight * 3) {
+            set('overflow', 'hidden'); set('box-sizing', 'border-box'); set('min-height', '0'); set('max-height', 'none');
+            const zero = { height: '0px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px', borderTopWidth: '0px', borderBottomWidth: '0px' };
+            const closing = el.animate([{ height: el.offsetHeight + 'px' }, zero], { duration: 380, easing: 'cubic-bezier(.32,.0,.12,1)', fill: 'forwards' });
+            await Promise.race([closing.finished.catch(() => {}), new Promise(done => setTimeout(done, 700))]);
+            set('display', 'none');
+            closing.cancel();
+          }
+        }
+        set('display', 'none');
+        return true;
+        """
+    }
+
+    /// Once the Boost's own style sheet hides it, gives the element its own style back, so Bring It Back shows it
+    /// without a reload. If the Boost isn't hiding it (it's off), it stays hidden until then.
+    private static let release = """
+    const el = window.__browsaZapped;
+    delete window.__browsaZapped;
+    if (!el) return false;
+    const now = el.getAttribute('style');
+    if (el.__browsaStyle === null) el.removeAttribute('style'); else el.setAttribute('style', el.__browsaStyle ?? '');
+    delete el.__browsaStyle;
+    if (getComputedStyle(el).display !== 'none') el.setAttribute('style', now ?? '');
+    return true;
     """
 
     @MainActor static func pick(on page: any EnginePage) async -> SiteBoost.Zap? {
+        ZapDust.prepare()
         guard let raw = try? await page.evaluate(script, inWorld: PageBoost.world) as? [String: Any],
               let selector = raw["selector"] as? String, !selector.isEmpty else { return nil }
+        await remove(raw, on: page)
+        Task {
+            // The caller saves the Boost and puts its style sheet on the page first.
+            try? await Task.sleep(for: .seconds(1))
+            _ = try? await page.evaluate(release, inWorld: PageBoost.world)
+        }
         return SiteBoost.Zap(selector: selector, label: raw["label"] as? String ?? selector)
+    }
+
+    /// The element comes apart into dust where you see it, and the page closes up behind it.
+    @MainActor private static func remove(_ raw: [String: Any], on page: any EnginePage) async {
+        var scattered = false
+        let n = { (key: String) in raw[key] as? Double ?? 0 }
+        let zoom = max(page.zoom, 0.1), view = page.view
+        let frame = CGRect(x: n("x") * zoom, y: n("y") * zoom, width: n("w") * zoom, height: n("h") * zoom)
+        let seen = frame.intersection(view.bounds)
+        if !Motion.reduced, !seen.isNull, seen.width > 2, seen.height > 2 {
+            let inView = view.isFlipped ? seen : CGRect(x: seen.minX, y: view.bounds.height - seen.maxY, width: seen.width, height: seen.height)
+            if let image = await page.snapshot(rect: inView) {
+                scattered = await ZapDust.scatter(image, at: seen, from: CGPoint(x: n("cx") * zoom, y: n("cy") * zoom), over: view)
+            }
+        }
+        _ = try? await page.evaluate(hide(slowly: scattered), inWorld: PageBoost.world)
     }
 
     /// Zaps something on the current page into its site's Boost, from the site icon menu or ⌘K.
     @MainActor static func zapOnCurrentPage(in browser: Browser) {
         guard browser.currentTab?.isPrivate != true else {
-            browser.showToast("Boosts aren't saved from private tabs"); return
+            browser.showToast(String(localized: "Boosts aren't saved from private tabs")); return
         }
         guard let url = browser.currentTab?.url, let page = browser.currentController?.page,
               BoostStore.shared.boostOrNew(for: url) != nil else { return }
@@ -416,7 +493,7 @@ enum ZapPicker {
             if BoostStore.approveScript(&boost) { boost.isOn = true }
             BoostStore.shared.save(boost)
             await BoostStore.shared.preview(boost, on: page)
-            browser.showToast("Zapped. It stays hidden on \(boost.host)")
+            browser.showToast(String(localized: "Zapped. It stays hidden on \(boost.host)"))
         }
     }
 }

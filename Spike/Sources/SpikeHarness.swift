@@ -1,6 +1,9 @@
 import AppKit
+import WebKitEngine
+import ApplicationServices
 import SwiftUI
 import BrowserCore
+import BrowserEngine
 import Extensibility
 
 /// SpikeBrowsa: the real Browsa Mac UI over mock data, with a control channel so Claude can drive
@@ -17,6 +20,9 @@ enum SpikeHarness {
 
     private static var servers: [Int: SpikeHTTPServer] = [:]
     private static var control: SpikeHTTPServer?
+    /// The theme editor on its own, and what the space looked like before a test changed it.
+    private static var themeWindow: NSWindow?
+    private static var themeBefore: (Double?, [ThemePoint]?, Double?)?
     private weak static var delegate: AppDelegate?
     private static let defaults = UserDefaults.standard
 
@@ -283,8 +289,82 @@ enum SpikeHarness {
             // {"intro":true,"reset":true}: open the welcome tab, optionally clearing its progress first.
             if j["reset"] as? Bool == true { WelcomeProgress.shared.reset() }
             browser.openWelcome(playingIntro: j["intro"] as? Bool ?? true)
+        case "zap":
+            // Starts picking on the page in front, as the menu does. {"back":true} empties that site's zaps instead.
+            if j["back"] as? Bool == true {
+                guard let url = browser.currentTab?.url, let page = browser.currentController?.page,
+                      var boost = BoostStore.shared.boostOrNew(for: url) else { return .error("No page") }
+                boost.zaps = []
+                BoostStore.shared.save(boost)
+                await BoostStore.shared.preview(boost, on: page)
+            } else { ZapPicker.zapOnCurrentPage(in: browser) }
+        case "newWindow":
+            library.openWindow()
+        case "closeEmptyWindows":
+            // Every window without a tab of its own in any Space, but always leaving one.
+            for w in library.windows where library.windows.count > 1 && library.spaces.allSatisfy({ w.listedToday(in: $0).isEmpty }) {
+                w.nsWindow?.close()
+            }
+            return .json(["windows": library.windows.count])
+        case "bar":
+            // {"at":"floating"}: where the address bar goes. {"docked":false} hides the sidebar.
+            if let p = (j["at"] as? String).flatMap(AddressBarPlacement.init(rawValue:)) { browser.addressBarPlacement = p }
+            if let d = j["docked"] as? Bool { browser.isSidebarDocked = d }
+            if let c = j["compact"] as? Bool { browser.tabDensity = c ? .compact : .comfortable }
+            return .json(["compact": browser.tabDensity == .compact, "at": browser.addressBarPlacement.rawValue, "docked": browser.isSidebarDocked])
+        case "external":
+            // {"url":"…"}: a link as if clicked in another app.
+            guard let u = (j["url"] as? String).flatMap(URL.init(string:)) else { return .error("Give url") }
+            NSApp.delegate?.application?(NSApp, open: [u])
+            return .json(["space": (library.activeWindow ?? browser).currentSpace.name, "littleWindows": library.littleWindows.count,
+                          "tab": browser.currentTab?.url?.absoluteString ?? ""])
+        case "glance":
+            // {"url":"…"} opens a Peek; {} closes it.
+            if let u = (j["url"] as? String).flatMap(URL.init(string:)) { browser.openGlance(u, isPrivate: false) } else { browser.closeGlance() }
+        case "closeWindow":
+            // Only one with nothing open in it, so it can't take anyone's tabs along.
+            guard browser.currentTab == nil else { return .error("The window in front has a tab open") }
+            browser.nsWindow?.close()
+        case "appearance":
+            // {"dark":true}, or {} for the Mac's own.
+            NSApp.appearance = (j["dark"] as? Bool).map { NSAppearance(named: $0 ? .darkAqua : .aqua)! }
         case "newTab":
             browser.newTab(url: (j["url"] as? String).flatMap(URL.init(string:)))
+        case "theme":
+            // {"mix":"268,0.9;24,0.8","shade":0.3} sets the current space's colours; {"revert":true} puts back what it had;
+            // {"editor":true} shows its theme editor in a window of its own, {"editor":false} closes it.
+            let space = browser.currentSpace
+            if j["revert"] as? Bool == true, let was = Self.themeBefore { (space.themeHue, space.themeMix, space.themeShade) = was; Self.themeBefore = nil }
+            if let text = j["mix"] as? String, let mix = ThemePoint.points(text) {
+                if Self.themeBefore == nil { Self.themeBefore = (space.themeHue, space.themeMix, space.themeShade) }
+                space.themeHue = mix[0].hue
+                space.themeMix = mix
+                if let shade = j["shade"] as? Double { space.themeShade = shade }
+            }
+            if let show = j["editor"] as? Bool {
+                Self.themeWindow?.close()
+                Self.themeWindow = nil
+                if show {
+                    let w = NSWindow(contentViewController: NSHostingController(rootView: SpaceThemeEditor(space: space) {}))
+                    w.isReleasedWhenClosed = false
+                    w.orderFront(nil)
+                    Self.themeWindow = w
+                    if Self.themeBefore == nil { Self.themeBefore = (space.themeHue, space.themeMix, space.themeShade) }
+                    // {"drag":[x1,y1,x2,y2]} drags in it, with it in front as it is for a person. Undo with {"revert":true}.
+                    if let d = j["drag"] as? [Double], d.count == 4 {
+                        w.makeKeyAndOrderFront(nil)
+                        try? await Task.sleep(for: .milliseconds(400))
+                        await SpikeInput.drag(from: (d[0], d[1]), to: (d[2], d[3]), in: w)
+                    }
+                }
+            }
+            return .json(["window": Self.themeWindow?.windowNumber ?? 0])
+        case "accessibility":
+            // Any of {"smallest":14,"underline":true,"focus":true,"tab":true,"motion":true,"zoom":1.25}; anything left out goes off.
+            library.pageAccessibility = PageAccessibility(smallestText: j["smallest"] as? Int ?? 0, underlinesLinks: j["underline"] as? Bool ?? false,
+                                                          outlinesFocus: j["focus"] as? Bool ?? false, tabReachesLinks: j["tab"] as? Bool ?? false,
+                                                          reducesMotion: j["motion"] as? Bool ?? false)
+            library.defaultZoom = j["zoom"] as? Double ?? 1
         case "selectSpace":
             guard let name = j["name"] as? String, let space = library.spaces.first(where: { $0.name.lowercased() == name.lowercased() }) else {
                 return .error("No space named that; spaces: \(library.spaces.map(\.name))")
@@ -293,8 +373,137 @@ enum SpikeHarness {
         case "selectTab":
             guard let n = j["index"] as? Int, browser.orderedTabs.indices.contains(n) else { return .error("Give index into the current space's tabs") }
             browser.select(browser.orderedTabs[n])
+        case "split":
+            // Puts tab `index` beside the current one, then sets the split's look and opens its popover.
+            if let i = j["index"] as? Int { let t = browser.currentSpace.allTabs; if t.indices.contains(i) { browser.openInSplit(t[i]) } }
+            if let tab = browser.splitTabs?.first, let g = browser.library.splits.group(containing: tab.id) {
+                browser.library.splits.edit(g.id) {
+                    if let v = j["name"] as? String { $0.name = v }
+                    if let v = j["hue"] as? Double { $0.hue = v }
+                    if let v = j["strength"] as? Int { $0.strength = v }
+                    if let v = j["symbol"] as? String { $0.symbol = v }
+                }
+                if j["open"] as? Bool == true { browser.styleSplit(containing: tab, fromSidebar: j["sidebar"] as? Bool ?? true) }
+                if j["end"] as? Bool == true { browser.separateSplit(containing: tab) }
+            }
+        case "todayFolder":
+            browser.newFolder(holding: j["index"].flatMap { $0 as? Int }.flatMap { i in browser.currentSpace.today.indices.contains(i) ? browser.currentSpace.today[i] : nil })
+            browser.renamingFolderID = nil
+            if let f = browser.currentSpace.todayFolders.last { browser.library.editFolder(f.id, in: browser.currentSpace) {
+                $0.name = j["name"] as? String ?? $0.name; $0.color = j["color"] as? String; $0.symbol = j["symbol"] as? String } }
+        case "todayFolderEnd":
+            for f in browser.currentSpace.todayFolders where f.name == j["name"] as? String { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
         case "panel":
+            // {"tool":"developer","section":"Design"} opens Developer on one of its tabs.
+            if let section = j["section"] as? String { UserDefaults.standard.set(section, forKey: "developerPanelSection") }
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
+        case "toastAction": browser.toastActions.first?.run()
+        case "folderLook":
+            // {"name":"Kitchen","out":path}: the colour and icon picker of that folder, drawn to a picture.
+            guard let f = browser.currentSpace.todayFolders.first(where: { $0.name == j["name"] as? String }), let out = j["out"] as? String else { return .error("No such folder") }
+            let host = NSHostingView(rootView: FolderLookPicker(folder: f, space: browser.currentSpace).environment(browser).background(Color(white: 0.3)).environment(\.colorScheme, .dark))
+            host.frame.size = host.fittingSize
+            let holder = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            holder.isReleasedWhenClosed = false
+            holder.contentView = host
+            try? await Task.sleep(for: .seconds(1))
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return .error("No picture") }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: out))
+        case "ungroup":
+            // {"names":["Swift"]}: those folders go, their tabs stay.
+            for f in browser.currentSpace.todayFolders where (j["names"] as? [String] ?? []).contains(f.name) { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
+        case "appPicture":
+            // {"url":"https://…","out":"/path.png"}: what a glance would show, without the card.
+            guard let url = (j["url"] as? String).flatMap(URL.init(string:)), let out = j["out"] as? String else { return .error("Give url and out") }
+            guard let image = await AppPreview.image(url, profile: browser.library.profile(for: browser.currentSpace), engine: browser.engine),
+                  let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return .json(["ok": false]) }
+            try? png.write(to: URL(filePath: out))
+            return .json(["ok": true, "width": image.size.width, "height": image.size.height])
+        case "appGlance":
+            // {"host":"github.com"} opens that favourite's glance; {} closes it.
+            NotificationCenter.default.post(name: .init("AppPreviewForceShow"), object: j["host"] as? String)
+        case "downloads":
+            return .json(["files": browser.downloads.map(\.filename)])
+        case "menuAt":
+            // {"x":…,"y":…}: the right-click menu there, each item with whether it has an icon. It isn't opened.
+            guard let w = browser.nsWindow, let root = w.contentView, let x = j["x"] as? Double, let y = j["y"] as? Double else { return .error("x and y") }
+            let p = NSPoint(x: x, y: root.bounds.height - y)
+            guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return .error("No event") }
+            var view = root.superview?.hitTest(p) ?? root.hitTest(p), found: NSMenu?
+            while let v = view, found == nil { found = v.menu(for: e); view = v.superview }
+            guard let found else { return .json(["menu": []]) }
+            found.delegate?.menuNeedsUpdate?(found)
+            found.delegate?.menuWillOpen?(found)
+            return .json(["menu": found.items.map { $0.isSeparatorItem ? "—" : "\($0.image == nil ? "[no icon]" : "[icon]") \($0.title)" }])
+        case "divider":
+            // {"dx":0,"dy":60}: moves the pointer over the split's divider, that far from its middle. Says what takes a click there.
+            func find(_ v: NSView) -> NSView? { String(reflecting: type(of: v)).contains("SplitDivider.Handle") ? v : v.subviews.lazy.compactMap(find).first }
+            guard let w = browser.nsWindow, let root = w.contentView, let v = find(root) else { return .error("No split") }
+            let at = v.convert(NSPoint(x: v.bounds.midX + (j["dx"] as? Double ?? 0), y: v.bounds.midY + (j["dy"] as? Double ?? 0)), to: nil)
+            guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return .error("No event") }
+            v.mouseMoved(with: e)
+            return .json(["dividerTakesClick": root.superview?.hitTest(at) === v, "x": at.x, "y": root.bounds.height - at.y,
+                          "shown": v.subviews.first?.alphaValue ?? -1, "lit": (v.subviews.first as? NSGlassEffectView)?.tintColor != nil,
+                          "realPointer": "\(w.mouseLocationOutsideOfEventStream)", "windowIsKey": w.isKeyWindow])
+        case "menuBar":
+            // Every menu in the menu bar with its items; ✓ is ticked, ○ is off.
+            func list(_ m: NSMenu) -> [Any] {
+                m.delegate?.menuNeedsUpdate?(m); m.update()
+                return m.items.map { i in
+                    let t = i.isSeparatorItem ? "—" : (i.state == .on ? "✓ " : "") + (i.isEnabled ? "" : "○ ") + i.title + (i.keyEquivalent.isEmpty ? "" : "  [\(i.keyEquivalent)]")
+                    return i.submenu.map { [t: list($0)] } ?? t
+                }
+            }
+            return .json(["menus": NSApp.mainMenu.map(list) ?? []])
+        case "scrollTo":
+            // {"y":900}: the largest scroll view in the window, for native pages.
+            func all(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all) }
+            if let root = browser.nsWindow?.contentView,
+               let page = all(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
+                page.contentView.scroll(to: NSPoint(x: 0, y: j["y"] as? Double ?? 0)); page.reflectScrolledClipView(page.contentView)
+            }
+        case "aiSettings":
+            // {"split":3}: a split pane's open menu, as one of that many panes.
+            // {"pane":"appearance"}: Settings, on that page.
+            if let pane = j["pane"] as? String { library.openSettings(pane: pane); break }
+            let shown = j["split"] != nil ? AnyView(HStack { if let t = browser.currentTab { PaneControls(tab: t, index: 1, count: j["split"] as? Int ?? 2, open: .constant(true)) } }.padding(24)) : AnyView(EmptyView())
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.title = "AI test"
+            w.contentView = NSHostingView(rootView: shown.environment(library).environment(browser))
+            w.setContentSize(w.contentView!.fittingSize)
+            w.center()
+            w.orderFrontRegardless()
+            return .json(["window": w.windowNumber])
+        case "closeTabs":
+            // {"title":"…"}: closes the current Space’s tabs with exactly that title, for clearing up after a test.
+            for t in browser.orderedTabs where !t.isPinned && t.displayTitle == j["title"] as? String { browser.close(t) }
+        case "window":
+            // {"new":true} opens a window with a tab at "url"; {"close":true} closes the one in front unless it's the last.
+            if j["new"] != nil { library.openWindow(.externalLink(URL(string: j["url"] as? String ?? "https://example.com")!)) }
+            if j["close"] != nil { guard library.windows.count > 1 else { return .error("The last window") }; browser.nsWindow?.close() }
+        case "pullRequest":
+            guard let path = PullRequestStatus.path((j["url"] as? String).flatMap(URL.init(string:))) else { return .error("Not a pull request") }
+            await PullRequestStatus.shared.refresh(path)
+            return .json(["status": "\(PullRequestStatus.shared.known[path].map { "\($0)" } ?? "unknown")"])
+        case "tabs":
+            // Several tabs at once: {"pick":[0,1]}, {"folder":true}, {"command":"id"}, {"state":true}.
+            if let n = j["pick"] as? [Int] { browser.pickedTabs = Set(n.compactMap { browser.orderedTabs.indices.contains($0) ? browser.orderedTabs[$0].id : nil }) }
+            if j["folder"] != nil { browser.newFolder(of: browser.orderedTabs.filter { browser.pickedTabs.contains($0.id) }) }
+            if let c = j["command"] as? String { browser.run(command: c) }
+            // {"fill":4}: that open tab, picked in the address bar. {"lose":4}: a drag of it that never ends.
+            if let n = j["fill"] as? Int, browser.orderedTabs.indices.contains(n), let url = browser.orderedTabs[n].url {
+                browser.perform(.switchToTab(id: browser.orderedTabs[n].id, url: url), mode: .editCurrent)
+            }
+            if let n = j["lose"] as? Int, browser.orderedTabs.indices.contains(n) {
+                SidebarDragging.latest?.spikeLoseRelease(of: browser.orderedTabs[n], browser: browser)
+            }
+            return .json(["space": browser.currentSpace.name, "picked": browser.pickedTabs.count, "folders": browser.currentSpace.todayFolders.map { "\($0.name) [\($0.symbol ?? "-")]" },
+                          "movable": browser.nsWindow?.isMovable ?? true, "closedWindows": library.closedWindows.count, "windows": library.windows.count,
+                          "muted": browser.currentTab.map(library.isMuted) ?? false, "tabs": browser.orderedTabs.map(\.displayTitle)])
         case "toggleSidebar":
             browser.toggleSidebar()
         case "spikeDrag":
@@ -345,6 +554,80 @@ enum SpikeHarness {
             f.origin.y += f.height - h
             f.size = CGSize(width: w, height: h)
             window.setFrame(f, display: true, animate: false)
+        case "extensions":
+            // Trying Chrome extensions: {"add":["<store id>"]} downloads and installs them as the Library's Add does,
+            // {"remove":["<store id>"]} takes them out, {"open":"<store id>","page":"popup"|"panel"} opens that page in a tab.
+            // Always answers with what's installed and any errors.
+            for id in j["add"] as? [String] ?? [] {
+                do { library.install(try await library.previewExtension(link: id), siteAccess: .everySite) }
+                catch { return .error("\(id): \(error.localizedDescription)") }
+            }
+            for id in j["remove"] as? [String] ?? [] { library.removeExtension(id: "chrome:" + id) }
+            guard let engine = library.engine as? WebKitEngine else { return .error("Not the WebKit engine") }
+            let all = engine.debugExtensionPopups()
+            if let id = j["open"] as? String {
+                let url = j["page"] as? String == "panel" ? library.extensions.first { $0.id == "chrome:" + id }?.panelURL : all.first { $0.id == "chrome:" + id }?.popup
+                guard let url, library.openExtensionTab(url: url, windowID: nil, active: true) != nil else { return .error("No such page") }
+                return .json(["opened": url.path()])
+            }
+            if let id = j["press"] as? String {
+                engine.performAction(extensionID: "chrome:" + id, for: nil, anchor: browser.nsWindow?.contentView)
+            }
+            if let script = j["popup"] as? String { return .json(["popup": await engine.debugPopup(script)]) }
+            return .json(["panel": browser.panel ?? "", "listening": engine.debugTabAudioListeners, "extensions": all.map { e in
+                ["id": e.id, "name": e.name, "popup": e.popup?.path() ?? "", "panel": library.extensions.first { $0.id == e.id }?.panelURL?.path() ?? "", "errors": e.errors] as [String: Any]
+            }])
+        case "axWindow":
+            // What a window manager such as Magnet sees and can do. {"nudge":true} also moves the window 40 pt
+            // and makes it 80 pt narrower through accessibility, reads the result, and puts it back.
+            func read(_ e: AXUIElement, _ k: String) -> (Int32, CFTypeRef?) {
+                var v: CFTypeRef?
+                let r = AXUIElementCopyAttributeValue(e, k as CFString, &v)
+                return (r.rawValue, v)
+            }
+            let me = AXUIElementCreateApplication(getpid())
+            let found = read(me, "AXFocusedWindow")
+            var out: [String: Any] = ["focusedWindowError": Int(found.0), "windowsError": Int(read(me, "AXWindows").0)]
+            // The same window as AppKit describes it, beside a plain window for comparison.
+            let plain = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true)
+            plain.isReleasedWhenClosed = false
+            for (name, win) in [("browsa", browser.nsWindow), ("plain", plain)] {
+                guard let win else { continue }
+                out[name] = ["role": win.accessibilityRole()?.rawValue ?? "none", "subrole": win.accessibilitySubrole()?.rawValue ?? "none",
+                             "element": "\(win.isAccessibilityElement())", "moves": "\(win.isAccessibilitySelectorAllowed(NSSelectorFromString("setAccessibilityFrame:")))",
+                             "canPosition": "\(win.accessibilityIsAttributeSettable(.position))", "canSize": "\(win.accessibilityIsAttributeSettable(.size))",
+                             "zoom": "\(win.accessibilityZoomButton() != nil)", "close": "\(win.accessibilityCloseButton() != nil)", "fullScreenButton": "\(win.accessibilityFullScreenButton() != nil)",
+                             "class": "\(type(of: win))", "level": win.level.rawValue, "min": "\(win.minSize) \(win.contentMinSize)", "max": "\(win.maxSize)", "behaviour": win.collectionBehavior.rawValue]
+            }
+            out["appFocused"] = "\(type(of: NSApp.accessibilityFocusedWindow() as Any)) \((NSApp.accessibilityFocusedWindow() as? NSWindow) === browser.nsWindow)"
+            out["appWindows"] = (NSApp.accessibilityWindows() ?? []).map { "\(type(of: $0))" }
+            if j["nudge"] != nil, let real = browser.nsWindow {
+                let before = real.frame
+                real.accessibilitySetValue(NSValue(size: NSSize(width: before.width - 200, height: before.height)), forAttribute: .size)
+                out["appkitSized"] = NSStringFromRect(real.frame)
+                real.accessibilitySetValue(NSValue(point: NSPoint(x: before.minX + 60, y: before.minY)), forAttribute: .position)
+                out["appkitMoved"] = NSStringFromRect(real.frame)
+                real.setFrame(before, display: true, animate: false)
+            }
+            guard let raw = found.1 else { return .json(out) }
+            let w = raw as! AXUIElement
+            for k in ["AXRole", "AXSubrole"] { out[k] = read(w, k).1 as? String ?? "none" }
+            for k in ["AXPosition", "AXSize"] {
+                var can = DarwinBoolean(false)
+                let r = AXUIElementIsAttributeSettable(w, k as CFString, &can)
+                out[k + "Settable"] = "\(can.boolValue) (\(r.rawValue))"
+            }
+            if j["nudge"] != nil, let real = browser.nsWindow {
+                let before = real.frame
+                var size = CGSize(width: before.width - 80, height: before.height)
+                var at = CGPoint(x: before.minX + 40, y: (NSScreen.screens.first?.frame.maxY ?? 0) - before.maxY)
+                out["setSize"] = Int(AXUIElementSetAttributeValue(w, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!).rawValue)
+                out["setPosition"] = Int(AXUIElementSetAttributeValue(w, "AXPosition" as CFString, AXValueCreate(.cgPoint, &at)!).rawValue)
+                out["before"] = NSStringFromRect(before)
+                out["after"] = NSStringFromRect(real.frame)
+                real.setFrame(before, display: true, animate: false)
+            }
+            return .json(out)
         case "front":
             // The one action that's meant to bring SpikeBrowsa forward.
             NSApp.activate()
@@ -420,6 +703,9 @@ enum SpikeHarness {
             let a = library.agents!
             await a.add(.claudeCode)
             return .json(["ok": true, "state": "\(a.setup.state(.claudeCode))", "name": AgentBridge.mcpName])
+        case "hoverArt":
+            // {"id":"chat"} plays that Library card as if the pointer were on it; {} rests them all.
+            NotificationCenter.default.post(name: .init("SpikeHoverArt"), object: j["id"] as? String ?? "")
         case "settingsTab":
             // Which Settings pane shows (general, spaces, privacy, extensions, agents, engine).
             defaults.set(j["tab"] as? String ?? "general", forKey: "settingsTab")

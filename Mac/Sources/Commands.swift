@@ -23,7 +23,7 @@ struct BrowserCommands: Commands {
         }
 
         // Browsa › Settings… (⌘,) is the Settings scene's own menu item.
-                CommandGroup(replacing: .newItem) {
+        CommandGroup(replacing: .newItem) {
             Button("New Tab") { newTab(.newTab) }
                 .keyboardShortcut(keys.shortcut(.newTab))
             Button("New Window") { library.openWindow() }
@@ -34,6 +34,10 @@ struct BrowserCommands: Commands {
                 if let browser { browser.run(command: "private") } else { library.openWindow(.privateTab) }
             }
             .keyboardShortcut(keys.shortcut(.privateTab))
+            Divider()
+            // Easels
+            Button("New Note") { browser?.openNote() }.disabled(browser == nil)
+            Divider()
             Button("Open Location…") { newTab(.editCurrent) }
                 .keyboardShortcut(keys.shortcut(.openLocation))
             Button("Commands and Tools") { newTab(.commands) }
@@ -42,11 +46,8 @@ struct BrowserCommands: Commands {
             Button("Close Tab") { if let browser, let tab { withAnimation(Motion.snappy) { browser.close(tab) } } }
                 .keyboardShortcut(keys.shortcut(.close))
                 .disabled(tab == nil)
-            Button("Reopen Closed Tab") { browser?.reopenClosedTab() }
-                .keyboardShortcut(keys.shortcut(.reopen))
-                .disabled(browser == nil || library.recentlyClosed.isEmpty)
-            Button("Move Tab to New Window") { if let tab { browser?.openInNewWindow(tab) } }
-                .disabled(tab == nil)
+            Divider()
+            Button("Save Page as PDF") { browser?.saveCurrentPDF() }.disabled(!hasPage)
         }
 
         CommandGroup(after: .pasteboard) {
@@ -73,42 +74,37 @@ struct BrowserCommands: Commands {
         }
 
         CommandGroup(replacing: .sidebar) {
-            Button(browser?.isSidebarDocked == false ? "Show Sidebar" : "Hide Sidebar") {
+            Button(browser?.isSidebarDocked == false ? String(localized: "Show Sidebar") : String(localized: "Hide Sidebar")) {
                 guard let browser else { return }
                 browser.toggleSidebar()
             }
             .keyboardShortcut(keys.shortcut(.sidebar))
             .disabled(browser == nil)
-            Button(browser?.panel == nil ? "Show Panel" : "Hide Panel") { browser?.togglePanel() }
+            Button(browser?.panel == nil ? String(localized: "Show Panel") : String(localized: "Hide Panel")) { browser?.togglePanel() }
                 .keyboardShortcut(keys.shortcut(.panel))
                 .disabled(browser == nil)
-            Button("Notes") { browser?.showPanel("notes", toggles: true) }
-                .keyboardShortcut(keys.shortcut(.notes))
-                .disabled(browser == nil)
-            // No key here: its key (⌥C) is the key monitor's, which lets it through to whatever you're typing in.
-            Button("Comment on Page") { browser?.toggleCommentMode() }
-                .disabled(browser?.canComment != true)
+            Menu("Layout") {
+                @Bindable var library = library
+                Picker("Tabs", selection: $library.tabArrangement) {
+                    ForEach(TabArrangement.allCases) { Text(String(localized: String.LocalizationValue($0.rawValue))).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Picker("Address Bar", selection: $library.addressBarPlacement) {
+                    ForEach(library.addressBarPlacements, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+            }
         }
 
         CommandGroup(before: .toolbar) {
-            Button(browser?.isReaderShowing == true ? "Hide Reader" : "Show Reader") { browser?.toggleReader() }
+            Button(browser?.isReaderShowing == true ? String(localized: "Hide Reader") : String(localized: "Show Reader")) { browser?.toggleReader() }
                 .keyboardShortcut(keys.shortcut(.reader))
                 .disabled(!hasPage)
-            Button(browser?.pictureInPictureTab?.media.isPictureInPicture == true ? "Put Video Back in Page" : "Picture in Picture") {
+            Button(browser?.pictureInPictureTab?.media.isPictureInPicture == true ? String(localized: "Put Video Back in Page") : String(localized: "Picture in Picture")) {
                 browser?.togglePictureInPicture()
             }
             .keyboardShortcut(keys.shortcut(.pictureInPicture))
             .disabled(browser?.pictureInPictureTab == nil)
-            // Each one opens the picture in the capture editor, to mark up and save or copy.
-            Menu("Capture") {
-                Button("Capture Area") { browser?.captureArea() }
-                    .keyboardShortcut(keys.shortcut(.captureArea))
-                Button("Capture Visible Page") { browser?.captureVisiblePage() }
-                    .keyboardShortcut(keys.shortcut(.captureVisible))
-                Button("Capture Full Page") { browser?.captureFullPage() }
-                    .keyboardShortcut(keys.shortcut(.captureFullPage))
-            }
-            .disabled(!hasPage)
             Divider()
             Button("Reload Page") { browser?.reload() }
                 .keyboardShortcut(keys.shortcut(.reload))
@@ -127,7 +123,7 @@ struct BrowserCommands: Commands {
             Button("Actual Size") { browser?.zoom(0) }
                 .keyboardShortcut("0")
             Divider()
-            Button(browser?.blockingDisabledForCurrentSite == true ? "Turn Blockers On for This Site" : "Turn Blockers Off for This Site") {
+            Button(browser?.blockingDisabledForCurrentSite == true ? String(localized: "Turn Blockers On for This Site") : String(localized: "Turn Blockers Off for This Site")) {
                 browser?.toggleBlockingForCurrentSite()
             }
             .disabled(!hasPage)
@@ -146,14 +142,20 @@ struct BrowserCommands: Commands {
                 .disabled(tab?.canGoForward != true)
             Divider()
             Button("Reopen Closed Tab") { browser?.reopenClosedTab() }
-                .disabled(browser == nil || library.recentlyClosed.isEmpty)
+                .keyboardShortcut(keys.shortcut(.reopen))
+                .disabled(browser == nil || (library.recentlyClosed.isEmpty && !library.lastClosedIsWindow))
+            Button("Reopen Closed Window") { library.reopenClosedWindow() }
+                .disabled(library.closedWindows.isEmpty)
             Button("Archived Tabs…") { browser?.isArchivePresented = true }
                 .keyboardShortcut(keys.shortcut(.archive))
                 .disabled(browser == nil)
+            Divider()
+            // Settings asks before it clears anything.
+            Button("Clear History…") { library.openSettings(pane: "privacy") }
         }
 
         CommandMenu("Tabs") {
-            // Recently used order, or down the sidebar: Settings › Tabs & Windows.
+            // Recently used order, or down the sidebar: Settings › Tabs.
             Button("Switch Tab") { browser?.controlTab(1) }
                 .keyboardShortcut(.tab, modifiers: .control)
             Button("Switch Tab Backwards") { browser?.controlTab(-1) }
@@ -163,7 +165,7 @@ struct BrowserCommands: Commands {
             Button("Previous Tab") { browser?.selectAdjacentTab(-1) }
                 .keyboardShortcut(keys.shortcut(.previousTab))
             Divider()
-            Button(tab?.isPinned == true ? "Unpin Tab" : "Pin Tab") {
+            Button(tab?.isPinned == true ? String(localized: "Unpin Tab") : String(localized: "Pin Tab")) {
                 if let browser, let tab { withAnimation(Motion.snappy) { browser.togglePinned(tab) } }
             }
             .keyboardShortcut(keys.shortcut(.pin))
@@ -173,11 +175,14 @@ struct BrowserCommands: Commands {
                 .disabled(browser == nil || browser?.currentSpace.isPrivate == true)
             Button("Live Folders…") { browser?.openLibrary("live-folders") }
                 .disabled(browser == nil)
-            Button(tab?.url.map { library.isFavorite($0) } == true ? "Remove from Favourites" : "Add to Favourites") {
+            Button(tab?.url.map { library.isFavorite($0) } == true ? String(localized: "Remove from Favourites") : String(localized: "Add to Favourites")) {
                 browser?.toggleFavoriteForCurrentTab()
             }
             .keyboardShortcut(keys.shortcut(.favourite))
             .disabled(!hasPage)
+            Button("Move Tab to New Window") { if let tab { browser?.openInNewWindow(tab) } }
+                .disabled(tab == nil)
+            Divider()
             Button("Close Other Tabs") { if let browser, let tab { browser.closeOtherTabs(than: tab) } }
                 .keyboardShortcut(keys.shortcut(.closeOthers))
                 .disabled((browser.map { b in b.today(in: b.currentSpace).count } ?? 0) < 2)
@@ -185,7 +190,7 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(keys.shortcut(.clearToday))
                 .disabled(browser.map { b in b.listedToday(in: b.currentSpace).contains { $0.id != tab?.id } } != true)
             Divider()
-            Button(browser?.isSplit == true ? "Add Tab to Split View" : "New Split View") { browser?.newSplitPane() }
+            Button(browser?.isSplit == true ? String(localized: "Add Tab to Split View") : String(localized: "New Split View")) { browser?.newSplitPane() }
                 .keyboardShortcut(keys.shortcut(.splitView))
                 .disabled(tab == nil || (browser?.shownTabs.count ?? 0) >= SplitStore.maxPanes)
             Button("Separate Split View") { if let browser, let tab { withAnimation(Motion.snappy) { browser.separateSplit(containing: tab) } } }
@@ -197,22 +202,13 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(.leftArrow, modifiers: [.control, .option, .command])
                 .disabled(browser?.isSplit != true)
             Divider()
-            Menu("Toolbar Layout") {
-                ForEach(ToolbarLayout.allCases) { layout in
-                    Button {
-                        browser?.toolbarLayout = layout
-                    } label: {
-                        Label(layout.title, systemImage: browser.map { $0.matchesToolbarLayout(layout) } == true ? "checkmark" : layout.symbol)
-                    }
-                    .disabled(browser == nil)
+            Menu("Go to Tab") {
+                ForEach(1...9, id: \.self) { n in
+                    Button(n == 9 ? String(localized: "Last Tab") : String(localized: "Tab \(n)")) { browser?.selectTab(number: n) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(n)")))
                 }
             }
             .disabled(browser == nil)
-            Divider()
-            ForEach(1...9, id: \.self) { n in
-                Button(n == 9 ? "Last Tab" : "Tab \(n)") { browser?.selectTab(number: n) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(n)")))
-            }
         }
 
         CommandMenu("Spaces") {
@@ -222,20 +218,59 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(keys.shortcut(.previousSpace))
             Divider()
             ForEach(Array(library.spaces.prefix(9).enumerated()), id: \.element.id) { i, s in
-                Button(s.name) { browser?.selectSpace(number: i + 1) }
+                Button { browser?.selectSpace(number: i + 1) } label: {
+                    Label(s.name, systemImage: s.symbol).labelStyle(.titleAndIcon)
+                }
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .control)
             }
             Divider()
             Button("New Space") {
                 if let browser { browser.addSpace() } else { library.addSpace() }
             }
+            Button("Edit Spaces…") { library.openSettings(pane: "spaces") }
+            Divider()
             Button("Close Private Tabs") { library.closePrivateSpace() }
                 .disabled(library.privateSpace == nil)
+        }
+
+        // Every tool that's turned on, in the panel's order, with a tick on the open one.
+        CommandMenu("Tools") {
+            ForEach(library.workbench.panelTools) { tool in
+                Toggle(isOn: Binding(get: { browser?.panel == tool.id }, set: { _ in browser?.showPanel(tool.id, toggles: true) })) {
+                    Label(tool.title, systemImage: tool.symbol).labelStyle(.titleAndIcon)
+                }
+                .keyboardShortcut(Self.key(for: tool).flatMap { keys.shortcut($0) })
+            }
+            .disabled(browser == nil)
+            Divider()
+            // No key here: its key (⌥C) is the key monitor's, which lets it through to whatever you're typing in.
+            Button("Comment on Page") { browser?.toggleCommentMode() }
+                .disabled(browser?.canComment != true)
+            if library.workbench.isEnabled("boosts") {
+                Button("Zap Something on This Page") { if let browser { ZapPicker.zapOnCurrentPage(in: browser) } }
+                    .disabled(!hasPage || tab?.isPrivate == true)
+            }
+            // Each one opens the picture in the capture editor, to mark up and save or copy.
+            Menu("Capture") {
+                Button("Capture Area") { browser?.captureArea() }
+                    .keyboardShortcut(keys.shortcut(.captureArea))
+                Button("Capture Visible Page") { browser?.captureVisiblePage() }
+                    .keyboardShortcut(keys.shortcut(.captureVisible))
+                Button("Capture Full Page") { browser?.captureFullPage() }
+                    .keyboardShortcut(keys.shortcut(.captureFullPage))
+                Button("Capture Element") { browser?.captureElement() }
+                    .keyboardShortcut(keys.shortcut(.captureElement))
+            }
+            .disabled(!hasPage)
+            Divider()
+            Button("Extensions…") { browser?.openLibrary(LibraryView.extensionsTarget) }.disabled(browser == nil)
+            Button("Library…") { browser?.openLibrary() }.disabled(browser == nil)
         }
 
         CommandGroup(replacing: .help) {
             Button("Welcome to Browsa") { browser?.openWelcome(playingIntro: true) }
                 .disabled(browser == nil)
+            Button("Keyboard Shortcuts") { library.openSettings(pane: "shortcuts") }
             #if DEBUG
             Menu("Preview 1Password Card") {
                 Button("Update 1Password (old address)") { OnePasswordSetup.shared.preview = .move }
@@ -251,11 +286,14 @@ struct BrowserCommands: Commands {
             #endif
         }
 
-        CommandGroup(before: .windowList) {
-            Button("Downloads") { browser?.showPanel("downloads", toggles: true) }
-                .keyboardShortcut(keys.shortcut(.downloads))
-                .disabled(browser == nil)
-            Divider()
+    }
+
+    /// The key of a tool that has one.
+    private static func key(for tool: Tool) -> ShortcutAction? {
+        switch tool.id {
+        case "notes": .notes
+        case "downloads": .downloads
+        default: nil
         }
     }
 

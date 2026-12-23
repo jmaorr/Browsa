@@ -156,10 +156,10 @@ struct ImportLead: View {
 
     private var line: String {
         switch model.phase {
-        case .done: "All in. Your \(model.choice?.name ?? "other browser") stays just as it was."
-        case .importing: "Bringing everything over…"
-        default: model.skipped && done ? "Skipped. Import any time from Settings or the Library."
-                                       : "Pick the browser you're coming from, then Import."
+        case .done: String(localized: "All in. Your \(model.choice?.name ?? String(localized: "other browser")) stays just as it was.")
+        case .importing: String(localized: "Bringing everything over…")
+        default: model.skipped && done ? String(localized: "Skipped. Import any time from Settings or the Library.")
+                                       : String(localized: "Pick the browser you're coming from, then Import.")
         }
     }
 }
@@ -208,15 +208,15 @@ struct ImportPanel: View {
         let c = model.counts
         let o = model.options
         return VStack(spacing: 0) {
-            CountRow(symbol: "bookmark", title: "Bookmarks", value: c?.bookmarks, on: o.importBookmarks, picked: model.choice != nil)
+            CountRow(symbol: "bookmark", title: String(localized: "Bookmarks"), value: c?.bookmarks, on: o.importBookmarks, picked: model.choice != nil)
             Divider()
-            CountRow(symbol: "star", title: "Favourites", value: o.bookmarks == .searchAndFavourites ? c?.favourites : 0,
+            CountRow(symbol: "star", title: String(localized: "Favourites"), value: o.bookmarks == .searchAndFavourites ? c?.favourites : 0,
                      on: o.bookmarks == .searchAndFavourites, picked: model.choice != nil)
             Divider()
-            CountRow(symbol: "clock", title: "History", unit: "pages", value: c?.history, on: o.history, picked: model.choice != nil)
+            CountRow(symbol: "clock", title: String(localized: "History"), unit: "pages", value: c?.history, on: o.history, picked: model.choice != nil)
             if model.choice?.isArc == true {
                 Divider()
-                CountRow(symbol: "sidebar.squares.left", title: "Spaces", unit: c.map { "· \($0.pinned) pinned, \($0.tabs - $0.pinned) open" }, value: c?.spaces,
+                CountRow(symbol: "sidebar.squares.left", title: String(localized: "Spaces"), unit: c.map { String(localized: "· \($0.pinned) pinned, \($0.tabs - $0.pinned) open") }, value: c?.spaces,
                          on: o.arcSpaces, picked: true)
             }
         }
@@ -241,7 +241,7 @@ struct ImportPanel: View {
         HStack(spacing: 8) {
             if case .done(let r) = model.phase {
                 Label("Imported", systemImage: "checkmark.circle.fill")
-                    .help("\(r.bookmarks.formatted()) bookmarks, \(r.history.formatted()) pages\(r.spaces > 0 ? ", \(r.spaces) spaces" : "")")
+                    .help("\(r.bookmarks.formatted()) bookmarks, \(r.history.formatted()) pages\(r.spaces > 0 ? String(localized: ", \(r.spaces) spaces") : "")")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.green)
                     .lineLimit(1)
@@ -271,8 +271,8 @@ struct ImportPanel: View {
     }
 
     private var primaryTitle: String {
-        if model.needsAccess { return "Set Up" }
-        return model.result == nil ? "Import" : "Import Again"
+        if model.needsAccess { return String(localized: "Set Up") }
+        return model.result == nil ? String(localized: "Import") : String(localized: "Import Again")
     }
 }
 
@@ -366,7 +366,7 @@ struct ImportSheet: View {
                     let c = model.counts
                     Section {
                         Toggle(isOn: $model.options.importBookmarks) {
-                            row("Bookmarks", "bookmark", count: c.map { "\($0.bookmarks.formatted())" })
+                            row(String(localized: "Bookmarks"), "bookmark", count: c.map { "\($0.bookmarks.formatted())" })
                         }
                         if model.options.importBookmarks {
                             ChoiceList(selection: $model.options.bookmarkMode,
@@ -375,7 +375,7 @@ struct ImportSheet: View {
                     }
                     Section {
                         Toggle(isOn: $model.options.history) {
-                            row("History", "clock", count: c.map { "\($0.history.formatted()) pages" })
+                            row(String(localized: "History"), "clock", count: c.map { String(localized: "\($0.history.formatted()) pages") })
                         }
                         if model.options.history {
                             LabeledContent("How far back") {
@@ -389,7 +389,7 @@ struct ImportSheet: View {
                     if model.choice?.isArc == true {
                         Section {
                             Toggle(isOn: $model.options.arcSpaces) {
-                                row("Spaces", "sidebar.squares.left", count: c.map { "\($0.spaces) spaces · \($0.tabs) tabs" })
+                                row(String(localized: "Spaces"), "sidebar.squares.left", count: c.map { String(localized: "\($0.spaces) spaces · \($0.tabs) tabs") })
                             }
                             if model.options.arcSpaces, let spaces = model.preview?.spaces, !spaces.isEmpty {
                                 ForEach(spaces, id: \.sourceID) { sp in
@@ -407,7 +407,7 @@ struct ImportSheet: View {
                                 }
                             }
                         } footer: {
-                            Text("Each space comes over with its pinned tabs pinned and its open tabs as Today. Tabs load when you open them.")
+                            Text("Each space comes over with its pinned tabs pinned and its open tabs as Today. Tabs load when you open them. Air Traffic Control routes come along too.")
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
@@ -472,9 +472,9 @@ struct ImportSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 9) {
-                step(1, "Open Privacy & Security › Full Disk Access")
-                step(2, "Turn on Browsa. If it isn't listed, click + and choose Browsa")
-                step(3, "Come back here. Browsa notices on its own")
+                step(1, String(localized: "Open Privacy & Security › Full Disk Access"))
+                step(2, String(localized: "Turn on Browsa. If it isn't listed, click + and choose Browsa"))
+                step(3, String(localized: "Come back here. Browsa notices on its own"))
             }
             HStack(spacing: 10) {
                 Button("Open System Settings") { BrowserImport.openFullDiskAccessSettings() }
@@ -503,7 +503,7 @@ struct ImportSheet: View {
                     .font(.system(size: 12)).foregroundStyle(.green)
             }
             Spacer()
-            Button(model.phase == .importing ? "Importing…" : "Import") {
+            Button(model.phase == .importing ? String(localized: "Importing…") : String(localized: "Import")) {
                 Task {
                     await model.run(into: library)
                     if model.result != nil { dismiss() }

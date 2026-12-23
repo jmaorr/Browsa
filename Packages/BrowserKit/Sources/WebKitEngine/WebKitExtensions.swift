@@ -29,7 +29,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// Where the popup of the button being clicked should appear.
     private weak var popupAnchor: NSView?
 
-    static let extensionPoint = "com.apple.Safari.web-extension"
+    nonisolated static let extensionPoint = "com.apple.Safari.web-extension"
 
     /// Catalog ids ("chrome:<id>") by WebKit's uniqueIdentifier, which is the bare Chrome id for
     /// extensions on chrome-extension:// addresses (see ExtensionAddress).
@@ -40,6 +40,10 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// Catalog ids of extensions whose own manifest asks for the `proxy` permission: only these may
     /// use the proxy bridge (ExtensionProxy), since a proxy sees every page you load.
     private var asksForProxy: Set<String> = []
+    /// Catalog ids of extensions whose own manifest asks for `tabCapture`: only these may hear what's
+    /// playing (ExtensionTabAudio), and only when their button was just pressed.
+    private var asksForTabCapture: Set<String> = []
+    private var pressed: [String: Date] = [:]
 
     override init() {
         // Chrome's address for extension pages, so WebKit accepts chrome-extension:// in match patterns
@@ -70,7 +74,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     // MARK: Finding and loading
 
     /// Safari web extension bundles inside the apps in /Applications and ~/Applications.
-    static func installedBundles() -> (found: [URL], problems: [String]) {
+    nonisolated static func installedBundles() -> (found: [URL], problems: [String]) {
         let fm = FileManager.default
         var found: [URL] = [], problems: [String] = []
         let roots = [URL(fileURLWithPath: "/Applications"),
@@ -95,21 +99,57 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         return (found, problems)
     }
 
+    /// Where each extension loaded from a folder came from, by catalog id: an update has another folder.
+    private var sources: [String: URL] = [:]
+
+    /// The load that's going on, for the next to wait for.
+    private var loading: Task<Void, Never>?
+
     func loadInstalled(folders: [ExtensionFolder] = [], includeApps: Bool = true) async -> [String] {
-        var (bundles, problems) = includeApps ? Self.installedBundles() : ([], [])
+        // One at a time: a reload while the last one is still copying would copy into the same folders.
+        let before = loading
+        let task = Task { [weak self] in
+            await before?.value
+            return await self?.load(folders: folders, includeApps: includeApps) ?? []
+        }
+        loading = Task { _ = await task.value }
+        return await task.value
+    }
+
+    /// Finding extensions and copying their files happens away from the main thread, as it took a tenth of a second
+    /// of every launch there.
+    private func load(folders: [ExtensionFolder], includeApps: Bool) async -> [String] {
+        async let installed = Task.detached { includeApps ? Self.installedBundles() : ([], []) }.value
+        // What was removed or updated meanwhile, a load still going on included. The rest keep running:
+        // WebKit tells an extension loaded again that it was just installed, so each one opened its
+        // welcome page whenever another was added.
+        for (id, source) in sources where !folders.contains(where: { $0.id == id && $0.url == source }) { unload(id) }
+        // Decided before the copies below are made: an extension an earlier build prepared keeps its old address
+        // (ExtensionAddress).
+        let missing = folders.filter { contexts[$0.id] == nil }
+        let identities = Dictionary(missing.map { ($0.id, ExtensionAddress.identity(for: $0.id)) }, uniquingKeysWith: { a, _ in a })
+        let root = AppFolders.support.appending(path: "Extensions (WebKit)")
+        let copies = await withTaskGroup(of: (String, Result<URL, any Error>).self) { group in
+            // Each folder once, whatever the list says: two copies at once into one folder would break it.
+            var seen: Set<String> = []
+            for folder in missing where seen.insert(folder.id).inserted {
+                group.addTask { (folder.id, Result { try ExtensionCompat.prepare(folder.url, id: folder.id, in: root) }) }
+            }
+            var made: [String: Result<URL, any Error>] = [:]
+            for await (id, copy) in group { made[id] = copy }
+            return made
+        }
+        var (bundles, problems) = await installed
         // Unpacked extensions: Browsa's store installs and folders the user picked.
         for folder in folders {
             let id = folder.id
-            guard contexts[id] == nil else { continue }
+            guard contexts[id] == nil, let copy = copies[id], let identity = identities[id] else { continue }
             do {
-                // Decided before the copy below is made: an extension an earlier build prepared keeps its
-                // old address (ExtensionAddress).
-                let identity = ExtensionAddress.identity(for: id)
                 if Self.manifestAsksForNativeMessaging(folder.url) { asksForNativeMessaging.insert(id) }
                 if Self.manifestAsks(for: "proxy", in: folder.url) { asksForProxy.insert(id) }
+                if Self.manifestAsks(for: "tabCapture", in: folder.url) { asksForTabCapture.insert(id) }
                 // Chrome extensions run from a copy with Browsa's compat script in front of the background.
-                let url = try ExtensionCompat.prepare(folder.url, id: id,
-                                                      in: AppFolders.support.appending(path: "Extensions (WebKit)"))
+                let url = try copy.get()
                 let ext = try await WKWebExtension(resourceBaseURL: url)
                 let context = WKWebExtensionContext(for: ext)
                 context.uniqueIdentifier = identity.uniqueIdentifier
@@ -118,9 +158,10 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
                 context.baseURL = identity.baseURL
                 context.isInspectable = true
                 context.hasAccessToPrivateData = WebKitExtensionsPrivacy.isAllowed(id)
-                grantEverything(context)
+                grant(context, id: id)
                 try controller.load(context)
                 contexts[id] = context
+                sources[id] = folder.url
                 startKeepAlive(context, folder: url)
                 loaded.append(describe(ext, context: context, id: id))
                 problems += (ext.errors + context.errors).map { "\(id): \($0.localizedDescription)" }
@@ -130,7 +171,8 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         }
         // A Safari-app extension is skipped when the same extension came from a store or folder: the
         // Safari copy expects to reach its desktop app, which Browsa can't connect it to.
-        let unpackedNames = Set(loaded.map { Self.comparableName($0.name) })
+        let unpackedNames = Set(loaded.filter { sources[$0.id] != nil }.map { Self.comparableName($0.name) })
+        for ext in loaded where sources[ext.id] == nil && unpackedNames.contains(Self.comparableName(ext.name)) { unload(ext.id) }
         for url in bundles {
             guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, contexts[id] == nil else { continue }
             do {
@@ -146,7 +188,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
                 context.baseURL = ExtensionAddress.legacyBaseURL(for: id)
                 context.isInspectable = true
                 context.hasAccessToPrivateData = WebKitExtensionsPrivacy.isAllowed(id)
-                grantEverything(context)
+                grant(context, id: id)
                 try controller.load(context)
                 contexts[id] = context
                 loaded.append(describe(ext, context: context, id: id))
@@ -156,6 +198,9 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
                 problems.append("\(id): \(error.localizedDescription)")
             }
         }
+        // In the list's order, whichever was loaded last.
+        let order = Dictionary(folders.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        loaded = loaded.enumerated().sorted { (order[$0.element.id] ?? .max, $0.offset) < (order[$1.element.id] ?? .max, $1.offset) }.map(\.element)
         for p in problems { engineLog.error("extension: \(p, privacy: .public)") }
         // Tabs that were open before the extensions arrived.
         if let any = contexts.values.first {
@@ -284,10 +329,16 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// ExtensionAddress).
     static let everyWebsite = try? WKWebExtension.MatchPattern(string: "*://*/*")
 
-    private func grantEverything(_ context: WKWebExtensionContext) {
+    /// What the extension may do, and which sites it may do it on (ExtensionAccess).
+    func grant(_ context: WKWebExtensionContext, id: String) {
         let ext = context.webExtension
         for p in ext.requestedPermissions.union(ext.optionalPermissions) {
             context.setPermissionStatus(.grantedExplicitly, for: p)
+        }
+        context.grantedPermissionMatchPatterns = [:]
+        guard ExtensionAccess.mode(id) == .everySite else {
+            for (host, until) in ExtensionAccess.sites(id) { allow(host, until: until, in: context) }
+            return
         }
         for m in ext.allRequestedMatchPatterns where !Self.reachesExtensionPages(m) && !m.matchesAllURLs {
             context.setPermissionStatus(.grantedExplicitly, for: m)
@@ -297,6 +348,34 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         if Self.asksForEveryWebsite(ext), let every = Self.everyWebsite {
             context.setPermissionStatus(.grantedExplicitly, for: every)
         }
+    }
+
+    private func allow(_ host: String, until: Date, in context: WKWebExtensionContext) {
+        guard let pattern = try? WKWebExtension.MatchPattern(string: "*://\(host)/*") else { return }
+        context.setPermissionStatus(.grantedExplicitly, for: pattern, expirationDate: until)
+    }
+
+    func applySiteAccess(_ catalogID: String) {
+        guard let context = contexts[catalogID] else { return }
+        grant(context, id: catalogID)
+    }
+
+    /// Its button was clicked on a page: an extension that only sees sites you click it on may see this one until
+    /// tomorrow. True if that's new, so the page needs loading again for the extension's scripts to be in it.
+    private func allowClickedSite(_ id: String, _ context: WKWebExtensionContext, page: WebKitPage?) -> Bool {
+        guard let page, let url = page.webView.url else { return false }
+        return allowClickedSite(id, context, url: url, isPrivate: page.profile == .ephemeral)
+    }
+
+    func allowClickedSite(_ id: String, _ context: WKWebExtensionContext, url: URL, isPrivate: Bool) -> Bool {
+        guard ExtensionAccess.mode(id) == .whenClicked, url.scheme == "http" || url.scheme == "https",
+              let host = url.host(), !context.hasAccess(to: url),
+              context.webExtension.allRequestedMatchPatterns.contains(where: { $0.matches(url) }) else { return false }
+        let until = Date.now.addingTimeInterval(24 * 3600)
+        // Not kept for a private page: the list would say you were there.
+        if !isPrivate { ExtensionAccess.allow(id, host: host, until: until) }
+        allow(host, until: until, in: context)
+        return true
     }
 
     /// Whether the manifest asks for every website: <all_urls>, or a pattern for any host on http(s).
@@ -314,11 +393,29 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
 
     func unloadAll() {
         ExtensionNativeHosts.stopAll()
+        ExtensionTabAudio.stop()
         // Whatever set a proxy is going: traffic goes direct until it's loaded and sets one again.
         ExtensionProxy.release()
         for c in contexts.values { ExtensionOffscreen.close(for: c); try? controller.unload(c) }
         contexts = [:]
+        sources = [:]
         loaded = []
+    }
+
+    /// One extension, with the others left running.
+    func unload(_ catalogID: String) {
+        guard let context = contexts.removeValue(forKey: catalogID) else { return }
+        ExtensionNativeHosts.stopAll(for: catalogID)
+        ExtensionTabAudio.stop(for: catalogID)
+        asksForTabCapture.remove(catalogID)
+        ExtensionProxy.release(catalogID)
+        ExtensionOffscreen.close(for: context)
+        keepAliveTimers.removeValue(forKey: context.uniqueIdentifier)?.invalidate()
+        keepAlives[context.uniqueIdentifier] = nil
+        keepAliveLastPing[context.uniqueIdentifier] = nil
+        try? controller.unload(context)
+        sources[catalogID] = nil
+        loaded.removeAll { $0.id == catalogID }
     }
 
     /// The extension was removed: added again, it starts afresh on Chrome's address.
@@ -334,6 +431,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     func forget(_ catalogID: String) {
         ExtensionAddress.forget(catalogID)
         WebKitExtensionsPrivacy.set(catalogID, allowed: false)
+        ExtensionAccess.forget(catalogID)
         ExtensionProxy.release(catalogID)
     }
 
@@ -354,6 +452,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
 
     func performAction(extensionID: String, for page: WebKitPage?, anchor: NSView?) {
         guard let context = contexts[extensionID] else { return }
+        pressed[extensionID] = Date()
         // The button opens the side panel when the extension asked for that
         // (chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })), or when it has a side
         // panel and no popup: in Chrome those extensions open their panel from the button, but some do it
@@ -364,9 +463,13 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         let hasPopup = context.action(for: page)?.presentsPopup ?? false
         if ExtensionBridges.opensPanelOnAction(extensionID) || (hasPanel && !hasPopup),
            host?.showExtensionPanel(extensionID: extensionID, url: ExtensionBridges.panelPages[extensionID]) == true { return }
+        // A second click on the button closes the popup it opened.
+        if hasPopup, ExtensionPopup.shared.dismissesOnToggle(context.uniqueIdentifier) { return }
         pokeKeepAlive(extensionID)
         popupAnchor = anchor
+        let isNew = allowClickedSite(extensionID, context, page: page)
         context.performAction(for: page)
+        if isNew, let page { page.delegate?.page(page, wasSharedWithExtension: context.webExtension.displayName ?? extensionID) }
     }
 
     /// Extension pages (popups aside) only load in web views made from their extension's configuration.
@@ -451,13 +554,13 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionToAccess urls: Set<URL>,
                                 in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<URL>, Date?) -> Void) {
-        completionHandler(urls, nil)
+        completionHandler(ExtensionAccess.mode(catalogID(for: extensionContext)) == .everySite ? urls : [], nil)
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionMatchPatterns matchPatterns: Set<WKWebExtension.MatchPattern>,
                                 in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<WKWebExtension.MatchPattern>, Date?) -> Void) {
-        completionHandler(matchPatterns, nil)
+        completionHandler(ExtensionAccess.mode(catalogID(for: extensionContext)) == .everySite ? matchPatterns : [], nil)
     }
 
     // Native messaging. WebKit only routes it to the handler inside an extension's own app, and
@@ -558,6 +661,16 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
             return
         }
         let id = catalogID(for: extensionContext)
+        if port.applicationIdentifier == ExtensionTabAudio.portName {
+            if let refusal = tabAudioRefusal(id, uniqueID: extensionContext.uniqueIdentifier) {
+                completionHandler(ExtensionBridges.error(refusal))
+                return
+            }
+            let pages = (host?.extensionWindows ?? []).flatMap(\.pages).compactMap { ($0 as? WebKitPage)?.webView }
+            ExtensionTabAudio.accept(port, extensionID: id, pages: pages)
+            completionHandler(nil)
+            return
+        }
         guard let origin = nativeOrigin(for: id) else {
             completionHandler(Self.noNativeMessaging(port.applicationIdentifier))
             return
@@ -569,6 +682,19 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
             engineLog.info("extension: \(id, privacy: .public) couldn't reach \(port.applicationIdentifier ?? "", privacy: .public): \(error.localizedDescription, privacy: .public)")
             completionHandler(error)
         }
+    }
+
+    /// Why an extension may not listen to what's playing, or nil if it may.
+    private func tabAudioRefusal(_ id: String, uniqueID: String) -> String? {
+        guard asksForTabCapture.contains(id) else { return "This extension didn't ask for the tabCapture permission" }
+        let justPressed = pressed[id].map { Date().timeIntervalSince($0) < 60 } ?? false
+        guard justPressed || ExtensionPopup.shared.isShowing(uniqueID) else {
+            return "The extension has not been invoked for the current page"
+        }
+        // All of Browsa's sound comes together, a private window's with it.
+        let privateSound = (host?.extensionWindows ?? []).contains { $0.isPrivate && $0.pages.contains { $0.state.isPlayingAudio } }
+        if privateSound, !WebKitExtensionsPrivacy.isAllowed(id) { return "A private window is playing sound" }
+        return nil
     }
 
     private static func noNativeMessaging(_ name: String?) -> NSError {
@@ -600,6 +726,41 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
         }
         completionHandler(nil)
+    }
+}
+
+/// Which sites each extension may see, by catalog id. One with nothing kept was added before Browsa asked, and
+/// keeps every site it had.
+enum ExtensionAccess {
+    static let key = "extensions.siteAccess", sitesKey = "extensions.clickedSites"
+
+    static func mode(_ id: String) -> ExtensionSiteAccess {
+        ((UserDefaults.standard.dictionary(forKey: key) as? [String: String])?[id]).flatMap(ExtensionSiteAccess.init(rawValue:)) ?? .everySite
+    }
+
+    static func set(_ id: String, _ mode: ExtensionSiteAccess) {
+        var all = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        all[id] = mode.rawValue
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
+    /// Sites it was clicked on within the last day.
+    static func sites(_ id: String, now: Date = .now) -> [String: Date] {
+        ((UserDefaults.standard.dictionary(forKey: sitesKey) as? [String: [String: Date]])?[id] ?? [:]).filter { $0.value > now }
+    }
+
+    static func allow(_ id: String, host: String, until: Date) {
+        var all = UserDefaults.standard.dictionary(forKey: sitesKey) as? [String: [String: Date]] ?? [:]
+        all[id] = sites(id).merging([host: until]) { $1 }
+        UserDefaults.standard.set(all, forKey: sitesKey)
+    }
+
+    static func forget(_ id: String) {
+        for k in [key, sitesKey] {
+            var all = UserDefaults.standard.dictionary(forKey: k) ?? [:]
+            all[id] = nil
+            UserDefaults.standard.set(all, forKey: k)
+        }
     }
 }
 

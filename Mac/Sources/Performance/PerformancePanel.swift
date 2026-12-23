@@ -25,14 +25,13 @@ struct PerformancePanel: View {
                 HStack(spacing: 8) {
                     PerformanceTotal(title: "CPU", value: PerformanceFormat.cpu(monitor.totalCPU),
                                      values: monitor.history.map(\.cpu), floor: 100, tint: tone)
-                    PerformanceTotal(title: "Memory", value: PerformanceFormat.memory(monitor.totalMemory),
+                    PerformanceTotal(title: String(localized: "Memory"), value: PerformanceFormat.memory(monitor.totalMemory),
                                      values: monitor.history.map { Double($0.memory) }, floor: 0, tint: .accentColor)
                 }
                 HStack {
-                    Text("Using the Most")
-                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    PanelSectionTitle(String(localized: "Using the Most"))
                     Spacer()
-                    GlassTabs(selection: Binding(get: { metric }, set: { chosenMetric = $0 }), options: [.cpu, .memory], size: .small) { $0 == .cpu ? "CPU" : "Memory" }
+                    GlassTabs(selection: Binding(get: { metric }, set: { chosenMetric = $0 }), options: [.cpu, .memory], size: .small) { $0 == .cpu ? "CPU" : String(localized: "Memory") }
                         .help("Sort by")
                 }
                 .padding(.top, 4)
@@ -44,11 +43,11 @@ struct PerformancePanel: View {
                 }
                 .animation(Motion.snappy, value: sortedRows.map(\.id))
                 HStack(alignment: .firstTextBaseline) {
-                    Text(monitor.isSamplingFast ? "Updates every 2 seconds. Charts show the last 5 minutes."
-                                                : "Updates every 10 seconds.")
-                        .font(.caption).foregroundStyle(.tertiary)
+                    Text(monitor.isSamplingFast ? String(localized: "Updates every 2 seconds. Charts show the last 5 minutes.")
+                                                : String(localized: "Updates every 10 seconds."))
+                        .font(.caption).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
-                    Button(monitor.simulatedTab == nil ? "Simulate Stuck Tab" : "Stop Simulation") {
+                    Button(monitor.simulatedTab == nil ? String(localized: "Simulate Stuck Tab") : String(localized: "Stop Simulation")) {
                         withAnimation(Motion.snappy) {
                             if monitor.simulatedTab == nil { monitor.simulateStuckTab() } else { monitor.endSimulation() }
                         }
@@ -107,10 +106,10 @@ struct PerformancePanel: View {
 
     private var headline: String {
         switch monitor.health {
-        case .calm: "All calm"
-        case .busy: "Busy"
-        case .heavyMemory: "Using a lot of memory"
-        case .stuck(let id): "\(monitor.tab(id)?.displayTitle ?? "A tab") is stuck"
+        case .calm: String(localized: "All calm")
+        case .busy: String(localized: "Busy")
+        case .heavyMemory: String(localized: "Using a lot of memory")
+        case .stuck(let id): String(localized: "\(monitor.tab(id)?.displayTitle ?? String(localized: "A tab")) is stuck")
         }
     }
 
@@ -118,14 +117,14 @@ struct PerformancePanel: View {
         switch monitor.health {
         case .calm:
             let count = monitor.rows.reduce(0) { $0 + $1.tabIDs.count }
-            return count == 1 ? "1 tab loaded, nothing working hard" : "\(count) tabs loaded, nothing working hard"
+            return count == 1 ? String(localized: "1 tab loaded, nothing working hard") : String(localized: "\(count) tabs loaded, nothing working hard")
         case .busy:
-            return "\(PerformanceFormat.cpu(monitor.recentCPU)) CPU over the last 30 seconds"
+            return String(localized: "\(PerformanceFormat.cpu(monitor.recentCPU)) CPU over the last 30 seconds")
         case .heavyMemory:
-            return "\(PerformanceFormat.memory(monitor.totalMemory)) of your Mac's \(PerformanceFormat.memory(ProcessInfo.processInfo.physicalMemory))"
+            return String(localized: "\(PerformanceFormat.memory(monitor.totalMemory)) of your Mac's \(PerformanceFormat.memory(ProcessInfo.processInfo.physicalMemory))")
         case .stuck(let id):
             guard let row = monitor.rows.first(where: { $0.tabIDs.contains(id) }) else { return "" }
-            var text = "\(PerformanceFormat.cpu(row.cpu)) CPU"
+            var text = String(localized: "\(PerformanceFormat.cpu(row.cpu)) CPU")
             if let since = row.busySince { text += " for \(PerformanceFormat.duration(since))" }
             if let tab = monitor.tab(id), browser.library.window(showing: tab) == nil { text += ", in the background" }
             return text
@@ -140,7 +139,7 @@ enum PerformanceFormat {
     static func memory(_ bytes: UInt64) -> String { Int64(bytes).formatted(.byteCount(style: .memory)) }
     static func duration(_ since: Date) -> String {
         let seconds = max(0, Int(Date().timeIntervalSince(since)))
-        return seconds < 60 ? "\(seconds) sec" : "\(seconds / 60) min"
+        return seconds < 60 ? String(localized: "\(seconds) sec") : String(localized: "\(seconds / 60) min")
     }
 }
 
@@ -250,7 +249,7 @@ struct PerformanceTotal: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.primary.opacity(0.04), in: .rect(cornerRadius: 11, style: .continuous))
+        .panelCard()
         .accessibilityElement(children: .combine)
     }
 }
@@ -328,8 +327,13 @@ struct PerformanceRowView: View {
             .monospacedDigit()
             // Only the line itself shows the tab, so the buttons below always get their clicks.
             .contentShape(.rect)
-            .onTapGesture { if let tab = tabs.first { browser.select(tab) } }
-            .help(row.kind == .tabs ? "Show this tab" : "")
+            .onTapGesture(perform: showTab)
+            // The full name too: a long one is cut off.
+            .help(row.kind == .tabs ? String(localized: "Show \(title)") : title)
+            // A tap gesture alone gives VoiceOver nothing to press.
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(row.kind == .tabs ? .isButton : [])
+            .accessibilityAction(.default, showTab)
             if isStuck, let tab = tabs.first { actions(for: tab) }
         }
         .font(.system(size: 12.5))
@@ -337,6 +341,8 @@ struct PerformanceRowView: View {
         .background(background, in: .rect(cornerRadius: 9, style: .continuous))
         .onHover { hovering = $0 }
     }
+
+    private func showTab() { if let tab = tabs.first { browser.select(tab) } }
 
     private var background: AnyShapeStyle {
         if isStuck { return AnyShapeStyle(.red.opacity(0.12)) }
@@ -371,12 +377,15 @@ struct PerformanceRowView: View {
     private var infoButton: some View {
         Button { showingInfo.toggle() } label: {
             Image(systemName: "info.circle").font(.system(size: 11))
+                // A bigger spot to hit, without pushing the row apart.
+                .padding(5).contentShape(.circle).padding(-5)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .help("What's this?")
+        .help("What’s This?")
+        .accessibilityLabel("About \(title)")
         .popover(isPresented: $showingInfo, arrowEdge: .leading) {
-            Text(info + " It's shared by all your tabs, so it isn't counted against any one of them.")
+            Text(info + String(localized: " It's shared by all your tabs, so it isn't counted against any one of them."))
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 240, alignment: .leading)
@@ -398,7 +407,7 @@ struct PerformanceRowView: View {
                 Button("Unload Tab") { unload() }
                     .buttonStyle(.glassProminent)
                     .disabled(inCall)
-                    .help(inCall ? "This tab is in a call" : "Frees its CPU and memory. The tab stays in the sidebar.")
+                    .help(inCall ? String(localized: "This tab is in a call") : String(localized: "Frees its CPU and memory. The tab stays in the sidebar."))
                 Button("Reload") { reload(tab) }
                     .buttonStyle(.glass)
                 Button("Show Tab") { browser.select(tab) }
@@ -416,8 +425,8 @@ struct PerformanceRowView: View {
             for id in ids { browser.library.unload(id) }
             monitor.resolved(ids)
         }
-        browser.showToast(ids.count == 1 ? "Unloaded. It reloads when you go back to it."
-                                         : "Unloaded \(ids.count) tabs. They reload when you go back to them.")
+        browser.showToast(ids.count == 1 ? String(localized: "Unloaded. It reloads when you go back to it.")
+                                         : String(localized: "Unloaded \(ids.count) tabs. They reload when you go back to them."))
     }
 
     private func reload(_ tab: BrowserTab) {
@@ -427,11 +436,11 @@ struct PerformanceRowView: View {
 
     private var title: String {
         switch row.kind {
-        case .tabs: tabs.first?.displayTitle ?? "Tab"
-        case .graphics: "Graphics and Media"
-        case .networking: "Networking"
+        case .tabs: tabs.first?.displayTitle ?? String(localized: "Tab")
+        case .graphics: String(localized: "Graphics and Media")
+        case .networking: String(localized: "Networking")
         case .browsa: "Browsa"
-        case .background: "Extensions and Background"
+        case .background: String(localized: "Extensions and Background")
         }
     }
 
@@ -439,7 +448,7 @@ struct PerformanceRowView: View {
         switch row.kind {
         case .tabs:
             var parts: [String] = []
-            if row.tabIDs.count > 1 { parts.append("and \(row.tabIDs.count - 1) more") }
+            if row.tabIDs.count > 1 { parts.append(String(localized: "and \(row.tabIDs.count - 1) more")) }
             if isStuck, let since = row.busySince { parts.append(PerformanceFormat.duration(since)) }
             return parts.isEmpty ? nil : "· " + parts.joined(separator: ", ")
         default: return nil
@@ -457,10 +466,10 @@ struct PerformanceRowView: View {
 
     private var info: String {
         switch row.kind {
-        case .graphics: "Draws pages and plays video for every tab, so it gets busy while video plays."
-        case .networking: "Loads pages, images and files for every tab."
-        case .browsa: "The app itself: the sidebar, windows, panels and settings."
-        case .background: "Extensions running in the background, sites' service workers, and a spare page process Browsa keeps ready so new tabs open quickly."
+        case .graphics: String(localized: "Draws pages and plays video for every tab, so it gets busy while video plays.")
+        case .networking: String(localized: "Loads pages, images and files for every tab.")
+        case .browsa: String(localized: "The app itself: the sidebar, windows, panels and settings.")
+        case .background: String(localized: "Extensions running in the background, sites' service workers, and a spare page process Browsa keeps ready so new tabs open quickly.")
         case .tabs: ""
         }
     }

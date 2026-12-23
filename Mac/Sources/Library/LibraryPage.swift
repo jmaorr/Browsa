@@ -10,9 +10,11 @@ import BrowserEngine
 /// everywhere, and the whole page works from the keyboard, like Raycast's Store.
 enum LibraryPage {
     static let url = URL(string: "browsa://library")!
-    /// Verified and Add Extension cards share one height. The longest Safari-only copy needs 147pt
-    /// at the grid's 300pt minimum width, so 148pt keeps every card equal without clipping it.
-    static let extensionCardHeight: CGFloat = 148
+    /// The height of Verified and Add Extension cards: room for a name and three lines. A card with more to say
+    /// (the Safari-only note, in a narrow window) grows rather than being cut off.
+    static let extensionCardHeight: CGFloat = 96
+    /// The Agent Pack banner, once closed, stays closed. The pack is then listed with the other packs.
+    static let heroDismissedKey = "libraryHeroDismissed"
     /// browsa://library, or a page in it: browsa://library/agent-pack, browsa://library/notes, or an
     /// added extension by its Chrome Web Store id.
     static func isLibrary(_ url: URL?) -> Bool { url?.scheme == "browsa" && url?.host() == "library" }
@@ -34,7 +36,7 @@ extension Browser {
             // Like the welcome tab: no web page is made for it.
             let tab = library.insertTab(url: nil, in: space, for: self)
             tab.url = LibraryPage.url
-            tab.title = "Library"
+            tab.title = String(localized: "Library")
             select(tab)
         }
     }
@@ -101,50 +103,52 @@ enum LibraryCatalog {
     }
 
     static let plugins: [PluginInfo] = [
-        .init(id: "notes", title: "Notes", symbol: "text.bubble.fill", tint: Color(red: 0.96, green: 0.71, blue: 0.04),
-              blurb: "Notes on any page, for you and your agents.",
-              surfaces: ["Panel", "⌘K", "Agent tools"],
-              about: "Highlight text or pick anything on a page to leave a note. Notes stay with the page, show as pins while the panel is open, and connected agents can read, reply to and resolve them."),
-        .init(id: "agents", title: "Agents", symbol: AgentIdentity.symbol, tint: .orange,
-              blurb: "Let your coding agents use Browsa.",
-              surfaces: ["Panel", "⌘K", "MCP"],
-              about: "Turns on Browsa's MCP server on this Mac. Agents open pages in their own Agent space, ask before touching your tabs, and stop when you press Stop."),
-        .init(id: "radar", title: "Radar", symbol: "dot.radiowaves.left.and.right", tint: .green,
-              blurb: "Your local dev servers, one click away.",
-              surfaces: ["Sidebar", "Panel", "⌘K"],
-              about: "Finds the dev servers running on this Mac, names them by project and branch, and reloads a tab by itself when its server comes back."),
-        .init(id: "boosts", title: "Boosts", symbol: "paintbrush.pointed.fill", tint: .pink,
-              blurb: "Make any site look the way you like.",
-              surfaces: ["Site menu", "Panel", "⌘K"],
-              about: "Turn on Browsa's ready-made Boosts, or make your own for any site: a font, a tint, things zapped away, or your own CSS and script. Boosts change how a site looks, never what it sends, and stay on this Mac."),
-        .init(id: "space-routing", title: "Space Routing", symbol: "arrow.triangle.branch", tint: .cyan,
-              blurb: "Sites open in the Space they belong to.",
-              surfaces: ["New tabs", "⌘K"],
-              about: "New tabs for a site go to its Space, wherever you are: work tools in Work, the rest in Personal. Links you follow inside a tab stay put, and private tabs and Favourites never move."),
-        .init(id: "live-folders", title: "Live Folders", symbol: "folder.fill.badge.gearshape", tint: .purple,
-              blurb: "Sidebar folders that keep themselves up to date.",
-              surfaces: ["Sidebar", "⌘K", "Site menu"],
-              about: "Your GitHub pull requests and GitLab merge requests appear in their own folders, read with the account you're signed in to in each Space. Follow a site and its new posts appear in a folder too. Nothing checks while Live Folders is off."),
-        .init(id: "performance", title: "Performance Monitor", symbol: "gauge.with.dots.needle.33percent", tint: .red,
-              blurb: "See which tabs are slowing Browsa down.",
-              surfaces: ["Panel", "⌘K"],
-              about: "Shows CPU and memory for every tab and the helpers they share over the last five minutes, and points out a tab that's stuck so you can reload or close it."),
-        .init(id: "privacy-blocking", title: "Ad & Tracker Blocker", symbol: "hand.raised.fill", tint: .blue,
-              blurb: "Blocks ads and trackers on every site.",
-              surfaces: ["Every page"], kind: .privacy,
-              about: "Uses well-known filter lists, updated in the background. Turn it off for a single site from the site menu in the address bar."),
-        .init(id: "privacy-cookies", title: "Cookie Banner Decliner", symbol: "checkmark.shield.fill", tint: .indigo,
-              blurb: "Says no to cookie banners for you.",
-              surfaces: ["Every page"], kind: .privacy,
-              about: "Uses DuckDuckGo's open-source Autoconsent to pick the most private choice on cookie banners and dismiss them."),
-        .init(id: "privacy-links", title: "Clean Links", symbol: "link", tint: .teal,
-              blurb: "Removes tracking from links you open.",
-              surfaces: ["Every link"], kind: .privacy,
-              about: "Removes known tracking parameters before a page loads, so sites can't follow you from link to link."),
-        .init(id: "site-optimisations", title: "Site Optimisations", symbol: "bolt.fill", tint: .yellow,
-              blurb: "Small fixes that make some sites run faster.",
-              surfaces: ["Some sites"], kind: .privacy,
-              about: "Browsa carries small fixes for sites that run slowly in WebKit, such as typing on ElevenLabs. They change how a page runs, never what it shows or sends. Turning this on or off applies to tabs you open next."),
+        .init(id: "notes", title: String(localized: "Notes"), symbol: "text.bubble.fill", tint: Color(red: 0.96, green: 0.71, blue: 0.04),
+              blurb: String(localized: "Notes on any page, for you and your agents."),
+              surfaces: [String(localized: "Panel"), "⌘K", String(localized: "Agent tools")],
+              about: String(localized: "Highlight text or pick anything on a page to leave a note. Notes stay with the page, show as pins while the panel is open, and connected agents can read, reply to and resolve them.")),
+        .init(id: "agents", title: String(localized: "Agents"), symbol: AgentIdentity.symbol, tint: .orange,
+              blurb: String(localized: "Let your coding agents use Browsa."),
+              surfaces: [String(localized: "Panel"), "⌘K", "MCP"],
+              about: String(localized: "Turns on Browsa's MCP server on this Mac. Agents open pages in their own Agent space, ask before touching your tabs, and stop when you press Stop.")),
+        .init(id: "radar", title: String(localized: "Radar"), symbol: "dot.radiowaves.left.and.right", tint: .green,
+              blurb: String(localized: "Your local dev servers, one click away."),
+              surfaces: [String(localized: "Sidebar"), String(localized: "Panel"), "⌘K"],
+              about: String(localized: "Finds the dev servers running on this Mac, names them by project and branch, and reloads a tab by itself when its server comes back.")),
+        .init(id: "boosts", title: String(localized: "Boosts"), symbol: "paintbrush.pointed.fill", tint: .pink,
+              blurb: String(localized: "Make any site look the way you like."),
+              surfaces: [String(localized: "Puzzle piece"), String(localized: "Panel"), "⌘K"],
+              about: String(localized: "Turn on Browsa's ready-made Boosts, or make your own for any site: a font, a tint, things zapped away, or your own CSS and script. Boosts change how a site looks, never what it sends, and stay on this Mac.")),
+        .init(id: "space-routing", title: String(localized: "Space Routing"), symbol: "arrow.triangle.branch", tint: .cyan,
+              blurb: String(localized: "Sites open in the Space they belong to."),
+              surfaces: [String(localized: "New tabs"), "⌘K"],
+              about: String(localized: "New tabs for a site go to its Space, wherever you are: work tools in Work, the rest in Personal. Links you follow inside a tab stay put, and private tabs and Favourites never move.")),
+        .init(id: "live-folders", title: String(localized: "Live Folders"), symbol: "folder.fill.badge.gearshape", tint: .purple,
+              blurb: String(localized: "Sidebar folders that keep themselves up to date."),
+              surfaces: [String(localized: "Sidebar"), "⌘K", String(localized: "Site menu")],
+              about: String(localized: "Your GitHub pull requests and GitLab merge requests appear in their own folders, read with the account you're signed in to in each Space. Follow a site and its new posts appear in a folder too. Nothing checks while Live Folders is off.")),
+        .init(id: "performance", title: String(localized: "Performance Monitor"), symbol: "gauge.with.dots.needle.33percent", tint: .red,
+              blurb: String(localized: "See which tabs are slowing Browsa down."),
+              surfaces: [String(localized: "Panel"), "⌘K"],
+              about: String(localized: "Shows CPU and memory for every tab and the helpers they share over the last five minutes, and points out a tab that's stuck so you can reload or close it.")),
+        // Easels
+        // Developer
+        .init(id: "privacy-blocking", title: String(localized: "Ad & Tracker Blocker"), symbol: "hand.raised.fill", tint: .blue,
+              blurb: String(localized: "Blocks ads and trackers on every site."),
+              surfaces: [String(localized: "Every page")], kind: .privacy,
+              about: String(localized: "Uses well-known filter lists, updated in the background. Turn it off for a single site from the site menu in the address bar.")),
+        .init(id: "privacy-cookies", title: String(localized: "Cookie Banner Decliner"), symbol: "checkmark.shield.fill", tint: .indigo,
+              blurb: String(localized: "Says no to cookie banners for you."),
+              surfaces: [String(localized: "Every page")], kind: .privacy,
+              about: String(localized: "Uses DuckDuckGo's open-source Autoconsent to pick the most private choice on cookie banners and dismiss them.")),
+        .init(id: "privacy-links", title: String(localized: "Clean Links"), symbol: "link", tint: .teal,
+              blurb: String(localized: "Removes tracking from links you open."),
+              surfaces: [String(localized: "Every link")], kind: .privacy,
+              about: String(localized: "Removes known tracking parameters before a page loads, so sites can't follow you from link to link.")),
+        .init(id: "site-optimisations", title: String(localized: "Site Optimisations"), symbol: "bolt.fill", tint: .yellow,
+              blurb: String(localized: "Small fixes that make some sites run faster."),
+              surfaces: [String(localized: "Some sites")], kind: .privacy,
+              about: String(localized: "Browsa carries small fixes for sites that run slowly in WebKit, such as typing on ElevenLabs. They change how a page runs, never what it shows or sends. Turning this on or off applies to tabs you open next.")),
     ]
 
     static var toolPlugins: [PluginInfo] { plugins.filter { $0.kind == .tool } }
@@ -153,16 +157,16 @@ enum LibraryCatalog {
     static func pack(_ id: String) -> PluginPack? { packs.first { $0.id == id } }
 
     static let agentPack = PluginPack(
-        id: "agent-pack", title: "Agent Pack",
-        blurb: "Build with an AI agent beside you.",
+        id: "agent-pack", title: String(localized: "Agent Pack"),
+        blurb: String(localized: "Build with an AI agent beside you."),
         plugins: ["radar", "notes", "agents"],
-        about: "Radar finds your dev servers, Notes holds your feedback on pages, and Agents lets Claude Code, Codex or Cursor work through Browsa while you watch.")
+        about: String(localized: "Radar finds your dev servers, Notes holds your feedback on pages, and Agents lets Claude Code, Codex or Cursor work through Browsa while you watch."))
 
     static let privacyPack = PluginPack(
-        id: "privacy-pack", title: "Privacy Pack",
-        blurb: "Fewer ads, trackers and cookie banners.",
+        id: "privacy-pack", title: String(localized: "Privacy Pack"),
+        blurb: String(localized: "Fewer ads, trackers and cookie banners."),
         plugins: ["privacy-blocking", "privacy-cookies", "privacy-links"],
-        about: "On from the start. Ads and trackers are blocked, cookie banners are declined for you, and tracking is stripped from links before pages load.")
+        about: String(localized: "On from the start. Ads and trackers are blocked, cookie banners are declined for you, and tracking is stripped from links before pages load."))
 
     static let packs = [agentPack, privacyPack]
 
@@ -212,19 +216,21 @@ enum LibraryActions {
             if !on, browser.panel == id { browser.panel = nil }
         }
         guard announce, let p = LibraryCatalog.plugin(id) else { return }
-        browser.showToast(on ? "\(p.title) is on" : "\(p.title) is off")
+        browser.showToast(on ? String(localized: "\(p.title) is on") : String(localized: "\(p.title) is off"))
     }
 
     /// The Agent Pack, for onboarding and the Library's pack card.
     static func setAgentPack(_ on: Bool, in browser: Browser) { setPack(LibraryCatalog.agentPack, on: on, in: browser) }
 
     static func setPack(_ pack: PluginPack, on: Bool, in browser: Browser) {
-        for id in pack.plugins { set(id, on: on, in: browser, announce: false) }
+        // Packs share plugins (Radar): turning one off leaves what another pack that's on still needs.
+        let needed = on ? [] : Set(LibraryCatalog.packs.filter { $0.id != pack.id && isPackOn($0, in: browser) }.flatMap(\.plugins))
+        for id in pack.plugins where !needed.contains(id) { set(id, on: on, in: browser, announce: false) }
     }
 
     static func togglePack(_ pack: PluginPack, on: Bool, in browser: Browser) {
         setPack(pack, on: on, in: browser)
-        browser.showToast(on ? "Turned on the \(pack.title)" : "Turned off the \(pack.title)")
+        browser.showToast(on ? String(localized: "Turned on the \(pack.title)") : String(localized: "Turned off the \(pack.title)"))
     }
 
     static func isPackOn(_ pack: PluginPack, in browser: Browser) -> Bool {
@@ -259,9 +265,6 @@ struct LibraryView: View {
     @State private var keys = LibraryKeys()
     /// Set by "Manage Extensions…"; the list scrolls to the Extensions section once it's laid out.
     @State private var scrollsToExtensions = false
-    /// The Extensions section's own search, beside its title. The page's search covers it while that has words.
-    @State private var extensionSearch = ""
-    @FocusState private var extensionSearchFocused: Bool
 
     /// `Browser.openLibrary(_:)` target for the Extensions section.
     static let extensionsTarget = "extensions"
@@ -281,7 +284,10 @@ struct LibraryView: View {
         return LibraryCatalog.toolPlugins.filter { matches($0.title, $0.blurb, extra[$0.id] ?? "") }
     }
     private var privacy: [PluginInfo] { LibraryCatalog.privacyPlugins.filter { matches($0.title, $0.blurb, "privacy performance speed") } }
-    private var installed: [InstalledExtension] { library.extensionCatalog.items.filter { matches($0.name, $0.source.label) } }
+    private var installed: [InstalledExtension] { library.extensionCatalog.items.filter { item in
+        let v = LibraryCatalog.verified(for: item)
+        return matches(item.name, item.source.label, v?.blurb ?? "", v?.category ?? "")
+    } }
     private var verified: [VerifiedExtension] { LibraryCatalog.verified.filter { matches($0.name, $0.blurb, $0.category) } }
     /// Safari extensions running from apps on this Mac; they aren't in the catalog.
     private var safari: [EngineExtension] {
@@ -291,7 +297,8 @@ struct LibraryView: View {
 
     // What the filter shows. The hero is the featured pack, so it isn't listed again under All.
     private var heroPack: PluginPack { LibraryCatalog.agentPack }
-    private var showsHero: Bool { filter == .all && !isSearching }
+    @AppStorage(LibraryPage.heroDismissedKey) private var heroDismissed = false
+    private var showsHero: Bool { filter == .all && !isSearching && !heroDismissed }
     private var shownPacks: [PluginPack] {
         switch filter {
         case .all: packs.filter { !showsHero || $0.id != heroPack.id }
@@ -319,24 +326,11 @@ struct LibraryView: View {
     private var shownVerified: [VerifiedExtension] {
         (filter == .on ? [] : verified).filter { v in
             !library.extensionCatalog.items.contains { $0.source.key.lowercased().contains(v.id) }
-                && extensionMatches(v.name, v.blurb, v.category)
         }
     }
     private var shownInstalled: [InstalledExtension] {
-        (filter == .on ? installed.filter(\.isEnabled) : installed).filter { item in
-            let v = LibraryCatalog.verified(for: item)
-            return extensionMatches(item.name, item.source.label, v?.blurb ?? "", v?.category ?? "")
-        }
+        filter == .on ? installed.filter(\.isEnabled) : installed
     }
-    private var shownSafari: [EngineExtension] { safari.filter { extensionMatches($0.name) } }
-
-    /// The Extensions section's search words; none while the page's own search is in use.
-    private var extensionQuery: String { isSearching ? "" : extensionSearch.trimmingCharacters(in: .whitespaces) }
-    private func extensionMatches(_ text: String...) -> Bool {
-        let q = extensionQuery.lowercased()
-        return q.isEmpty || text.contains { $0.lowercased().contains(q) }
-    }
-
     private func count(_ f: LibraryFilter) -> Int? {
         switch f {
         case .all: nil
@@ -398,7 +392,7 @@ struct LibraryView: View {
             } done: { addingChrome = false }
         }
         .sheet(item: $preview) { p in
-            AddExtensionSheet(preview: p) { library.install(p); preview = nil } cancel: { preview = nil }
+            AddExtensionSheet(preview: p) { library.install(p, siteAccess: $0); preview = nil } cancel: { preview = nil }
         }
     }
 
@@ -423,23 +417,26 @@ struct LibraryView: View {
 
     private var list: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            SteadyScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     header
-                    if showsHero { LibraryHero(pack: heroPack) { detail = heroPack.id } }
+                    if showsHero {
+                        LibraryHero(pack: heroPack, dismiss: { withAnimation(Motion.snappy) { heroDismissed = true } }) { detail = heroPack.id }
+                            .transition(.opacity)
+                    }
                     GlassTabs(selection: $filter.animation(Motion.snappy), options: LibraryFilter.allCases,
                               title: \.title, count: { count($0) })
                     pluginArtGrid(shownTools)
                     ForEach(shownPacks) { pack in
                         PackCard(pack: pack, isFocused: focused == .pack(pack.id)) { detail = pack.id }.id(LibraryItem.pack(pack.id))
                     }
-                    pluginGrid(title: "Privacy and Performance", detail: "Built in, and on from the start.", plugins: shownPrivacy)
+                    pluginGrid(title: String(localized: "Privacy and Performance"), detail: String(localized: "Built in, and on from the start."), plugins: shownPrivacy)
                     if showsExtensions, !isSearching || !(verified.isEmpty && installed.isEmpty && safari.isEmpty) {
                         extensionsSection.id(Self.extensionsSectionID)
                     }
                     if isSearching { storeSearch }
                     if order.isEmpty, !isSearching {
-                        Text(filter == .on ? "Nothing is on yet. Turn something on and it shows up here." : "Nothing here yet.")
+                        Text(filter == .on ? String(localized: "Nothing is on yet. Turn something on and it shows up here.") : String(localized: "Nothing here yet."))
                             .font(.system(size: 14)).foregroundStyle(.secondary)
                     }
                 }
@@ -479,8 +476,8 @@ struct LibraryView: View {
         switch event.keyCode {
         case 125: return move(+1) == .handled                      // down
         case 126: return move(-1) == .handled                      // up
-        case 124: return focused != nil && move(+1) == .handled    // right
-        case 123: return focused != nil && move(-1) == .handled    // left
+        case 124: return focused != nil && move(ReadingDirection.isRightToLeft ? -1 : 1) == .handled    // right
+        case 123: return focused != nil && move(ReadingDirection.isRightToLeft ? 1 : -1) == .handled    // left
         case 49: return focused != nil && toggleFocused() == .handled   // space
         case 36, 76: return focused != nil && openFocused() == .handled // return
         case 53:                                                     // escape
@@ -490,7 +487,7 @@ struct LibraryView: View {
             return true
         default:
             // Typing goes back to search.
-            if focused != nil, !extensionSearchFocused, let c = event.characters, !c.isEmpty, c.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+            if focused != nil, let c = event.characters, !c.isEmpty, c.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
                 focused = nil
                 searchFocused = true
             }
@@ -553,7 +550,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Library").font(.system(size: 30, weight: .bold))
+                    Text(String(localized: "Library")).font(.system(size: 30, weight: .bold))
                     Text("Add to Browsa: our own plugins, and extensions from the Chrome Web Store.")
                         .font(.system(size: 14)).foregroundStyle(.secondary)
                 }
@@ -614,107 +611,41 @@ struct LibraryView: View {
     }
 
     private var extensionsSection: some View {
-        let q = extensionQuery
-        let noMatch = !q.isEmpty && shownVerified.isEmpty && shownInstalled.isEmpty && shownSafari.isEmpty
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .bottom, spacing: 16) {
-                SectionTitle(title: "Extensions", detail: "From the Chrome Web Store. Most run in Browsa; the verified ones are tested by us.")
-                Spacer(minLength: 0)
-                // The page's search already narrows this section while it has words.
-                if !isSearching { extensionSearchField }
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: String(localized: "Extensions"), detail: String(localized: "From the Chrome Web Store. Most run in Browsa; the verified ones are tested by us."))
             if let problem, !addingChrome { Text(problem).font(.caption).foregroundStyle(.red) }
-            if noMatch {
-                extensionsNoMatch(q)
-            } else {
-                if !shownInstalled.isEmpty || !shownSafari.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Added").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
-                            ForEach(shownInstalled) { item in
-                                AddedExtensionCard(item: item, isFocused: focused == .installed(item.id)) { detail = "ext:" + item.id }
-                                    .id(LibraryItem.installed(item.id))
-                            }
-                            ForEach(shownSafari, id: \.id) { ext in SafariExtensionCard(ext: ext) }
+            if !shownInstalled.isEmpty || !safari.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Added").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
+                        ForEach(shownInstalled) { item in
+                            AddedExtensionCard(item: item, isFocused: focused == .installed(item.id)) { detail = "ext:" + item.id }
+                                .id(LibraryItem.installed(item.id))
                         }
+                        ForEach(safari, id: \.id) { ext in SafariExtensionCard(ext: ext) }
                     }
-                } else if filter == .on {
-                    Text("No extensions are on.").font(.callout).foregroundStyle(.secondary)
                 }
-                if filter != .on, q.isEmpty || !shownVerified.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Verified to work in Browsa").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
-                            ForEach(shownVerified) { v in
-                                VerifiedCard(ext: v, isFocused: focused == .verified(v.id)) { fetch(v.storeURL.absoluteString) }
-                                    .id(LibraryItem.verified(v.id))
-                            }
-                            if !isSearching, q.isEmpty { AddExtensionSlot { problem = nil; addingChrome = true } }
+            } else if filter == .on {
+                Text("No extensions are on.").font(.callout).foregroundStyle(.secondary)
+            }
+            if filter != .on, !isSearching || !shownVerified.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Verified to work in Browsa").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
+                        ForEach(shownVerified) { v in
+                            VerifiedCard(ext: v, isFocused: focused == .verified(v.id)) { fetch(v.storeURL.absoluteString) }
+                                .id(LibraryItem.verified(v.id))
                         }
+                        if !isSearching { AddExtensionSlot { problem = nil; addingChrome = true } }
                     }
                 }
             }
             HStack(spacing: 14) {
-                // Some matches, but maybe not the one you're after.
-                if !q.isEmpty, !noMatch {
-                    Button("Search the Chrome Web Store for “\(q)”") { openStoreSearch(q) }
-                }
                 Button("Check for Updates") { Task { await library.updateExtensions(force: true) } }
                 Button("Add Unpacked Folder…", action: pickFolder)
             }
             .buttonStyle(.link).font(.caption)
         }
-        .animation(Motion.snappy, value: q)
-    }
-
-    private var extensionSearchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-            TextField("Search extensions", text: $extensionSearch)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .focused($extensionSearchFocused)
-                .onExitCommand { extensionSearch = "" }
-            if !extensionSearch.isEmpty {
-                Button { extensionSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(.tertiary)
-                    .help("Clear")
-            }
-        }
-        .padding(.horizontal, 11)
-        .frame(width: 220, height: 30)
-        .glassEffect(.regular, in: .capsule)
-        // The arrow keys' selection gives way to typing here.
-        .onChange(of: extensionSearchFocused) { _, on in if on { focused = nil } }
-    }
-
-    /// Nothing among the verified or added extensions: where to look instead.
-    private func extensionsNoMatch(_ q: String) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: "puzzlepiece.extension")
-                .font(.system(size: 26, weight: .regular)).foregroundStyle(.tertiary)
-                .padding(.bottom, 2)
-            Text("No extensions match “\(q)”").font(.system(size: 15, weight: .semibold))
-            Text("Most Chrome extensions run in Browsa. Look for it in the Chrome Web Store, or paste its link to add it.")
-                .font(.system(size: 13)).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).frame(maxWidth: 380)
-            HStack(spacing: 10) {
-                Button { openStoreSearch(q) } label: { Label("Search the Chrome Web Store", systemImage: "magnifyingglass") }
-                    .buttonStyle(.glassProminent)
-                Button { problem = nil; addingChrome = true } label: { Label("Add by Link…", systemImage: "link") }
-                    .buttonStyle(.glass)
-            }
-            .controlSize(.large).buttonBorderShape(.capsule)
-            .padding(.top, 6)
-            Button("Clear Search") { extensionSearch = "" }
-                .buttonStyle(.link).font(.caption)
-                .padding(.top, 2)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 30).padding(.horizontal, 20)
-        .background(.primary.opacity(0.035), in: .rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.06)))
-        .transition(.opacity)
     }
 
     /// Opens a Chrome Web Store search for these words in a new tab.
@@ -729,10 +660,12 @@ struct LibraryView: View {
     /// When searching: the same words in the Chrome Web Store.
     private var storeSearch: some View {
         let q = search.trimmingCharacters(in: .whitespaces)
-        let nothing = packs.isEmpty && tools.isEmpty && privacy.isEmpty && verified.isEmpty && installed.isEmpty && safari.isEmpty
+        // Of what this tab shows: a plugin that matches doesn't show under Extensions.
+        let nothing = order.isEmpty && (!showsExtensions || safari.isEmpty)
         return VStack(alignment: .leading, spacing: 10) {
             if nothing {
-                Text("Nothing in the Library matches “\(q)”.").font(.system(size: 14)).foregroundStyle(.secondary)
+                (filter == .extensions ? Text("No extensions match “\(q)”") : Text("Nothing in the Library matches “\(q)”."))
+                    .font(.system(size: 14)).foregroundStyle(.secondary)
             }
             Button { openStoreSearch(q) } label: { Label("Search the Chrome Web Store for “\(q)”", systemImage: "magnifyingglass") }
                 .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.capsule)
@@ -754,10 +687,10 @@ struct LibraryView: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.message = "Choose a folder with a manifest.json"
+        panel.message = String(localized: "Choose a folder with a manifest.json")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { preview = try library.previewExtension(folder: url) }
-        catch { problem = "That folder has no extension manifest." }
+        catch { problem = String(localized: "That folder has no extension manifest.") }
     }
 }
 
@@ -1003,17 +936,25 @@ private struct VerifiedCard: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(ext.name).font(.system(size: 15, weight: .semibold))
-                Text(safariOnly ? "Using the Safari version, which can't unlock with the app." : ext.blurb)
+                Text(safariOnly ? String(localized: "Using the Safari version, which can't unlock with the app.") : ext.blurb)
                     .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            if !added {
-                Button(safariOnly ? "Use Chrome Version" : "Add", action: add)
-                    .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
+            HStack(spacing: 6) {
+                Button { browser.newTab(url: ext.storeURL) } label: {
+                    Label("View in Chrome Web Store", systemImage: "arrow.up.forward.app").labelStyle(.iconOnly)
+                }
+                .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.circle)
+                .help("View in Chrome Web Store")
+                if !added {
+                    Button(safariOnly ? String(localized: "Use Chrome Version") : String(localized: "Add"), action: add)
+                        .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
+                }
             }
+            .fixedSize()
         }
         .padding(14)
-        .frame(height: LibraryPage.extensionCardHeight)
+        .frame(minHeight: LibraryPage.extensionCardHeight)
         .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
         .modifier(FocusRing(on: isFocused, radius: 14))
@@ -1054,7 +995,7 @@ private struct AddedExtensionCard: View {
             Spacer(minLength: 4)
             Toggle("", isOn: Binding(get: { item.isEnabled }, set: { library.setExtension(item.id, enabled: $0) }))
                 .toggleStyle(.switch).labelsHidden()
-                .help(item.isEnabled ? "Turn \(item.name) off" : "Turn \(item.name) on")
+                .help(item.isEnabled ? String(localized: "Turn \(item.name) off") : String(localized: "Turn \(item.name) on"))
                 .accessibilityLabel(item.name)
         }
         .padding(14)
@@ -1114,12 +1055,12 @@ private struct AddChromeExtensionSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 14) {
-                step(1, "Find the extension in the Chrome Web Store.") {
+                step(1, String(localized: "Find the extension in the Chrome Web Store.")) {
                     Button(action: openStore) { Label("Open the Chrome Web Store", systemImage: "arrow.up.forward.app") }
                         .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.capsule)
                 }
-                step(2, "On its page, copy the address from the address bar.") { EmptyView() }
-                step(3, "Paste it here.") {
+                step(2, String(localized: "On its page, copy the address from the address bar.")) { EmptyView() }
+                step(3, String(localized: "Paste it here.")) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             TextField("https://chromewebstore.google.com/detail/…", text: $link)
@@ -1174,7 +1115,7 @@ private struct AddChromeExtensionSheet: View {
 private struct PluginDetail: View {
     @Environment(Browser.self) private var browser
     let plugin: PluginInfo
-    var backTitle = "Library"
+    var backTitle = String(localized: "Library")
     /// Opens another page in the Library, such as one Boost's editor.
     var open: (String) -> Void = { _ in }
     let back: () -> Void
@@ -1237,7 +1178,7 @@ private struct PluginDetail: View {
     }
 
     private var page: some View {
-        ScrollView {
+        SteadyScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 BackButton(title: backTitle, action: back)
                 header
@@ -1266,6 +1207,7 @@ private struct PluginDetail: View {
                     .opacity(on ? 1 : 0.5)
                 }
                 }
+                FeatureDataRow(id: plugin.id, title: plugin.title, isOn: on)
             }
             .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, 40)
@@ -1278,30 +1220,30 @@ private struct PluginDetail: View {
         switch plugin.id {
         case "radar":
             return [
-                row("sidebar.left", "Sidebar card", "Lights for each server, under your tabs.",
+                row("sidebar.leading", String(localized: "Sidebar card"), String(localized: "Lights for each server, under your tabs."),
                     isOn: Binding(get: { workbench.sidebarToolIDs.contains("radar") }, set: { _ in workbench.toggleSidebar("radar") })),
-                row("rectangle.righthalf.inset.filled", "Panel", "Every server by project, with Restart.", isOn: nil),
+                row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "Every server by project, with Restart."), isOn: nil),
                 commandsRow,
             ]
         case "notes":
             return [
-                row("rectangle.righthalf.inset.filled", "Panel", "Notes on this page and across the site.", isOn: nil),
-                row("cursorarrow.click.2", "Add Note on right-click", "In every page's menu.", isOn: nil),
+                row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "Notes on this page and across the site."), isOn: nil),
+                row("cursorarrow.click.2", String(localized: "Add Note on right-click"), String(localized: "In every page's menu."), isOn: nil),
                 commandsRow,
             ]
         case "agents":
             return [
-                row("rectangle.righthalf.inset.filled", "Panel", "What agents are doing, asks waiting for you, and Stop.", isOn: nil),
-                row("network", "MCP server", "On this Mac only, at 127.0.0.1:\(AgentBridge.port).", isOn: Bindable(browser.library.agents).isEnabled),
+                row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "What agents are doing, asks waiting for you, and Stop."), isOn: nil),
+                row("network", String(localized: "MCP server"), String(localized: "On this Mac only, at 127.0.0.1:\(String(AgentBridge.port))."), isOn: Bindable(browser.library.agents).isEnabled),
                 commandsRow,
             ]
         default:
-            return [row("globe", "Every site", "Turn it off for one site from the site menu in the address bar.", isOn: nil)]
+            return [row("globe", String(localized: "Every site"), String(localized: "Turn it off for one site from the site menu in the address bar."), isOn: nil)]
         }
     }
 
     private var commandsRow: AnyView {
-        row("command", "⌘K commands", "Its rows in the command bar.",
+        row("command", String(localized: "⌘K commands"), String(localized: "Its rows in the command bar."),
             isOn: Binding(get: { workbench.showsCommands(plugin.id) }, set: { workbench.setShowsCommands(plugin.id, $0) }))
     }
 
@@ -1330,7 +1272,7 @@ struct BackButton: View {
     var body: some View {
         // A glass capsule like the rest of Browsa's buttons, big enough to hit easily.
         Button(action: action) {
-            Label(title, systemImage: "chevron.left")
+            Label(title, systemImage: "chevron.backward")
                 .font(.system(size: 13, weight: .medium))
                 .padding(.horizontal, 4)
                 .contentShape(.capsule)
@@ -1351,9 +1293,9 @@ private struct PackDetail: View {
     private var on: Bool { LibraryActions.isPackOn(pack, in: browser) }
 
     var body: some View {
-        ScrollView {
+        SteadyScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                BackButton(title: "Library", action: back)
+                BackButton(title: String(localized: "Library"), action: back)
                 HStack(alignment: .center, spacing: 18) {
                     PackFan(pack: pack, size: 62)
                     VStack(alignment: .leading, spacing: 2) {
@@ -1399,7 +1341,7 @@ private struct PackRow: View {
                 Text(plugin.blurb).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
                 .opacity(hovering ? 1 : 0)
             Toggle("", isOn: Binding(get: { LibraryActions.isOn(plugin.id, in: browser) },
                                      set: { LibraryActions.set(plugin.id, on: $0, in: browser) }))
@@ -1422,6 +1364,7 @@ private struct ExtensionDetail: View {
     let back: () -> Void
     @State private var confirmingRemove = false
     @State private var inPrivate: Bool?
+    @State private var siteAccess: ExtensionSiteAccess?
 
     private var library: Library { browser.library }
     private var running: EngineExtension? { library.extensions.first { $0.id == item.id } }
@@ -1436,14 +1379,14 @@ private struct ExtensionDetail: View {
     private var isVerified: Bool { LibraryCatalog.verified.contains { item.source.key.lowercased().contains($0.id) } }
 
     var body: some View {
-        ScrollView {
+        SteadyScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                BackButton(title: "Library", action: back)
+                BackButton(title: String(localized: "Library"), action: back)
                 HStack(alignment: .center, spacing: 18) {
                     ExtensionIcon(image: running?.icon.map { NSImage(cgImage: $0, size: .zero) }, size: 64)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name).font(.system(size: 26, weight: .bold))
-                        Text(isVerified ? "\(item.source.label) · \(item.version) · Verified to work in Browsa" : "\(item.source.label) · \(item.version)")
+                        Text(isVerified ? String(localized: "\(item.source.label) · \(item.version) · Verified to work in Browsa") : "\(item.source.label) · \(item.version)")
                             .font(.system(size: 14)).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -1504,6 +1447,18 @@ private struct ExtensionDetail: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
+                HStack(spacing: 12) {
+                    Image(systemName: "globe").font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Sites it can see").font(.system(size: 13, weight: .medium))
+                        Text((siteAccess ?? library.siteAccess(item.id)).detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    SiteAccessPicker(access: Binding(get: { siteAccess ?? library.siteAccess(item.id) },
+                                                     set: { siteAccess = $0; library.setSiteAccess(item.id, $0) }))
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
                 if let lines = manifest?.permissionSummary, !lines.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("What it can do").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
@@ -1538,6 +1493,25 @@ private struct ExtensionDetail: View {
                 back()
             }
         } message: { Text("Browsa deletes its copy. You can add it again from the Library.") }
+    }
+}
+
+extension ExtensionSiteAccess {
+    var title: String { self == .everySite ? String(localized: "Every Site It Asks For") : String(localized: "When You Click It") }
+    var detail: String {
+        self == .everySite ? String(localized: "It can read the pages it asks for as you browse.")
+            : String(localized: "It sees nothing until you click its button. Then that one site, until tomorrow.")
+    }
+}
+
+struct SiteAccessPicker: View {
+    @Binding var access: ExtensionSiteAccess
+    var body: some View {
+        Picker("Sites it can see", selection: $access) {
+            Text(ExtensionSiteAccess.whenClicked.title).tag(ExtensionSiteAccess.whenClicked)
+            Text(ExtensionSiteAccess.everySite.title).tag(ExtensionSiteAccess.everySite)
+        }
+        .labelsHidden().fixedSize()
     }
 }
 

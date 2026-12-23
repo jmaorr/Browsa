@@ -19,15 +19,15 @@
 <script>
 const $ = (id) => document.getElementById(id);
 $("side").innerHTML = sidebar({
-  addr: `<i id="adot"></i>browsa-site <span style="color:#a19d96">· localhost:8787</span>`,
+  addr: address(`browsa-site <span style="opacity:.55">· localhost:8787</span>`, `<i id="adot" style="flex:none"></i>`),
   space: 0, tint: "#5856d6",
   body: `<div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear")}${R(img("github.com"), "Pull requests · GitHub")}
     <div class="sect">Today</div>${R(DEV("#5856d6", "#0a84ff"), "browsa-site", "sel")}${R(img("vercel.com"), "Deployments · Vercel")}`,
-  foot: { bottom: `<div class="tool" style="margin:0 4px 10px">
-    <div class="h">${RADAR_ICON}Radar<em id="count"></em></div>
-    <div class="srv" id="s1"><i id="d1"></i><b style="font-weight:600">browsa-site</b><small id="st1"></small></div>
-    <div class="srv"><i></i>jambora-site<small>:5173 · dev</small></div>
-    <div class="srv" style="color:#a19d96"><i style="background:#c9c6c0"></i>audio-bench<small>Stopped</small></div></div>` },
+  foot: { bottom: `<div class="tool">
+    <div class="h">${I.radar}Radar<span class="lt" id="count"><i id="c1"></i><i></i><i style="background:#ffb340"></i><span style="display:flex;transform:rotate(90deg)">${I.chev}</span></span></div>
+    <div class="srv" id="s1"><i id="d1"></i>browsa-site<small id="st1">:8787</small></div>
+    <div class="srv"><i></i>jambora-site<small>:5173</small></div>
+    <div class="srv" style="color:rgb(255 255 255 / .55)"><i style="background:#ffb340"></i>audio-bench<small>:4400</small></div></div>` },
 });
 $("page").innerHTML = `
   <div class="site" id="site"><div class="shop"><div class="brand" style="display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px"><i style="width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#5856d6,#0a84ff)"></i>Browsa</div></div>
@@ -41,10 +41,9 @@ $("page").innerHTML = `
 window.TOTAL = 7.5;
 window.render = (t) => {
   const up = t > 2.2;
-  $("d1").style.background = up ? "#30a46c" : "#c9c6c0";
-  $("adot").style.background = up ? "#30a46c" : "#c9c6c0";
-  $("st1").textContent = up ? ":8787 · main" : "Stopped";
-  $("count").textContent = up ? "2 running" : "1 running";
+  $("d1").style.background = up ? "#5fe08a" : "#ffb340";
+  $("adot").style.background = up ? "#5fe08a" : "#ffb340";
+  $("c1").style.background = up ? "#5fe08a" : "#ffb340"; $("s1").style.color = up ? "#fff" : "rgb(255 255 255 / .55)";
   const p = ph(t, 2.2, 1.2);
   $("d1").style.boxShadow = `0 0 0 ${p * 11}px rgb(48 164 108 / ${0.5 * (1 - p)})`;
   $("s1").style.background = `rgb(48 164 108 / ${0.15 * Math.min(ph(t, 2.2, 0.3), 1 - ph(t, 4.2, 0.6))})`;
@@ -58,5 +57,6 @@ window.render = (t) => {
   // Only the window's contents fade at the loop point; the desktop and window stay put.
   const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
 };
+camera("#5856d6", [5, 175, 398, 440], [[0, 175, 398, 440], [3.5, 640, 305, 780], [6.6, 640, 305, 780]]);
 render(0);
 </script></body></html>

@@ -8,7 +8,7 @@ private let hoverDelay: Duration = .milliseconds(600)
 
 extension View {
     /// Shows a preview of `tab`'s page when the pointer rests on this view for a moment, if
-    /// Settings › Tabs & Windows › "Preview a tab on hover" is on. The page is only asked for a
+    /// Settings › Tabs › "Preview a tab on hover" is on. The page is only asked for a
     /// snapshot when it's already loaded: hovering mustn't wake a tab (that would mark it used).
     /// `arrowEdge` is the anchor edge the card hangs from — sidebar rows pass `.trailing`, so the
     /// card opens over the page beside the sidebar rather than on top of the tab list.
@@ -30,18 +30,27 @@ private struct TabPreviewAnchor<Content: View>: View {
     let attachmentAnchor: PopoverAttachmentAnchor
     @State private var hovering = false
     @State private var preview = false
+    @State private var onCard = false
     @State private var timer: Task<Void, Never>?
+    /// A pinned web app, which gets a glance even with tab previews off.
+    private var isPinnedApp: Bool { tab.isPinned && !tab.isPrivate && AppPreview.isOn && AppPreview.knows(tab.url) }
 
     var body: some View {
         content
             .onHover { inside in
                 hovering = inside
                 timer?.cancel()
-                if inside, browser.tabHoverPreviews {
+                if inside, browser.tabHoverPreviews || isPinnedApp {
                     timer = Task { @MainActor in
                         try? await Task.sleep(for: hoverDelay)
                         guard !Task.isCancelled, hovering else { return }
                         preview = true
+                    }
+                } else if !inside, preview {
+                    // A moment to get to the card, for its buttons.
+                    timer = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(250))
+                        if !Task.isCancelled, !hovering, !onCard { preview = false }
                     }
                 } else {
                     preview = false
@@ -50,6 +59,8 @@ private struct TabPreviewAnchor<Content: View>: View {
             .popover(isPresented: $preview, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge) {
                 TabPreviewCard(tab: tab)
                     .environment(browser)
+                    .onHover { over in onCard = over; if !over, !hovering { preview = false } }
+                    .onDisappear { onCard = false }
             }
             #if DEBUG
             // SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas
@@ -189,7 +200,7 @@ struct TabPreviewCard: View {
             .background(Color.primary.opacity(0.04))
             .clipShape(.rect(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? "New Tab") : tab.displayTitle)
+                Text(tab.displayTitle.isEmpty ? (tab.url?.host() ?? String(localized: "New Tab")) : tab.displayTitle)
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -202,6 +213,23 @@ struct TabPreviewCard: View {
                 }
             }
             .frame(width: size.width, alignment: .leading)
+            if tab.media.showsControls {
+                HStack(spacing: 6) {
+                    MediaButton(symbol: tab.media.isPlaying ? "pause.fill" : "play.fill", help: tab.media.isPlaying ? String(localized: "Pause") : String(localized: "Play"), size: 28) {
+                        browser.library.videoPiP.playPause(tab)
+                    }
+                    if tab.media.hasVideo {
+                        MediaButton(symbol: "pip.enter", help: String(localized: "Picture in Picture"), size: 28) { browser.library.videoPiP.toggle(tab) }
+                        MediaButton(symbol: "airplay.video", help: String(localized: "Play on a TV"), size: 28) { browser.library.existingController(for: tab)?.page.media(.chooseScreen) }
+                    }
+                    let muted = browser.library.isMuted(tab)
+                    MediaButton(symbol: muted ? "speaker.slash.fill" : "speaker.wave.2.fill", help: muted ? String(localized: "Unmute Site") : String(localized: "Mute Site"), size: 28) {
+                        browser.library.setMuted(!muted, siteOf: tab)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            if let path = PullRequestStatus.path(tab.url) { PullRequestLine(path: path, isPrivate: tab.isPrivate) }
         }
         .frame(width: size.width)
         .padding(10)
@@ -219,6 +247,12 @@ struct TabPreviewCard: View {
             settled = true
         }
         guard let page, page.view.window != nil else {
+            // A pinned web app is read again out of sight, so the card shows it as it is now.
+            if tab.isPinned, !tab.isPrivate, AppPreview.isOn, AppPreview.knows(tab.url), let url = tab.url {
+                let profile = browser.library.profile(for: tab)
+                if image == nil { image = AppPreview.last(url, profile) }
+                if let new = await AppPreview.image(url, profile: profile, engine: browser.engine), tab.url == url { image = new }
+            }
             settled = true
             return
         }
@@ -238,5 +272,30 @@ struct TabPreviewCard: View {
         Self.store(snapshot, for: tab, keepUntilNavigation: true)
         image = snapshot
         settled = true
+    }
+}
+
+/// A pull request's state, checks and conflicts, under its preview.
+private struct PullRequestLine: View {
+    let path: String
+    let isPrivate: Bool
+
+    var body: some View {
+        let s = PullRequestStatus.shared.known[path]
+        VStack(alignment: .leading, spacing: 5) {
+            if let s {
+                HStack(spacing: 10) {
+                    Label(s.stateName, systemImage: s.state == "Merged" ? "arrow.triangle.merge" : "arrow.triangle.pull")
+                        .foregroundStyle(s.state == "Merged" ? .purple : s.state == "Closed" ? .red : s.state == "Draft" ? .secondary : .green)
+                    if s.failed > 0 { Label("\(s.failed) failed", systemImage: "xmark.circle.fill").foregroundStyle(.red) }
+                    if s.running > 0 { Label("\(s.running) running", systemImage: "circle.dotted").foregroundStyle(.orange) }
+                    if s.passed > 0 { Label("\(s.passed) passed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                }
+                if s.hasConflicts { Label("Has conflicts", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .font(.system(size: 11, weight: .medium))
+        .task { if !isPrivate { await PullRequestStatus.shared.refresh(path) } }
     }
 }

@@ -33,6 +33,31 @@ enum PrivacySwitches {
         unsafeBitCast(preferences.method(for: set), to: Setter.self)(preferences, set, on, flag)
     }
 
+    // MARK: Tracking
+
+    /// WebKit's own tracking prevention (ITP, as in Safari): cookies from other sites are blocked, and it learns on
+    /// this Mac which sites follow you around and clears what they stored. WebKit has it on for web views already;
+    /// this makes sure of it.
+    @MainActor static func preventCrossSiteTracking(in store: WKWebsiteDataStore) {
+        let setter = NSSelectorFromString("_setResourceLoadStatisticsEnabled:")
+        guard store.responds(to: setter) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(store.method(for: setter), to: Setter.self)(store, setter, true)
+    }
+
+    @MainActor static func preventsCrossSiteTracking(_ store: WKWebsiteDataStore) -> Bool? {
+        store.responds(to: NSSelectorFromString("_resourceLoadStatisticsEnabled"))
+            ? store.value(forKey: "_resourceLoadStatisticsEnabled") as? Bool : nil
+    }
+
+    /// WebKit's stricter protections for private pages, which Safari's private windows use too.
+    @MainActor static func protectPrivatePage(_ preferences: WKWebpagePreferences) {
+        let setter = NSSelectorFromString("_setNetworkConnectionIntegrityEnabled:")
+        guard preferences.responds(to: setter) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(preferences.method(for: setter), to: Setter.self)(preferences, setter, true)
+    }
+
     // MARK: Global Privacy Control
 
     /// The real `Sec-GPC` header and property, where WebKit offers them (macOS 27); the page script

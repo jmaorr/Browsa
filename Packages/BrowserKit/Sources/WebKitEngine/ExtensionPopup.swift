@@ -30,6 +30,12 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     /// dimensions when the view resizes (Proton Pass) must not collapse a declared larger popup on a
     /// later measurement. Popups within the placeholder keep following the page either way.
     private var sizeFloor: NSSize?
+    /// The page's own background behind the popover's frame and arrow, so the frame doesn't show the
+    /// system popover colour around a page that paints itself differently (Proton Pass is near-black).
+    private var frameTint: NSView?
+    private var pageColor: NSColor?
+    /// The popup the person last closed by clicking outside it, and when.
+    private var lastClosed: (id: String, at: Date)?
 
     /// The popup as WebKit knows it: a tab-like page of the window in front (Chrome gives a popup no
     /// tab, but WebKit routes a page's messages through one).
@@ -46,6 +52,8 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         let cached = Self.lastSize[extensionID]
         let size = cached ?? Self.initialSize
         if let cached, Self.isLargerThanInitial(cached) { sizeFloor = cached } else { sizeFloor = nil }
+        // As in Chrome, a popup may use sound without another click (Shazam listens as it opens).
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         let web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: configuration)
         web.uiDelegate = self
         web.navigationDelegate = self
@@ -74,7 +82,32 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         }
     }
 
+    func isShowing(_ id: String) -> Bool { popover?.isShown == true && extensionID == id }
+
+    #if DEBUG
+    /// Debug checks: the open popup's page.
+    var debugWeb: WKWebView? { web }
+    #endif
+
+    /// Whether a click on this extension's button should only close its popup, as a second click does in
+    /// Chrome and Safari. A transient popover closes on the mouse-down outside it, which is the button's
+    /// own click, before the button's action runs: so a popup that closed a moment ago from that same
+    /// click counts as open.
+    func dismissesOnToggle(_ id: String) -> Bool {
+        if popover?.isShown == true, extensionID == id {
+            close()
+            return true
+        }
+        if let last = lastClosed, last.id == id, Date().timeIntervalSince(last.at) < 0.4 {
+            lastClosed = nil
+            return true
+        }
+        return false
+    }
+
     func close() {
+        frameTint = nil
+        pageColor = nil
         measuring?.invalidate()
         measuring = nil
         forgetTab()
@@ -165,6 +198,13 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         // only grows, so a page that settles doesn't set it rocking; after six seconds, once a second.
         if ticks > 24, ticks % 4 != 0 { return }
         let either = ticks <= 8
+        web.evaluateJavaScript(Self.topColor) { [weak self] value, _ in
+            MainActor.assumeIsolated {
+                guard let self, popover === self.popover, let css = value as? String,
+                      let color = Self.color(css: css) else { return }
+                self.tintFrame(color)
+            }
+        }
         web.evaluateJavaScript("(\(Self.preferred))()") { [weak self] value, _ in
             MainActor.assumeIsolated {
                 guard let self, popover === self.popover, let pair = value as? [Double], pair.count == 2 else { return }
@@ -174,6 +214,56 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
                 self.apply(wanted)
             }
         }
+    }
+
+    /// The background colour at the top middle of the page, where the arrow joins it: the first element
+    /// up from the one there that paints a background, else the body's or the root's.
+    static let topColor = """
+    (() => {
+      const clear = c => !c || c === "transparent" || /rgba\\([^)]*,\\s*0\\)$/.test(c);
+      let e = document.elementFromPoint(innerWidth / 2, 2);
+      for (; e; e = e.parentElement) {
+        const c = getComputedStyle(e).backgroundColor;
+        if (!clear(c)) return c;
+      }
+      for (const e of [document.body, document.documentElement]) {
+        if (!e) continue;
+        const c = getComputedStyle(e).backgroundColor;
+        if (!clear(c)) return c;
+      }
+      return null;
+    })()
+    """
+
+    /// `rgb(r, g, b)` or `rgba(r, g, b, a)` as computed style gives it; nil for anything else.
+    static func color(css: String) -> NSColor? {
+        guard let open = css.firstIndex(of: "("), let close = css.lastIndex(of: ")") else { return nil }
+        let parts = css[css.index(after: open)..<close].split(separator: ",")
+            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count >= 3 else { return nil }
+        let alpha = parts.count >= 4 ? parts[3] : 1
+        guard alpha > 0.9 else { return nil }
+        return NSColor(srgbRed: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, alpha: 1)
+    }
+
+    /// Paints the popover's frame (arrow included) in the page's colour, and matches its appearance so
+    /// the frame's edge suits it: dark for a dark page, light for a light one.
+    private func tintFrame(_ color: NSColor) {
+        guard let popover, pageColor != color,
+              let frame = popover.contentViewController?.view.window?.contentView?.superview else { return }
+        pageColor = color
+        web?.underPageBackgroundColor = color
+        let luminance = 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent
+        popover.appearance = NSAppearance(named: luminance < 0.5 ? .darkAqua : .aqua)
+        let tint = frameTint ?? {
+            let view = NSView(frame: frame.bounds)
+            view.autoresizingMask = [.width, .height]
+            view.wantsLayer = true
+            frame.addSubview(view, positioned: .below, relativeTo: nil)
+            frameTint = view
+            return view
+        }()
+        tint.layer?.backgroundColor = color.cgColor
     }
 
     private func apply(_ size: NSSize) {
@@ -224,6 +314,9 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
 
     func popoverDidClose(_ notification: Notification) {
         guard (notification.object as? NSPopover) === popover else { return }
+        lastClosed = (extensionID, .now)
+        frameTint = nil
+        pageColor = nil
         measuring?.invalidate()
         measuring = nil
         forgetTab()

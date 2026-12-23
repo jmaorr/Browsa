@@ -52,7 +52,7 @@ public struct ArchivedTabsProvider: SuggestionProvider {
             let q = Matcher.quality(query: query, url: t.url, title: t.title)
             guard q != .none else { return nil }
             return Suggestion(kind: .archived, title: t.title.isEmpty ? URLNormalizer.displayHost(t.url) : t.title,
-                              subtitle: "Archived",
+                              subtitle: String(localized: "Archived"),
                               action: .command(id: "restore:" + t.id.uuidString), score: q.rawValue,
                               dedupeKey: "archived:" + URLNormalizer.key(for: t.url))
         }

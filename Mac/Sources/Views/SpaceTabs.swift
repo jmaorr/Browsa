@@ -28,6 +28,8 @@ struct SpaceTabs: View {
         /// The row being dragged, folded to nothing where it was. Its row has to stay in the view
         /// tree, or SwiftUI drops the drag gesture that's carrying it.
         var collapsed = false
+        /// Its part of a coloured folder's box.
+        var box: FolderBox?
         static func gap(depth: Int = 0) -> Slot { Slot(id: "gap", kind: .gap, depth: depth) }
         @MainActor static func tab(_ tab: BrowserTab, depth: Int = 0, collapsed: Bool = false) -> Slot {
             Slot(id: tab.id.uuidString, kind: .tab(tab), depth: depth, collapsed: collapsed)
@@ -37,17 +39,40 @@ struct SpaceTabs: View {
         }
     }
 
-    /// Today's tabs with a gap where the dragged one would land, and the dragged one folded away at
+    /// Today's tabs and folders with a gap where the dragged row would land, and the dragged one folded away at
     /// its old place.
-    private func todaySlots(_ tabs: [BrowserTab]) -> [Slot] {
-        var slots = tabs.filter { !dragging.isLifted($0.id) }.map { Slot.tab($0) }
-        if let target = dragging.target, target.isToday {
-            slots.insert(.gap(), at: min(target.index, slots.count))
+    private func todaySlots(in space: Space) -> [Slot] {
+        func slot(_ line: TodayLine, collapsed: Bool = false) -> Slot {
+            switch line {
+            case .tab(let t, let f): .tab(t, depth: f == nil ? 0 : 1, collapsed: collapsed)
+            case .folder(let f): .folder(f, depth: 0, collapsed: collapsed)
+            }
         }
-        if let i = tabs.firstIndex(where: { dragging.isLifted($0.id) }) {
-            slots.insert(.tab(tabs[i], collapsed: true), at: min(i, slots.count))
+        let lifted = dragging.liftedID
+        var slots = browser.todayLines(in: space, hiding: lifted).map { slot($0) }
+        if let target = dragging.gap, target.isToday {
+            slots.insert(.gap(depth: target.depth), at: min(target.index, slots.count))
         }
-        return slots
+        if let lifted {
+            let all = browser.todayLines(in: space)
+            if let i = all.firstIndex(where: { $0.id == lifted }) { slots.insert(slot(all[i], collapsed: true), at: min(i, slots.count)) }
+        }
+        return boxed(slots)
+    }
+
+    /// Marks the lines a coloured folder's box runs behind: its own, and everything deeper that follows. Inside
+    /// one, a folder's own colour shows on its icon and name only.
+    private func boxed(_ slots: [Slot]) -> [Slot] {
+        var out = slots
+        var i = 0
+        while i < out.count {
+            guard case .folder(let f) = out[i].kind, !out[i].collapsed, let color = f.tint else { i += 1; continue }
+            var last = i, j = i + 1
+            while j < out.count, out[j].collapsed || out[j].depth > out[i].depth { if !out[j].collapsed { last = j }; j += 1 }
+            for k in i...last where !out[k].collapsed { out[k].box = FolderBox(color: color, strength: f.strength ?? 0.5, isFirst: k == i, isLast: k == last) }
+            i = last + 1
+        }
+        return out
     }
 
     /// The pinned tabs and folders as laid out, with the gap and the dragged row folded away, the
@@ -63,14 +88,14 @@ struct SpaceTabs: View {
         }
         let lifted = dragging.liftedID
         var slots = browser.pinnedRows(in: space, hiding: lifted).compactMap { slot($0) }
-        if gapAllowed, case .pinned(let i, let depth)? = dragging.target {
+        if gapAllowed, case .pinned(let i, let depth)? = dragging.gap {
             slots.insert(.gap(depth: depth), at: min(i, slots.count))
         }
         let all = browser.pinnedRows(in: space)
         if let lifted, let i = all.firstIndex(where: { $0.id == lifted }), let s = slot(all[i], collapsed: true) {
             slots.insert(s, at: min(i, slots.count))
         }
-        return slots
+        return boxed(slots)
     }
 
     /// New rows come in from a full sidebar's width away, as the old list leaves by the same amount,
@@ -87,7 +112,7 @@ struct SpaceTabs: View {
         // Dragging with nothing else pinned: a zone to drop on stands in for the Pinned section.
         let pinZone = dragging.lift != nil && !space.isPrivate && browser.pinnedRows(in: space, hiding: dragging.liftedID).isEmpty
         let pinned = pinnedSlots(in: space, gapAllowed: !pinZone)
-        let today = todaySlots(browser.todayRows(in: space))
+        let today = todaySlots(in: space)
         // The whole list is the unit that slides: its id is the space, and a transition on the list
         // inside a ScrollView is ignored (it only cross-faded).
         ZStack {
@@ -107,7 +132,7 @@ struct SpaceTabs: View {
                                     landing: dragging.settling && dragging.target?.isPinned == true)
                             // As tall as a pinned row and the air under it, so nothing jumps when it lands.
                             .frame(height: 44)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                            .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                                 dragging.pinZoneFrame = $0
                             }
                             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
@@ -124,7 +149,7 @@ struct SpaceTabs: View {
                     }
 
                     NewTabRow(space: space)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                        .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                             dragging.newTabFrame = $0
                         }
 
@@ -143,6 +168,9 @@ struct SpaceTabs: View {
                 Button("New Tab", systemImage: "plus") { browser.showCommandBar(.newTab) }
                 if !space.isPrivate {
                     Button("New Folder", systemImage: "folder.badge.plus") {
+                        withAnimation(Motion.snappy) { browser.newFolder() }
+                    }
+                    Button("New Pinned Folder", systemImage: "pin") {
                         withAnimation(Motion.snappy) { browser.newPinnedFolder() }
                     }
                     Divider()
@@ -150,6 +178,10 @@ struct SpaceTabs: View {
                 }
                 // Clearing Today lives in menus, not beside New Tab: on hover next to it, it was
                 // one slip of the click away from closing every tab but this one.
+                if !space.isPrivate {
+                    Divider()
+                    if browser.canTidyTabs(in: space) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
+                }
                 if canClearToday(in: space) {
                     Divider()
                     Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
@@ -169,7 +201,7 @@ struct SpaceTabs: View {
         // However the space changes (a swipe, a key, a click), the old list slides out as the new one
         // slides in. Swipes and keys change it outside any animation, so the old list used to vanish.
         .animation(Motion.spring, value: space.id)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { listFrame = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: { listFrame = $0 }
         // Dragging near the top or bottom edge scrolls the list, so any slot can be reached.
         .task(id: dragging.lift != nil) {
             guard dragging.lift != nil else { return }
@@ -188,9 +220,20 @@ struct SpaceTabs: View {
         .frame(maxHeight: .infinity)
         // Tabs sliding between spaces never spill out of the sidebar.
         .clipped()
+        .scrollFade(above: offset, below: maxOffset - offset)
     }
 
-    @ViewBuilder private func row(_ slot: Slot, in space: Space) -> some View {
+    private func row(_ slot: Slot, in space: Space) -> some View {
+        // In a coloured folder, room at the end and under the last one: a row grows a little under the pointer
+        // and would stick out of the box.
+        let isInBox = slot.box != nil && slot.depth > 0 && !slot.collapsed
+        return line(slot, in: space)
+            .padding(.trailing, isInBox ? 5 : 0)
+            .padding(.bottom, isInBox && slot.box?.isLast == true ? 5 : 0)
+            .modifier(FolderBoxFill(box: slot.box))
+    }
+
+    @ViewBuilder private func line(_ slot: Slot, in space: Space) -> some View {
         let inset = CGFloat(slot.depth) * SidebarDragging.indent
         switch slot.kind {
         case .tab(let tab):
@@ -199,13 +242,41 @@ struct SpaceTabs: View {
             DraggableFolderRow(folder: folder, space: space, collapsed: slot.collapsed, inset: inset)
         case .gap:
             SunkenSlot(cornerRadius: 9, active: true)
-                .frame(height: density.slotHeight)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+                .frame(height: dragging.gapHeight(density.slotHeight))
+                .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                     dragging.gapFrame = $0
                 }
                 .padding(.leading, inset)
                 .transition(.opacity)
         }
+    }
+}
+
+/// A tab another tab is held over: an outline and a folder say that letting go puts both in one.
+struct FolderDropHint: ViewModifier {
+    let shown: Bool
+    var iconSize: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if shown {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.16))
+                        .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                        .overlay(alignment: .topTrailing) {
+                            Image(systemName: "folder.fill.badge.plus")
+                                .font(.system(size: iconSize, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(4)
+                                .background(Color.accentColor, in: .circle)
+                                .offset(x: 5, y: -7)
+                        }
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(Motion.snappy, value: shown)
     }
 }
 
@@ -223,7 +294,7 @@ private struct DraggableTabRow: View {
 
     var body: some View {
         SidebarRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+            .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                 if !collapsed { dragging.rowFrames[tab.id] = $0 }
             }
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
@@ -234,9 +305,11 @@ private struct DraggableTabRow: View {
             .onChange(of: held) { _, now in
                 if !now, dragging.isLifted(tab.id) { dragging.ended(tab, in: space, browser: browser) }
             }
+            .modifier(FolderDropHint(shown: dragging.target == .tab(tab.id)))
             .frame(height: collapsed ? 0 : nil, alignment: .top)
             .opacity(collapsed ? 0 : 1)
-            .clipped()
+            // Cut to its size only when folded away; otherwise with room to grow under the pointer.
+            .clipShape(Rectangle().inset(by: collapsed ? 0 : -8))
             // Cancels the stack's spacing, so the folded row takes no room at all.
             .padding(.bottom, collapsed ? -2 : 0)
             // Outside the measured frame, so a row in a folder is measured where it's drawn.
@@ -256,14 +329,16 @@ private struct DraggableFolderRow: View {
     @GestureState private var held = false
     @State private var hovering = false
     @State private var draft: String?
+    @State private var customising = false
     @FocusState private var nameFocused: Bool
+    private var isInToday: Bool { space.isTodayFolder(folder.id) }
 
     var body: some View {
         let targeted = dragging.target == .folder(folder.id)
         ZStack {
             if draft != nil {
                 HStack(spacing: 10) {
-                    FolderIcon(isOpen: folder.isOpen)
+                    FolderIcon(folder: folder)
                     TextField("Folder Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
                         .textFieldStyle(.plain)
                         .focused($nameFocused)
@@ -287,8 +362,9 @@ private struct DraggableFolderRow: View {
         .onTapGesture { toggle() }
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .contextMenu { menu }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: {
+        .contextMenu { Group { menu }.labelStyle(.titleAndIcon) }
+        .popover(isPresented: $customising, arrowEdge: .trailing) { FolderLookPicker(folder: folder, space: space) }
+        .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
             if !collapsed { dragging.rowFrames[folder.id] = $0 }
         }
         .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
@@ -311,7 +387,7 @@ private struct DraggableFolderRow: View {
 
     @ViewBuilder private var menu: some View {
         if let live = folder.live {
-            Text(live.lastError ?? browser.library.lastChecked(live, folder: folder.id).map { "Updated " + Self.ago.localizedString(for: $0, relativeTo: .now) } ?? "Checking…")
+            Text(live.lastError ?? browser.library.lastChecked(live, folder: folder.id).map { String(localized: "Updated ") + Self.ago.localizedString(for: $0, relativeTo: .now) } ?? String(localized: "Checking…"))
             if live.kind == .githubPullRequests {
                 // These act on this folder (and any other Pull Requests folder) straight away.
                 ForEach(GitHubPulls.Filter.allCases, id: \.self) { filter in
@@ -347,26 +423,44 @@ private struct DraggableFolderRow: View {
             Button("Copy Links as Markdown", systemImage: "link") { browser.library.copyLinksAsMarkdown(folder, in: space) }
             Button("Rename Folder…", systemImage: "pencil") { startRename() }
             Divider()
-            Button(live.kind == .githubPullRequests ? "Remove Pull Requests"
-                   : live.kind == .gitlabMergeRequests ? "Remove Merge Requests"
-                   : "Unfollow \(folder.name)", systemImage: "folder.badge.minus") {
+            Button(live.kind == .githubPullRequests ? String(localized: "Remove Pull Requests")
+                   : live.kind == .gitlabMergeRequests ? String(localized: "Remove Merge Requests")
+                   : String(localized: "Unfollow \(folder.name)"), systemImage: "folder.badge.minus") {
                 withAnimation(Motion.snappy) { browser.library.removeLiveFolder(folder.id, in: space) }
             }
             .help("Its items go too. Tabs you put in it yourself stay pinned.")
         } else {
             Button("Rename Folder…", systemImage: "pencil") { startRename() }
-            Button(folder.isOpen ? "Close Folder" : "Open Folder", systemImage: folder.isOpen ? "folder" : "folder.fill") { toggle() }
-            Button("New Folder Inside", systemImage: "folder.badge.plus") {
-                withAnimation(Motion.snappy) {
-                    if !folder.isOpen { browser.library.setPinnedFolder(folder.id, open: true, in: space) }
-                    browser.renamingFolderID = browser.library.newPinnedFolder(in: space, at: PinnedPlace(parent: folder.id, index: 0))
+            Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: folder.isOpen ? "folder" : "folder.fill") { toggle() }
+            Button("Colour and Icon…", systemImage: "paintpalette") { customising = true }
+            if AIFeature.anyOn(in: browser.library), !folder.children.isEmpty {
+                Button("Suggest Name and Icon", systemImage: "sparkles") { browser.nameFolder(folder.id, in: space, asked: true) }
+            }
+            if isInToday {
+                Button("Pin Folder", systemImage: "pin") {
+                    withAnimation(Motion.snappy) { browser.library.pinFolder(folder.id, in: space) }
+                }
+            } else {
+                Button("New Folder Inside", systemImage: "folder.badge.plus") {
+                    withAnimation(Motion.snappy) {
+                        if !folder.isOpen { browser.library.setPinnedFolder(folder.id, open: true, in: space) }
+                        browser.renamingFolderID = browser.library.newPinnedFolder(in: space, at: PinnedPlace(parent: folder.id, index: 0))
+                    }
+                }
+                Button("Unpin Folder", systemImage: "pin.slash") {
+                    withAnimation(Motion.snappy) { browser.library.unpinFolder(folder.id, in: space) }
                 }
             }
             Divider()
+            if isInToday {
+                Button("Close Folder and Tabs", systemImage: "xmark") {
+                    withAnimation(Motion.spring) { browser.closeFolder(folder.id, in: space) }
+                }
+            }
             Button("Remove Folder", systemImage: "folder.badge.minus") {
                 withAnimation(Motion.snappy) { browser.library.removePinnedFolder(folder.id, in: space) }
             }
-            .help("Its tabs stay pinned, where the folder was.")
+            .help(isInToday ? String(localized: "Its tabs stay open.") : String(localized: "Its tabs stay pinned, where the folder was."))
         }
     }
 
@@ -399,6 +493,38 @@ private struct DraggableFolderRow: View {
     }
 }
 
+/// Fades out a scrolling list where there's more of it past an edge, so rows melt away there instead of being cut
+/// straight through. At either end of the list that edge is left alone.
+private struct ScrollFade: ViewModifier {
+    /// How much of the list is hidden past each edge.
+    let above: CGFloat
+    let below: CGFloat
+    private static let depth: CGFloat = 28
+    /// Slow at both ends: a plain ramp shows as a band where it starts.
+    private static let curve: [Double] = (0...8).map { let t = Double($0) / 8; return t * t * (3 - 2 * t) }
+
+    func body(content: Content) -> some View {
+        content.mask {
+            VStack(spacing: 0) {
+                edge(hidden: above, from: .top, to: .bottom)
+                Rectangle()
+                edge(hidden: below, from: .bottom, to: .top)
+            }
+        }
+    }
+
+    /// Comes in over the first bit of scrolling.
+    private func edge(hidden: CGFloat, from: UnitPoint, to: UnitPoint) -> some View {
+        let strength = Double(min(max(hidden / Self.depth, 0), 1))
+        return LinearGradient(colors: Self.curve.map { .black.opacity(1 - strength * (1 - $0)) }, startPoint: from, endPoint: to)
+            .frame(height: Self.depth)
+    }
+}
+
+extension View {
+    func scrollFade(above: CGFloat, below: CGFloat) -> some View { modifier(ScrollFade(above: above, below: below)) }
+}
+
 /// How a pinned folder's line looks: its icon, name, and when closed, how many tabs it holds.
 struct FolderRowLabel: View {
     let folder: PinnedFolder
@@ -411,17 +537,19 @@ struct FolderRowLabel: View {
             if let live = folder.live {
                 LiveFolderIcon(kind: live.kind, isOpen: folder.isOpen)
             } else {
-                FolderIcon(isOpen: folder.isOpen)
+                FolderIcon(folder: folder)
             }
             Text(folder.name)
                 .lineLimit(1)
-                .foregroundStyle(.primary)
+                .fontWeight(folder.tint == nil ? .regular : .semibold)
+                // Enough of the text colour in it to read on its own box, light or dark.
+                .foregroundStyle(folder.tint.map { AnyShapeStyle($0.mix(with: .primary, by: 0.4)) } ?? AnyShapeStyle(.primary))
             Spacer(minLength: 0)
             // One trailing slot, the same place a tab row's badges sit: the chevron while the pointer
-            // is over the folder, otherwise its count. Checking for new items happens quietly.
+            // is over the folder (if there's anything in it to open), otherwise its count. Checking for new items happens quietly.
             ZStack(alignment: .trailing) {
-                if hovering {
-                    Image(systemName: "chevron.right")
+                if hovering, !folder.children.isEmpty {
+                    Image(systemName: "chevron.forward")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(folder.isOpen ? 90 : 0))
@@ -429,7 +557,7 @@ struct FolderRowLabel: View {
                 } else if let live = folder.live, live.unreadCount > 0, !folder.isOpen {
                     // Closed: how many are new. Open, each new item shows its own dot.
                     SidebarBadge(text: "\(live.unreadCount)")
-                        .help(live.unreadCount == 1 ? "1 new item" : "\(live.unreadCount) new items")
+                        .help(live.unreadCount == 1 ? String(localized: "1 new item") : String(localized: "\(live.unreadCount) new items"))
                 } else if let error = folder.live?.lastError {
                     Image(systemName: "exclamationmark.circle")
                         .font(.system(size: 11))
@@ -474,7 +602,7 @@ struct SidebarBadge: View {
 
 /// A live folder's icon: its source's site icon, so a GitHub folder and a blog's folder tell apart
 /// at a glance, with the same small bounce as it opens and closes.
-private struct LiveFolderIcon: View {
+struct LiveFolderIcon: View {
     let kind: LiveSourceKind
     let isOpen: Bool
 
@@ -501,15 +629,15 @@ private struct LiveFolderIcon: View {
 }
 
 private struct FolderIcon: View {
-    let isOpen: Bool
+    let folder: PinnedFolder
 
     var body: some View {
         // One icon whether open or closed (the chevron and the rows say which); it gives a small
         // bounce as it opens or closes.
-        Image(systemName: "folder")
+        Image(systemName: folder.symbol ?? "folder")
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(.secondary)
-            .symbolEffect(.bounce.down, options: .speed(1.6), value: isOpen)
+            .foregroundStyle(folder.tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+            .symbolEffect(.bounce.down, options: .speed(1.6), value: folder.isOpen)
             .frame(width: 16, height: 16)
     }
 }
@@ -587,8 +715,12 @@ private struct NewTabRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 16, height: 16)
+                // More than the text: at this size less wouldn't show.
+                .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             if !compact {
+                // Grows from its left edge, so it stays lined up with the tab titles below.
                 Text("New Tab")
+                    .scaleEffect(hovering && !Motion.reduced ? 1.06 : 1, anchor: .leading)
                 Spacer()
             }
         }
@@ -604,6 +736,7 @@ private struct NewTabRow: View {
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu {
             Button("New Tab", systemImage: "plus") { browser.showCommandBar(.newTab) }
+            if browser.canTidyTabs(in: browser.currentSpace) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
             if canClear {
                 Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
                     withAnimation(Motion.spring) { browser.clearToday() }
@@ -611,7 +744,39 @@ private struct NewTabRow: View {
                 .help("Close this space's other Today tabs")
             }
         }
-        .help(Shortcuts.shared.help("New Tab", .newTab))
+        .help(Shortcuts.shared.help(String(localized: "New Tab"), .newTab))
+    }
+}
+
+/// A tab under the pointer, as the pinned tiles do it (`FavoriteTile`): it grows a little, and the
+/// active one, which has a fill of its own already, gets a light wash over it.
+private struct TabHover: ViewModifier {
+    let hovering: Bool
+    let selected: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(.white.opacity(hovering && selected ? 0.08 : 0))
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(hovering && !Motion.reduced ? 1.03 : 1)
+    }
+}
+
+/// Around a tab picked together with others.
+struct PickedMark: View {
+    @Environment(Browser.self) private var browser
+    let tab: BrowserTab
+    var cornerRadius: CGFloat = 9
+
+    var body: some View {
+        if browser.pickedTabs.contains(tab.id) {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(Color.accentColor.opacity(0.18)).strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1.5)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 }
 
@@ -639,7 +804,7 @@ struct TabRow: View {
             .frame(width: 16, height: 16)
             if draft != nil {
                 TextField("Tab Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }),
-                          prompt: Text(tab.title.isEmpty ? "Tab Name" : tab.title))
+                          prompt: Text(tab.title.isEmpty ? String(localized: "Tab Name") : tab.title))
                     .textFieldStyle(.plain)
                     .focused($nameFocused)
                     .onSubmit(commitRename)
@@ -648,17 +813,25 @@ struct TabRow: View {
                     // Renaming a tab that isn't the selected one: switching to any tab keeps the name too.
                     .onChange(of: browser.currentTab?.id) { commitRename() }
             } else {
+                // Fills the row itself: a spacer after it put the row's spacing in twice, so a long title
+                // was cut off well before the close button.
                 Text(tab.displayTitle)
                     .lineLimit(1)
                     .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer(minLength: 0)
             if let call = tab.call {
                 CallBadge(call: call)
                     .transition(.scale.combined(with: .opacity))
             } else if tab.media.showsControls, !isLifted {
                 TabMediaControls(tab: tab, hovering: hovering)
                     .transition(.scale.combined(with: .opacity))
+            }
+            if browser.library.isMuted(tab), tab.media.isAudible || tab.media.hasPlayed, !isLifted {
+                Button { browser.library.setMuted(false, siteOf: tab) } label: {
+                    Image(systemName: "speaker.slash.fill").font(.system(size: 10)).frame(width: 16, height: 16).contentShape(.rect)
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("This site is muted. Click to turn its sound on.")
             }
             // Its process has been flat out for a while: a red dot that opens into the CPU figure on
             // hover. A click opens the Performance panel.
@@ -691,19 +864,19 @@ struct TabRow: View {
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
-                .help(notes == 1 ? "1 open note. Click to show it." : "\(notes) open notes. Click to show them.")
+                .help(notes == 1 ? String(localized: "1 open note. Click to show it.") : String(localized: "\(notes) open notes. Click to show them."))
                 .transition(.scale.combined(with: .opacity))
             }
-            if hovering, !isLifted {
-                Button { withAnimation(Motion.snappy) { tab.isPinned ? browser.offload(tab) : browser.close(tab) } } label: {
-                    Image(systemName: tab.isPinned ? "minus" : "xmark")
+            if isHovered {
+                Button { withAnimation(Motion.snappy) { browser.closeFromRow(tab) } } label: {
+                    TabCloseGlyph(tab: tab)
                         .font(.system(size: 10, weight: .bold))
                         .frame(width: 18, height: 18)
                         .background(.primary.opacity(0.12), in: .rect(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help(tab.isPinned ? "Offload Tab" : Shortcuts.shared.help("Close Tab", .close))
+                .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -714,14 +887,16 @@ struct TabRow: View {
             // With Liquid Glass on, only the active row is drawn by the glass modifier below.
             if !(browser.liquidGlass(for: .activeTab) && selected) {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.06 : 0)))
+                    .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(isHovered ? 0.09 : 0)))
                     .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
             }
         }
         .liquidGlass(browser.liquidGlass(for: .activeTab) && selected,
                      in: .rect(cornerRadius: 9, style: .continuous))
+        .overlay { PickedMark(tab: tab, cornerRadius: 9) }
+        .modifier(TabHover(hovering: isHovered && draft == nil, selected: selected))
         .contentShape(.rect)
-        .onTapGesture { browser.select(tab) }
+        .onTapGesture { browser.clickTab(tab) }
         // Alongside the single click, so selecting a tab never waits to see if a second click follows.
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
         // Moving to another tab, however it happens, finishes a rename left open (clicking a row
@@ -730,10 +905,18 @@ struct TabRow: View {
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab, rename: startRename) }
         // The tooltip carries the tab's name, with the address only when there is no name.
-        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
+        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? String(localized: "New Tab")) : tab.displayTitle)
         // Resting the pointer on the row previews the page, in a card beside the sidebar rather
         // than one that covers the tab list.
         .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
+    }
+
+    private var isHovered: Bool {
+        #if DEBUG
+        // For screenshots: a posted pointer event doesn't count as hovering (see `CompactRowForceHover`).
+        if UserDefaults.standard.bool(forKey: "TabRowForceHover") { return !isLifted }
+        #endif
+        return hovering && !isLifted
     }
 
     private func startRename() {
@@ -798,7 +981,7 @@ struct CompactTabRow: View {
         // Badge: 15pt square over the tile's top-right corner, overhanging 6pt up and right
         // when straddling, flush with the tile's top when tucked (window coords are y-up).
         let badgeY = badgeTucked ? tileRect.maxY - 15 : tileRect.maxY - 9
-        return CGRect(x: tileRect.maxX - 9, y: badgeY, width: 15, height: 15).contains(p)
+        return CGRect(x: ReadingDirection.isRightToLeft ? tileRect.minX - 6 : tileRect.maxX - 9, y: badgeY, width: 15, height: 15).contains(p)
     }
 
     /// How far the close badge overhangs the tile's top and trailing edges — a nudge inwards
@@ -850,7 +1033,15 @@ struct CompactTabRow: View {
                     ProgressView().controlSize(.mini)
                 }
             }
+            // The tab it's linked with in Split View, tucked into the corner.
+            if let mate = browser.rowTabs(tab).first(where: { $0.id != tab.id }) {
+                TabIcon(tab: mate, size: 13)
+                    .padding(2)
+                    .background(PanelFill(), in: .rect(cornerRadius: 5, style: .continuous))
+                    .frame(width: tile - 4, height: tile - 4, alignment: .bottomTrailing)
+            }
         }
+        .modifier(TabHover(hovering: showHover, selected: selected))
         // An AppKit anchor covering the tile exactly, so the hover poller can convert the
         // tile's frame to window points. Never hit-tested.
         .overlay(alignment: .topLeading) {
@@ -859,8 +1050,8 @@ struct CompactTabRow: View {
                 .allowsHitTesting(false)
         }
         .contentShape(.rect)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarDragging.coordinateSpace)) } action: { tileFrame = $0 }
-        .onTapGesture { browser.select(tab) }
+        .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: { tileFrame = $0 }
+        .onTapGesture { browser.clickTab(tab) }
         .onHover { h in if h { claimHover() } }
 
         // The close badge straddles the tile's top-right corner, overhanging 6pt up and
@@ -888,8 +1079,8 @@ struct CompactTabRow: View {
             }
             .overlay(alignment: .topTrailing) {
                 if showHover {
-                    Button { withAnimation(Motion.snappy) { tab.isPinned ? browser.offload(tab) : browser.close(tab) } } label: {
-                        Image(systemName: tab.isPinned ? "minus" : "xmark")
+                    Button { withAnimation(Motion.snappy) { browser.closeFromRow(tab) } } label: {
+                        TabCloseGlyph(tab: tab)
                             .font(.system(size: 8, weight: .bold))
                             .frame(width: 15, height: 15)
                             // A solid fill, not a blurred material: the material sampled whatever was
@@ -909,7 +1100,7 @@ struct CompactTabRow: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.primary)
-                    .help(tab.isPinned ? "Offload Tab" : Shortcuts.shared.help("Close Tab", .close))
+                    .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
                     .onHover { h in if h { claimHover() } }
                     // The tuck: when the rail's scroll clip would reach the badge's upward
                     // overhang, the badge sits flush with the tile's top instead. Padding
@@ -944,7 +1135,7 @@ struct CompactTabRow: View {
         }
         .contextMenu { TabMenu(tab: tab, rename: nil) }
         // The tile has no room for a title, so the tooltip carries the tab's name.
-        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? "New Tab") : tab.displayTitle)
+        .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? String(localized: "New Tab")) : tab.displayTitle)
         // Resting the pointer on the row previews the page, in a card beside the rail. Attach
         // below the close badge so the popover arrow never paints over the badge.
         .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing,
@@ -971,8 +1162,8 @@ struct CallBadge: View {
     }
 
     private var label: String {
-        if call.camera { return "In a call, camera on" }
-        return call.microphone ? "In a call, microphone on" : "In a call, muted"
+        if call.camera { return String(localized: "In a call, camera on") }
+        return call.microphone ? String(localized: "In a call, microphone on") : String(localized: "In a call, muted")
     }
 
     var body: some View {
@@ -995,9 +1186,15 @@ struct TabMenu: View {
     /// Starts renaming the tab in place, where the menu's row can.
     var rename: (() -> Void)? = nil
 
+    var body: some View {
+        let picked = browser.picked(with: tab)
+        // macOS 27 leaves a menu's icons out unless asked.
+        Group { if picked.isEmpty { single } else { PickedTabsMenu(tabs: picked) } }.labelStyle(.titleAndIcon)
+    }
+
     // Four groups, acting only on this tab: what it is, where it goes, what to do with its page,
     // and closing it.
-    var body: some View {
+    @ViewBuilder private var single: some View {
         let offloadStatus = browser.library.offloadStatus(for: tab)
         if let rename {
             Button("Rename Tab…", systemImage: "pencil", action: rename)
@@ -1009,12 +1206,12 @@ struct TabMenu: View {
             }
         }
         if !tab.isPrivate {
-            Button(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: tab.isPinned ? "pin.slash" : "pin") {
+            Button(tab.isPinned ? String(localized: "Unpin Tab") : String(localized: "Pin Tab"), systemImage: tab.isPinned ? "pin.slash" : "pin") {
                 withAnimation(Motion.snappy) { browser.togglePinned(tab) }
             }
         }
         if let url = tab.url {
-            Button(browser.isFavorite(url) ? "Already a Favourite" : "Add to Favourites", systemImage: "star") {
+            Button(browser.isFavorite(url) ? String(localized: "Already a Favourite") : String(localized: "Add to Favourites"), systemImage: "star") {
                 withAnimation(Motion.snappy) { browser.addFavorite(url: url, title: tab.displayTitle) }
             }
             .disabled(browser.isFavorite(url))
@@ -1032,6 +1229,13 @@ struct TabMenu: View {
             }
         }
         SplitViewMenuItems(tab: tab)
+        if tab.url?.host() != nil, !BuiltInPage.isOne(tab.url) {
+            let muted = browser.library.isMuted(tab)
+            Button(muted ? String(localized: "Unmute Site") : String(localized: "Mute Site"), systemImage: muted ? "speaker.wave.2" : "speaker.slash") { browser.library.setMuted(!muted, siteOf: tab) }
+        }
+        if tab.media.hasVideo {
+            Button("Play Video on a TV…", systemImage: "airplay.video") { browser.library.existingController(for: tab)?.page.media(.chooseScreen) }
+        }
         Button("Offload Tab", systemImage: "moon.zzz") {
             withAnimation(Motion.snappy) { browser.offload(tab) }
         }
@@ -1039,7 +1243,7 @@ struct TabMenu: View {
         .help(offloadStatus.offloadHelp)
         Divider()
         if !tab.isPinned {
-            Button("Close Other Tabs") { withAnimation(Motion.spring) { browser.closeOtherTabs(than: tab) } }
+            Button("Close Other Tabs", systemImage: "xmark.square") { withAnimation(Motion.spring) { browser.closeOtherTabs(than: tab) } }
         }
         if tab.isPinned {
             Button("Close Tab", systemImage: "xmark", role: .destructive) {
@@ -1061,9 +1265,9 @@ private struct MoveToMenu: View {
 
     /// A window, named by the tab it shows, since windows have no names of their own.
     private static func name(of window: Browser) -> String {
-        guard let shown = window.currentTab else { return "Window in \(window.currentSpace.name)" }
-        let title = shown.title.isEmpty ? (shown.url?.host() ?? "Untitled") : shown.title
-        return "Window Showing “\(title.count > 40 ? title.prefix(40) + "…" : title)”"
+        guard let shown = window.currentTab else { return String(localized: "Window in \(window.currentSpace.name)") }
+        let title = shown.title.isEmpty ? (shown.url?.host() ?? String(localized: "Untitled")) : shown.title
+        return String(localized: "Window Showing “\(title.count > 40 ? title.prefix(40) + "…" : title)”")
     }
 
     var body: some View {
@@ -1074,10 +1278,25 @@ private struct MoveToMenu: View {
                 let folders = space.ordinaryPinnedFolders
                 let path = tab.isPinned ? PinnedOutline.path(of: tab.id, in: tree) ?? [] : []
                 Button("New Folder", systemImage: "folder.badge.plus") {
-                    withAnimation(Motion.snappy) { browser.newPinnedFolder(holding: tab) }
+                    withAnimation(Motion.snappy) { browser.newFolder(holding: tab) }
                 }
+                ForEach(space.todayFolders) { folder in
+                    Button(folder.name, systemImage: folder.symbol ?? "folder") {
+                        withAnimation(Motion.snappy) { browser.put(tab, inTodayFolder: folder.id, of: space) }
+                    }
+                    .disabled(tab.todayFolderID == folder.id)
+                }
+                if !tab.isPinned, let id = tab.todayFolderID, space.isTodayFolder(id) {
+                    Button("Out of Folder", systemImage: "folder.badge.minus") {
+                        withAnimation(Motion.snappy) {
+                            for t in browser.rowTabs(tab) { t.todayFolderID = nil }
+                            browser.scheduleSave()
+                        }
+                    }
+                }
+                if !space.todayFolders.isEmpty, !folders.isEmpty { Divider() }
                 ForEach(folders) { entry in
-                    Button(String(repeating: "    ", count: entry.path.count) + entry.folder.name, systemImage: "folder") {
+                    Button(String(repeating: "    ", count: entry.path.count) + entry.folder.name, systemImage: entry.folder.symbol ?? "folder") {
                         withAnimation(Motion.snappy) {
                             browser.pin(tab, in: space, at: PinnedPlace(parent: entry.folder.id, index: .max))
                         }
@@ -1117,36 +1336,87 @@ private struct MoveToMenu: View {
 
 // MARK: - Downloads
 
-/// The sidebar's downloads button: a ring while files download. Opens Downloads in the right panel.
+/// The sidebar's button for the right panel: opens it on the tool last used, and closes it again. While
+/// files download the toolbox turns into an arrow in a ring that fills up, and the button opens Downloads;
+/// when they're in, a tick shows for a moment before the toolbox comes back.
 struct DownloadsButton: View {
+    private enum Phase { case idle, running, finished }
+
     @Environment(Browser.self) private var browser
     @State private var hovering = false
+    @State private var phase = Phase.idle
+    @State private var since = Date.distantPast
+    @State private var ending: Task<Void, Never>?
+
+    /// A file that's in at once still shows for this long, so you see that something was downloaded.
+    private static let shortest: TimeInterval = 0.9
 
     var body: some View {
         let running = browser.downloads.filter { $0.status == .running }
-        let showing = browser.panel == "downloads"
-        Button { browser.showPanel("downloads", toggles: true) } label: {
+        let downloading = phase != .idle
+        let progress = running.isEmpty ? 1 : running.map(\.progress).reduce(0, +) / Double(running.count)
+        let showing = downloading ? browser.panel == "downloads" : browser.panel != nil
+        Button {
+            if downloading { browser.showPanel("downloads", toggles: true) } else { browser.togglePanel() }
+        } label: {
             ZStack {
-                if !running.isEmpty {
-                    Circle().stroke(.quaternary, lineWidth: 2)
-                    Circle().trim(from: 0, to: running.map(\.progress).reduce(0, +) / Double(running.count))
-                        .stroke(.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
+                if downloading {
+                    ZStack {
+                        Circle().stroke(.quaternary, lineWidth: 2)
+                        // Never quite empty: a file whose size isn't known has no progress to show.
+                        Circle().trim(from: 0, to: max(0.05, min(progress, 1)))
+                            .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(Motion.reduced ? nil : .smooth(duration: 0.45), value: progress)
+                    }
+                    .transition(.scale(scale: 0.55).combined(with: .opacity))
                 }
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 11, weight: .semibold))
+                Image(systemName: phase == .idle ? "latch.2.case" : phase == .running ? "arrow.down" : "checkmark")
+                    .font(.system(size: 13, weight: downloading ? .bold : .medium))
+                    .contentTransition(.symbolEffect(.replace))
+                    .scaleEffect(downloading ? 0.76 : 1)
             }
             .frame(width: 20, height: 20)
+            .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             .frame(width: 28, height: 26)
             .background(showing || hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                         in: .rect(cornerRadius: 6, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(showing ? .primary : .secondary)
-        .opacity(browser.downloads.isEmpty && !showing ? 0.5 : 1)
-        .onHover { hovering = $0 }
-        .help(Shortcuts.shared.help(showing ? "Hide Downloads" : "Downloads", .downloads))
+        .foregroundStyle(showing || downloading ? .primary : .secondary)
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .help(downloading ? Shortcuts.shared.help(showing ? String(localized: "Hide Downloads") : String(localized: "Downloads"), .downloads)
+                          : Shortcuts.shared.help(showing ? String(localized: "Hide Panel") : String(localized: "Show Panel"), .panel))
+        .accessibilityValue(phase == .running ? String(localized: "Downloading, \(Int(progress * 100)) percent") : "")
+        .onAppear { if !running.isEmpty { begin() } }
+        .onChange(of: browser.downloads.first?.id) { old, new in
+            // A new one, not the list being cleared.
+            if new != nil, let first = browser.downloads.first, first.startedAt.timeIntervalSinceNow > -5 { begin() }
+            if browser.downloads.allSatisfy({ $0.status != .running }) { end() }
+        }
+        .onChange(of: running.isEmpty) { _, none in if none { end() } else { begin() } }
+    }
+
+    private func begin() {
+        ending?.cancel()
+        if phase != .running { since = .now }
+        withAnimation(Motion.reduced ? Motion.snappy : .smooth(duration: 0.38)) { phase = .running }
+    }
+
+    private func end() {
+        guard phase == .running else { return }
+        ending?.cancel()
+        ending = Task {
+            try? await Task.sleep(for: .seconds(max(0.45, Self.shortest - Date().timeIntervalSince(since))))
+            guard !Task.isCancelled else { return }
+            if browser.downloads.first?.status == .finished {
+                withAnimation(Motion.reduced ? Motion.snappy : .smooth(duration: 0.38)) { phase = .finished }
+                try? await Task.sleep(for: .seconds(1.6))
+                guard !Task.isCancelled else { return }
+            }
+            withAnimation(Motion.reduced ? Motion.snappy : .smooth(duration: 0.38)) { phase = .idle }
+        }
     }
 }
 
@@ -1177,9 +1447,19 @@ struct DownloadsPanel: View {
     var body: some View {
         let downloads = browser.downloads
         VStack(spacing: 0) {
+            if SystemScreenshots.shared.needsToAsk {
+                HStack(spacing: 10) {
+                    Image(systemName: "camera.viewfinder").font(.system(size: 14)).foregroundStyle(.secondary)
+                    Text("List screenshots you take").font(.system(size: 13)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("Allow") { SystemScreenshots.shared.ask() }.controlSize(.small).buttonBorderShape(.capsule)
+                    PanelIconButton(symbol: "xmark", help: String(localized: "Not Now")) { withAnimation(Motion.snappy) { SystemScreenshots.shared.dismiss() } }
+                }
+                .padding(.horizontal, 12).frame(height: 40)
+            }
             if downloads.isEmpty {
-                PanelEmptyState(title: "No Downloads", symbol: "arrow.down",
-                                message: "Files you download and screenshots you take in Browsa appear here, newest first.") {
+                PanelEmptyState(title: String(localized: "No Downloads"), symbol: "arrow.down",
+                                message: String(localized: "Files you download and screenshots you take in Browsa appear here, newest first.")) {
                     Button("Open Downloads Folder", systemImage: "folder", action: openFolder)
                         .foregroundStyle(.primary)
                         .font(.system(size: 13, weight: .medium))
@@ -1282,11 +1562,11 @@ private struct DownloadRow: View {
             }
             Spacer(minLength: 0)
             if item.status == .running {
-                Button { item.cancel() } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Cancel")
+                PanelIconButton(symbol: "xmark.circle.fill", help: String(localized: "Cancel Download"), size: 13) { item.cancel() }
             } else if let url = item.fileURL, item.status == .finished {
-                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "magnifyingglass.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Show in Finder")
+                PanelIconButton(symbol: "magnifyingglass.circle.fill", help: String(localized: "Show in Finder"), size: 13) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
             }
         }
         .padding(.vertical, 4)

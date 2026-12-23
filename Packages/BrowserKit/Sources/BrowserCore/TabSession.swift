@@ -1,4 +1,5 @@
 #if os(iOS)
+import BrowserEngine
 import Foundation
 import UIKit
 import WebKit
@@ -17,6 +18,27 @@ public final class TabSession: NSObject {
     /// iOS killed the web process while this tab was out of sight. Reload when it's next shown.
     private var needsRecovery = false
     private var lastTermination: Date?
+    /// What the main page asked for as it started loading, and the same for the page that's showing.
+    private var asked = PageRequest()
+    private var shown = PageRequest()
+    /// A new page is on its way and hasn't replaced the old one yet.
+    private var isAwaitingNewPage = false
+    /// The phone was folded or unfolded while a page was on its way.
+    private var matchesSiteModeOnArrival = false
+    private var siteModeTask: Task<Void, Never>?
+    /// The certificate each site ("host:port") last showed this tab, so a failure can offer "Visit Anyway".
+    private var seenCertificates: [String: String] = [:]
+    /// What each frame last said about its video and sound.
+    private var frameActivity = PageActivity.Frames()
+    /// The site the zoom was last set for.
+    private var zoomedHost: String?
+
+    private struct PageRequest {
+        /// Nil until a page has asked.
+        var isDesktop: Bool?
+        var isFormAnswer = false
+        var isBackOrForward = false
+    }
 
     /// - Parameter loadInitial: false for popups, where WebKit itself loads the request into
     ///   the web view we return from `createWebViewWith`.
@@ -44,6 +66,7 @@ public final class TabSession: NSObject {
 
         observe()
         if browser.pageObserver != nil { watchesTouches = true }
+        useSavedZoom()
 
         if !loadInitial {
             // WebKit drives the first load.
@@ -217,6 +240,105 @@ public final class TabSession: NSObject {
         webView.load(URLRequest(url: url))
     }
 
+    // MARK: Zoom
+
+    func setZoom(_ zoom: Double) {
+        if abs(webView.pageZoom - zoom) > 0.001 { webView.pageZoom = zoom }
+        if tab.pageZoom != zoom { tab.pageZoom = zoom }
+    }
+
+    /// Shows a site at the size saved for it, once each time the tab goes to another site.
+    private func useSavedZoom() {
+        guard let browser, let url = webView.url ?? tab.url else { return }
+        let host = URLNormalizer.displayHost(url)
+        guard host != zoomedHost else { return }
+        zoomedHost = host
+        setZoom(PageZoom.saved(for: host, in: browser.settings.siteZoom))
+    }
+
+    // MARK: Desktop or mobile, after a fold
+
+    /// Loads the page again if it's the desktop site on the folded phone, or the mobile one on the inner
+    /// display. Only the tab on screen, and not while that would lose something (`PageUse`): then it stays
+    /// as it is until the next page, or the next time the tab is shown.
+    func matchSiteModeToScreen() {
+        siteModeTask?.cancel()
+        // A page on its way may have asked for the other kind of site just before the fold.
+        guard !isAwaitingNewPage else { matchesSiteModeOnArrival = true; return }
+        guard hasWrongSiteMode else { return }
+        siteModeTask = Task { [weak self] in
+            // The fold finishes first, and one that's undone straight away changes nothing.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self, hasWrongSiteMode else { return }
+            guard !isAwaitingNewPage else { matchesSiteModeOnArrival = true; return }
+            let use = await pageUse()
+            guard !Task.isCancelled, hasWrongSiteMode, !isAwaitingNewPage else { return }
+            guard SiteMode.mayReload(use) else {
+                webViewLog.notice("fold: page in use, left as it is")
+                return
+            }
+            webViewLog.notice("fold: reloading as the \(self.shown.isDesktop == true ? "mobile" : "desktop", privacy: .public) site")
+            webView.reloadFromOrigin()
+        }
+    }
+
+    private var hasWrongSiteMode: Bool {
+        guard let browser, browser.pagesFollowTheFold, browser.currentTab?.id == tab.id, tab.loadError == nil,
+              let isDesktop = shown.isDesktop, let url = webView.url,
+              ["http", "https"].contains(url.scheme?.lowercased()) else { return false }
+        return isDesktop != browser.prefersDesktop(for: url)
+    }
+
+    /// Asks the page and WebKit what loading it again would interrupt.
+    private func pageUse() async -> PageUse {
+        let answer = try? await webView.callAsyncJavaScript(PageUse.script, arguments: [:], in: nil,
+                                                             contentWorld: .world(name: "browsa.fold")) as? [String: Any]
+        let audible = answer?["audible"] as? Bool ?? false
+        let silent = answer?["silent"] as? Bool ?? false
+        // Media in a frame from another site is missing from the page's own answer, but not from WebKit's.
+        let isPlaying = await webView.requestMediaPlaybackState() == .playing
+        return PageUse(hasTypedText: answer?["typed"] as? Bool ?? false,
+                       isPlaying: audible || (isPlaying && !silent),
+                       isInCall: webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none,
+                       cameFromAForm: shown.isFormAnswer)
+    }
+
+    /// Back and forward can bring a page back whole, as the kind of site it was before the fold, whatever
+    /// this navigation asked for. In desktop mode WebKit tells pages they're on a Mac.
+    private func checkSiteModeAfterBackOrForward() {
+        Task { [weak self] in
+            guard let self, let platform = try? await webView.evaluateJavaScript("navigator.platform") as? String,
+                  !isAwaitingNewPage, shown.isBackOrForward else { return }
+            let isDesktop = platform == "MacIntel"
+            guard shown.isDesktop != isDesktop else { return }
+            shown.isDesktop = isDesktop
+            tab.isDesktopSite = isDesktop
+            matchSiteModeToScreen()
+        }
+    }
+
+    private func newPageArrived(_ arrived: Bool) {
+        isAwaitingNewPage = false
+        if arrived { shown = asked }
+        guard matchesSiteModeOnArrival else { return }
+        matchesSiteModeOnArrival = false
+        matchSiteModeToScreen()
+    }
+
+    /// A frame's activity script reported in.
+    func activityChanged(_ report: PageActivity.Report) {
+        frameActivity.update(report)
+        mediaChanged()
+    }
+
+    private func mediaChanged() {
+        let media = TabMedia(frameActivity.media)
+        if tab.media != media { tab.media = media }
+    }
+
+    /// Pops the page's main video out, or puts it back, whatever the site's own player offers.
+    func togglePictureInPicture() { frameActivity.perform(.togglePictureInPicture, in: webView) }
+
     /// Captures state so the web view can be torn down and rebuilt later.
     func freeze() {
         // Not while an address from another device is loading: this would be the old page's list.
@@ -228,6 +350,7 @@ public final class TabSession: NSObject {
 extension TabSession: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         tab.loadError = nil
+        isAwaitingNewPage = true
     }
 
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -235,11 +358,16 @@ extension TabSession: WKNavigationDelegate {
         expandChrome()   // new page: show the full bar
         tab.loadError = nil
         browser?.cancelPrompts(for: tab.id)   // dialogs from the previous page are moot
+        useSavedZoom()
+        frameActivity = PageActivity.Frames()
+        mediaChanged()
+        newPageArrived(true)
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         endRefreshing()
         tab.isAwaitingFirstPaint = false
+        if shown.isBackOrForward { checkSiteModeAfterBackOrForward() }
         guard let url = webView.url, !tab.isPrivate else { return }
         let source = pendingVisitSource ?? .link
         pendingVisitSource = nil
@@ -259,26 +387,39 @@ extension TabSession: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         endRefreshing()
         tab.isAwaitingFirstPaint = false
-        let ns = error as NSError
+        newPageArrived(false)
+        let ns = ServerCertificate.adding(seenCertificates, to: error as NSError, url: webView.url)
         guard !LoadError.isIgnorable(ns) else { return }
         let failed = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url
         tab.loadError = LoadError(url: failed, error: ns)
         expandChrome()
     }
 
-    /// Password-protected pages (HTTP Basic/Digest/NTLM). Certificates use the system's checks.
+    /// Password-protected pages (HTTP Basic/Digest/NTLM), and certificates (`serverTrust`).
     public func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge) async
         -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let method = challenge.protectionSpace.authenticationMethod
+        if method == NSURLAuthenticationMethodServerTrust { return serverTrust(challenge.protectionSpace) }
         guard [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM].contains(method),
               let browser else { return (.performDefaultHandling, nil) }
         // Three wrong tries in a row: stop asking and let the server's error page show.
         guard challenge.previousFailureCount < 3 else { return (.cancelAuthenticationChallenge, nil) }
         let host = challenge.protectionSpace.host
         let answer = await browser.ask(.credentials(realm: challenge.protectionSpace.realm), host: host,
-                                       message: "Sign in to \(host)", from: tab)
+                                       message: String(localized: "Sign in to \(host)"), from: tab)
         guard case .credentials(let user, let password) = answer else { return (.cancelAuthenticationChallenge, nil) }
         return (.useCredential, URLCredential(user: user, password: password, persistence: .forSession))
+    }
+
+    /// Every secure connection asks. The system's own checks decide, unless the user chose to trust this
+    /// certificate: then the site loads as if it were trusted.
+    private func serverTrust(_ space: URLProtectionSpace) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard let trust = space.serverTrust, let certificate = ServerCertificate(space) else {
+            return (.performDefaultHandling, nil)
+        }
+        seenCertificates[certificate.site] = certificate.fingerprint
+        guard let browser, browser.trusts(certificate, in: tab) else { return (.performDefaultHandling, nil) }
+        return (.useCredential, URLCredential(trust: trust))
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -294,7 +435,7 @@ extension TabSession: WKNavigationDelegate {
         lastTermination = .now
         if diedRecently {
             let error = NSError(domain: "Browsa", code: 1,
-                                userInfo: [NSLocalizedDescriptionKey: "This page keeps crashing."])
+                                userInfo: [NSLocalizedDescriptionKey: String(localized: "This page keeps crashing.")])
             tab.loadError = LoadError(url: tab.url, error: error)
         } else {
             recover()
@@ -338,6 +479,8 @@ extension TabSession: WKNavigationDelegate {
                 let ua = desktop ? SafariUserAgent.desktop : nil
                 if webView.customUserAgent != ua { webView.customUserAgent = ua }
                 tab.isDesktopSite = desktop
+                asked = PageRequest(isDesktop: desktop, isFormAnswer: navigationAction.request.httpMethod ?? "GET" != "GET",
+                                    isBackOrForward: navigationAction.navigationType == .backForward)
             }
             return (.allow, preferences)
         }
@@ -378,10 +521,19 @@ extension TabSession: WKUIDelegate {
         browser?.close(tab)
     }
 
+    /// The floating video window's "back to page" button. WebKit puts the video back once its page is on
+    /// screen, so with another tab showing, the button did nothing. This isn't in the public headers; if it
+    /// ever goes, that's what happens again.
+    @objc(_webViewFullscreenMayReturnToInline:)
+    func webViewFullscreenMayReturnToInline(_ webView: WKWebView) {
+        guard let browser, browser.currentTab?.id != tab.id else { return }
+        browser.select(tab)
+    }
+
     // MARK: JavaScript dialogs
 
     private func host(of frame: WKFrameInfo) -> String {
-        frame.securityOrigin.host.isEmpty ? (webView.url.map(URLNormalizer.displayHost) ?? "This page") : frame.securityOrigin.host
+        frame.securityOrigin.host.isEmpty ? (webView.url.map(URLNormalizer.displayHost) ?? String(localized: "This page")) : frame.securityOrigin.host
     }
 
     public func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
@@ -438,23 +590,23 @@ extension TabSession: WKUIDelegate {
         }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { suggested in
             let open = UIMenu(options: .displayInline, children: [
-                UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square.on.square"),
+                UIAction(title: String(localized: "Open in New Tab"), image: UIImage(systemName: "plus.square.on.square"),
                          handler: act { b, _ in b.newTab(url: url, source: .link) }),
-                UIAction(title: "Open in Background", image: UIImage(systemName: "square.stack"),
+                UIAction(title: String(localized: "Open in Background"), image: UIImage(systemName: "square.stack"),
                          handler: act { b, _ in b.openInBackground(url, from: tab) }),
             ])
             var more: [UIMenuElement] = [
-                UIAction(title: "Copy Link", image: UIImage(systemName: "link"), handler: act { b, _ in b.copyToPasteboard(url) }),
-                UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up"), handler: act { _, s in s?.share(url) }),
+                UIAction(title: String(localized: "Copy Link"), image: UIImage(systemName: "link"), handler: act { b, _ in b.copyToPasteboard(url) }),
+                UIAction(title: String(localized: "Share…"), image: UIImage(systemName: "square.and.arrow.up"), handler: act { _, s in s?.share(url) }),
             ]
             if !isFavorite {
-                more.append(UIAction(title: "Add to Favourites", image: UIImage(systemName: "star"), handler: act { b, _ in
+                more.append(UIAction(title: String(localized: "Add to Favourites"), image: UIImage(systemName: "star"), handler: act { b, _ in
                     b.addFavorite(url: url, title: URLNormalizer.displayHost(url))
-                    b.showToast("Added to Favourites")
+                    b.showToast(String(localized: "Added to Favourites"))
                 }))
             }
             // Keep WebKit's extras (e.g. Download Linked File, image actions), minus duplicates.
-            let ours: Set<String> = ["Open", "Open Link", "Open in New Tab", "Copy Link", "Share…", "Share", "Add to Reading List"]
+            let ours: Set<String> = [String(localized: "Open"), String(localized: "Open Link"), String(localized: "Open in New Tab"), String(localized: "Copy Link"), String(localized: "Share…"), String(localized: "Share"), String(localized: "Add to Reading List")]
             let extras = suggested.filter { !ours.contains(($0 as? UIAction)?.title ?? ($0 as? UIMenu)?.title ?? "") }
             return UIMenu(children: [open, UIMenu(options: .displayInline, children: more)]
                           + (extras.isEmpty ? [] : [UIMenu(options: .displayInline, children: extras)]))

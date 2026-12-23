@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The "Unlock more with Library" card: sells the Agent Pack with real switches, one for the whole pack
-// and one per plugin (through LibraryActions, the same as the Library's own cards), and opens the Library.
+// and one for every other feature, AI included (through LibraryActions, the same as the Library's own cards), and opens the Library.
 // The card ticks when anything in the pack is turned on or the Library has been opened from it.
 
 /// The left of the Library card: the Try it badge and a line.
@@ -11,8 +11,8 @@ struct LibraryLead: View {
         VStack(alignment: .leading, spacing: 8) {
             TryBadge(kind: .tryIt, done: done)
                 .environment(\.colorScheme, .light)
-            Text(done ? "You're set up. There's more in the Library whenever you want it."
-                      : "Switch on the whole Agent Pack, or just the plugins you want.")
+            Text(done ? String(localized: "You're set up. There's more in the Library whenever you want it.")
+                      : String(localized: "Switch on the whole Agent Pack, or just the plugins you want."))
                 .font(.system(size: 13, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -27,6 +27,34 @@ struct AgentPackPanel: View {
     private let pack = LibraryCatalog.agentPack
 
     private var on: Bool { LibraryActions.isPackOn(pack, in: browser) }
+
+    private var groups: [(title: String, plugins: [PluginInfo])] {
+        let ai = ["agents"]
+        return [(String(localized: "AI"), ai.compactMap(LibraryCatalog.plugin)),
+                (String(localized: "Browsa Plugins"), LibraryCatalog.toolPlugins.filter { !ai.contains($0.id) }),
+                (String(localized: "Privacy and Performance"), LibraryCatalog.privacyPlugins)]
+    }
+
+    private func row(_ p: PluginInfo, seed: Int) -> some View {
+        HStack(spacing: 10) {
+            PluginIcon(symbol: p.symbol, tint: p.tint, seed: seed, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(p.title).font(.system(size: 12.5, weight: .medium))
+                Text(p.blurb).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Toggle(p.title, isOn: Binding(
+                get: { LibraryActions.isOn(p.id, in: browser) },
+                set: { newValue in
+                    withAnimation(.smooth(duration: 0.3)) { LibraryActions.set(p.id, on: newValue, in: browser) }
+                    if newValue { complete() }
+                }))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+        }
+        .padding(.vertical, 6)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -46,32 +74,22 @@ struct AgentPackPanel: View {
                     .controlSize(.large)
                     .labelsHidden()
             }
-            VStack(spacing: 0) {
-                ForEach(Array(pack.plugins.enumerated()), id: \.element) { i, id in
-                    if let p = LibraryCatalog.plugin(id) {
-                        if i > 0 { Divider() }
-                        HStack(spacing: 10) {
-                            PluginIcon(symbol: p.symbol, tint: p.tint, seed: i, size: 28)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(p.title).font(.system(size: 12.5, weight: .medium))
-                                Text(p.blurb).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            // Everything that can be switched on or off, AI first: Chat and Agents stay off unless chosen here.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(groups, id: \.title) { group in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                            ForEach(Array(group.plugins.enumerated()), id: \.element.id) { i, p in
+                                if i > 0 { Divider() }
+                                row(p, seed: i)
                             }
-                            Spacer(minLength: 0)
-                            Toggle(p.title, isOn: Binding(
-                                get: { LibraryActions.isOn(id, in: browser) },
-                                set: { newValue in
-                                    withAnimation(.smooth(duration: 0.3)) { LibraryActions.set(id, on: newValue, in: browser) }
-                                    if newValue { complete() }
-                                }))
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                                .labelsHidden()
                         }
-                        .padding(.vertical, 6)
                     }
                 }
+                .padding(.trailing, 14)
             }
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.basedOnSize)
             HStack {
                 Spacer()
                 Button("Open the Library", systemImage: "square.grid.2x2") {

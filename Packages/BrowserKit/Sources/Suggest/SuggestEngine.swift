@@ -174,14 +174,14 @@ public final class SuggestEngine: Sendable {
         if let hit = Bangs.resolve(trimmed) {
             let b = hit.bang
             let subtitle = b.isFallback
-                ? (hit.query.isEmpty ? "Open !\(b.trigger) through DuckDuckGo" : "Search with !\(b.trigger) through DuckDuckGo")
-                : (hit.query.isEmpty ? "Open \(b.name) · !\(b.trigger)" : "Search \(b.name) · !\(b.trigger)")
+                ? (hit.query.isEmpty ? String(localized: "Open !\(b.trigger) through DuckDuckGo") : String(localized: "Search with !\(b.trigger) through DuckDuckGo"))
+                : (hit.query.isEmpty ? String(localized: "Open \(b.name) · !\(b.trigger)") : String(localized: "Search \(b.name) · !\(b.trigger)"))
             return Suggestion(kind: .searchQuery, title: hit.query.isEmpty ? (b.isFallback ? "!" + b.trigger : b.name) : hit.query,
                               subtitle: subtitle,
                               action: .open(hit.url), score: 1_000, dedupeKey: "bang:" + hit.url.absoluteString)
         }
         if let answer = Calculator.answer(for: trimmed) {
-            return Suggestion(kind: .command, title: "= " + answer.text, subtitle: answer.expression + " · Return copies",
+            return Suggestion(kind: .command, title: "= " + answer.text, subtitle: answer.expression + String(localized: " · Return copies"),
                               action: .command(id: "copy-text:" + answer.text), score: 1_000, dedupeKey: "calc:" + answer.text)
         }
         return nil
@@ -216,9 +216,9 @@ public final class SuggestEngine: Sendable {
         guard !trimmed.isEmpty else { return nil }
         if let url = URLNormalizer.urlIfNavigable(trimmed) {
             return Suggestion(kind: .searchQuery, title: URLNormalizer.key(for: url),
-                              subtitle: "Open", action: .open(url), score: 0)
+                              subtitle: String(localized: "Open"), action: .open(url), score: 0)
         }
         return Suggestion(kind: .searchQuery, title: trimmed,
-                          subtitle: "Search \(searchEngine.name)", action: .search(trimmed), score: 0)
+                          subtitle: String(localized: "Search \(searchEngine.name)"), action: .search(trimmed), score: 0)
     }
 }

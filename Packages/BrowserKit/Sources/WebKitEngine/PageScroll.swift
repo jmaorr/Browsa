@@ -57,8 +57,17 @@ enum PageScroll {
         // Document, window and scrollingElement can alternate as event targets; they are one position.
         var key = (target === window || target === document || target === document.scrollingElement) ? document : target;
         var previous = last.has(key) ? last.get(key) : 0;
-        var d = y - previous;
         last.set(key, y);
+        // Past either end the page is rubber-banding, and the spring back would read as a scroll
+        // the other way: pulling down at the top would show the bar and the bounce hide it again.
+        // So only movement inside the scrollable range counts, plus the pull past the top itself
+        // (a reveal); the bounce back to the top or the bottom counts as nothing.
+        var max = key === document
+          ? Math.max(0, (document.scrollingElement || document.documentElement).scrollHeight - window.innerHeight)
+          : Math.max(0, target.scrollHeight - target.clientHeight);
+        var clamp = function (v) { return Math.min(Math.max(v, 0), max); };
+        var d = clamp(y) - clamp(previous);
+        if (y < 0 && y < previous) d = y - previous;
         if (!d) return;
         pending += d;
         if (!scheduled) scheduled = setTimeout(report, 50);

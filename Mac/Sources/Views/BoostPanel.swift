@@ -10,6 +10,8 @@ struct BoostPanel: View {
     @State private var zapping = false
     @State private var showsCode = false
     @State private var saveTask: Task<Void, Never>?
+    /// The Boost whose bin was pressed: deleting one can't be undone, so it asks first.
+    @State private var deleting: SiteBoost?
 
     private var store: BoostStore { .shared }
     private var url: URL? { browser.currentTab?.url }
@@ -19,8 +21,8 @@ struct BoostPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             if isPrivate {
-                PanelEmptyState(title: "Private Window", symbol: "eye.slash",
-                                message: "Boosts you already made still apply here, but Browsa doesn't save new ones from private tabs.")
+                PanelEmptyState(title: String(localized: "Private Window"), symbol: "eye.slash",
+                                message: String(localized: "Boosts you already made still apply here, but Browsa doesn't save new ones from private tabs."))
             } else if let current = draft {
                 // Not `Binding($draft)`: that force-unwraps, and views still reading it crash when the
                 // draft goes away (moving to a tab with no site). This one falls back to the last value.
@@ -38,12 +40,19 @@ struct BoostPanel: View {
                         Divider().opacity(0.5)
                         allBoosts
                     }
-                    .padding(14)
+                    .padding(12)
                 }
             } else {
-                PanelEmptyState(title: "Nothing to Boost", symbol: "paintbrush.pointed",
-                                message: "Open a website to give it your own font, colour and fewer distractions. Boosts stay on this Mac.")
+                PanelEmptyState(title: String(localized: "Nothing to Boost"), symbol: "paintbrush.pointed",
+                                message: String(localized: "Open a website to give it your own font, colour and fewer distractions. Boosts stay on this Mac."))
             }
+        }
+        .confirmationDialog("Delete the Boost for \(deleting?.host ?? "this site")?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            presenting: deleting) { boost in
+            Button("Delete Boost", role: .destructive) { delete(boost) }
+        } message: { _ in
+            Text("You can’t undo this.")
         }
         .task(id: url) { load() }
         .onChange(of: draft) { _, new in
@@ -80,7 +89,7 @@ struct BoostPanel: View {
             if let url { FaviconView(url: url, size: 22) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(draft.wrappedValue.host).font(.headline).lineLimit(1)
-                Text(draft.wrappedValue.isEmpty ? "Make this site your own" : draft.wrappedValue.summary)
+                Text(draft.wrappedValue.isEmpty ? String(localized: "Make this site your own") : draft.wrappedValue.summary)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -90,7 +99,7 @@ struct BoostPanel: View {
                     if on, !BoostStore.approveScript(&draft.wrappedValue) { return }
                     draft.wrappedValue.isOn = on
                 })).toggleStyle(.switch).labelsHidden().controlSize(.small)
-                    .help(draft.wrappedValue.isOn ? "Turn this Boost off" : "Turn this Boost on")
+                    .help(draft.wrappedValue.isOn ? String(localized: "Turn this Boost off") : String(localized: "Turn this Boost on"))
             }
         }
     }
@@ -99,7 +108,7 @@ struct BoostPanel: View {
     @ViewBuilder private var readyMade: some View {
         let styles = Boost.available(for: url)
         if !styles.isEmpty {
-            section("Ready-Made") {
+            section(String(localized: "Ready-Made")) {
                 ForEach(styles) { style in
                     Toggle(isOn: Binding(
                         get: { browser.library.boosts.contains(style.id) },
@@ -117,7 +126,7 @@ struct BoostPanel: View {
     }
 
     private func fontRow(_ draft: Binding<SiteBoost>) -> some View {
-        section("Font") {
+        section(String(localized: "Font")) {
             // Five choices need room: a narrow panel gets a menu instead.
             ViewThatFits(in: .horizontal) {
                 GlassTabs(selection: draft.font, options: SiteBoost.Font.allCases, size: .small) { $0.title }
@@ -131,10 +140,10 @@ struct BoostPanel: View {
 
     private func tintRow(_ draft: Binding<SiteBoost>) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            section("Look") {
+            section(String(localized: "Look")) {
                 GlassTabs(selection: draft.look, options: BoostColour.Look.allCases, size: .small) { $0.title }
             }
-            section("Accent") {
+            section(String(localized: "Accent")) {
                 VStack(alignment: .leading, spacing: 6) {
                     BoostTintPicker(tint: draft.tint)
                     Text("Swaps the site's own brand colour (links, buttons, highlights) for this one.")
@@ -145,12 +154,12 @@ struct BoostPanel: View {
     }
 
     private func zapRow(_ draft: Binding<SiteBoost>) -> some View {
-        section("Zap") {
+        section(String(localized: "Zap")) {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
                     zap(into: draft)
                 } label: {
-                    Label(zapping ? "Click Something on the Page…" : "Zap Something", systemImage: "scope")
+                    Label(zapping ? String(localized: "Click Something on the Page…") : String(localized: "Zap Something"), systemImage: "scope")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
@@ -163,13 +172,9 @@ struct BoostPanel: View {
                         Image(systemName: "eye.slash").font(.caption).foregroundStyle(.secondary)
                         Text(z.label).font(.callout).lineLimit(1).help(z.selector)
                         Spacer()
-                        Button {
+                        PanelIconButton(symbol: "arrow.uturn.backward", help: String(localized: "Bring It Back"), size: 11) {
                             draft.wrappedValue.zaps.removeAll { $0.id == z.id }
-                        } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 10, weight: .semibold)) }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.circle)
-                            .controlSize(.small)
-                            .help("Bring it back")
+                        }
                     }
                     .padding(.vertical, 1)
                 }
@@ -193,14 +198,14 @@ struct BoostPanel: View {
             }
             .padding(.top, 6)
         } label: {
-            Text("Code").font(.subheadline.weight(.semibold))
+            PanelSectionTitle(String(localized: "Code"))
         }
         .disclosureGroupStyle(.row)
     }
 
     private var allBoosts: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Your Boosts").font(.subheadline.weight(.semibold))
+            PanelSectionTitle(String(localized: "Your Boosts"))
             if store.boosts.isEmpty {
                 Text("Sites you Boost show here.").font(.caption).foregroundStyle(.secondary)
             }
@@ -214,26 +219,23 @@ struct BoostPanel: View {
                         Text(b.summary).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
-                    Button {
-                        store.remove(b.id)
-                        if draft?.id == b.id {
-                            saveTask?.cancel(); saveTask = nil
-                            draft = store.boostOrNew(for: url)
-                            if let page = browser.currentController?.page { Task { await store.preview(nil, on: page) } }
-                        }
-                    } label: { Image(systemName: "trash").font(.system(size: 10, weight: .semibold)) }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.circle)
-                        .controlSize(.small)
-                        .help("Delete this Boost")
+                    PanelIconButton(symbol: "trash", help: String(localized: "Delete Boost"), size: 11) { deleting = b }
                 }
             }
         }
     }
 
+    private func delete(_ b: SiteBoost) {
+        store.remove(b.id)
+        guard draft?.id == b.id else { return }
+        saveTask?.cancel(); saveTask = nil
+        draft = store.boostOrNew(for: url)
+        if let page = browser.currentController?.page { Task { await store.preview(nil, on: page) } }
+    }
+
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.weight(.semibold))
+            PanelSectionTitle(title)
             content()
         }
     }
@@ -256,7 +258,7 @@ struct BoostTintPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 0) {
-                swatch(nil, name: "Original")
+                swatch(nil, name: String(localized: "Original"))
                 ForEach(SpacePalette.presets, id: \.name) { preset in
                     swatch(preset.hue, name: preset.name)
                 }

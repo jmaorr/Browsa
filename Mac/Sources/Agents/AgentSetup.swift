@@ -57,36 +57,36 @@ enum AgentClient: String, CaseIterable, Identifiable, Sendable {
     /// Shown under the Add button, before it's pressed.
     var addHint: String {
         switch self {
-        case .claudeCode: "Adds Browsa for every project, using the claude command."
-        case .codex: "Adds Browsa to ~/.codex/config.toml."
-        case .cursor: "Adds Browsa to ~/.cursor/mcp.json."
-        case .vsCode: "Adds Browsa to VS Code's mcp.json, for Copilot's agent mode."
-        case .mistralVibe: "Adds Browsa to ~/.vibe/config.toml."
-        case .openCode: "Adds Browsa to ~/.config/opencode/opencode.json (or opencode.jsonc)."
+        case .claudeCode: String(localized: "Adds Browsa for every project, using the claude command.")
+        case .codex: String(localized: "Adds Browsa to ~/.codex/config.toml.")
+        case .cursor: String(localized: "Adds Browsa to ~/.cursor/mcp.json.")
+        case .vsCode: String(localized: "Adds Browsa to VS Code's mcp.json, for Copilot's agent mode.")
+        case .mistralVibe: String(localized: "Adds Browsa to ~/.vibe/config.toml.")
+        case .openCode: String(localized: "Adds Browsa to ~/.config/opencode/opencode.json (or opencode.jsonc).")
         }
     }
 
     /// What to do once it's added, until the agent calls.
     var nextStep: String {
         switch self {
-        case .claudeCode: "Start a new Claude Code session. It connects on its first call."
-        case .codex: "Restart Codex. It connects on its first call."
-        case .cursor: "Restart Grok Build if it's open. It connects on its first call."
-        case .vsCode: "Open Copilot Chat in Agent mode. Browsa is listed under MCP Servers."
-        case .mistralVibe: "Restart Vibe or start a new session. It connects on its first call."
-        case .openCode: "Restart OpenCode. It connects on its first call."
+        case .claudeCode: String(localized: "Start a new Claude Code session. It connects on its first call.")
+        case .codex: String(localized: "Restart Codex. It connects on its first call.")
+        case .cursor: String(localized: "Restart Grok Build if it's open. It connects on its first call.")
+        case .vsCode: String(localized: "Open Copilot Chat in Agent mode. Browsa is listed under MCP Servers.")
+        case .mistralVibe: String(localized: "Restart Vibe or start a new session. It connects on its first call.")
+        case .openCode: String(localized: "Restart OpenCode. It connects on its first call.")
         }
     }
 
     /// Where to paste the setup by hand.
     var manualHint: String {
         switch self {
-        case .claudeCode: "Or paste this into Terminal:"
-        case .codex: "Or add this to ~/.codex/config.toml:"
-        case .cursor: "Or add this to ~/.cursor/mcp.json, inside \"mcpServers\":"
-        case .vsCode: "Or add this to VS Code's mcp.json, inside \"servers\":"
-        case .mistralVibe: "Or add this to ~/.vibe/config.toml:"
-        case .openCode: "Or add this to ~/.config/opencode/opencode.json, inside \"mcp.servers\":"
+        case .claudeCode: String(localized: "Or paste this into Terminal:")
+        case .codex: String(localized: "Or add this to ~/.codex/config.toml:")
+        case .cursor: String(localized: "Or add this to ~/.cursor/mcp.json, inside \"mcpServers\":")
+        case .vsCode: String(localized: "Or add this to VS Code's mcp.json, inside \"servers\":")
+        case .mistralVibe: String(localized: "Or add this to ~/.vibe/config.toml:")
+        case .openCode: String(localized: "Or add this to ~/.config/opencode/opencode.json, inside \"mcp.servers\":")
         }
     }
 
@@ -268,7 +268,7 @@ final class AgentSetup {
                                         "--header", "Authorization: Bearer \(token)"])
         if result.status == 0 { return .added }
         let why = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .failed(why.isEmpty ? "Claude Code couldn't add Browsa (exit \(result.status))." : String(why.prefix(240)))
+        return .failed(why.isEmpty ? String(localized: "Claude Code couldn't add Browsa (exit \(String(result.status))).") : String(why.prefix(240)))
     }
 
     /// Apps don't get your shell's PATH, so look where the installers put it, then ask your shell
@@ -367,7 +367,7 @@ final class AgentSetup {
     /// Reads the agent's file (or nothing, when there isn't one), changes it, and writes it back in one go.
     /// Returns the resulting state and whether the file's text actually changed.
     private func write(_ client: AgentClient, _ change: (String) throws -> String) -> (State, changed: Bool) {
-        guard let file = client.configFile(in: home) else { return (.failed("Nothing to write for \(client.rawValue)."), false) }
+        guard let file = client.configFile(in: home) else { return (.failed(String(localized: "Nothing to write for \(client.rawValue).")), false) }
         let fm = FileManager.default
         let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         do {
@@ -382,7 +382,7 @@ final class AgentSetup {
             try new.write(to: file, atomically: true, encoding: .utf8)
             return (.added, true)
         } catch is Unreadable {
-            return (.failed("\(file.path.replacingOccurrences(of: home.path, with: "~")) has comments or something else Browsa won't rewrite. Copy the setup below and paste it in yourself."), false)
+            return (.failed(String(localized: "\(file.path.replacingOccurrences(of: home.path, with: "~")) has comments or something else Browsa won't rewrite. Copy the setup below and paste it in yourself.")), false)
         } catch {
             return (.failed(error.localizedDescription), false)
         }

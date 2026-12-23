@@ -13,9 +13,9 @@ enum BoostColour {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .original: "Original"
-            case .dark: "Dark"
-            case .muted: "Muted"
+            case .original: String(localized: "Original")
+            case .dark: String(localized: "Dark")
+            case .muted: String(localized: "Muted")
             }
         }
 

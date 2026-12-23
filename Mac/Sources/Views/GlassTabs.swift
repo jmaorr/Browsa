@@ -127,7 +127,7 @@ struct GlassTabs<Option: Hashable>: View {
 extension GlassTabs where Option: RawRepresentable, Option.RawValue == String {
     /// Options whose raw value is their title.
     init(selection: Binding<Option>, options: [Option], iconsOnly: Bool = false, size: ControlSize = .regular, symbol: ((Option) -> String)? = nil, count: ((Option) -> Int?)? = nil, onGlass: Bool = false) {
-        self.init(selection: selection, options: options, iconsOnly: iconsOnly, size: size, title: { $0.rawValue }, symbol: symbol, count: count, onGlass: onGlass)
+        self.init(selection: selection, options: options, iconsOnly: iconsOnly, size: size, title: { String(localized: String.LocalizationValue($0.rawValue)) }, symbol: symbol, count: count, onGlass: onGlass)
     }
 }
 

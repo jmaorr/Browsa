@@ -30,8 +30,13 @@ public final class BrowserState {
     public internal(set) var activePrompt: WebPrompt?
     /// Short confirmation shown at the top of the screen ("Opened in background").
     public var toast: String?
-    /// Set by the app from the posture. Drives desktop vs mobile sites.
-    public var isUnfolded = false
+    /// Set by the app from the posture. Drives desktop vs mobile sites, for the open page too.
+    public var isUnfolded = false {
+        didSet {
+            guard isUnfolded != oldValue, let tab = currentTab else { return }
+            pool.existingSession(for: tab.id)?.matchSiteModeToScreen()
+        }
+    }
     @ObservationIgnored var promptQueue: [(WebPrompt, CheckedContinuation<WebPromptResponse, Never>)] = []
     @ObservationIgnored var promptLog: [UUID: [Date]] = [:]
     @ObservationIgnored var toastTask: Task<Void, Never>?
@@ -70,6 +75,7 @@ public final class BrowserState {
             if settings.adaptiveDarkMode != oldValue.adaptiveDarkMode {
                 applyAdaptiveDarkMode()
             }
+            if settings.hidesEmptyPrivateSpace != oldValue.hidesEmptyPrivateSpace { fitPrivateSpace() }
             scheduleSave()
         }
     }
@@ -102,6 +108,12 @@ public final class BrowserState {
     @ObservationIgnored private let snapshotURL: URL?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored let thumbnailStore: ThumbnailStore?
+    /// "Visit Anyway" answers given in private tabs, like `settings.certificateExceptions`. Never saved, and
+    /// dropped when the last private tab closes.
+    @ObservationIgnored var privateCertificateExceptions: [String: String] = [:]
+    /// Layouts picked for sites in private tabs, like `settings.siteFullWidth`. Never saved, and dropped with
+    /// the private tabs.
+    var privateSiteFullWidth: [String: Bool] = [:]
     /// The space you were in before going into Private, to go back to when it closes.
     @ObservationIgnored var spaceBeforePrivate: UUID?
 
@@ -144,8 +156,8 @@ public final class BrowserState {
             saved = snap.saved ?? []
             if let s = snap.settings { settings = s }
         } else {
-            let personal = Space(name: "Personal", symbol: "house.fill", colorIndex: 0)
-            spaces = [personal, Space(name: "Work", symbol: "briefcase.fill", colorIndex: 1)]
+            let personal = Space(name: String(localized: "Personal"), symbol: "house.fill", colorIndex: 0)
+            spaces = [personal, Space(name: String(localized: "Work"), symbol: "briefcase.fill", colorIndex: 1)]
             selectedSpaceID = personal.id
             favorites = []
             // A file that's there but didn't load is not a new install: keep a copy of it before the next save
@@ -158,6 +170,8 @@ public final class BrowserState {
         if !spaces.contains(where: { $0.id == selectedSpaceID && !$0.isPrivate }) {
             selectedSpaceID = spaces.first { !$0.isPrivate }!.id
         }
+        // Private is never saved, so each launch starts with an empty one (unless the user hides it).
+        SpaceRules.fitPrivateSpace(in: &spaces, showsWhenEmpty: !settings.hidesEmptyPrivateSpace)
         suggest = makeSuggestEngine()
         applyContentBlocking()
         applyAdaptiveDarkMode()
@@ -193,8 +207,9 @@ public final class BrowserState {
     /// Every space but Private. Settings, "New Tab in…" and saving only deal with these.
     public var regularSpaces: [Space] { spaces.filter { !$0.isPrivate } }
 
-    /// Private browsing is a space of its own, at the end of the list. It appears with the first
-    /// private tab and goes away, with everything its tabs stored, when the last one closes.
+    /// Private browsing is a space of its own, always at the end of the list. When its last tab closes,
+    /// everything its tabs stored goes. With "Hide Private when empty" on, the space goes too, and comes
+    /// back with the next private tab.
     public var privateSpace: Space? { spaces.first { $0.isPrivate } }
 
     /// Where a tab that isn't private goes when Private is the current space.
@@ -203,29 +218,46 @@ public final class BrowserState {
     }
 
     private func openPrivateSpace() -> Space {
-        if let privateSpace { return privateSpace }
-        let space = Space(name: "Private", symbol: "eye.slash", colorIndex: 0,
-                          isSidebarOpen: currentSpace.isSidebarOpen, isPrivate: true)
-        spaces.append(space)
+        SpaceRules.fitPrivateSpace(in: &spaces, showsWhenEmpty: true)
+        let space = privateSpace!
+        matchSidebar(of: space)
         return space
     }
 
-    /// Closes every private tab, which removes the Private space and clears its cookies.
-    public func closePrivateSpace() {
+    /// Going into an empty Private from another space keeps the sidebar as it was.
+    private func matchSidebar(of space: Space) {
+        guard space.allTabs.isEmpty, !currentSpace.isPrivate else { return }
+        space.isSidebarOpen = currentSpace.isSidebarOpen
+    }
+
+    /// Closes every private tab and clears what they stored. You stay in Private, unless it hides when empty.
+    public func closePrivateTabs() {
         guard let space = privateSpace else { return }
         for tab in space.allTabs {
             cancelPrompts(for: tab.id)
             thumbnails[tab.id] = nil
         }
-        let wasCurrent = selectedSpaceID == space.id
-        if wasCurrent, let back = regularSpaces.first(where: { $0.id == spaceBeforePrivate }) ?? regularSpaces.first {
-            lastSpaceSwitch = SpaceSwitch(at: .now, forward: false)
-            selectedSpaceID = back.id
-        }
-        spaces.removeAll { $0.id == space.id }
+        space.today = []
+        space.pinned = []
+        space.selectedTabID = nil
         pool.resetPrivateStore()
-        spaceBeforePrivate = nil
+        privateCertificateExceptions = [:]
+        privateSiteFullWidth = [:]
+        fitPrivateSpace()
         scheduleSave()
+    }
+
+    /// Shows or hides the empty Private space, as Settings says. If you're in it when it goes, you're
+    /// taken back to the space you came from.
+    private func fitPrivateSpace() {
+        if settings.hidesEmptyPrivateSpace, let space = privateSpace, space.allTabs.isEmpty {
+            if currentSpace.isPrivate {
+                lastSpaceSwitch = SpaceSwitch(at: .now, forward: false)
+                selectedSpaceID = regularTargetSpace.id
+            }
+            spaceBeforePrivate = nil
+        }
+        SpaceRules.fitPrivateSpace(in: &spaces, showsWhenEmpty: !settings.hidesEmptyPrivateSpace)
     }
 
     public func session(for tab: BrowserTab) -> TabSession {
@@ -247,7 +279,10 @@ public final class BrowserState {
     }
 
     public func selectSpace(_ space: Space) {
-        if space.isPrivate, !currentSpace.isPrivate { spaceBeforePrivate = selectedSpaceID }
+        if space.isPrivate, !currentSpace.isPrivate {
+            spaceBeforePrivate = selectedSpaceID
+            matchSidebar(of: space)
+        }
         if let from = spaces.firstIndex(where: { $0.id == selectedSpaceID }),
            let to = spaces.firstIndex(where: { $0.id == space.id }), from != to {
             lastSpaceSwitch = SpaceSwitch(at: .now, forward: to > from)
@@ -320,7 +355,7 @@ public final class BrowserState {
         pendingRemoteLoads[tab.id] = nil
         pageObserver?.tabClosed(tabID: tab.id)
         thumbnails[tab.id] = nil
-        if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }
+        if tab.isPrivate, privateSpace?.allTabs.isEmpty == true { closePrivateTabs() }
         if let thumbnailStore {
             let id = tab.id
             Task.detached(priority: .utility) { thumbnailStore.remove(id) }

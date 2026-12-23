@@ -41,6 +41,21 @@ enum AgentIdentity {
         return caller.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
+    /// The agent's own colour, from its logo, for its cursor. Ones without a colour (or that we don't know)
+    /// get Browsa's orange, or a grey dark enough to see on a white page.
+    static func color(for caller: String) -> Color {
+        let key = caller.lowercased()
+        let known: [(match: [String], color: Color)] = [
+            (["claude"], Color(red: 0.85, green: 0.44, blue: 0.31)),
+            (["codex", "openai", "chatgpt"], Color(red: 0.36, green: 0.40, blue: 0.98)),
+            (["mistral", "vibe"], Color(red: 0.98, green: 0.40, blue: 0.05)),
+            (["copilot", "vscode", "visual studio code"], Color(red: 0.03, green: 0.50, blue: 0.95)),
+            (["gemini"], Color(red: 0.26, green: 0.52, blue: 0.96)),
+            (["cursor", "grok", "opencode", "open code"], Color(red: 0.36, green: 0.37, blue: 0.41)),
+        ]
+        return known.first { $0.match.contains { key.contains($0) } }?.color ?? AgentLive.color
+    }
+
     private static var cache: [String: NSImage?] = [:]
 
     /// The bundled client logo, then the installed app's icon, or nil.

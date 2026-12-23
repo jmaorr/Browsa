@@ -18,6 +18,8 @@ final class TabController: EnginePageDelegate {
     private var window: Browser? { library?.window(showing: tab) }
     /// How the next finished load should count in history.
     private var pendingSource: Frecency.VisitSource?
+    /// The address last given to `load`, as opposed to one the page went to by itself.
+    private var askedFor: URL?
     /// The page's process died while it was out of sight. Reload when it's shown again.
     private var needsRecovery = false
     private var lastTermination: Date?
@@ -79,6 +81,7 @@ final class TabController: EnginePageDelegate {
             return
         }
         pendingSource = source
+        askedFor = url
         tab.loadError = nil
         library?.syncCoordinator?.userStartedNavigation(tabID: tab.id)
         if library?.pendingRemoteLoads.isEmpty == false { library?.pendingRemoteLoads[tab.id] = nil }
@@ -123,22 +126,18 @@ final class TabController: EnginePageDelegate {
         if tab.pageZoom != z { tab.pageZoom = z }
     }
 
-    private static let zoomSteps: [Double] = [0.5, 0.67, 0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    /// After the zoom for all sites changed (Settings › Accessibility).
+    func applySavedZoom() {
+        if let host = tab.url?.host() { setZoom(Preferences.zoom(for: host)) }
+    }
 
     func zoom(by direction: Int) {
-        let current = page.zoom
-        let next: Double
-        if direction == 0 {
-            next = 1
-        } else if direction > 0 {
-            next = Self.zoomSteps.first { $0 > current + 0.001 } ?? Self.zoomSteps.last!
-        } else {
-            next = Self.zoomSteps.last { $0 < current - 0.001 } ?? Self.zoomSteps.first!
-        }
+        // Actual Size goes back to the zoom you chose for all sites.
+        let next = direction == 0 ? Preferences.defaultZoom : PageZoom.step(from: page.zoom, direction > 0 ? .bigger : .smaller)
         setZoom(next)
         // Private tabs zoom for now only: the saved per-site zoom would record the host.
         if !tab.isPrivate, let host = tab.url?.host() { Preferences.setZoom(next, for: host) }
-        window?.showToast(direction == 0 ? "Actual Size" : "Zoom \(Int((next * 100).rounded()))%")
+        window?.showToast(direction == 0 && next == 1 ? String(localized: "Actual Size") : String(localized: "Zoom \(PageZoom.percent(next))"))
     }
 
     // MARK: EnginePageDelegate
@@ -186,7 +185,8 @@ final class TabController: EnginePageDelegate {
             library.swapEngine(of: tab, to: request.url)
             return .cancel
         }
-        if request.isMainFrame, library.settings.cleanLinks, request.method == "GET",
+        // In private windows always: there's no reason a link should say who sent you there.
+        if request.isMainFrame, library.settings.cleanLinks || (tab.isPrivate && library.protectsPrivateWindows), request.method == "GET",
            !library.settings.blockingDisabled(for: request.url.host()),
            let clean = LinkCleaner.clean(request.url) {
             return .redirect(clean)
@@ -204,23 +204,28 @@ final class TabController: EnginePageDelegate {
         let scheme = url.scheme?.lowercased() ?? ""
         guard request.isMainFrame || request.kind == .link else { return }
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else {
-            window?.showToast("No app on this Mac opens \(scheme): links")
+            window?.showToast(String(localized: "No app on this Mac opens \(scheme): links"))
             return
         }
         // Typed into the address bar on an empty tab, an email link, or a phone, FaceTime or message link you
         // clicked: nothing to ask. A page firing a call or message link by itself asks, as Safari does.
         let clickedContact = ["tel", "facetime", "facetime-audio", "sms"].contains(scheme) && request.kind == .link
-        guard scheme != "mailto", !clickedContact, let host = page.state.url?.host() ?? tab.url?.host(), let library else {
+        let isTyped = pendingSource == .typed && request.kind != .link && url == askedFor
+        guard scheme != "mailto", !clickedContact, !isTyped else {
             NSWorkspace.shared.open(url)
             return
         }
+        guard let library else { return }
+        // An empty window a site opened has no address of its own. It used to open apps without asking.
+        let site = page.state.url?.host() ?? tab.url.flatMap { ["http", "https"].contains($0.scheme?.lowercased()) ? $0.host() : nil }
+        let host = site ?? Prompt.Kind.noSite
         let app = FileManager.default.displayName(atPath: appURL.path).replacingOccurrences(of: ".app", with: "")
         let isPrivate = tab.isPrivate
-        switch Self.openAppAnswer(library, host: host, scheme: scheme, isPrivate: tab.isPrivate) {
+        switch site.flatMap({ Self.openAppAnswer(library, host: $0, scheme: scheme, isPrivate: tab.isPrivate) }) {
         case true?:
             NSWorkspace.shared.open(url)
-            window?.showToast("Opened in \(app)", actions: [
-                ToastAction(title: "Stop Always Opening") { [weak library] in
+            window?.showToast(String(localized: "Opened in \(app)"), actions: [
+                ToastAction(title: String(localized: "Stop Always Opening")) { [weak library] in
                     library.map { Self.setOpenAppAnswer(nil, in: $0, host: host, scheme: scheme, isPrivate: isPrivate) }
                 }
             ])
@@ -228,8 +233,8 @@ final class TabController: EnginePageDelegate {
         case false?:
             // Said Don't Open. A click still says why nothing happened; a page firing it by itself stays quiet.
             if request.kind == .link {
-                window?.showToast("\(host) can't open \(app)", actions: [
-                    ToastAction(title: "Ask Again") { [weak library] in
+                window?.showToast(String(localized: "\(host) can't open \(app)"), actions: [
+                    ToastAction(title: String(localized: "Ask Again")) { [weak library] in
                         library.map { Self.setOpenAppAnswer(nil, in: $0, host: host, scheme: scheme, isPrivate: isPrivate) }
                     }
                 ])
@@ -249,10 +254,11 @@ final class TabController: EnginePageDelegate {
         askingApps.remove(declineKey)
         switch answer {
         case Prompt.alwaysOpen:
-            Self.setOpenAppAnswer(true, in: library, host: host, scheme: scheme, isPrivate: tab.isPrivate)
+            if let site { Self.setOpenAppAnswer(true, in: library, host: site, scheme: scheme, isPrivate: tab.isPrivate) }
             NSWorkspace.shared.open(url)
         case Prompt.neverOpen:
-            Self.setOpenAppAnswer(false, in: library, host: host, scheme: scheme, isPrivate: tab.isPrivate)
+            if let site { Self.setOpenAppAnswer(false, in: library, host: site, scheme: scheme, isPrivate: tab.isPrivate) }
+            else { declinedApps.insert(declineKey) }
         case .ok:
             NSWorkspace.shared.open(url)
         default:
@@ -300,7 +306,7 @@ final class TabController: EnginePageDelegate {
 
     /// The app that opens one kind of link ("slite" is Slite), or the kind of link when no app does now.
     static func appName(forScheme scheme: String) -> String {
-        guard let url = URL(string: scheme + "://"), let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return scheme + ": links" }
+        guard let url = URL(string: scheme + "://"), let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return scheme + String(localized: ": links") }
         return FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
     }
 
@@ -310,6 +316,7 @@ final class TabController: EnginePageDelegate {
         tab.loadError = nil
         if library?.pageFeeds[tab.id] != nil { library?.pageFeeds[tab.id] = nil }
         library?.windows.forEach { $0.cancelPrompts(for: tab.id) }
+        if let library { page.isMuted = library.isMuted(tab) }
         if let host = url?.host() {
             let z = Preferences.zoom(for: host)
             if abs(page.zoom - z) > 0.001 { setZoom(z) }
@@ -320,6 +327,7 @@ final class TabController: EnginePageDelegate {
         library?.syncCoordinator?.pageFinishedLoading(tabID: tab.id)
         library?.scheduleSave()
         library?.liveFolderPageFinished(url, in: tab)
+        Compatibility.shared.check(page, of: tab, in: window)
         Task { [weak self] in
             guard let self else { return }
             await self.library?.detectPageFeed(page, url: url, in: self.tab)
@@ -343,7 +351,8 @@ final class TabController: EnginePageDelegate {
         lastTermination = .now
         if diedRecently {
             tab.loadError = LoadError(url: tab.url, error: NSError(domain: "Browsa", code: 1,
-                                                                   userInfo: [NSLocalizedDescriptionKey: "This page keeps crashing."]))
+                                                                   userInfo: [NSLocalizedDescriptionKey: String(localized: "This page keeps crashing.")]))
+            if let window, let url = tab.url { Compatibility.shared.offer(tab, url: url, because: String(localized: "This page keeps crashing"), in: window) }
         } else {
             page.reload()
         }
@@ -387,16 +396,23 @@ final class TabController: EnginePageDelegate {
         return granted
     }
 
+    func page(_ page: any EnginePage, httpsPolicyFor url: URL) -> HTTPSPolicy {
+        library?.httpsPolicy(for: url, isPrivate: tab.isPrivate) ?? .prefer
+    }
+
     func page(_ page: any EnginePage, trusts certificate: ServerCertificate) -> Bool {
         guard let library else { return false }
-        if library.settings.allowLocalCertificateErrors, LocalNetwork.contains(host: certificate.host) { return true }
-        if tab.isPrivate, library.privateCertificateExceptions[certificate.site] == certificate.fingerprint { return true }
-        return library.settings.certificateExceptions[certificate.site] == certificate.fingerprint
+        return library.settings.trusts(certificate, privateExceptions: tab.isPrivate ? library.privateCertificateExceptions : [:])
     }
 
     /// "Visit Anyway" on a certificate error: trust the certificate the site showed, then load it again.
     /// A private tab's exception lasts until the private space closes, and isn't saved.
     func visitAnyway() {
+        if let error = tab.loadError, error.kind == .unencrypted, let url = error.url, let library {
+            library.allowUnencrypted(url, isPrivate: tab.isPrivate)
+            load(url, source: .typed)
+            return
+        }
         guard let error = tab.loadError, let fingerprint = error.certificateFingerprint,
               let url = error.url, let host = url.host(), let library else { return }
         let site = ServerCertificate.site(host: host, port: url.port)
@@ -433,10 +449,16 @@ final class TabController: EnginePageDelegate {
         library.add(download, from: window)
     }
 
+    func page(_ page: any EnginePage, wasSharedWithExtension name: String) {
+        window?.showToast(String(localized: "\(name) can see this site until tomorrow"), actions: [
+            ToastAction(title: String(localized: "Reload")) { [weak page] in page?.reload() }
+        ])
+    }
+
     func pageDidDeclineCookieBanner(_ page: any EnginePage) {
         guard let browser = window, let url = page.state.url,
               browser.lastCookieToastURL != url else { return }
         browser.lastCookieToastURL = url
-        browser.showToast("Cookie banner declined")
+        browser.showToast(String(localized: "Cookie banner declined"))
     }
 }

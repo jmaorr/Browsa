@@ -28,7 +28,7 @@ extension BrowserState {
     }
 
     public func deleteSpace(_ space: Space) {
-        if space.isPrivate { closePrivateSpace(); return }
+        if space.isPrivate { closePrivateTabs(); return }
         let tabs = space.allTabs
         guard SpaceRules.delete(space, from: &spaces, settings: &settings, selected: &selectedSpaceID) else { return }
         tabs.forEach { pool.remove($0.id) }
@@ -105,7 +105,7 @@ extension BrowserState {
         let key = URLNormalizer.key(for: url)
         if let existing = saved.first(where: { URLNormalizer.key(for: $0.url) == key }) {
             removeSaved(existing)
-            showToast("Removed from Saved")
+            showToast(String(localized: "Removed from Saved"))
             return
         }
         let site = SavedSite(url: url, title: tab.displayTitle)
@@ -118,7 +118,7 @@ extension BrowserState {
                 Task.detached(priority: .utility) { thumbnailStore.save(data, for: id) }
             }
         }
-        showToast("Saved")
+        showToast(String(localized: "Saved"))
         scheduleSave()
     }
 
@@ -134,13 +134,13 @@ extension BrowserState {
 
     // MARK: Favourites
 
-    public func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: favorites) }
+    public func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: FavoriteRules.shown(favorites, in: currentSpace.id)) }
 
-    public var sortedFavorites: [Favorite] { FavoriteRules.sorted(favorites) }
+    public var sortedFavorites: [Favorite] { FavoriteRules.sorted(FavoriteRules.shown(favorites, in: currentSpace.id)) }
 
     public func addFavorite(url: URL, title: String) {
-        guard FavoriteRules.add(url: url, title: title, to: &favorites) != nil else {
-            if !isFavorite(url), FavoriteRules.isFull(favorites) { showToast(FavoriteRules.fullMessage) }
+        guard FavoriteRules.add(url: url, title: title, to: &favorites, in: currentSpace.id) != nil else {
+            if !isFavorite(url), FavoriteRules.isFull(sortedFavorites) { showToast(FavoriteRules.fullMessage) }
             return
         }
         Task { await history.setBookmarked(url, true) }
@@ -160,7 +160,7 @@ extension BrowserState {
     }
 
     public func moveFavorites(fromOffsets: IndexSet, toOffset: Int) {
-        FavoriteRules.move(fromOffsets: fromOffsets, toOffset: toOffset, in: &favorites)
+        FavoriteRules.move(fromOffsets: fromOffsets, toOffset: toOffset, in: &favorites, shownIn: currentSpace.id)
         scheduleSave()
     }
 
@@ -203,7 +203,7 @@ extension BrowserState {
     public func isLit(_ favorite: Favorite) -> Bool { FavoriteRules.isLit(favorite, current: currentTab) }
 
     /// Whether "Add to Favourites" is offered for a tab.
-    public func canMakeFavorite(_ tab: BrowserTab) -> Bool { FavoriteRules.canMakeFavorite(tab, in: favorites) }
+    public func canMakeFavorite(_ tab: BrowserTab) -> Bool { FavoriteRules.canMakeFavorite(tab, in: sortedFavorites) }
 
     /// "Add to Favourites" from a tab's menu: the tab becomes the new tile's own tab (a pinned one goes
     /// to the end of Today first), by the Mac's rule (`FavoriteRules.makeFavorite`).

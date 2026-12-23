@@ -12,49 +12,58 @@ extension BrowserState {
         var out: [BrowserCommand] = []
         if let tab = currentTab {
             if !tab.isPrivate {
-                out.append(BrowserCommand(id: "pin", title: tab.isPinned ? "Unpin Tab" : "Pin Tab", keywords: ["tab"]))
+                out.append(BrowserCommand(id: "pin", title: tab.isPinned ? String(localized: "Unpin Tab") : String(localized: "Pin Tab"), keywords: ["tab"]))
             }
             if let url = tab.url, !isFavorite(url) {
-                out.append(BrowserCommand(id: "favourite", title: "Add to Favourites", subtitle: tab.displayTitle,
+                out.append(BrowserCommand(id: "favourite", title: String(localized: "Add to Favourites"), subtitle: tab.displayTitle,
                                           keywords: ["favorite", "star", "bookmark"]))
             }
-            out.append(BrowserCommand(id: "close", title: "Close Tab", keywords: ["tab"]))
+            out.append(BrowserCommand(id: "close", title: String(localized: "Close Tab"), keywords: ["tab"]))
             if let url = tab.url {
-                out.append(BrowserCommand(id: "save", title: isSaved(url) ? "Remove from Saved" : "Save Page",
+                out.append(BrowserCommand(id: "save", title: isSaved(url) ? String(localized: "Remove from Saved") : String(localized: "Save Page"),
                                           subtitle: tab.displayTitle, keywords: ["bookmark", "read later", "saved"]))
             }
             if let url = tab.url {
-                out.append(BrowserCommand(id: "copy-link", title: "Copy Link", subtitle: url.absoluteString, keywords: ["url", "share"]))
+                out.append(BrowserCommand(id: "copy-link", title: String(localized: "Copy Link"), subtitle: url.absoluteString, keywords: ["url", "share"]))
             }
         }
         if currentSpace.listedToday.count > 1 {
-            out.append(BrowserCommand(id: "close-others", title: "Close Other Tabs", keywords: ["tabs", "clean"]))
+            out.append(BrowserCommand(id: "close-others", title: String(localized: "Close Other Tabs"), keywords: ["tabs", "clean"]))
         }
         if let last = recentlyClosed.last {
-            out.append(BrowserCommand(id: "reopen", title: "Reopen Closed Tab", subtitle: last.displayTitle, keywords: ["undo", "restore"]))
+            out.append(BrowserCommand(id: "reopen", title: String(localized: "Reopen Closed Tab"), subtitle: last.displayTitle, keywords: ["undo", "restore"]))
         }
         if let tab = currentTab, tab.url != nil {
-            out.append(BrowserCommand(id: "desktop", title: tab.isDesktopSite ? "Request Mobile Site" : "Request Desktop Site",
+            out.append(BrowserCommand(id: "desktop", title: tab.isDesktopSite ? String(localized: "Request Mobile Site") : String(localized: "Request Desktop Site"),
                                       keywords: ["desktop", "mobile", "user agent"]))
-            out.append(BrowserCommand(id: "find", title: "Find on Page", keywords: ["search", "text"]))
-            out.append(BrowserCommand(id: "reload", title: "Reload Page", keywords: ["refresh"]))
+            out.append(BrowserCommand(id: "find", title: String(localized: "Find on Page"), keywords: ["search", "text"]))
+            if PageZoom.canStep(from: tab.pageZoom, .bigger) {
+                out.append(BrowserCommand(id: "zoom-in", title: String(localized: "Zoom In"), subtitle: PageZoom.percent(tab.pageZoom), keywords: ["bigger", "larger", "text", "size"]))
+            }
+            if PageZoom.canStep(from: tab.pageZoom, .smaller) {
+                out.append(BrowserCommand(id: "zoom-out", title: String(localized: "Zoom Out"), subtitle: PageZoom.percent(tab.pageZoom), keywords: ["smaller", "text", "size"]))
+            }
+            if PageZoom.canStep(from: tab.pageZoom, .actualSize) {
+                out.append(BrowserCommand(id: "zoom-reset", title: String(localized: "Actual Size"), subtitle: PageZoom.percent(tab.pageZoom), keywords: ["zoom", "reset", "100"]))
+            }
+            out.append(BrowserCommand(id: "reload", title: String(localized: "Reload Page"), keywords: ["refresh"]))
         }
         if !downloads.items.isEmpty {
-            out.append(BrowserCommand(id: "downloads", title: "Show Downloads", subtitle: "\(downloads.items.count) files", keywords: ["files"]))
+            out.append(BrowserCommand(id: "downloads", title: String(localized: "Show Downloads"), subtitle: String(localized: "\(downloads.items.count) files"), keywords: ["files"]))
         }
-        out.append(BrowserCommand(id: "private", title: "New Private Tab", keywords: ["incognito"]))
-        if let p = privateSpace {
-            out.append(BrowserCommand(id: "close-private", title: "Close Private Tabs", subtitle: "\(p.allTabs.count) tabs",
+        out.append(BrowserCommand(id: "private", title: String(localized: "New Private Tab"), keywords: ["incognito"]))
+        if let p = privateSpace, !p.allTabs.isEmpty {
+            out.append(BrowserCommand(id: "close-private", title: String(localized: "Close Private Tabs"), subtitle: String(localized: "\(p.allTabs.count) tabs"),
                                       keywords: ["incognito", "private", "clear"]))
         }
         for s in spaces where s.id != selectedSpaceID {
-            out.append(BrowserCommand(id: "space:" + s.id.uuidString, title: "Switch to \(s.name)", subtitle: "Space", keywords: ["space"]))
+            out.append(BrowserCommand(id: "space:" + s.id.uuidString, title: String(localized: "Switch to \(s.name)"), subtitle: String(localized: "Space"), keywords: ["space"]))
         }
         if !saved.isEmpty {
-            out.append(BrowserCommand(id: "saved", title: "Show Saved", subtitle: "\(saved.count) sites", keywords: ["bookmarks", "read later"]))
+            out.append(BrowserCommand(id: "saved", title: String(localized: "Show Saved"), subtitle: String(localized: "\(saved.count) sites"), keywords: ["bookmarks", "read later"]))
         }
-        out.append(BrowserCommand(id: "settings", title: "Settings", keywords: ["preferences", "search engine"]))
-        out.append(BrowserCommand(id: "archive", title: "Show Archive", subtitle: "\(archive.count) archived tabs", keywords: ["history", "closed"]))
+        out.append(BrowserCommand(id: "settings", title: String(localized: "Settings"), keywords: ["preferences", "search engine"]))
+        out.append(BrowserCommand(id: "archive", title: String(localized: "Show Archive"), subtitle: String(localized: "\(archive.count) archived tabs"), keywords: ["history", "closed"]))
         return out
     }
 
@@ -69,7 +78,7 @@ extension BrowserState {
         case "private":
             newTab(url: nil, isPrivate: true)
             presentAddressEditor()
-        case "close-private": closePrivateSpace()
+        case "close-private": closePrivateTabs()
         case "save": toggleSavedForCurrentTab()
         case "saved": isSavedPresented = true
         case "reopen": reopenClosedTab()
@@ -78,6 +87,9 @@ extension BrowserState {
             Task { try? await Task.sleep(for: .milliseconds(350)); findInPage() }
         case "reload": reload()
         case "desktop": toggleDesktopSite()
+        case "zoom-in": zoomPage(.bigger)
+        case "zoom-out": zoomPage(.smaller)
+        case "zoom-reset": zoomPage(.actualSize)
         case "downloads": isDownloadsPresented = true
         case "settings": isSettingsPresented = true
         case "archive": isArchivePresented = true

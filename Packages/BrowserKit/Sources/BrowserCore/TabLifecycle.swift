@@ -211,10 +211,10 @@ public enum ArchiveRules {
 
     /// The one list of choices for both apps.
     public nonisolated static let periods: [ArchivePeriod] = [
-        ArchivePeriod(hours: 6, title: "6 hours"), ArchivePeriod(hours: 12, title: "12 hours"),
-        ArchivePeriod(hours: 24, title: "24 hours"), ArchivePeriod(hours: 48, title: "48 hours"),
-        ArchivePeriod(hours: 168, title: "7 days"), ArchivePeriod(hours: 720, title: "30 days"),
-        ArchivePeriod(hours: never, title: "Never"),
+        ArchivePeriod(hours: 6, title: String(localized: "6 hours")), ArchivePeriod(hours: 12, title: String(localized: "12 hours")),
+        ArchivePeriod(hours: 24, title: String(localized: "24 hours")), ArchivePeriod(hours: 48, title: String(localized: "48 hours")),
+        ArchivePeriod(hours: 168, title: String(localized: "7 days")), ArchivePeriod(hours: 720, title: String(localized: "30 days")),
+        ArchivePeriod(hours: never, title: String(localized: "Never")),
     ]
 
     /// Hours as a whole number for text ("…for 12 hours"), or nil for Never and anything too big to

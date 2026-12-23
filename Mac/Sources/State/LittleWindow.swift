@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 import Observation
 import BrowserCore
 import BrowserEngine
@@ -7,7 +8,7 @@ import Suggest
 
 /// A little window: one page in a small window of its own, with no sidebar and no place in any
 /// Space's tab list. It's for a link from another app you only want to glance at (when "Open links
-/// from other apps in a little window" is on in Settings › Tabs & Windows), or a quick look-up (File ›
+/// from other apps in a little window" is on in Settings › General), or a quick look-up (File ›
 /// New Little Window). ⌘O moves what it shows into a Space as a tab; closing it forgets it.
 /// Like Arc's Little Arc. The rules it follows are `LittleWindowRules`.
 @MainActor @Observable
@@ -72,7 +73,7 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         guard let window, !didClose else { return }
         withObservationTracking {
             let title = page.state.title
-            window.title = title.isEmpty ? (page.state.url?.host() ?? "Little Window") : title
+            window.title = title.isEmpty ? (page.state.url?.host() ?? String(localized: "Little Window")) : title
         } onChange: { [weak self] in
             DispatchQueue.main.async { self?.updateTitle() }
         }
@@ -130,6 +131,22 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         }
     }
 
+    /// Whether there's a tab in front to put the page beside.
+    var canOpenInSplit: Bool {
+        guard let browser = library?.activeWindow, let tab = browser.currentTab else { return false }
+        return !tab.isPrivate && !Welcome.isWelcome(tab.url) && browser.shownTabs.count < SplitStore.maxPanes
+    }
+
+    /// What the window shows opens beside the tab in front, and the window goes.
+    func openInSplit() {
+        guard canOpenInSplit, let browser = library?.activeWindow, let current = browser.currentTab, let url = page.state.url else { return }
+        close()
+        let tab = browser.newTab(url: url, in: browser.space(containing: current), source: .link, select: false)
+        if browser.canSplit(with: tab) { browser.openInSplit(tab) } else { browser.select(tab) }
+        NSApp.activate()
+        browser.nsWindow?.makeKeyAndOrderFront(nil)
+    }
+
     func close() {
         guard !didClose else { return }
         if let window { window.close() } else { finish() }
@@ -173,6 +190,14 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         else { library.openWindow(.url(url)) }
     }
 
+    func page(_ page: any EnginePage, httpsPolicyFor url: URL) -> HTTPSPolicy {
+        library?.httpsPolicy(for: url, isPrivate: false) ?? .prefer
+    }
+
+    func page(_ page: any EnginePage, didFailWith error: NSError) {
+        library?.askAboutUnencrypted(error, in: page, isPrivate: false)
+    }
+
     func pageDidRequestClose(_ page: any EnginePage) { close() }
 
     func page(_ page: any EnginePage, show dialog: EngineDialog) async -> EngineDialogResponse {
@@ -183,12 +208,12 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         case .alert(let host, let message):
             alert.messageText = host
             alert.informativeText = message
-            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: String(localized: "OK"))
         case .confirm(let host, let message):
             alert.messageText = host
             alert.informativeText = message
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "OK"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
         case .prompt(let host, let message, let defaultText):
             alert.messageText = host
             alert.informativeText = message
@@ -196,8 +221,8 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
             f.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
             alert.accessoryView = f
             field = f
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "OK"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
         case .credentials:
             return .cancel
         }
@@ -215,9 +240,7 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, trusts certificate: ServerCertificate) -> Bool {
-        guard let library else { return false }
-        if library.settings.allowLocalCertificateErrors, LocalNetwork.contains(host: certificate.host) { return true }
-        return library.settings.certificateExceptions[certificate.site] == certificate.fingerprint
+        library?.settings.trusts(certificate) ?? false
     }
 
     func page(_ page: any EnginePage, chooseFiles request: FileChooserRequest) async -> [URL]? {
@@ -235,7 +258,7 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
 }
 
 extension Library {
-    /// A link from another app, when little windows are on and no Space Routing rule claims it.
+    /// A link from another app that no Space Routing rule claims, when little windows are on.
     /// Returns false when the link should open as a tab instead.
     func openExternalInLittleWindow(_ url: URL) -> Bool {
         let enabled = UserDefaults.standard.bool(forKey: LittleWindowRules.enabledKey)
@@ -261,118 +284,78 @@ extension Library {
 
 // MARK: - View
 
-/// One row over the page, built from the main window's own parts so the two look like one app: the
-/// sidebar's window buttons and icon buttons (28 pt row), its address pill (32 pt high, 9 pt corners),
-/// the page card's 6 pt inset and 10 pt corners, and the Space's colour over the same window material.
+/// One page, edge to edge, under a bar in the page's own colour, so the window looks like the page and
+/// nothing else: window buttons and navigation on the left, the address in the middle, and on the right
+/// what keeps it (beside your tab, or as a tab of its own).
 private struct LittleWindowView: View {
     let little: LittleWindow
-    @Environment(\.colorScheme) private var scheme
     @FocusState private var addressFocused: Bool
-    @State private var hoveringAddress = false
-    @State private var hoveringOpen = false
-
-    private var surface: (color: NSColor, opacity: Double, isDark: Bool)? {
-        little.space.map { SpacePalette.surface(for: $0, dark: scheme == .dark) }
-    }
+    @State private var surface = PageSurface()
 
     var body: some View {
         VStack(spacing: 0) {
             bar
-            PageHost(view: little.page.view, focusesPage: !little.isEditingAddress)
+            PageHost(view: little.page.view, focusesPage: !little.isEditingAddress, radii: .flat(0))
                 .overlay(alignment: .top) {
                     ProgressLine(isLoading: little.page.state.isLoading, progress: little.page.state.progress)
                 }
-                .padding([.horizontal, .bottom], PageCard.inset)
+                // An empty page is white, even in dark mode.
+                .overlay { if little.page.state.url == nil { Color(nsColor: .textBackgroundColor) } }
         }
-        // Dark or light text to suit the Space's colour, as in the sidebar.
-        .environment(\.colorScheme, (surface?.isDark ?? (scheme == .dark)) ? .dark : .light)
-        .background {
-            ZStack {
-                WindowMaterial(material: .sidebar)
-                if let surface { Color(nsColor: surface.color).opacity(surface.opacity) }
-            }
-        }
+        .background(Color(nsColor: surface.color ?? .textBackgroundColor))
         .ignoresSafeArea()
+        .task(id: little.page.state.url == nil) {
+            await surface.follow(little.page.state.url == nil ? nil : little.page.view as? WKWebView)
+        }
     }
 
     private var bar: some View {
         let state = little.page.state
-        return HStack(spacing: 2) {
+        let hasPage = state.url != nil
+        return PageColoredBar(surface: surface) {
             WindowButtons()
                 .frame(width: WindowButtons.width, height: 28)
-            SidebarIconButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: state.canGoBack) { little.page.goBack() }
-            SidebarIconButton(symbol: "chevron.right", help: "Forward (⌘])", enabled: state.canGoForward) { little.page.goForward() }
+                .padding(.leading, 4)
+            SidebarIconButton(symbol: "chevron.backward", help: String(localized: "Back (⌘[)"), enabled: state.canGoBack) { little.page.goBack() }
+            SidebarIconButton(symbol: "chevron.forward", help: String(localized: "Forward (⌘])"), enabled: state.canGoForward) { little.page.goForward() }
             if state.isLoading {
-                SidebarIconButton(symbol: "xmark", help: "Stop") { little.page.stopLoading() }
+                SidebarIconButton(symbol: "xmark", help: String(localized: "Stop")) { little.page.stopLoading() }
             } else {
-                SidebarIconButton(symbol: "arrow.clockwise", help: "Reload (⌘R)", enabled: state.url != nil) { little.page.reload() }
+                SidebarIconButton(symbol: "arrow.clockwise", help: String(localized: "Reload (⌘R)"), enabled: hasPage) { little.page.reload() }
             }
-            address.padding(.leading, 6)
-            openButton.padding(.leading, 6)
+        } middle: {
+            address
+        } trailing: {
+            if little.canOpenInSplit {
+                SidebarIconButton(symbol: "rectangle.split.2x1", help: String(localized: "Open Beside Your Tab"), enabled: hasPage) { little.openInSplit() }
+            }
+            SidebarIconButton(symbol: "arrow.up.left.and.arrow.down.right", help: String(localized: "Open in \(little.space?.name ?? "Browsa") (⌘O)"), enabled: hasPage) {
+                little.openAsTab()
+            }
         }
-        // The sidebar's edges: 12 pt from the window's side, and the same gap above the pill as below it.
-        .padding(.leading, 12)
-        .padding(.trailing, PageCard.inset)
-        .frame(height: 32)
-        .padding(.vertical, PageCard.inset)
         .contentShape(.rect)
         .gesture(WindowDragGesture())
     }
 
-    /// The sidebar's address pill, editable in place: there's no command bar here.
-    private var address: some View {
+    /// The site; a click turns it into a field, as there's no command bar here.
+    @ViewBuilder private var address: some View {
         @Bindable var little = little
-        return Group {
-            if little.isEditingAddress {
-                TextField("Search or enter address", text: $little.typed)
-                    .textFieldStyle(.plain)
-                    .focused($addressFocused)
-                    .onSubmit { little.go() }
-                    .onExitCommand { if little.page.state.url != nil { little.isEditingAddress = false } }
-                    // A turn later: a field that asks for the keys while its window is still being put together doesn't get them.
-                    .onAppear { DispatchQueue.main.async { addressFocused = true } }
-            } else {
-                HStack(spacing: 8) {
-                    if let url = little.page.state.url {
-                        FaviconView(url: url, size: 16)
-                        Text(URLNormalizer.displayHost(url)).lineLimit(1)
-                    } else {
-                        Text("Search or enter address").foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(.rect)
-                .onTapGesture { little.editAddress() }
-                .help("Search or enter address (⌘L)")
-            }
+        if little.isEditingAddress {
+            TextField("Search or enter address", text: $little.typed)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($addressFocused)
+                .onSubmit { little.go() }
+                .onExitCommand { if little.page.state.url != nil { little.isEditingAddress = false } }
+                // A turn later: a field that asks for the keys while its window is still being put together doesn't get them.
+                .onAppear { DispatchQueue.main.async { addressFocused = true } }
+                .padding(.horizontal, 10)
+                .frame(maxWidth: 420)
+                .frame(height: 28)
+                .background(.primary.opacity(0.07), in: .rect(cornerRadius: 8, style: .continuous))
+        } else {
+            PageBarAddress(url: little.page.state.url) { little.editAddress() }
+                .help("Click to edit (⌘L)")
         }
-        .font(.system(size: 13))
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .background(.primary.opacity(hoveringAddress || little.isEditingAddress ? 0.09 : 0.06),
-                    in: .rect(cornerRadius: 9, style: .continuous))
-        .onHover { hoveringAddress = $0 }
-    }
-
-    /// Keeps the page: a pill like the address, saying which Space it goes to.
-    private var openButton: some View {
-        let enabled = little.page.state.url != nil
-        return Button { little.openAsTab() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .medium))
-                Text("Open in \(little.space?.name ?? "Browsa")").lineLimit(1)
-            }
-            .font(.system(size: 13))
-            .padding(.horizontal, 10)
-            .frame(height: 32)
-            .background(.primary.opacity(hoveringOpen && enabled ? 0.09 : 0.06), in: .rect(cornerRadius: 9, style: .continuous))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(enabled ? .secondary : .quaternary)
-        .disabled(!enabled)
-        .onHover { hoveringOpen = $0 }
-        .help("Open as a Tab (⌘O)")
-        .fixedSize()
     }
 }

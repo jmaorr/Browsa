@@ -13,7 +13,7 @@ struct AgentsLead: View {
         VStack(alignment: .leading, spacing: 8) {
             TryBadge(kind: .choose, done: done)
                 .environment(\.colorScheme, .light)
-            Text(done ? "Connected. Ask your agent to open a page in Browsa." : "Pick your agent and connect it, or watch Browsa's demo agent first.")
+            Text(done ? String(localized: "Connected. Ask your agent to open a page in Browsa.") : String(localized: "Pick your agent and connect it, or watch Browsa's demo agent first."))
                 .font(.system(size: 13, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -39,7 +39,7 @@ struct AgentConnectPanel: View {
             if let agents {
                 connect(agents)
             } else {
-                Text("Agents are turned off. Turn them on in Settings › Agents.")
+                Text("Agents are turned off. Turn them on in Settings › AI.")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -75,7 +75,7 @@ struct AgentConnectPanel: View {
                 } else {
                     AgentAddButton(client: agent, agents: agents, size: .large)
                 }
-                Button(manual ? "Hide Setup" : "Set Up by Hand") { withAnimation(.smooth(duration: 0.2)) { manual.toggle() } }
+                Button(manual ? String(localized: "Hide Setup") : String(localized: "Set Up by Hand")) { withAnimation(.smooth(duration: 0.2)) { manual.toggle() } }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
@@ -105,7 +105,7 @@ struct AgentConnectPanel: View {
 
     /// Copies Browsa's example task, for the person to paste into their agent's chat.
     private var tryPrompt: some View {
-        Button(promptCopied ? "Prompt Copied" : "Try Example Prompt", systemImage: promptCopied ? "checkmark" : "text.bubble") {
+        Button(promptCopied ? String(localized: "Prompt Copied") : String(localized: "Try Example Prompt"), systemImage: promptCopied ? "checkmark" : "text.bubble") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(AgentDemo.prompt, forType: .string)
             withAnimation(.smooth(duration: 0.2)) { promptCopied = true }
@@ -119,7 +119,7 @@ struct AgentConnectPanel: View {
     private var footer: some View {
         HStack(spacing: 6) {
             Text("No agent handy?").foregroundStyle(.secondary)
-            Button(agents?.demo.isRunning == true ? "Demo running…" : "Watch a Demo", systemImage: "play.fill") {
+            Button(agents?.demo.isRunning == true ? String(localized: "Demo running…") : String(localized: "Watch a Demo"), systemImage: "play.fill") {
                 guard let agents else { return }
                 demoStarted = true
                 agents.demo.start(bridge: agents, in: browser)

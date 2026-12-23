@@ -65,9 +65,10 @@ struct SpaceSwipeArea: NSViewRepresentable {
             guard bounds.contains(p) else { return false }
             if excludedScreenRightEdge > 0, let window, let screen = window.screen {
                 let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
-                if screen.frame.maxX - screenPoint.x <= excludedScreenRightEdge { return false }
+                let edge = ReadingDirection.isRightToLeft ? screenPoint.x - screen.frame.minX : screen.frame.maxX - screenPoint.x
+                if edge <= excludedScreenRightEdge { return false }
             }
-            dx += event.scrollingDeltaX
+            dx += event.scrollingDeltaX * ReadingDirection.sign
             dy += event.scrollingDeltaY
             if event.phase == .ended || event.phase == .cancelled { dx = 0; dy = 0; return false }
             guard !fired, abs(dx) > 50, abs(dx) > abs(dy) * 2 else { return abs(dx) > abs(dy) * 2 && abs(dx) > 8 }

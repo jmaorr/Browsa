@@ -18,15 +18,15 @@ struct RightPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().opacity(0.5)
             Group {
                 if let view = tool?.panel { view() } else {
-                    PanelEmptyState(title: "Not Available", symbol: "puzzlepiece.extension",
-                                    message: "This tool was removed or turned off.")
+                    PanelEmptyState(title: String(localized: "Not Available"), symbol: "puzzlepiece.extension",
+                                    message: String(localized: "This tool was removed or turned off."))
                 }
             }
             .id(toolID)
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            PanelToolBar(toolID: toolID)
         }
         // Horizontal two-finger swipes move through the visible tools. The screen's outer edge
         // keeps its existing open/close gesture in PanelEdgeSwipe.
@@ -37,95 +37,244 @@ struct RightPanel: View {
         .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
     }
 
-    /// The panel's width, for how many tool buttons fit in the header.
-    @State private var width: CGFloat = 320
-
-    /// The tool's name on the left, a rail of the other panel tools on the right. When the panel is
-    /// too narrow for them all, the ones that don't fit go in a ••• menu (the open one always shows).
+    /// The open tool's name and Close. The way to the other tools is at the foot, as Spaces are in the sidebar.
     private var header: some View {
-        let (shown, more) = railTools
-        return HStack(spacing: 6) {
-            if let tool {
-                Text(tool.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    .layoutPriority(-1)
-                if tool.stage == .preview { PreviewBadge() }
-            }
-            Spacer(minLength: 4)
-            ForEach(shown) { t in railButton(t) }
-            if !more.isEmpty {
-                Menu {
-                    ForEach(more) { t in
-                        Button(t.title, systemImage: t.symbol) { browser.showPanel(t.id) }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 12, weight: .medium))
-                        .frame(width: 26, height: 24)
-                        .overlay(alignment: .topTrailing) {
-                            // Agents is in the menu with asks waiting: say so here.
-                            if more.contains(where: { $0.id == "agents" }), !browser.library.agents.requests.isEmpty {
-                                Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 1, y: 1)
-                            }
-                        }
-                        .contentShape(.rect)
-                }
-                .menuStyle(.borderlessButton)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .foregroundStyle(.secondary)
-                .help("More tools")
-            }
-            Divider().frame(height: 14)
-            SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help("Close Panel", .panel)) { browser.togglePanel() }
+        HStack(spacing: 6) {
+            Text(tool?.title ?? String(localized: "Tools")).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                .padding(.leading, 6)
+                .accessibilityAddTraits(.isHeader)
+            if tool?.stage == .preview { PreviewBadge() }
+            Spacer(minLength: 0)
+            SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help(String(localized: "Close Panel"), .panel)) { browser.togglePanel() }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
+        .padding(.horizontal, 6)
         .frame(minWidth: 0, maxWidth: .infinity)
-        .frame(height: 38)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .frame(height: 40)
+    }
+}
+
+/// Every tool, in a capsule across the panel's foot like the sidebar's Spaces. Its name shows above it as soon as
+/// you point at it. Only with more than fit (plugins add their own) is there a grid of all of them beside it.
+private struct PanelToolBar: View {
+    @Environment(Browser.self) private var browser
+    let toolID: String
+    @State private var showingAll = false
+    @State private var hovered: String?
+
+    /// The room there is, so what doesn't fit goes behind All Tools instead of past the edge.
+    @State private var width: CGFloat = 0
+    /// How many fit, each wide enough to click.
+    private var most: Int {
+        let room = (width > 0 ? width : browser.panelWidth) - 26
+        return tools.count <= Int(room / 25) ? tools.count : max(3, Int((room - 36) / 25))
     }
 
-    /// The tools that fit in the header at this width, and the rest. Room is kept for a short title.
-    private var railTools: (shown: [Tool], more: [Tool]) {
-        let tools = workbench.panelTools
-        // Padding, a short title, the divider and the close button; each tool button is 26 + 6.
-        let fixed: CGFloat = 18 + 76 + 4 + 13 + 34
-        let slot: CGFloat = 32
-        let fitsAll = Int((width - fixed) / slot)
-        guard tools.count > fitsAll else { return (tools, []) }
-        // One slot goes to the ••• menu.
-        let count = max(1, fitsAll - 1)
-        var shown = Array(tools.prefix(count))
-        if !shown.contains(where: { $0.id == toolID }), let current = tools.first(where: { $0.id == toolID }) {
-            shown[shown.count - 1] = current
-        }
-        let ids = Set(shown.map(\.id))
-        return (shown, tools.filter { !ids.contains($0.id) })
-    }
+    private var tools: [Tool] { browser.library.workbench.panelTools }
 
-    private func railButton(_ t: Tool) -> some View {
-        Button { browser.showPanel(t.id) } label: {
-            Image(systemName: t.symbol)
-                .font(.system(size: 12, weight: .medium))
-                .frame(width: 26, height: 24)
-                .overlay(alignment: .topTrailing) {
-                    // Asks waiting for you, on the Agents button.
-                    if t.id == "agents", !browser.library.agents.requests.isEmpty {
-                        Text(verbatim: "\(browser.library.agents.requests.count)")
-                            .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                            .frame(minWidth: 13, minHeight: 13)
-                            .background(.orange, in: .capsule)
-                            .offset(x: 2, y: -1)
+    var body: some View {
+        let most = most, fits = tools.count <= most
+        // The open tool is always there: in the last place when it isn't one of the first.
+        let first = Array(tools.prefix(most)), open = tools.first { t in t.id == toolID && !first.contains { $0.id == t.id } }
+        let shown = open.map { first.dropLast() + [$0] } ?? first
+        HStack(spacing: 6) {
+            HStack(spacing: 0) {
+                ForEach(shown) { t in
+                    PanelToolButton(tool: t, isOpen: t.id == toolID, asks: asks(t), isHovered: hovered == t.id) { browser.showPanel(t.id) }
+                        .onHover { h in withAnimation(Motion.snappy) { if h { hovered = t.id } else if hovered == t.id { hovered = nil } } }
+                        .contextMenu { Button("Choose Tools", systemImage: "slider.horizontal.3") { browser.openLibrary() } }
+                }
+            }
+            .padding(3)
+            // The glass goes behind, as in the sidebar: around the buttons it re-tints what's lit.
+            .background {
+                if browser.liquidGlass(for: .spaceSwitcher) { Color.clear.liquidGlass(true, in: .capsule) } else { Capsule().fill(.primary.opacity(0.06)) }
+            }
+            .overlayPreferenceValue(ToolPlace.self) { places in
+                GeometryReader { geo in
+                    if let id = hovered, let place = places[id], let t = tools.first(where: { $0.id == id }) {
+                        let x = geo[place].midX
+                        Text(t.title).font(.system(size: 11, weight: .medium)).fixedSize()
+                            .padding(.horizontal, 9).frame(height: 22)
+                            .background(.regularMaterial, in: .capsule)
+                            .overlay { Capsule().strokeBorder(.primary.opacity(0.1), lineWidth: 0.5) }
+                            // Centred on its tool, but never past the panel's sides.
+                            .modifier(Within(x: x, width: geo.size.width))
+                            .transition(.opacity)
                     }
                 }
-                .background(t.id == toolID ? AnyShapeStyle(.primary.opacity(0.08)) : AnyShapeStyle(.clear),
-                            in: .rect(cornerRadius: 6, style: .continuous))
+                .allowsHitTesting(false)
+            }
+            if !fits {
+                SidebarIconButton(symbol: "square.grid.2x2", help: String(localized: "All Tools")) { showingAll.toggle() }
+                    .popover(isPresented: $showingAll, arrowEdge: .top) { all }
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(minWidth: 0, maxWidth: .infinity).frame(height: 46)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .zIndex(1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Tools"))
+    }
+
+    private var all: some View {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(88), spacing: 4), count: 3), spacing: 4) {
+                ForEach(tools) { t in
+                    PanelToolTile(tool: t, isOpen: t.id == toolID, asks: asks(t)) { showingAll = false; browser.showPanel(t.id) }
+                }
+            }
+            Divider()
+            Button("Choose Tools") { showingAll = false; browser.openLibrary() }
+                .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .fixedSize()
+    }
+
+    private func asks(_ t: Tool) -> Int { t.id == "agents" && toolID != "agents" ? browser.library.agents.requests.count : 0 }
+}
+
+/// Where each tool's button is, for its name.
+private struct ToolPlace: PreferenceKey {
+    static let defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) { value.merge(nextValue()) { $1 } }
+}
+
+/// Puts a label above the bar, centred on `x` as far as its width allows.
+private struct Within: ViewModifier {
+    let x: CGFloat, width: CGFloat
+    @State private var own: CGFloat = 0
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { own = $0 }
+            .position(x: min(max(x, own / 2), max(own / 2, width - own / 2)), y: -15)
+    }
+}
+
+private struct PanelToolButton: View {
+    let tool: Tool
+    let isOpen: Bool
+    let asks: Int
+    let isHovered: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Image(systemName: tool.symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isOpen || isHovered ? .primary : .secondary)
+                .frame(minWidth: 24, maxWidth: .infinity).frame(height: 28)
+                .background(Color.primary.opacity(isOpen ? 0.18 : isHovered ? 0.12 : 0), in: .capsule)
+                .overlay(alignment: .topTrailing) { if asks > 0 { Circle().fill(.orange).frame(width: 7, height: 7).offset(x: -4, y: 2) } }
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(t.id == toolID ? .primary : .secondary)
-        .help(t.title)
+        .anchorPreference(key: ToolPlace.self, value: .bounds) { [tool.id: $0] }
+        .accessibilityLabel(asks > 0 ? String(localized: "\(tool.title), \(asks) waiting") : tool.title)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+}
+
+private struct PanelToolTile: View {
+    let tool: Tool
+    let isOpen: Bool
+    let asks: Int
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 6) {
+                Image(systemName: tool.symbol).font(.system(size: 17, weight: .medium)).frame(height: 22)
+                    .overlay(alignment: .topTrailing) { if asks > 0 { Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 6, y: -2) } }
+                Text(tool.title).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 4)
+            .frame(width: 88, height: 62)
+            .background(Color.primary.opacity(isOpen ? 0.14 : hovering ? 0.08 : 0), in: .rect(cornerRadius: 10, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .accessibilityLabel(asks > 0 ? String(localized: "\(tool.title), \(asks) waiting") : tool.title)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+}
+
+// MARK: - Shared pieces
+
+/// A heading above a group in a panel. Every panel uses this one, so they read as one place, and
+/// VoiceOver can jump between groups.
+struct PanelSectionTitle: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// The one card every panel groups things in: a light lift over the panel's own material, so the
+    /// space's colour still comes through.
+    /// Buttons in the panel's title row, just above this view and beside Close. The panel keeps
+    /// them, with their state, and the row is no taller for having them.
+    func panelTitleButtons(@ViewBuilder _ buttons: () -> some View) -> some View {
+        overlay(alignment: .topTrailing) {
+            HStack(spacing: 2, content: buttons).frame(height: 22).padding(.trailing, 36).offset(y: -31)
+        }
+    }
+
+    func panelCard(cornerRadius: CGFloat = 10) -> some View {
+        background(.primary.opacity(0.06), in: .rect(cornerRadius: cornerRadius, style: .continuous))
+    }
+
+    /// The box behind something you type in, the same in every panel. See-through, so it takes the Space's
+    /// colour, and lit rather than ringed while you type.
+    func panelField(focused: Bool, cornerRadius: CGFloat = 14) -> some View {
+        background(.primary.opacity(focused ? 0.1 : 0.06), in: .rect(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(.primary.opacity(focused ? 0.24 : 0.1), lineWidth: 1)
+            }
+            .animation(Motion.snappy, value: focused)
+    }
+}
+
+/// A small icon-only button in a panel (close, cancel, show in Finder). The glyph is small but the button
+/// isn't: 22 points, with a fill under the pointer.
+struct PanelIconButton: View {
+    let symbol: String
+    let help: String
+    var size: CGFloat = 10
+    /// The button itself, and what a click can hit.
+    var box: CGFloat = 22
+    /// Red under the pointer.
+    var isDestructive = false
+    /// Rounded corners like the rows of a list beside it, in place of a circle, and a lighter icon.
+    var isSquare = false
+    let action: () -> Void
+    @State private var hovering = false
+    private var shape: AnyShape { isSquare ? AnyShape(.rect(cornerRadius: 8, style: .continuous)) : AnyShape(.circle) }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: isSquare ? .medium : .semibold))
+                // The pencil sticks out on one side, which leaves its square off centre.
+                .offset(x: symbol == "square.and.pencil" ? 0.5 : 0, y: symbol == "square.and.pencil" ? -0.5 : 0)
+                .frame(width: box, height: box)
+                .background(isDestructive ? Color.red.opacity(hovering ? 0.16 : 0) : Color.primary.opacity(hovering ? 0.1 : 0), in: shape)
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isDestructive && hovering ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -196,8 +345,8 @@ struct AgentsPanel: View {
 
     var body: some View {
         if !agents.isEnabled {
-            PanelEmptyState(title: "Let Agents Use Browsa", symbol: AgentIdentity.symbol,
-                            message: "Claude Code, Codex, Cursor and other MCP agents can read pages, test your localhost in an Agent space you can watch, and work through your notes.") {
+            PanelEmptyState(title: String(localized: "Let Agents Use Browsa"), symbol: AgentIdentity.symbol,
+                            message: String(localized: "Claude Code, Codex, Cursor and other MCP agents can read pages, test your localhost in an Agent space you can watch, and work through your notes.")) {
                 VStack(spacing: 8) {
                     Button("Turn On Agents") { withAnimation(Motion.snappy) { agents.isEnabled = true; connecting = true } }
                     Button("Watch a Demo") { agents.demo.start(bridge: agents, in: browser) }
@@ -222,7 +371,7 @@ struct AgentsPanel: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     if !agents.activity.isEmpty {
-                        Text("Activity").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        PanelSectionTitle(String(localized: "Activity"))
                             .padding(.top, 4)
                         ForEach(Array(AgentRun.runs(agents.activity).enumerated()), id: \.element.id) { i, run in
                             AgentRunView(run: run, startsOpen: i == 0)
@@ -236,8 +385,8 @@ struct AgentsPanel: View {
                 Button("Reset Token", role: .destructive) {
                     Task {
                         let updated = await agents.resetToken()
-                        browser.showToast(updated.isEmpty ? "New token. Agents set up by hand need the new one."
-                                          : "New token. Updated \(updated.map(\.rawValue).formatted(.list(type: .and))).")
+                        browser.showToast(updated.isEmpty ? String(localized: "New token. Agents set up by hand need the new one.")
+                                          : String(localized: "New token. Updated \(updated.map(\.rawValue).formatted(.list(type: .and)))."))
                     }
                 }
             } message: {
@@ -249,14 +398,16 @@ struct AgentsPanel: View {
     /// "Driving" only while calls are coming in; agents that went quiet a while ago grey out.
     private var status: some View {
         HStack(spacing: 10) {
-            Circle().fill(agents.isPaused ? .orange : !agents.isRunning ? .red : agents.isActing ? AgentLive.color : .green)
+            Circle().fill(agents.isPaused ? .gray : !agents.isRunning ? .red : agents.isActing ? AgentLive.color : .green)
                 .frame(width: 8, height: 8)
+                // The words beside it say the same.
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if let problem = agents.problemDescription, !agents.isRunning {
                     Text(problem).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(agents.isPaused ? "Stopped" : !agents.isRunning ? "Not running"
-                     : agents.isActing ? "Driving" : agents.connectedAgents.isEmpty ? "Ready to connect" : "Connected · idle")
+                Text(agents.isPaused ? String(localized: "Stopped") : !agents.isRunning ? String(localized: "Not running")
+                     : agents.isActing ? String(localized: "Driving") : agents.connectedAgents.isEmpty ? String(localized: "Ready to connect") : String(localized: "Connected · idle"))
                     .font(.callout.weight(.semibold))
                     .contentTransition(.opacity)
                 if !agents.connectedAgents.isEmpty {
@@ -264,7 +415,7 @@ struct AgentsPanel: View {
                         ForEach(agents.connectedAgents, id: \.self) { name in
                             Label { Text(AgentIdentity.displayName(name)) } icon: { AgentIcon(caller: name, size: 12) }
                                 .opacity(agents.isIdle(name) ? 0.45 : 1)
-                                .help(agents.isIdle(name) ? "\(name) hasn't called in a while" : name)
+                                .help(agents.isIdle(name) ? String(localized: "\(name) hasn't called in a while") : name)
                         }
                     }
                     .font(.caption).foregroundStyle(.secondary)
@@ -282,7 +433,7 @@ struct AgentsPanel: View {
                         Button(client.rawValue) {
                             Task {
                                 let ok = await agents.remove(client)
-                                browser.showToast(ok ? "Removed Browsa from \(client.rawValue)" : "\(client.rawValue) didn't have Browsa")
+                                browser.showToast(ok ? String(localized: "Removed Browsa from \(client.rawValue)") : String(localized: "\(client.rawValue) didn't have Browsa"))
                             }
                         }
                     }
@@ -294,11 +445,14 @@ struct AgentsPanel: View {
                 Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).frame(width: 22, height: 22).contentShape(.rect)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(.secondary).fixedSize()
-            Button(agents.isPaused ? "Resume" : "Stop") {
+            .help("More")
+            .accessibilityLabel("More")
+            Button(agents.isPaused ? String(localized: "Resume") : String(localized: "Stop")) {
                 withAnimation(Motion.snappy) { agents.isPaused ? agents.resume() : agents.stopAll() }
             }
             .buttonStyle(.glassProminent)
             .tint(agents.isPaused ? .accentColor : .red)
+            .buttonBorderShape(.capsule)
             .controlSize(.small)
         }
     }
@@ -318,8 +472,7 @@ private struct ConnectAgentCard: View {
             HStack {
                 Text("Connect an Agent").font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button(action: done) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Close")
+                PanelIconButton(symbol: "xmark", help: String(localized: "Close"), action: done)
             }
             AgentClientMenu(selection: $client, size: .small)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -334,7 +487,7 @@ private struct ConnectAgentCard: View {
                 Text(status.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             .font(.caption).foregroundStyle(status.color)
-            DisclosureGroup("Set it up by hand") { AgentManualSetup(client: client, agents: agents).padding(.top, 6) }
+            DisclosureGroup("Set Up by Hand") { AgentManualSetup(client: client, agents: agents).padding(.top, 6) }
                 .disclosureGroupStyle(.row)
                 .font(.caption).foregroundStyle(.secondary)
             Divider().opacity(0.5)
@@ -348,9 +501,7 @@ private struct ConnectAgentCard: View {
         }
         .animation(Motion.snappy, value: agents.isConnected(client))
         .padding(12)
-        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.08)))
-        .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
+        .panelCard()
         .task { await agents.refreshSetup() }
     }
 }
@@ -373,7 +524,7 @@ private struct AgentRequestCard: View {
             if case .yourTab(let id, let host) = request.grant {
                 Button { showTab(id) } label: {
                     HStack(spacing: 6) {
-                        Text("“\(request.tabTitle ?? "Untitled")”").lineLimit(1)
+                        Text("“\(request.tabTitle ?? String(localized: "Untitled"))”").lineLimit(1)
                         if !host.isEmpty { Text(host).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     .font(.caption)
@@ -384,10 +535,11 @@ private struct AgentRequestCard: View {
             Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Don't Allow") { withAnimation(Motion.snappy) { agents.answer(request.id, allow: false) } }
+                Button("Don’t Allow") { withAnimation(Motion.snappy) { agents.answer(request.id, allow: false) } }
                 Button("Allow") { withAnimation(Motion.snappy) { agents.answer(request.id, allow: true) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
             }
+            .buttonBorderShape(.capsule)
             .controlSize(.small)
         }
         .padding(10)
@@ -397,15 +549,15 @@ private struct AgentRequestCard: View {
 
     private var headline: String {
         switch request.grant {
-        case .yourTab: "\(AgentIdentity.displayName(request.caller)) wants to \(request.action.lowercased()) in your tab"
-        case .yourTabs: "\(AgentIdentity.displayName(request.caller)) wants to see your open tabs"
+        case .yourTab: String(localized: "\(AgentIdentity.displayName(request.caller)) wants to \(AgentAsk.phrase(request.action)) in your tab")
+        case .yourTabs: String(localized: "\(AgentIdentity.displayName(request.caller)) wants to see your open tabs")
         }
     }
 
     private var detail: String {
         switch request.grant {
-        case .yourTab: "It sees what you see there, signed in as you. Allowed for this tab until you quit."
-        case .yourTabs: "Titles and addresses of tabs that aren't private. It still asks before using one."
+        case .yourTab: String(localized: "It sees what you see there, signed in as you. Allowed for this tab until you quit.")
+        case .yourTabs: String(localized: "Titles and addresses of tabs that aren't private. It still asks before using one.")
         }
     }
 
@@ -426,10 +578,9 @@ private struct TryItCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Try it", systemImage: "sparkles").font(.system(size: 13, weight: .semibold))
+                Label("Try It", systemImage: "sparkles").font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Hide")
+                PanelIconButton(symbol: "xmark", help: String(localized: "Hide"), action: dismiss)
             }
             Text("Give your agent this, then watch it plan a dinner party in the Agent space.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -440,16 +591,15 @@ private struct TryItCard: View {
                 .padding(9)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(AgentLive.color.opacity(0.12), in: .rect(cornerRadius: 8))
-            Button(copied ? "Copied" : "Copy Prompt") {
+            Button(copied ? String(localized: "Copied") : String(localized: "Copy Prompt")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(prompt, forType: .string)
                 withAnimation(Motion.snappy) { copied = true }
             }
-            .buttonStyle(.glassProminent).controlSize(.small)
+            .buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.small)
         }
         .padding(12)
-        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.08)))
+        .panelCard()
         .task { await AgentDemo.refresh(); prompt = AgentDemo.prompt }
     }
 }
@@ -492,12 +642,12 @@ private struct AgentRunView: View {
                 HStack(spacing: 7) {
                     AgentIcon(caller: run.caller, size: 14)
                     Text(AgentIdentity.displayName(run.caller)).font(.system(size: 12, weight: .semibold))
-                    Text(run.at, style: .relative).font(.caption2).foregroundStyle(.tertiary)
+                    Text(run.at, style: .relative).font(.caption2).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                     if !isOpen {
-                        Text(run.entries.count == 1 ? "1 step" : "\(run.entries.count) steps").font(.caption2).foregroundStyle(.secondary)
+                        Text(run.entries.count == 1 ? String(localized: "1 step") : String(localized: "\(run.entries.count) steps")).font(.caption2).foregroundStyle(.secondary)
                     }
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.forward").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
                 }
                 .contentShape(.rect)
@@ -514,20 +664,19 @@ private struct AgentRunView: View {
                                     .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                                 if case .failed(let why) = e.outcome { Text(why).font(.caption).foregroundStyle(.red).lineLimit(2) }
                                 if showCalls {
-                                    Text("\(e.tool)  \(e.summary)").font(.system(size: 10, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(2)
+                                    Text("\(e.tool)  \(e.summary)").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)
                                 }
                             }
                         }
                     }
-                    Button(showCalls ? "Hide Calls" : "Show Calls") { withAnimation(Motion.snappy) { showCalls.toggle() } }
-                        .buttonStyle(.plain).font(.caption2).foregroundStyle(.secondary)
+                    Button(showCalls ? String(localized: "Hide Calls") : String(localized: "Show Calls")) { withAnimation(Motion.snappy) { showCalls.toggle() } }
+                        .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.small)
                 }
                 .transition(.opacity)
             }
         }
         .padding(10)
-        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.07)))
+        .panelCard()
     }
 
     @ViewBuilder private func outcome(_ e: AgentActivity) -> some View {

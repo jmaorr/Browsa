@@ -15,14 +15,14 @@ public enum TabLayout: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .sidebar: "Sidebar"
-        case .top: "Top bar"
+        case .sidebar: String(localized: "Sidebar")
+        case .top: String(localized: "Top bar")
         }
     }
 
     public var symbol: String {
         switch self {
-        case .sidebar: "sidebar.left"
+        case .sidebar: "sidebar.leading"
         case .top: "rectangle.topthird.inset.filled"
         }
     }
@@ -49,8 +49,8 @@ public enum TabDensity: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .comfortable: "Comfortable"
-        case .compact: "Compact"
+        case .comfortable: String(localized: "Comfortable")
+        case .compact: String(localized: "Compact")
         }
     }
 
@@ -87,16 +87,19 @@ public enum AddressBarPlacement: String, Codable, CaseIterable, Sendable {
     case sidebar
     case top
     case floating
+    /// A plain bar across the top of the page, in the page's own colour.
+    case integrated
     case tabBar
 
     public static let preferencesKey = "addressBarPlacement"
 
     public var title: String {
         switch self {
-        case .sidebar: "Sidebar"
-        case .top: "Top"
-        case .floating: "Floating"
-        case .tabBar: "Tab bar"
+        case .sidebar: String(localized: "Sidebar")
+        case .top: String(localized: "Top")
+        case .floating: String(localized: "Floating")
+        case .integrated: String(localized: "Integrated")
+        case .tabBar: String(localized: "Tab bar")
         }
     }
 

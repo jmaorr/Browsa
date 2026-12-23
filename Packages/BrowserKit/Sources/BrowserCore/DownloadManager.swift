@@ -42,7 +42,7 @@ public final class DownloadManager: NSObject {
 
     func adopt(_ download: WKDownload) {
         download.delegate = self
-        let item = Item(filename: download.originalRequest?.url?.lastPathComponent ?? "Download",
+        let item = Item(filename: download.originalRequest?.url?.lastPathComponent ?? String(localized: "Download"),
                         sourceURL: download.originalRequest?.url)
         items.insert(item, at: 0)
         hideIndicatorTask?.cancel()

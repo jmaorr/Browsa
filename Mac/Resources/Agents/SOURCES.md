@@ -10,3 +10,5 @@ These images identify third-party coding agents in Browsa's setup and activity U
 | `agent-vs-code.png` | VS Code | User-supplied VS Code icon, normalized to the shared canvas. |
 | `agent-mistral-vibe.png` | Mistral Vibe | Official Vibe for macOS app icon, from `/Applications/Vibe.app/Contents/Resources/icon.icns`; https://docs.mistral.ai/vibe/code/overview |
 | `agent-open-code.png` | OpenCode | Official OpenCode favicon; https://opencode.ai/favicon.svg |
+| `ai-siri.png` | Apple Intelligence, in Chat’s model menu and settings | User-supplied Siri app icon, cropped to the shared canvas. A trademark of Apple Inc. |
+| `ai-omlx.png` | oMLX, in Chat’s model menu and settings | User-supplied oMLX app icon. A trademark of its owner. |

@@ -11,11 +11,11 @@ public enum LiquidGlassElement: String, CaseIterable, Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .activeTab: "Active tab"
-        case .addressBar: "URL bar"
-        case .spaceSwitcher: "Space switcher"
-        case .pinnedTabs: "Pinned tabs"
-        case .radar: "Radar"
+        case .activeTab: String(localized: "Active tab")
+        case .addressBar: String(localized: "URL bar")
+        case .spaceSwitcher: String(localized: "Space switcher")
+        case .pinnedTabs: String(localized: "Pinned tabs")
+        case .radar: String(localized: "Radar")
         }
     }
 

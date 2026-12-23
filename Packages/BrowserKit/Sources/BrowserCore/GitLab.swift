@@ -11,9 +11,9 @@ public enum GitLabMergeRequests {
         case notSignedIn, rateLimited, unexpectedResponse
         public var message: String {
             switch self {
-            case .notSignedIn: "Sign in to GitLab in this space to fill this folder."
-            case .rateLimited: "GitLab asked Browsa to slow down. It'll try again shortly."
-            case .unexpectedResponse: "GitLab answered in a way Browsa didn't understand."
+            case .notSignedIn: String(localized: "Sign in to GitLab in this space to fill this folder.")
+            case .rateLimited: String(localized: "GitLab asked Browsa to slow down. It'll try again shortly.")
+            case .unexpectedResponse: String(localized: "GitLab answered in a way Browsa didn't understand.")
             }
         }
     }
@@ -25,9 +25,9 @@ public enum GitLabMergeRequests {
 
         public var title: String {
             switch self {
-            case .createdByMe: "Created by Me"
-            case .assignedToMe: "Assigned to Me"
-            case .reviewRequests: "Review Requests"
+            case .createdByMe: String(localized: "Created by Me")
+            case .assignedToMe: String(localized: "Assigned to Me")
+            case .reviewRequests: String(localized: "Review Requests")
             }
         }
     }

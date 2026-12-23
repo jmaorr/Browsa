@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import WebKit
+import CoreImage
 import BrowserCore
 import BrowserEngine
 import Extensibility
@@ -41,6 +42,11 @@ struct PageArea: View {
             }
         }
         .overlay(alignment: .bottomTrailing) { CallCapsule().padding(12) }
+        // A tab held over the page: where it would open.
+        .overlay {
+            if let place = browser.splitDrop { SplitDropPreview(place: place, panes: shown.count + 1).transition(.opacity) }
+        }
+        .animation(Motion.snappy, value: browser.splitDrop)
         // The floating address bar shrinks to a small capsule before sliding away completely.
         .overlay(alignment: .top) {
             if browser.displayedUsesFloatingAddressBar {
@@ -50,19 +56,26 @@ struct PageArea: View {
                     .transition(.identity)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
-                    .offset(y: hidden ? -52 : 0)
+                    // Lifts a little, shrinks towards the top edge and softens as it fades: it reads
+                    // as tucking under the window's edge rather than sliding a long way off.
+                    .scaleEffect(hidden ? 0.92 : 1, anchor: .top)
+                    .offset(y: hidden ? -16 : 0)
+                    .blur(radius: hidden ? 6 : 0)
                     .opacity(hidden ? 0 : 1)
                     .allowsHitTesting(!hidden)
                     .animation(Motion.dock, value: compact)
-                    .animation(Motion.dock, value: hidden)
+                    .animation(Browser.floatingBarMotion, value: hidden)
             }
         }
-        // While auto-hide has tucked the bar away, pointing where it was brings it back. The
-        // tracker observes hover without hit-testing, so page navbar links remain clickable.
+        // While auto-hide has tucked the bar away, pushing the pointer to the top edge brings it
+        // back. Only a thin strip along the edge: the bar's own footprint is where sites put their
+        // navigation, and pointing at those links mustn't summon the bar over them. The tracker
+        // observes hover without hit-testing, so the page stays clickable underneath.
         .overlay(alignment: .top) {
             if browser.displayedUsesFloatingAddressBar, browser.addressBarAutoHide, browser.floatingBarHidden {
                 FloatingBarRevealTracker { [weak browser] in browser?.revealFloatingBar() }
-                    .frame(width: 560, height: 48)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 6)
                     .transition(.identity)
             }
         }
@@ -78,6 +91,35 @@ struct PageArea: View {
         .animation(Motion.snappy, value: browser.toast)
         .animation(Motion.snappy, value: browser.find != nil)
         .animation(Motion.snappy, value: browser.isReaderShowing)
+    }
+}
+
+/// Where a tab dragged over the page would open: a pane-shaped pad. Over half of a single page; in a split, in the
+/// room `SplitPages` makes.
+private struct SplitDropPreview: View {
+    let place: Int
+    let panes: Int
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(0, (geo.size.width - PageCard.inset * CGFloat(panes - 1)) / CGFloat(panes))
+            VStack(spacing: 8) {
+                Image(systemName: panes > 2 ? "rectangle.split.3x1" : "rectangle.split.2x1")
+                    .font(.system(size: 22, weight: .medium))
+                Text(panes > 2 ? String(localized: "Add to Split View") : String(localized: "Open in Split View"))
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(.primary)
+            .frame(width: width, height: geo.size.height)
+            .background(.regularMaterial, in: .rect(cornerRadius: PageCard.radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: PageCard.radius, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.12))
+                    .strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 2)
+            }
+            .offset(x: CGFloat(place) * (width + PageCard.inset))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -123,21 +165,48 @@ struct PageCardView: View {
     /// One of several panes in Split View.
     var inSplit = false
     /// Split View uses the same radii for its front-pane outline.
-    var onRadiiChange: ((PageCardRadii) -> Void)? = nil
     @State private var radii = PageCardRadii.flat(PageCard.radius)
 
+    /// With the integrated address bar the page starts under it, so its top corners are square.
+    private var integrated: Bool { browser.displayedUsesIntegratedAddressBar }
+    private var pageRadii: PageCardRadii {
+        guard integrated else { return radii }
+        return PageCardRadii(topLeft: 0, topRight: 0, bottomLeft: radii.bottomLeft, bottomRight: radii.bottomRight)
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            if integrated {
+                IntegratedAddressBar(tab: tab, isFront: isFront,
+                                     corners: PageCardRadii(topLeft: radii.topLeft, topRight: radii.topRight, bottomLeft: 0, bottomRight: 0))
+                    .transition(.identity)
+            }
+            page
+        }
+        // The shadow belongs to a plain shape behind the page. On the page itself it would be
+        // redrawn offscreen every frame while the page resizes.
+        .background {
+            PageCardShape(radii: radii)
+                .fill(Color(nsColor: .textBackgroundColor))
+                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        let radii = pageRadii
         let reading = isFront && browser.isReaderShowing
         let heldElsewhere = tab.map { browser.windowHolding($0) != nil } ?? false
         let failed = tab.map { $0.loadError != nil } ?? false
         // Every guard is part of the identity: when Reader closes, a tab returns to this window,
         // or a same-URL reload starts, the capture task must run again rather than stay retired.
-        let captureID = "\(tab?.id.uuidString ?? "none"):\(tab?.url?.absoluteString ?? ""):\(tab?.loadGeneration ?? 0):\(tab?.isLoading ?? false):\(reading):\(heldElsewhere):\(failed)"
+        let captureID: String = "\(tab?.id.uuidString ?? "none"):\(tab?.url?.absoluteString ?? ""):\(tab?.loadGeneration ?? 0):\(tab?.isLoading ?? false):\(reading):\(heldElsewhere):\(failed)"
         ZStack {
             if tab.map({ Welcome.isWelcome($0.url) }) == true {
                 WelcomePage()
             } else if tab.map({ LibraryPage.isLibrary($0.url) }) == true {
                 LibraryView()
+            } else if let tab, NotePage.isNote(tab.url) {
+                NoteTabView(tab: tab).id(tab.id)
             } else if let tab, let other = browser.windowHolding(tab) {
                 ShownElsewherePage(tab: tab, other: other)
             } else if let tab {
@@ -159,21 +228,13 @@ struct PageCardView: View {
                 EmptyPage()
             }
         }
-        .background {
-            PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { newRadii in
-                guard radii != newRadii else { return }
-                radii = newRadii
-                onRadiiChange?(newRadii)
+        // The strip the floating address bar sits in, clipped to the card's rounded top corners.
+        .overlay(alignment: .top) {
+            if isFront, !inSplit, !reading, tab?.url != nil, browser.displayedUsesFloatingAddressBar {
+                FloatingBarBand()
             }
         }
         .clipShape(PageCardShape(radii: radii))
-        // The shadow belongs to a plain shape behind the page. On the page itself it would be
-        // redrawn offscreen every frame while the page resizes.
-        .background {
-            PageCardShape(radii: radii)
-                .fill(Color(nsColor: .textBackgroundColor))
-                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
-        }
         .overlay(alignment: .top) {
             // Clipped to the card, so the line follows its rounded top corners.
             if let tab {
@@ -182,6 +243,9 @@ struct PageCardView: View {
                     .clipShape(PageCardShape(radii: radii))
                     .allowsHitTesting(false)
             }
+        }
+        .overlay {
+            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab, radius: radii.topLeft).clipShape(PageCardShape(radii: radii)) }
         }
         .overlay(alignment: .top) { if isFront { AgentPageOverlay() } }
         .overlay {
@@ -207,9 +271,9 @@ struct PageCardView: View {
             }
         }
         .task(id: captureID) {
-            guard let tab,
+            guard let tab = self.tab,
                   !Welcome.isWelcome(tab.url),
-                  !LibraryPage.isLibrary(tab.url),
+                  !BuiltInPage.isOne(tab.url),
                   browser.windowHolding(tab) == nil,
                   tab.loadError == nil,
                   !reading
@@ -268,7 +332,7 @@ private struct ReaderControls: View {
                 .help("Larger Text (⌘+)")
             Divider().frame(height: 14)
             Button { browser.closeReader() } label: { Image(systemName: "doc.plaintext.fill") }
-                .help(Shortcuts.shared.help("Hide Reader", .reader))
+                .help(Shortcuts.shared.help(String(localized: "Hide Reader"), .reader))
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
@@ -325,10 +389,17 @@ struct PageHost: NSViewRepresentable {
         }
 
         private func updateMask() {
-            if radii == .flat(PageCard.radius) {
-                // Keep the original AppKit clipping path on every non-PROLED card.
+            let all = [radii.topLeft, radii.topRight, radii.bottomLeft, radii.bottomRight]
+            let radius = all.max() ?? 0
+            if all.allSatisfy({ $0 == 0 || $0 == radius }) {
+                // One radius, on all corners or some (square ones under the integrated address bar): the layer clips
+                // that by itself. A mask would have the page drawn off screen on every frame.
+                let top: (left: CACornerMask, right: CACornerMask) = isFlipped ? (.layerMinXMinYCorner, .layerMaxXMinYCorner) : (.layerMinXMaxYCorner, .layerMaxXMaxYCorner)
+                let bottom: (left: CACornerMask, right: CACornerMask) = isFlipped ? (.layerMinXMaxYCorner, .layerMaxXMaxYCorner) : (.layerMinXMinYCorner, .layerMaxXMinYCorner)
+                let corners = zip(all, [top.left, top.right, bottom.left, bottom.right]).filter { $0.0 > 0 }.map(\.1)
                 layer?.mask = nil
-                layer?.cornerRadius = PageCard.radius
+                layer?.cornerRadius = radius
+                layer?.maskedCorners = CACornerMask(corners)
                 layer?.cornerCurve = .continuous
                 layer?.masksToBounds = true
                 return
@@ -364,6 +435,7 @@ struct PageHost: NSViewRepresentable {
                 page.translatesAutoresizingMaskIntoConstraints = true
                 page.autoresizingMask = []
                 addSubview(page)
+                catchUp = nil
                 layoutPage()
                 if focus { focusPage(page) }
             }
@@ -384,7 +456,36 @@ struct PageHost: NSViewRepresentable {
                 width = max(width, window.contentLayoutRect.width - PageCard.inset * 2)
             }
             let frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
-            if page.frame != frame { page.frame = frame }
+            guard page.frame != frame else { return }
+            // Still drawing the last size: it gets the newest one as soon as that's done.
+            guard catchUp == nil else { return }
+            page.frame = frame
+            guard let web = page as? WKWebView, frame.width > 0, web.window != nil else { return }
+            // What shows past the page's edge until it catches up: its own background, not the window's.
+            layer?.backgroundColor = web.underPageBackgroundColor.cgColor
+            waitForPage(web)
+        }
+
+        /// Set while the page is laying out the size it was last given. While a divider or the window is
+        /// dragged there are far more sizes than a heavy page can draw. Sent all of them, it works
+        /// through old ones and falls further and further behind; this way it only ever gets the newest.
+        private var catchUp: UUID?
+        private static let world = WKContentWorld.world(name: "browsa.resize")
+
+        private func waitForPage(_ web: WKWebView) {
+            let turn = UUID()
+            catchUp = turn
+            let done: @MainActor () -> Void = { [weak self] in
+                guard let self, catchUp == turn else { return }
+                catchUp = nil
+                layoutPage()
+            }
+            // Its next frame, so after it has laid out.
+            web.callAsyncJavaScript("await new Promise(r => requestAnimationFrame(r))", in: nil, in: Self.world) { _ in
+                MainActor.assumeIsolated { done() }
+            }
+            // A page that's stuck, or not drawing at all, still gets the size it should have.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { done() } }
         }
 
         // MARK: Hover while Browsa isn't in front
@@ -487,7 +588,7 @@ struct ProgressLine: View, @MainActor Animatable {
     var progress: Double
     /// Page-local lines have a bounded 20 pt falloff. The window-level line places the page edge
     /// lower in a taller layer for its short reflection into the chrome above it.
-    var beamHeight: CGFloat = 20
+    var beamHeight: CGFloat = 28
     /// Page and window-reflection core position; the full-height address-field shader ignores this.
     var coreY: CGFloat = 1
     /// The window-level reflection draws only upward light; the page-local line owns the core and
@@ -495,6 +596,14 @@ struct ProgressLine: View, @MainActor Animatable {
     var upwardOnly = false
     /// Address fields keep a translucent fill behind a soft front instead of using the page laser.
     var insideField = false
+    /// An address field above the page passes the page's horizontal span (window coordinates, from
+    /// `Browser.singlePageSpan`) so its front sits exactly over the page beam's, on the same timing.
+    var pageSpan: ClosedRange<CGFloat>? = nil
+    /// The window's width, which a mirrored window counts the field's place from.
+    var pageWindowWidth: CGFloat = 0
+
+    /// Page timing (ease-out sweeps) for the page beam and for any field that follows it.
+    private var pageTiming: Bool { !insideField || pageSpan != nil }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
@@ -527,7 +636,8 @@ struct ProgressLine: View, @MainActor Animatable {
                         .float(reduceMotion ? 0 : 1),
                         .float(coreY),
                         .float(upwardOnly ? 1 : 0),
-                        .float(insideField ? 1 : 0)))
+                        .float(insideField ? 1 : 0),
+                        .float(frontOverride(fieldFrame: proxy.frame(in: .global)))))
             }
         }
         // The frame is only a drawing region; it never changes the page or toolbar layout.
@@ -566,10 +676,10 @@ struct ProgressLine: View, @MainActor Animatable {
             displayedProgress = target
             return
         }
-        let duration = insideField ? min(1.6, max(0.6, distance * 1.8))
-                                   : min(0.8, max(0.35, distance * 0.9))
-        let animation = insideField ? Animation.linear(duration: duration)
-                                    : Animation.easeOut(duration: duration)
+        let duration = pageTiming ? min(0.8, max(0.35, distance * 0.9))
+                                  : min(1.6, max(0.6, distance * 1.8))
+        let animation = pageTiming ? Animation.easeOut(duration: duration)
+                                   : Animation.linear(duration: duration)
         withAnimation(animation) { displayedProgress = target }
     }
 
@@ -583,12 +693,12 @@ struct ProgressLine: View, @MainActor Animatable {
             // Keep the actual fraction as the starting point, then finish the sweep even when
             // WebKit jumped from a small fraction straight to loaded.
             let completion = reduceMotion ? 0.0
-                : (insideField ? Self.fieldCompletionDuration : Self.completionDuration)
+                : (pageTiming ? Self.completionDuration : Self.fieldCompletionDuration)
             if reduceMotion {
                 displayedProgress = 1
             } else {
-                let animation = insideField ? Animation.linear(duration: completion)
-                                            : Animation.easeOut(duration: completion)
+                let animation = pageTiming ? Animation.easeOut(duration: completion)
+                                           : Animation.linear(duration: completion)
                 withAnimation(animation) { displayedProgress = 1 }
             }
             // withAnimation starts immediately rather than awaiting its end. Sleep for the whole
@@ -599,6 +709,16 @@ struct ProgressLine: View, @MainActor Animatable {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: reduceMotion ? 0.12 : Self.fadeDuration)) { shown = false }
         }
+    }
+
+    /// Where the page beam's front is, in this field's own pixels; the shader's sentinel when the
+    /// field doesn't follow the page. Same geometry as the shader's page head (8 pt inset).
+    private func frontOverride(fieldFrame: CGRect) -> Float {
+        guard let span = pageSpan else { return -10_000 }
+        let width = span.upperBound - span.lowerBound
+        let inset = min(8, width * 0.25)
+        let head = span.lowerBound + inset + max(0.05, displayedProgress) * max(width - 2 * inset, 0)
+        return Float(head - (ReadingDirection.isRightToLeft ? pageWindowWidth - fieldFrame.maxX : fieldFrame.minX))
     }
 
     private static func normalized(_ value: Double) -> Double {
@@ -613,81 +733,54 @@ private struct ErrorPage: View {
     private var host: String? { error.url?.host() }
     private var isLocal: Bool { host.map { LocalNetwork.contains(host: $0) } ?? false }
 
+    /// A server you run yourself, which hasn't been started. "Can't find this site" sends you looking for a typo.
+    private var isOwnServer: Bool {
+        error.kind == .notFound && ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host ?? "")
+    }
+
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: error.symbol)
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(.secondary)
-            Text(error.title).font(.title2.weight(.semibold))
-            Text(detail)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-            if let url = error.url {
-                Text(url.absoluteString).font(.callout).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: 420)
-            }
-            HStack(spacing: 10) {
-                if error.canRetry {
-                    Button("Try Again") { browser.reload() }
+        PageMessage(symbol: isOwnServer ? "powerplug" : error.symbol, title: isOwnServer ? String(localized: "Nothing's running here") : error.title,
+                    detail: detail, subject: error.url?.absoluteString, note: note, tint: tint, light: error.kind == .offline ? 0.35 : 1) {
+            if error.canRetry {
+                Button("Try Again") { browser.reload() }
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                if browser.hasPageBeforeError {
+                    Button("Go Back") { browser.leaveErrorPage() }
                         .keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Go Back") { browser.goBack() }
-                        .keyboardShortcut(.defaultAction)
-                    if error.canVisitAnyway {
-                        Button("Visit Anyway") { browser.visitAnyway() }
-                    }
+                }
+                if error.canVisitAnyway {
+                    Button("Visit Anyway") { browser.visitAnyway() }
                 }
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .padding(.top, 6)
-            if error.canVisitAnyway {
-                Text(isLocal
-                     ? "Browsa will remember this certificate for \(host ?? "this site"). To allow every device on your network, turn on Settings > Privacy > Allow local network sites with certificate errors."
-                     : "Browsa will remember this certificate for \(host ?? "this site"). If the site shows a different one, you'll be asked again.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 380)
-                    .padding(.top, 4)
-            }
         }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    private var tint: Color {
+        switch error.kind {
+        case .insecure: .red
+        case .unencrypted: .orange
+        default: .white
+        }
+    }
+
+    private var note: String? {
+        guard error.canVisitAnyway, error.kind == .insecure else { return nil }
+        return isLocal
+            ? "Browsa will remember this certificate for \(host ?? String(localized: "this site")). To allow every device on your network, turn on Settings > Privacy > Allow local network sites with certificate errors."
+            : String(localized: "Browsa will remember this certificate for \(host ?? String(localized: "this site")). If the site shows a different one, you'll be asked again.")
     }
 
     /// Certificate failures say what's wrong in plain words; the rest use the system's message.
     private var detail: String {
+        if isOwnServer {
+            let place = [host, error.url?.port.map(String.init)].compactMap(\.self).joined(separator: ":")
+            return String(localized: "There's no server at \(place) on this Mac. Start it, then try again.")
+        }
         guard error.kind == .insecure, error.canVisitAnyway else { return error.detail }
         return isLocal
-            ? "Your Mac doesn't trust this site's certificate. That's normal for devices on your own network, like a router or Home Assistant."
-            : "Your Mac doesn't trust this site's certificate. Someone could be pretending to be this site, so only continue if you know it."
-    }
-}
-
-/// Nothing open in this space.
-private struct EmptyPage: View {
-    @Environment(Browser.self) private var browser
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: browser.currentSpace.symbol)
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(SpacePalette.color(for: browser.currentSpace).opacity(0.6))
-            Text(browser.currentSpace.name).font(.title3.weight(.semibold))
-            Button { browser.showCommandBar(.newTab) } label: {
-                HStack(spacing: 6) {
-                    Text("New Tab")
-                    if let key = Shortcuts.shared.display(.newTab) { Text(key).foregroundStyle(.secondary) }
-                }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ? String(localized: "Your Mac doesn't trust this site's certificate. That's normal for devices on your own network, like a router or Home Assistant.")
+            : String(localized: "Your Mac doesn't trust this site's certificate. Someone could be pretending to be this site, so only continue if you know it.")
     }
 }
 
@@ -698,26 +791,13 @@ private struct ShownElsewherePage: View {
     let other: Browser
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "macwindow.on.rectangle")
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(SpacePalette.color(for: browser.currentSpace).opacity(0.6))
-            Text("This tab is showing in another window").font(.title3.weight(.semibold))
-            Text(tab.title.isEmpty ? (tab.url?.host() ?? "") : tab.title)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: 420)
-            HStack(spacing: 8) {
-                Button("Go to Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
-                    .buttonStyle(.glass)
-                Button("Show Here") { browser.select(tab) }
-                    .buttonStyle(.glassProminent)
-            }
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .padding(.top, 4)
+        PageMessage(symbol: "macwindow.on.rectangle", title: String(localized: "This tab is in another window"),
+                    detail: String(localized: "A page can only be in one window at a time."),
+                    subject: tab.title.isEmpty ? tab.url?.host() : tab.title,
+                    tint: SpacePalette.color(for: browser.currentSpace)) {
+            Button("Show Here") { browser.select(tab) }
+            Button("Go to Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -747,14 +827,14 @@ private struct FindBar: View {
                 Text("Not found").font(.caption).foregroundStyle(.secondary)
             } else if let m = browser.find?.matches, m.total > 0 {
                 let total = m.capped ? "\(m.total)+" : "\(m.total)"
-                Text(m.current > 0 ? "\(m.current) of \(total)" : "\(total) found")
+                Text(m.current > 0 ? String(localized: "\(m.current) of \(total)") : String(localized: "\(total) found"))
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     .fixedSize()
             }
             Button { browser.findNext(backwards: true) } label: { FindButtonLabel(symbol: "chevron.up") }
-                .buttonStyle(.plain).help(Shortcuts.shared.help("Previous", .findPrevious))
+                .buttonStyle(.plain).help(Shortcuts.shared.help(String(localized: "Previous"), .findPrevious))
             Button { browser.findNext() } label: { FindButtonLabel(symbol: "chevron.down") }
-                .buttonStyle(.plain).help(Shortcuts.shared.help("Next", .findNext))
+                .buttonStyle(.plain).help(Shortcuts.shared.help(String(localized: "Next"), .findNext))
             Button { browser.closeFind() } label: { FindButtonLabel(symbol: "xmark") }
                 .buttonStyle(.plain).help("Done (Esc)")
         }
@@ -801,9 +881,11 @@ private struct StoreInstallBanner: View {
 
     /// The extension's name from the store page's title, before anything is downloaded.
     private var name: String? {
-        let cut = [" - Chrome Web Store", " \u{2013} Get this Extension", " \u{2013} Get this Add-on", " – Add-ons for Firefox"]
+        // "Name - Chrome Web Store", "Name – Get this Extension for 🦊 Firefox (en-US)". What follows the last dash is in
+        // the store page's language, not Browsa's, so it's cut by its place and not by its words.
+        let dash = pageURL.host()?.lowercased() == "addons.mozilla.org" ? " \u{2013} " : " - "
         var title = pageTitle
-        for suffix in cut { if let r = title.range(of: suffix) { title = String(title[..<r.lowerBound]) } }
+        if let r = title.range(of: dash, options: .backwards) { title = String(title[..<r.lowerBound]) }
         title = title.trimmingCharacters(in: .whitespaces)
         return title.isEmpty || title.lowercased().contains("chrome web store") ? nil : title
     }
@@ -817,8 +899,8 @@ private struct StoreInstallBanner: View {
             }
         }
         .sheet(item: $preview) { p in
-            AddExtensionSheet(preview: p) {
-                browser.library.install(p)
+            AddExtensionSheet(preview: p) { access in
+                browser.library.install(p, siteAccess: access)
                 preview = nil
                 withAnimation(Motion.snappy) { added = p.item }
             } cancel: { preview = nil }
@@ -832,7 +914,7 @@ private struct StoreInstallBanner: View {
                 .font(.title2)
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name ?? "Add this extension to Browsa")
+                Text(name ?? String(localized: "Add this extension to Browsa"))
                     .font(.headline).lineLimit(1)
                 if let problem {
                     Text(problem).font(.caption).foregroundStyle(.red).lineLimit(2)
@@ -844,7 +926,7 @@ private struct StoreInstallBanner: View {
             Button(action: fetch) {
                 HStack(spacing: 6) {
                     if working { ProgressView().controlSize(.small) }
-                    Text(working ? "Getting…" : "Add to Browsa")
+                    Text(working ? String(localized: "Getting…") : String(localized: "Add to Browsa"))
                 }
             }
             .buttonStyle(.glassProminent)
@@ -861,10 +943,10 @@ private struct StoreInstallBanner: View {
                 .foregroundStyle(.green)
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(item.name) is in Browsa").font(.headline).lineLimit(1)
-                Text(loaded == nil ? "Starting it up…"
-                     : pinned ? "Pinned to the address bar."
-                     : loaded?.hasAction == true ? "Find it in the address bar's extensions menu."
-                     : "It runs on the pages it works with.")
+                Text(loaded == nil ? String(localized: "Starting it up…")
+                     : pinned ? String(localized: "Pinned to the address bar.")
+                     : loaded?.hasAction == true ? String(localized: "Find it in the address bar's extensions menu.")
+                     : String(localized: "It runs on the pages it works with."))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 12)
@@ -896,7 +978,7 @@ private struct StoreInstallBanner: View {
         problem = nil
         Task {
             do { preview = try await browser.library.previewExtension(link: pageURL.absoluteString) }
-            catch { problem = "Couldn't get it: \(error.localizedDescription)" }
+            catch { problem = String(localized: "Couldn't get it: \(error.localizedDescription)") }
             working = false
         }
     }
@@ -908,11 +990,492 @@ private struct VerifiedLine: View {
 
     var body: some View {
         Label {
-            Text(isVerified ? "Works in Browsa" : "Not tested in Browsa yet").foregroundStyle(.secondary)
+            Text(isVerified ? String(localized: "Works in Browsa") : String(localized: "Not tested in Browsa yet")).foregroundStyle(.secondary)
         } icon: {
             Image(systemName: isVerified ? "checkmark.seal.fill" : "questionmark.circle")
                 .foregroundStyle(isVerified ? Color.green : Color.secondary)
         }
         .font(.caption)
     }
+}
+
+
+/// Makes room for the floating address bar at the top of the page, the way Safari does: the whole
+/// page moves down by the bar's height, so nothing on it can sit under the bar, and the gap above is
+/// filled with the colours of the page's own top edge, so it reads as part of the page. It's part
+/// of the page, so it scrolls away with it. Bars the site pins to the window (`position: fixed`)
+/// move down by the same amount, and back up as the gap scrolls away, so they keep their place
+/// relative to everything else.
+struct FloatingBarBand: View {
+    @Environment(Browser.self) private var browser
+
+    static let isEnabled = true
+    /// Down to the bar's lower edge (10 above it, its 38), so nothing of the page starts under it.
+    static let height: CGFloat = 48
+    /// Kept for good: WebKit forgets a world, and everything its scripts remember, once nothing holds
+    /// it. Made anew for each look, the gap was put in again every time, one copy over another.
+    private static let world = WKContentWorld.world(name: "browsa.band")
+
+    private var webView: WKWebView? {
+        guard let tab = browser.currentTab else { return nil }
+        return browser.controller(for: tab).page.view as? WKWebView
+    }
+
+    private var barShown: Bool { !(browser.floatingBarHidden && browser.addressBarAutoHide) }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .onDisappear { remove(from: webView) }
+            // The page's own pinned menu moves up as the address bar leaves, and down as it returns.
+            .onChange(of: barShown) { _, shown in
+                webView?.evaluateJavaScript("window.__browsaBand2?.bar(\(shown))", in: nil, in: Self.world, completionHandler: nil)
+            }
+            .onChange(of: browser.currentTab?.id) { old, _ in
+                if let old, let tab = browser.library.allTabs.first(where: { $0.id == old }) {
+                    remove(from: browser.controller(for: tab).page.view as? WKWebView)
+                }
+            }
+            // Restarted when a load starts and when it finishes.
+            .task(id: "\(browser.currentTab?.id.uuidString ?? "")-\(browser.currentTab?.isLoading == true)-\(browser.currentTab?.loadGeneration ?? 0)") {
+                // Follows the page's top closely while it's still changing (loading, a loader giving
+                // way to the page), so the gap changes along with it instead of catching up later.
+                // Once nothing has changed for a while, only a look now and then.
+                var lastChange = ContinuousClock.now
+                var previous: [Double] = []
+                while !Task.isCancelled {
+                    let settling = ContinuousClock.now - lastChange < .seconds(8)
+                    if await refresh(settling: settling, previous: &previous) { lastChange = .now }
+                    try? await Task.sleep(for: .milliseconds(settling ? 30 : 500))
+                }
+            }
+    }
+
+    /// Brings the gap up to date with the page's top. True when it changed.
+    private func refresh(settling: Bool, previous: inout [Double]) async -> Bool {
+        // A window nobody can see has a paused page, which would never finish a change.
+        guard let webView, let window = webView.window, window.occlusionState.contains(.visible),
+              webView.bounds.width > 0 else { return false }
+        func look() async -> [String: Any]? {
+            try? await webView.callAsyncJavaScript(Self.probe, arguments: ["shown": barShown, "h": Double(Self.height)], in: nil, contentWorld: Self.world) as? [String: Any]
+        }
+        var found = await look()
+        // A page it hasn't been on yet.
+        if found?["missing"] as? Bool == true {
+            _ = try? await webView.callAsyncJavaScript(Self.setup, in: nil, contentWorld: Self.world)
+            found = await look()
+        }
+        guard let state = found,
+              state["ready"] as? Bool == true, !Task.isCancelled else { return false }
+        // Before the gap is in, the page's top is at the window's top; after, it's below the gap.
+        let top: CGFloat = state["installed"] as? Bool == true ? Self.height : 0
+        guard let whole = await topStrip(of: webView, at: top) else { return false }
+        // Before comparing, not only before painting: a header that fades in after the page is then
+        // a change of its own, and doesn't stay behind in the gap.
+        let items = (try? await webView.callAsyncJavaScript(Self.items, in: nil, contentWorld: Self.world) as? [[NSNumber]]) ?? []
+        let strip = Self.background(of: whole, startingAt: top, pageWidth: webView.bounds.width,
+                                    without: items.map { $0.map(\.doubleValue) })
+        guard let look = Look(strip) else { return false }
+        let shown = (state["key"] as? [NSNumber])?.map(\.doubleValue) ?? []
+        let change = Self.difference(look.key, shown), steady = Self.difference(look.key, previous) < 1.5
+        previous = look.key
+        // While settling, every visible change. After that, a big one at once, and a small one only
+        // when it has stopped moving, so a page's own animations don't keep the gap changing.
+        guard change >= (settling ? 2 : 24) || (change >= 4 && steady) else { return false }
+        guard let picture = Self.picture(from: strip) else { return false }
+        _ = try? await webView.callAsyncJavaScript(Self.script, arguments: [
+            "h": Double(Self.height), "key": look.key, "pixels": picture, "width": strip.width, "height": strip.height,
+            "fade": settling ? 80 : 250,
+        ], in: nil, contentWorld: Self.world)
+        // Scrolling into the top bounces, and the space that opens above the page is the web
+        // view's own background: white, unless it's the page's edge colour too.
+        webView.underPageBackgroundColor = look.average
+        return true
+    }
+
+    /// How different two looks are, 0 to 255 on average. Everything, when there's nothing to compare.
+    private static func difference(_ a: [Double], _ b: [Double]) -> Double {
+        guard !a.isEmpty, a.count == b.count else { return 255 }
+        return zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) } / Double(a.count)
+    }
+
+    /// Not while it's pulled down past its top: everything is out of place then.
+    /// Whether the page can take the gap now, and what the gap shows. Also keeps bars the page
+    /// pinned since the last look in their place.
+    private static let probe = """
+    const band = window.__browsaBand2;
+    if (!band) return { missing: true };
+    band.wake(h); band.bar(shown); band.pins();
+    return { ready: Math.abs(scrollY) < 1 && !!document.body,
+             installed: !!(band && band.installed), key: band ? band.key() : [] };
+    """
+
+    /// How much of the page is mirrored: the gap, and the 40 points above it that only a bounce shows.
+    private static let stripHeight = Int(height) + 40
+
+    /// The very top of the page, one pixel a point, to compare and to mirror into the gap.
+    private func topStrip(of webView: WKWebView, at top: CGFloat) async -> CGImage? {
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = CGRect(x: 0, y: top, width: webView.bounds.width, height: CGFloat(Self.stripHeight))
+        guard let full = try? await webView.takeSnapshot(configuration: configuration)
+            .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let width = Int(webView.bounds.width)
+        let context = CGContext(data: nil, width: width, height: Self.stripHeight, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        context?.interpolationQuality = .high
+        context?.draw(full, in: CGRect(x: 0, y: 0, width: width, height: Self.stripHeight))
+        return context?.makeImage()
+    }
+
+    /// Where the page's text, logos, icons and small buttons are near its top: left, top, right and
+    /// bottom, as parts of the page's width. Looked up a few times a second at most.
+    private static let items = """
+    const now = performance.now();
+    if (window.__browsaItems && now - window.__browsaItems.at < 150) return window.__browsaItems.list;
+    const list = [], wide = innerWidth;
+    const add = (r) => {
+      if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > 200 || r.right < 0 || r.left > wide) return;
+      list.push([r.left / wide, r.top / wide, r.right / wide, r.bottom / wide]);
+    };
+    const range = document.createRange();
+    for (const e of document.body.querySelectorAll('*')) {
+      const r = e.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > 200) continue;
+      const small = r.width < wide * 0.3 && r.height < 90;
+      const texts = [...e.childNodes].filter(n => n.nodeType === 3 && n.data.trim());
+      const picture = small && /^(svg|img|canvas|input|button)$/i.test(e.tagName);
+      if (!texts.length && !picture && !small) continue;
+      if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      for (const t of texts) { range.selectNodeContents(t); for (const q of range.getClientRects()) add(q); }
+      if (picture) { add(r); continue; }
+      const look = small && getComputedStyle(e);
+      if (look && (look.backgroundImage !== 'none' || !/^(transparent|rgba\\(.*, 0\\))$/.test(look.backgroundColor))) add(r);
+    }
+    window.__browsaItems = { at: now, list };
+    return list;
+    """
+
+    /// A strip with those items taken out, each filled in from the page on either side of it. Left
+    /// in, a logo or a menu icon blurs into a stain in the gap.
+    private static func background(of strip: CGImage, startingAt top: CGFloat, pageWidth: CGFloat, without items: [[Double]]) -> CGImage {
+        let width = strip.width, height = strip.height, scale = Double(width)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return strip }
+        context.draw(strip, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return strip }
+        let start = Double(top / pageWidth) * scale
+        var covered = [Bool](repeating: false, count: width * height)
+        // The outermost pixels too: a snapshot's last column is mixed with white, and the blur, which
+        // carries the edge on outwards, made a pale corner of it.
+        if width > 4 { for y in 0..<height { for x in [0, 1, width - 2, width - 1] { covered[y * width + x] = true } } }
+        for item in items where item.count == 4 {
+            // A little wider all round, for soft edges and shadows.
+            let around = 4
+            let x0 = max(0, Int(item[0] * scale) - around), x1 = min(width, Int((item[2] * scale).rounded(.up)) + around)
+            let y0 = max(0, Int((item[1] * scale - start).rounded(.down)) - around)
+            let y1 = min(height, Int((item[3] * scale - start).rounded(.up)) + around)
+            guard x0 < x1, y0 < y1 else { continue }
+            for y in y0..<y1 { for x in x0..<x1 { covered[y * width + x] = true } }
+        }
+        for y in 0..<height {
+            var x = 0
+            while x < width {
+                guard covered[y * width + x] else { x += 1; continue }
+                var end = x
+                while end < width, covered[y * width + end] { end += 1 }
+                // Nothing to fill from when the whole row is covered: it stays as it is.
+                if x == 0 && end == width { break }
+                for c in 0..<3 {
+                    let right = end < width ? Double(pixels[(y * width + end) * 4 + c]) : nil
+                    let left = x > 0 ? Double(pixels[(y * width + x - 1) * 4 + c]) : right!
+                    for i in x..<end {
+                        let t = Double(i - x + 1) / Double(end - x + 1)
+                        pixels[(y * width + i) * 4 + c] = UInt8(left + ((right ?? left) - left) * t)
+                    }
+                }
+                x = end
+            }
+        }
+        return context.makeImage() ?? strip
+    }
+
+    /// The colours of a strip: a small grid to compare with, and the average where the gap's top is.
+    private struct Look {
+        let key: [Double]
+        let average: NSColor
+
+        init?(_ strip: CGImage) {
+            let columns = 12, rows = 4
+            var pixels = [UInt8](repeating: 255, count: columns * rows * 4)
+            guard let context = CGContext(data: &pixels, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            context.interpolationQuality = .high
+            context.draw(strip, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+            guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            var key: [Double] = []
+            for i in 0..<(columns * rows) { for c in 0..<3 { key.append(Double(data[i * 4 + c])) } }
+            // The row that ends up at the top of the gap, a little over halfway down the strip.
+            let top = (0..<columns).map { x in (0..<3).map { key[(columns * 2 + x) * 3 + $0] } }
+            self.key = key
+            func mean(_ c: Int) -> Double { top.reduce(0) { $0 + $1[c] } / Double(columns) / 255 }
+            average = NSColor(srgbRed: mean(0), green: mean(1), blue: mean(2), alpha: 1)
+        }
+    }
+
+    private static let imaging = CIContext()
+
+    /// The strip turned upside down, so its first row lies against the page's own first row and the
+    /// two run on into each other. Not blurred at all there, and more and more towards the top, where
+    /// a mirror image would be recognised. Blurred in the app, not with a CSS filter: WebKit
+    /// sometimes repaints a big filtered layer white.
+    private static func picture(from cg: CGImage) -> String? {
+        let w = cg.width, h = cg.height
+        // The mirror image over the page itself, so the blur near the join takes in both sides.
+        guard let context = CGContext(data: nil, width: w, height: h * 2, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let gray = CGContext(data: nil, width: w, height: h * 2, bitsPerComponent: 8, bytesPerRow: w,
+                                   space: CGColorSpace(name: CGColorSpace.linearGray)!, bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let amounts = gray.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        context.translateBy(x: 0, y: CGFloat(h * 2))
+        context.scaleBy(x: 1, y: -1)
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // How much blur each row gets, from the top: full at the top of the gap, none at the join.
+        for y in 0..<(h * 2) {
+            let up = min(1, max(0, Double(h - y) / Double(height)))
+            memset(amounts + y * w, Int32(pow(up, 2.6) * 255), w)
+        }
+        guard let both = context.makeImage(), let mask = gray.makeImage() else { return nil }
+        let source = CIImage(cgImage: both)
+        let blurred = CIFilter(name: "CIMaskedVariableBlur", parameters: [
+            kCIInputImageKey: source.clampedToExtent(), "inputMask": CIImage(cgImage: mask).clampedToExtent(), kCIInputRadiusKey: 32,
+        ])?.outputImage ?? source
+        let gap = CGRect(x: 0, y: h, width: w, height: h)
+        // As plain pixels, which the page can draw at once: a picture file has to be loaded and
+        // decoded first, and shows as nothing until it is.
+        var pixels = Data(count: cg.width * cg.height * 4)
+        pixels.withUnsafeMutableBytes {
+            imaging.render(blurred, toBitmap: $0.baseAddress!, rowBytes: cg.width * 4, bounds: gap,
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        }
+        return pixels.base64EncodedString()
+    }
+
+    private func remove(from webView: WKWebView?) {
+        webView?.underPageBackgroundColor = nil
+        webView?.evaluateJavaScript("window.__browsaBand2?.off()", in: nil, in: Self.world, completionHandler: nil)
+    }
+
+    /// Puts the page's side of it in place. Does nothing to the page until it's asked to.
+    private static let setup = """
+    // What earlier versions left behind.
+    window.__browsaBand?.off?.();
+    window.__browsaBand2 || (window.__browsaBand2 = (() => {
+      const state = { h: 54, key: [], pinned: new Map(), bar: true, room: 1, on: true, shown: false };
+      const style = document.createElement('style');
+      style.id = 'browsa-band';
+      // What fills the gap. One canvas, always fully painted: a new picture is blended into the one
+      // it shows, so there's never a moment with nothing there and the page's white behind it.
+      const canvas = document.createElement('canvas');
+      canvas.id = 'browsa-band-fill';
+      canvas.setAttribute('aria-hidden', 'true');
+      const from = document.createElement('canvas'), to = document.createElement('canvas');
+      let blending = 0;
+      // Written once per gap height. What changes goes in variables on <html>: rewriting a sheet
+      // makes the page style itself all over again.
+      function css() {
+        const h = state.h;
+        return `
+          html { position: relative !important;
+                 margin-top: calc(var(--browsa-band-shown, 0) * ${h}px) !important;
+                 transition: margin-top var(--browsa-band-slide, 0s) cubic-bezier(0.2, 0.8, 0.2, 1) !important; }
+          #browsa-band-fill {
+            /* The gap, and 40px above it. Ends exactly where the page starts: the mirror image runs
+               on into the page by itself, so nothing lies over the page. */
+            all: initial; display: block !important; position: absolute !important; left: 0 !important;
+            top: -${h + 40}px !important; width: 100% !important; height: ${h + 40}px !important;
+            pointer-events: none; z-index: 2147483646;
+            opacity: var(--browsa-band-shown, 0); transition: opacity var(--browsa-band-slide, 0s) ease;
+          }`;
+      }
+      const root = document.documentElement.style;
+      function paint(pixels, width, height, fade) {
+        cancelAnimationFrame(blending);
+        const text = atob(pixels), bytes = new Uint8ClampedArray(text.length);
+        for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+        const resized = canvas.width !== width || canvas.height !== height;
+        for (const c of [from, to]) { c.width = width; c.height = height; }
+        to.getContext('2d').putImageData(new ImageData(bytes, width, height), 0, 0);
+        if (!resized) from.getContext('2d').drawImage(canvas, 0, 0);
+        else { canvas.width = width; canvas.height = height; fade = 0; }
+        const context = canvas.getContext('2d');
+        const start = performance.now();
+        const step = () => {
+          const t = fade ? Math.min(1, (performance.now() - start) / fade) : 1;
+          if (t < 1) context.drawImage(from, 0, 0);
+          context.globalAlpha = t;
+          context.drawImage(to, 0, 0);
+          context.globalAlpha = 1;
+          if (t < 1) blending = requestAnimationFrame(step);
+        };
+        step();
+      }
+      // Bars the page keeps at the window's top (its menu, usually), which the margin doesn't move.
+      // They stay below the address bar while it's there, and go up when it leaves. Moved with a margin (or
+      // `top`, for sticky ones), not a transform: menus inside them that fill the window would then
+      // fill only the bar.
+      function findPinned() {
+        const edge = state.h;
+        const ys = [2, 20, 40, edge + 2, edge + 20, edge + 40];
+        for (let x = 4; x < innerWidth; x += 64) for (const y of ys) {
+          for (let e of document.elementsFromPoint(x, y)) {
+            for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+              if (state.pinned.has(e)) break;
+              const cs = getComputedStyle(e);
+              if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+              const r = e.getBoundingClientRect(), sticky = cs.position === 'sticky';
+              if (r.height > innerHeight * 0.4 || r.height < 1) break;
+              if (sticky ? !(parseFloat(cs.top) < edge && r.width > innerWidth * 0.5) : r.top >= edge) break;
+              // Already carried along by one it's inside of.
+              let carried = false;
+              for (let up = e.parentElement; up && !carried; up = up.parentElement) {
+                if (!state.pinned.has(up)) continue;
+                const us = getComputedStyle(up);
+                carried = sticky || us.transform !== 'none' || us.filter !== 'none' || (us.backdropFilter || 'none') !== 'none';
+              }
+              if (!carried) state.pinned.set(e, { sticky, base: parseFloat(sticky ? cs.top : cs.marginTop) || 0, shadow: cs.boxShadow, colour: null });
+              break;
+            }
+          }
+        }
+      }
+      // The colour of a bar that isn't see-through, itself or what fills it.
+      function solid(e) {
+        const wide = e.getBoundingClientRect().width * 0.9;
+        for (const part of [e, ...e.children]) {
+          if (part !== e && part.getBoundingClientRect().width < wide) continue;
+          const c = getComputedStyle(part).backgroundColor, parts = c.match(/[0-9.]+/g) || [];
+          if (c.startsWith('rgb') && (parts.length === 3 || parseFloat(parts[3]) > 0.9)) return c;
+        }
+        return null;
+      }
+      function place() {
+        // On a page opened partway down, the gap isn't in yet, but its bars still need the room.
+        const h = state.on && (state.shown || scrollY > 1) ? state.h : 0;
+        for (const [e, was] of state.pinned) {
+          if (!e.isConnected) { state.pinned.delete(e); continue; }
+          const property = was.sticky ? 'top' : 'margin-top';
+          if (!h) { e.style.removeProperty(property); if (was.colour) e.style.removeProperty('box-shadow'); state.pinned.delete(e); continue; }
+          // At the very top the page starts below the gap, whether the address bar is there or not.
+          const room = state.shown ? Math.max(h * state.room, Math.min(h, h - scrollY)) : h * state.room;
+          let shift = room;
+          if (!was.sticky) {
+            // One that slides away upwards as you scroll takes the extra room with it, or its lower
+            // end would stay in view.
+            const r = e.getBoundingClientRect(), now = (parseFloat(getComputedStyle(e).marginTop) || 0) - was.base;
+            let top = r.top - now, bottom = r.bottom - now;
+            // Or only what's in it slides away, and the bar itself stays, empty.
+            if (top >= 0) {
+              let first = Infinity, last = -Infinity;
+              for (const part of e.querySelectorAll('svg, img, a, button, input')) {
+                const q = part.getBoundingClientRect();
+                if (q.width < 1 || q.height < 1) continue;
+                first = Math.min(first, q.top - now); last = Math.max(last, q.bottom - now);
+                if (q.top - now >= 0) { first = 0; break; }
+              }
+              if (first < 0) { top = first; bottom = last; }
+            }
+            if (top < 0 && bottom > top) shift = room * Math.max(0, Math.min(1, bottom / (bottom - top)));
+          }
+          const value = `${Math.round((was.base + shift) * 10) / 10}px`;
+          if (e.style.getPropertyValue(property) !== value) {
+            e.style.setProperty(property, value, 'important');
+            // Still on the move: keep following until it has settled, however long the page takes.
+            until = performance.now() + 500;
+            if (!frame) frame = requestAnimationFrame(follow);
+          }
+          // A bar with a colour of its own carries it on up behind the address bar.
+          const colour = solid(e);
+          if (colour !== was.colour) {
+            was.colour = colour;
+            if (colour) e.style.setProperty('box-shadow', `0 -${h}px 0 0 ${colour}${was.shadow === 'none' ? '' : `, ${was.shadow}`}`, 'important');
+            else e.style.removeProperty('box-shadow');
+          }
+        }
+      }
+      const wait = (ms) => new Promise(r => setTimeout(r, ms));
+      // Two frames, or a moment if the page is paused.
+      const frames = () => Promise.race([new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), wait(100)]);
+      let frame = 0, pinned = 0, until = 0;
+      // Along with the scroll and for a moment after it, while a bar may still be sliding in or out.
+      const follow = () => { if (performance.now() - pinned > 150) { pinned = performance.now(); findPinned(); } place(); frame = performance.now() < until ? requestAnimationFrame(follow) : 0; };
+      addEventListener('scroll', () => { until = performance.now() + 500; if (!frame) frame = requestAnimationFrame(follow); }, { passive: true });
+      addEventListener('resize', () => { findPinned(); place(); });
+      return {
+        // Nothing to compare with when a page has thrown the canvas out: it goes back in then.
+        key: () => canvas.isConnected ? state.key : [],
+        wake(h) { state.on = true; if (!state.shown) state.h = h; },
+        // In step with the address bar's own move (`Browser.floatingBarMotion`).
+        bar(shown) {
+          if (state.bar === shown) return;
+          state.bar = shown;
+          const from = state.room, to = shown ? 1 : 0, start = performance.now();
+          const step = () => {
+            if (state.bar !== shown) return;
+            const t = Math.min(1, (performance.now() - start) / 340);
+            state.room = from + (to - from) * t * t * (3 - 2 * t);
+            place();
+            if (t < 1) requestAnimationFrame(step);
+          };
+          step();
+        },
+        pins() {
+          if (!state.on || performance.now() - pinned < 400) return;
+          pinned = performance.now();
+          findPinned(); place();
+        },
+        async set(h, key, pixels, width, height, fade) {
+          state.on = true; state.key = key;
+          paint(pixels, width, height, fade);
+          if (!style.isConnected || state.h !== h) {
+            state.h = h;
+            style.textContent = css();
+            if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
+          }
+          if (!canvas.isConnected) document.documentElement.appendChild(canvas);
+          if (state.shown) return;
+          // On a page that's only just loading, straight in: there's nothing on it yet to see move.
+          // Later (the setting turned on), the page slides down to make room.
+          const slide = performance.now() > 3000 ? 350 : 0;
+          root.setProperty('--browsa-band-slide', `${slide}ms`);
+          root.setProperty('--browsa-band-shown', '0');
+          if (slide) await frames();
+          findPinned();
+          for (const e of state.pinned.keys()) e.style.setProperty('transition', slide ? `margin-top ${slide}ms cubic-bezier(0.2, 0.8, 0.2, 1)` : 'none');
+          state.shown = true;
+          // Looked up before the page moved down.
+          delete window.__browsaItems;
+          window.__browsaBand2.installed = true;
+          root.setProperty('--browsa-band-shown', '1');
+          place();
+          await wait(slide + 20);
+          for (const e of state.pinned.keys()) e.style.removeProperty('transition');
+        },
+        off() {
+          state.on = false; state.shown = false; state.key = [];
+          window.__browsaBand2.installed = false; style.remove(); canvas.remove();
+          for (const v of ['shown', 'slide']) root.removeProperty(`--browsa-band-${v}`);
+          place();
+        }
+      };
+    })());
+    return true;
+    """
+
+    private static let script = """
+    await window.__browsaBand2.set(h, key, pixels, width, height, fade);
+    return true;
+    """
 }

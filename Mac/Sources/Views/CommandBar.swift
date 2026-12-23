@@ -82,7 +82,7 @@ final class CommandBarModel {
         .prefix(12)
         // A sum or a !bang leads here too, so Return copies the answer or goes to the site.
         let special = SuggestEngine.specialRow(for: q).map { [$0] } ?? []
-        return special + Array(matched) + [Suggestion(kind: .searchQuery, title: q, subtitle: "Search the web", action: .search(q), score: 0)]
+        return special + Array(matched) + [Suggestion(kind: .searchQuery, title: q, subtitle: String(localized: "Search the web"), action: .search(q), score: 0)]
     }
 
     static func row(for c: BrowserCommand) -> Suggestion {
@@ -242,9 +242,9 @@ struct CommandBar: View {
 
     private var placeholder: String {
         switch mode {
-        case .newTab: "Search or enter address"
-        case .editCurrent: "Search, enter address, or type a command"
-        case .commands: isLibrary ? "Search the Library" : "Search tools and commands"
+        case .newTab: String(localized: "Search or enter address")
+        case .editCurrent: String(localized: "Search, enter address, or type a command")
+        case .commands: isLibrary ? String(localized: "Search the Library") : String(localized: "Search tools and commands")
         }
     }
 
@@ -331,7 +331,7 @@ struct CommandBar: View {
             }
             if mode == .commands {
                 GlassTabs(selection: Binding(get: { place }, set: { setPlace($0, refocus: true) }),
-                          options: CommandPlace.allCases, size: .large, title: { $0.rawValue }, symbol: { $0.symbol })
+                          options: CommandPlace.allCases, size: .large, title: { String(localized: String.LocalizationValue($0.rawValue)) }, symbol: { $0.symbol })
             }
         }
         .padding(.leading, 20)
@@ -345,7 +345,7 @@ struct CommandBar: View {
         guard model?.isTyping != true else { return false }
         switch mode {
         case .commands: return place == .search
-        case .newTab: return !browser.library.favorites.isEmpty
+        case .newTab: return !browser.favorites.isEmpty
         case .editCurrent: return false
         }
     }
@@ -359,7 +359,7 @@ struct CommandBar: View {
             // Favourites up top, so they're a keystroke away even in full screen with the sidebar hidden.
             FavouriteChips(highlighted: model?.toolHighlighted) { close() }
                 .onAppear {
-                    model?.toolCount = browser.library.favorites.count
+                    model?.toolCount = browser.favorites.count
                     model?.favouritesInRow = true
                 }
         }
@@ -392,7 +392,7 @@ struct CommandBar: View {
                 ScrollView {
                     VStack(spacing: 1) {
                         if !model.isTyping {
-                            sectionLabel(mode == .commands ? "Suggested" : model.rows.first?.kind == .favorite ? "Favourites" : "Jump back in")
+                            sectionLabel(mode == .commands ? String(localized: "Suggested") : model.rows.first?.kind == .favorite ? String(localized: "Favourites") : String(localized: "Jump back in"))
                         }
                         ForEach(Array(model.rows.enumerated()), id: \.element.id) { i, row in
                             SuggestionRow(suggestion: row, highlighted: target == i,
@@ -439,17 +439,17 @@ struct CommandBar: View {
 
     private var hints: [KeyHint] {
         if isLibrary {
-            return [KeyHint("↵", pickedLibraryItem.map(primaryTitle) ?? "Add"), KeyHint("⇥ / ←", "Search"), KeyHint("esc", "Close")]
+            return [KeyHint("↵", pickedLibraryItem.map(primaryTitle) ?? String(localized: "Add")), KeyHint(ReadingDirection.isRightToLeft ? "⇥ / →" : "⇥ / ←", String(localized: "Search")), KeyHint("esc", String(localized: "Close"))]
         }
         switch mode {
         case .commands:
             if let model, model.toolHighlighted != nil {
-                return [KeyHint("↵", "Open"), KeyHint("← / →", "Tools"), KeyHint("⇥", "Library"), KeyHint("esc", "Close")]
+                return [KeyHint("↵", String(localized: "Open")), KeyHint("← / →", String(localized: "Tools")), KeyHint("⇥", String(localized: "Library")), KeyHint("esc", String(localized: "Close"))]
             }
-            return [KeyHint("↵", "Run"), KeyHint("⇥ / →", "Library"), KeyHint("esc", "Close")]
+            return [KeyHint("↵", String(localized: "Run")), KeyHint(ReadingDirection.isRightToLeft ? "⇥ / ←" : "⇥ / →", String(localized: "Library")), KeyHint("esc", String(localized: "Close"))]
         case .newTab, .editCurrent:
-            let third = model?.inline != nil ? KeyHint("⇥", "Complete") : KeyHint(">", "Commands")
-            return [KeyHint("↵", "Open"), third, KeyHint("esc", "Close")]
+            let third = model?.inline != nil ? KeyHint("⇥", String(localized: "Complete")) : KeyHint(">", String(localized: "Commands"))
+            return [KeyHint("↵", String(localized: "Open")), third, KeyHint("esc", String(localized: "Close"))]
         }
     }
 
@@ -510,8 +510,8 @@ struct CommandBar: View {
 
     private func primaryTitle(_ item: CommandLibraryItem) -> String {
         switch item.kind {
-        case .pack, .plugin: isOn(item) ? "Turn Off" : "Add"
-        case .verified: isOn(item) ? "Show in Library" : "Add"
+        case .pack, .plugin: isOn(item) ? String(localized: "Turn Off") : String(localized: "Add")
+        case .verified: isOn(item) ? String(localized: "Show in Library") : String(localized: "Add")
         }
     }
 
@@ -539,7 +539,7 @@ struct CommandBar: View {
 
     private func submit(_ text: String) {
         if let t = model?.toolHighlighted, mode == .newTab {
-            let favourites = browser.library.sortedFavorites
+            let favourites = browser.sortedFavorites
             close()
             if favourites.indices.contains(t) { browser.open(favourites[t]) }
             return
@@ -582,12 +582,17 @@ private struct KeyCap: View {
 
     var body: some View {
         Text(key)
+            // Keys are written the same way round in every language: ⌘, and not ,⌘.
+            .environment(\.layoutDirection, .leftToRight)
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.primary)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .frame(minWidth: 18)
-            .background(.primary.opacity(0.12), in: .rect(cornerRadius: 5, style: .continuous))
+            // Lifted off the bar: a stronger fill, a hairline edge and a key's small drop shadow.
+            .background(.primary.opacity(0.20), in: .rect(cornerRadius: 5, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.primary.opacity(0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.18), radius: 0.5, y: 0.5)
     }
 }
 
@@ -645,9 +650,9 @@ private struct SuggestionRow: View {
 
     private var badge: String? {
         switch suggestion.kind {
-        case .openTab: "Switch to Tab"
-        case .favorite: "Favourite"
-        case .archived: "Archived"
+        case .openTab: String(localized: "Switch to Tab")
+        case .favorite: String(localized: "Favourite")
+        case .archived: String(localized: "Archived")
         default: nil
         }
     }
@@ -746,7 +751,7 @@ private struct ToolChips: View {
     var body: some View {
         ChipRow(highlighted: highlighted) {
             // First: a quick way into the Library.
-            GlassChip(title: "Library", highlighted: highlighted == 0) {
+            GlassChip(title: String(localized: "Library"), highlighted: highlighted == 0) {
                 Image(systemName: "books.vertical.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
@@ -786,7 +791,7 @@ private struct FavouriteChips: View {
 
     var body: some View {
         ChipRow(highlighted: highlighted) {
-            ForEach(Array(browser.library.sortedFavorites.enumerated()), id: \.element.id) { i, favorite in
+            ForEach(Array(browser.sortedFavorites.enumerated()), id: \.element.id) { i, favorite in
                 GlassChip(title: favorite.chipName, highlighted: highlighted == i) {
                     FaviconView(url: favorite.url, size: 18, chip: true, letter: favorite.customName ?? favorite.title)
                 } action: {
@@ -817,17 +822,17 @@ struct CommandLibraryItem: Identifiable {
 
     var section: String {
         switch kind {
-        case .pack: "Packs"
-        case .plugin: "Tools"
-        case .verified: "Extensions"
+        case .pack: String(localized: "Packs")
+        case .plugin: String(localized: "Tools")
+        case .verified: String(localized: "Extensions")
         }
     }
 
     var kindLabel: String {
         switch kind {
-        case .pack: "Pack"
-        case .plugin: "Tool"
-        case .verified: "Verified extension"
+        case .pack: String(localized: "Pack")
+        case .plugin: String(localized: "Tool")
+        case .verified: String(localized: "Verified extension")
         }
     }
 
@@ -835,7 +840,7 @@ struct CommandLibraryItem: Identifiable {
     @MainActor static func all(matching query: String) -> [CommandLibraryItem] {
         let packs = LibraryCatalog.packs.map {
             CommandLibraryItem(id: $0.id, kind: .pack, title: $0.title, blurb: $0.blurb, about: $0.about,
-                               symbol: $0.id == LibraryCatalog.agentPack.id ? AgentIdentity.symbol : "hand.raised.fill",
+                               symbol: $0.id == LibraryCatalog.agentPack.id ? AgentIdentity.symbol : $0.id == "developer-pack" ? "hammer.fill" : "hand.raised.fill",
                                tint: $0.id == LibraryCatalog.agentPack.id ? .orange : .blue)
         }
         let tools = LibraryCatalog.toolPlugins.map {
@@ -912,7 +917,7 @@ private struct CommandLibraryPane: View {
             ItemIcon(item: item, size: 24)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(isOn(item) ? "\(item.kindLabel) · Added" : item.kindLabel)
+                Text(isOn(item) ? String(localized: "\(item.kindLabel) · Added") : item.kindLabel)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -931,7 +936,7 @@ private struct CommandLibraryPane: View {
         VStack(alignment: .leading, spacing: 12) {
             Group {
                 if LibraryArt.has(item.id) {
-                    LibraryArtView(id: item.id)
+                    LibraryArtView(id: item.id, plays: true)
                 } else {
                     ZStack {
                         item.tint.opacity(0.18)
@@ -946,7 +951,7 @@ private struct CommandLibraryPane: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).font(.system(size: 15, weight: .semibold))
-                Text(isOn(item) ? "\(item.kindLabel) · Added" : item.kindLabel)
+                Text(isOn(item) ? String(localized: "\(item.kindLabel) · Added") : item.kindLabel)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
@@ -1082,8 +1087,8 @@ struct CommandField: NSViewRepresentable {
             switch selector {
             case #selector(NSResponder.moveDown(_:)): parent?.onMove(1); return true
             case #selector(NSResponder.moveUp(_:)): parent?.onMove(-1); return true
-            case #selector(NSResponder.moveLeft(_:)): return parent?.onHorizontal(-1) ?? false
-            case #selector(NSResponder.moveRight(_:)): return parent?.onHorizontal(1) ?? false
+            case #selector(NSResponder.moveLeft(_:)): return parent?.onHorizontal(ReadingDirection.isRightToLeft ? 1 : -1) ?? false
+            case #selector(NSResponder.moveRight(_:)): return parent?.onHorizontal(ReadingDirection.isRightToLeft ? -1 : 1) ?? false
             case #selector(NSResponder.insertNewline(_:)): parent?.onSubmit(textView.string); return true
             case #selector(NSResponder.cancelOperation(_:)): parent?.onCancel(); return true
             case #selector(NSResponder.insertTab(_:)):
@@ -1120,9 +1125,9 @@ extension Favorite {
         return Self.titled(labels[i])
     }
 
-    private static let googleApps = ["mail": "Gmail", "calendar": "Calendar", "docs": "Docs", "drive": "Drive",
-                                     "meet": "Meet", "sheets": "Sheets", "slides": "Slides", "photos": "Photos",
-                                     "maps": "Maps", "keep": "Keep", "chat": "Chat", "gemini": "Gemini"]
+    private static let googleApps = ["mail": "Gmail", "calendar": String(localized: "Calendar"), "docs": String(localized: "Docs"), "drive": String(localized: "Drive"),
+                                     "meet": String(localized: "Meet"), "sheets": String(localized: "Sheets"), "slides": String(localized: "Slides"), "photos": String(localized: "Photos"),
+                                     "maps": String(localized: "Maps"), "keep": String(localized: "Keep"), "chat": String(localized: "Chat"), "gemini": "Gemini"]
 
     /// Brands whose names aren't just a capital first letter.
     private static let brands = ["github": "GitHub", "gitlab": "GitLab", "youtube": "YouTube", "linkedin": "LinkedIn",

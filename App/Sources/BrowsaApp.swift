@@ -34,6 +34,8 @@ struct BrowsaApp: App {
         #if DEBUG
         if let browser = UITestSupport.makeBrowser() { return browser }
         #endif
+        DuoLayout.shared.reveal.launched(
+            hasSavedTabs: FileManager.default.fileExists(atPath: BrowserState.defaultSnapshotURL().path), isDuo: ThisDevice.isDuo)
         return BrowserState()
     }
 
@@ -72,9 +74,14 @@ struct BrowsaApp: App {
         }
     }
 
+    private var handoffURL: URL? {
+        guard let tab = browser.currentTab, !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return nil }
+        return url
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            AppRoot()
                 .environment(browser)
                 .environment(account)
                 .environment(sync)
@@ -93,7 +100,15 @@ struct BrowsaApp: App {
                     archiveStaleTabs()
                 }
                 // Links opened from other apps once this is the default browser.
-                .onOpenURL { url in browser.openExternal(url) }
+                .onOpenURL { url in
+                    DuoLayout.shared.reveal.openedLink()
+                    browser.openExternal(url)
+                }
+                // Handoff: the page in front is offered to your other devices, never a private one, and theirs open here.
+                .userActivity(NSUserActivityTypeBrowsingWeb, element: handoffURL) { url, activity in activity.webpageURL = url }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL { browser.openExternal(url) }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -145,6 +160,12 @@ struct BrowsaApp: App {
                 Divider()
                 Button("Find on Page") { browser.findInPage() }
                     .keyboardShortcut("f", modifiers: .command)
+                Button("Zoom In") { browser.zoomPage(.bigger) }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Zoom Out") { browser.zoomPage(.smaller) }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button("Actual Size") { browser.zoomPage(.actualSize) }
+                    .keyboardShortcut("0", modifiers: .command)
                 Button(browser.currentTab?.url.map(browser.isFavorite) == true ? "Remove from Favourites" : "Add to Favourites") {
                     browser.toggleFavoriteForCurrentTab()
                 }

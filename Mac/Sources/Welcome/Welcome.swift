@@ -50,7 +50,7 @@ extension Browser {
             // Inserted without a URL so no web page is made for it, then marked as the welcome tab.
             let tab = library.insertTab(url: nil, in: space, for: self)
             tab.url = Welcome.url
-            tab.title = "Welcome"
+            tab.title = String(localized: "Welcome")
             select(tab)
         }
         if playingIntro { playIntro() }

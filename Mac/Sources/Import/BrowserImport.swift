@@ -37,9 +37,9 @@ struct ImportOptions: Hashable, Sendable {
         case searchAndFavourites, searchOnly, skip
         var label: String {
             switch self {
-            case .searchAndFavourites: "Find them with ⌘T, and pin the top few as Favourites"
-            case .searchOnly: "Just find them with ⌘T"
-            case .skip: "Don't import bookmarks"
+            case .searchAndFavourites: String(localized: "Find them with ⌘T, and pin the top few as Favourites")
+            case .searchOnly: String(localized: "Just find them with ⌘T")
+            case .skip: String(localized: "Don't import bookmarks")
             }
         }
     }
@@ -48,9 +48,9 @@ struct ImportOptions: Hashable, Sendable {
         case threeMonths, year, all
         var label: String {
             switch self {
-            case .threeMonths: "Last 3 months"
-            case .year: "Last year"
-            case .all: "Everything"
+            case .threeMonths: String(localized: "Last 3 months")
+            case .year: String(localized: "Last year")
+            case .all: String(localized: "Everything")
             }
         }
         var since: Date? {
@@ -134,8 +134,8 @@ enum ImportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .needsFullDiskAccess: "Browsa needs Full Disk Access to read Safari's bookmarks and history."
-        case .unreadable(let what): "Couldn't read \(what)."
+        case .needsFullDiskAccess: String(localized: "Browsa needs Full Disk Access to read Safari's bookmarks and history.")
+        case .unreadable(let what): String(localized: "Couldn't read \(what).")
         }
     }
 }
@@ -180,7 +180,7 @@ enum BrowserImport {
             }
         }
         if profiles.isEmpty, fm.fileExists(atPath: dir.appending(path: "Default").path) {
-            profiles = [.init(folder: "Default", name: "Default")]
+            profiles = [.init(folder: "Default", name: String(localized: "Default"))]
         }
         return profiles
             .filter { p in ["Bookmarks", "History"].contains { fm.fileExists(atPath: dir.appending(path: p.folder).appending(path: $0).path) } }
@@ -218,7 +218,9 @@ enum BrowserImport {
                 }
                 if source.isArc {
                     let arc = arcSidebar()
-                    if options.arcSpaces { out.spaces = arc.spaces }
+                    if options.arcSpaces {
+                        out.spaces = arc.spaces
+                    }
                     // Arc's bookmarks live in its sidebar, not a Bookmarks file: its pinned tabs
                     // and top apps are the closest thing.
                     if options.bookmarks != .skip {
@@ -320,7 +322,7 @@ enum BrowserImport {
                 if data?["tab"] != nil { return tabs(under: child).map { ImportedData.Pin.tab(title: $0.title, url: $0.url) } }
                 let inner = pins(under: child, depth: depth + 1)
                 guard data?["list"] != nil else { return inner }
-                let name = (node["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Folder"
+                let name = (node["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Folder")
                 return [.folder(name: name, isOpen: node["isExpanded"] as? Bool ?? false, children: inner)]
             }
         }
@@ -337,7 +339,7 @@ enum BrowserImport {
                 i += 2
             }
             let pinned = ImportedData.flatten(tree)
-            let name = (s["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Space"
+            let name = (s["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Space")
             guard !pinned.isEmpty || !open.isEmpty else { return nil }
             return ImportedData.Space(sourceID: s["id"] as? String ?? name, name: name, pinned: pinned, open: open, pinnedTree: tree)
         }
@@ -452,6 +454,7 @@ extension Library {
             result.history = data.history.count
         }
         let importedKey = "importedSpaces"
+        var landed: [String: UUID] = [:]
         var already = Set(UserDefaults.standard.stringArray(forKey: importedKey) ?? [])
         for imported in data.spaces where options.includes(imported.sourceID) && !already.contains("\(source.id):\(imported.sourceID)") {
             already.insert("\(source.id):\(imported.sourceID)")
@@ -481,6 +484,7 @@ extension Library {
                 space.pinnedLayout = layout
             }
             space.today = imported.open.map { BrowserTab(url: $0.url, title: $0.title) }
+            landed[imported.sourceID] = space.id
             result.spaces += 1
             result.tabs += imported.pinned.count + imported.open.count
         }
@@ -488,4 +492,5 @@ extension Library {
         scheduleSave()
         return result
     }
+
 }

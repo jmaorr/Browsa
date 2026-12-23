@@ -13,7 +13,8 @@ let engineLog = Logger(subsystem: "com.orriginal.browsa", category: "webkit")
 /// Blocking uses BrowserCore's AdGuard-derived content rule lists and DuckDuckGo's autoconsent,
 /// exactly like the iOS app.
 @MainActor
-public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsConfigurable, WebNotificationsConfigurable {
+public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsConfigurable, WebNotificationsConfigurable, LookupConfigurable,
+                                  PageAccessibilityConfigurable {
     public let info: EngineInfo
     public var downloadsDirectory: URL
     public var developerToolsEnabled = false {
@@ -84,6 +85,8 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     /// For pages the app renders (Reader): no storage, no JavaScript, no rules or scripts.
     private let staticConfiguration: WKWebViewConfiguration
     private var ruleLists: [WKContentRuleList] = []
+    /// For private pages: the same, and always the tracker list (`protectsPrivatePages`).
+    private var privateRuleLists: [WKContentRuleList] = []
     private var blocking = BlockingConfiguration(isEnabled: false, ruleGroups: [], allowlist: [], declineCookieBanners: false)
     /// Pages that are alive, to reach their content controllers and map script messages back.
     private var livePages: [ObjectIdentifier: WeakPage] = [:]
@@ -110,6 +113,18 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     @available(macOS 15.4, *)
     var webExtensions: WebKitExtensions? { extensionSupport as? WebKitExtensions }
     #if DEBUG
+    /// Debug checks: the extensions listening to what's playing.
+    public var debugTabAudioListeners: [String] {
+        if #available(macOS 15.4, *) { return ExtensionTabAudio.listeners }
+        return []
+    }
+
+    /// Debug checks: runs a script in the extension popup that's open.
+    public func debugPopup(_ script: String) async -> String {
+        guard #available(macOS 15.4, *), let web = ExtensionPopup.shared.debugWeb else { return "no popup open" }
+        do { return try await web.callAsyncJavaScript(script, contentWorld: .page).map { "\($0)" } ?? "null" } catch { return "\(error)" }
+    }
+
     /// Debug checks: each loaded extension's id, name, popup page and manifest.
     public func debugExtensionPopups() -> [(id: String, name: String, popup: URL?, manifest: [String: Any], errors: [String])] {
         if #available(macOS 15.4, *) { return webExtensions?.debugPopups() ?? [] }
@@ -177,6 +192,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         // sites then serve older pages or call the browser unsupported.
         c.applicationNameForUserAgent = SafariUserAgent.applicationName
         MainActor.assumeIsolated {
+            PrivacySwitches.preventCrossSiteTracking(in: store)
             PrivacySwitches.filterLinkDecoration(true, in: c.preferences)
             PrivacySwitches.backspaceStays(c.preferences)
         }
@@ -204,6 +220,8 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
                 guard let page else { return }
                 if let state = options.sessionState {
                     page.restore(state, fallback: options.url)
+                } else if let url = options.url, options.skipsCache {
+                    page.loadFresh(url)
                 } else if let url = options.url {
                     page.load(url)
                 }
@@ -212,7 +230,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         return page
     }
 
-    private func configuration(for profile: BrowsingProfile) -> WKWebViewConfiguration {
+    func configuration(for profile: BrowsingProfile) -> WKWebViewConfiguration {
         switch profile {
         case .standard: return standardConfiguration
         case .ephemeral: return ephemeralConfiguration
@@ -220,9 +238,11 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             if let c = profileConfigurations[id] { return c }
             let c = standardConfiguration.copy() as! WKWebViewConfiguration
             c.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
-            if #available(macOS 14.0, *) { c.websiteDataStore.proxyConfigurations = ExtensionProxy.configurations(for: pendingExtensionProxy) }
+            PrivacySwitches.preventCrossSiteTracking(in: c.websiteDataStore)
+            if #available(macOS 14.0, *) { c.websiteDataStore.proxyConfigurations = proxies(isPrivate: false) }
             if #available(macOS 15.4, *) { c.webExtensionController = webExtensions?.controller }
             Self.setDeveloperExtras(developerToolsEnabled, on: c)
+            AccessibleStyle.apply(pageAccessibility, to: c.preferences)
             profileConfigurations[id] = c
             install(on: c.userContentController)
             return c
@@ -239,11 +259,62 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         guard #available(macOS 14.0, *) else { return }
         pendingExtensionProxy = config
         extensionProxyInPrivate = includePrivate && config != nil
-        let configs = ExtensionProxy.configurations(for: config)
+        applyProxies()
+    }
+
+    @available(macOS 14.0, *)
+    private func applyProxies() {
         for store in [standardConfiguration.websiteDataStore] + profileConfigurations.values.map(\.websiteDataStore) {
-            store.proxyConfigurations = configs
+            store.proxyConfigurations = proxies(isPrivate: false)
         }
-        ephemeralConfiguration.websiteDataStore.proxyConfigurations = extensionProxyInPrivate ? configs : []
+        ephemeralConfiguration.websiteDataStore.proxyConfigurations = proxies(isPrivate: true)
+    }
+
+    /// An extension's proxy (a VPN) does the lookups itself, so it goes first.
+    @available(macOS 14.0, *)
+    private func proxies(isPrivate: Bool) -> [ProxyConfiguration] {
+        if let config = pendingExtensionProxy, !isPrivate || extensionProxyInPrivate { return ExtensionProxy.configurations(for: config) }
+        guard let lookupRelay else { return [] }
+        // Port 9 answers nothing: without its relay a page fails, rather than being looked up in the open.
+        var config = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: lookupRelay.port ?? 9))
+        config.allowFailover = false
+        config.applyCredential(username: LookupRelay.user, password: lookupRelay.password)
+        return [config]
+    }
+
+    // MARK: Accessibility
+
+    public var pageAccessibility = PageAccessibility() {
+        didSet {
+            guard pageAccessibility != oldValue else { return }
+            let look = pageAccessibility, pages = livePages.values.compactMap { $0.page?.webView }
+            for c in [standardConfiguration, ephemeralConfiguration] + profileConfigurations.values + pages.map(\.configuration) {
+                AccessibleStyle.apply(look, to: c.preferences)
+            }
+            for view in pages {
+                if look.reducesMotion != oldValue.reducesMotion { AccessibleStyle.moveImages(!look.reducesMotion, in: view) }
+            }
+            guard look.css != oldValue.css else { return }
+            for controller in allContentControllers { install(on: controller, rules: false) }
+            for view in pages { view.evaluateJavaScript(AccessibleStyle.source(look.css), in: nil, in: AccessibleStyle.world) }
+        }
+    }
+
+    // MARK: Encrypted lookups (LookupRelay)
+
+    private var lookupRelay: LookupRelay?
+    func lookupFailure(for host: String) -> Int? { lookupRelay?.takeFailure(for: host) }
+    public var lookupService: LookupService? {
+        get { lookupRelay?.service }
+        set {
+            guard newValue != lookupRelay?.service, #available(macOS 14.0, *) else { return }
+            let old = lookupRelay
+            lookupRelay = newValue.map(LookupRelay.init)
+            applyProxies()
+            old?.stop()
+            // What Browsa fetches itself: icons, suggestions, filter lists.
+            NWParameters.PrivacyContext.default.requireEncryptedNameResolution(newValue != nil, fallbackResolver: newValue.map(LookupRelay.resolver))
+        }
     }
 
     /// A popup WebKit asked for. It must be built from WebKit's own configuration.
@@ -303,6 +374,10 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         if #available(macOS 15.4, *) { webExtensions?.unloadAll() }
     }
 
+    public func unloadExtension(id: String) {
+        if #available(macOS 15.4, *) { webExtensions?.unload(id) }
+    }
+
     public func forgetExtension(id: String) {
         if #available(macOS 15.4, *) { webExtensions?.forget(id) }
     }
@@ -321,6 +396,13 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     public func setExtension(id: String, allowedInPrivate: Bool) {
         WebKitExtensionsPrivacy.set(id, allowed: allowedInPrivate)
         if #available(macOS 15.4, *) { webExtensions?.applyPrivateAccess(id) }
+    }
+
+    public func extensionSiteAccess(id: String) -> ExtensionSiteAccess { ExtensionAccess.mode(id) }
+
+    public func setExtension(id: String, siteAccess: ExtensionSiteAccess) {
+        ExtensionAccess.set(id, siteAccess)
+        if #available(macOS 15.4, *) { webExtensions?.applySiteAccess(id) }
     }
 
     public func performAction(extensionID: String, for page: (any EnginePage)?, anchor: NSView?) {
@@ -344,9 +426,13 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     public func applyBlocking(_ configuration: BlockingConfiguration) async {
         blocking = configuration
         let groups = Set(configuration.ruleGroups.compactMap(FilterGroup.init(rawValue:)))
-        ruleLists = configuration.isEnabled
-            ? await ContentBlocker.shared.lists(for: groups, allowlist: configuration.allowlist) : []
+        // Asked for together: anything not asked for is thrown away as out of date.
+        let ordinary: Set<FilterGroup> = configuration.isEnabled ? groups : []
+        let inPrivate = configuration.protectsPrivatePages ? ordinary.union([.privacy]) : ordinary
+        let lists = await ContentBlocker.shared.lists(byGroup: inPrivate, allowlist: configuration.allowlist)
         guard blocking == configuration else { return }   // a newer call won
+        ruleLists = lists.filter { $0.group.map(ordinary.contains) ?? !ordinary.isEmpty }.map(\.list)
+        privateRuleLists = lists.map(\.list)
         for controller in allContentControllers { install(on: controller) }
         markRulesReady()
     }
@@ -363,6 +449,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     /// Rule counts per group from the last download, for Settings.
     /// Settings › Privacy › Global Privacy Control, for each navigation (WebKitPage).
     var sendsGlobalPrivacyControl: Bool { blocking.globalPrivacyControl }
+    var protectsPrivatePages: Bool { blocking.protectsPrivatePages }
 
     public var blockingRuleCount: Int {
         let meta = ContentBlocker.shared.metadata
@@ -383,7 +470,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     private func install(on controller: WKUserContentController, rules: Bool = true) {
         if rules {
             controller.removeAllContentRuleLists()
-            ruleLists.forEach(controller.add)
+            (controller === ephemeralConfiguration.userContentController ? privateRuleLists : ruleLists).forEach(controller.add)
         }
         controller.removeAllUserScripts()
         controller.removeScriptMessageHandler(forName: CookieBannerHandler.messageName, contentWorld: CookieBannerHandler.world)
@@ -430,6 +517,10 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             }
             """
             controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
+        if !pageAccessibility.css.isEmpty {
+            controller.addUserScript(WKUserScript(source: AccessibleStyle.source(pageAccessibility.css), injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: false, in: AccessibleStyle.world))
         }
         for boost in userBoosts { Self.boostScripts(boost).forEach(controller.addUserScript) }
         controller.addUserScript(WebNotifications.script(saved: notificationPermissions))
@@ -507,6 +598,18 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         if profile == .standard { HTTPCookieStorage.shared.removeCookies(since: .distantPast) }
     }
 
+    public func clearWebsiteData(for profile: BrowsingProfile, host: String) async {
+        let store = configuration(for: profile).websiteDataStore
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let host = host.lowercased()
+        // WebKit keeps a site's data under its registrable domain: "example.com" for "app.example.com".
+        let records = await store.dataRecords(ofTypes: types).filter {
+            let name = $0.displayName.lowercased()
+            return host == name || host.hasSuffix("." + name)
+        }
+        await store.removeData(ofTypes: types, for: records)
+    }
+
     public func cookies(for profile: BrowsingProfile, url: URL) async -> [HTTPCookie] {
         guard let host = url.host()?.lowercased() else { return [] }
         let all = await configuration(for: profile).websiteDataStore.httpCookieStore.allCookies()
@@ -530,9 +633,8 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         // Web views copy their configuration when made, so the next private page gets a fresh
         // store and keeps the same rules and scripts.
         ephemeralConfiguration.websiteDataStore = .nonPersistent()
-        if #available(macOS 14.0, *), extensionProxyInPrivate {
-            ephemeralConfiguration.websiteDataStore.proxyConfigurations = ExtensionProxy.configurations(for: pendingExtensionProxy)
-        }
+        PrivacySwitches.preventCrossSiteTracking(in: ephemeralConfiguration.websiteDataStore)
+        if #available(macOS 14.0, *) { ephemeralConfiguration.websiteDataStore.proxyConfigurations = proxies(isPrivate: true) }
     }
 }
 

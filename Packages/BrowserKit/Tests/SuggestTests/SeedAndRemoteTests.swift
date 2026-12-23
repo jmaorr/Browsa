@@ -11,6 +11,11 @@ import Testing
         SeedSite(d: "bbc.co.uk", w: 0.8),
     ]
 
+    @Test func bundledListIsThereWhenFirstAsked() async {
+        #expect(await !SeedProvider.bundled().suggestions(for: "you", limit: 3).isEmpty)
+        #expect(SeedProvider.bundled().entries.count > 1_000)
+    }
+
     @Test func regionalSiteWinsInItsRegion() async {
         let au = await SeedProvider(sites: sites, region: "au").suggestions(for: "ama", limit: 3)
         #expect(au.first?.subtitle == "amazon.com.au")

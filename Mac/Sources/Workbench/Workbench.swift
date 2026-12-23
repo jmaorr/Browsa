@@ -64,6 +64,7 @@ final class Workbench {
     init() {
         // Radar shows by default while it is being designed.
         sidebarToolIDs = UserDefaults.standard.stringArray(forKey: "sidebarTools") ?? ["radar"]
+        // Chat
     }
 
     func register(_ tool: Tool) {
@@ -79,8 +80,10 @@ final class Workbench {
     /// Tools turned off in the Library. They stay registered (so the Library can list them) but
     /// leave the panel rail, the sidebar and ⌘K. Saved.
     /// New installs start with the Agent Pack's plugins off: Browsa is a calm browser until you add
-    /// the pack (onboarding offers it; so does the Library).
-    static let offByDefault = ["notes", "agents", "radar"]
+    /// the pack (onboarding offers it; so does the Library). Everything that uses AI starts off too.
+    static let offByDefault = [
+        "notes", "agents", "radar",
+    ]
     private(set) var disabledIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "disabledTools") ?? Workbench.offByDefault) {
         didSet { UserDefaults.standard.set(Array(disabledIDs), forKey: "disabledTools") }
     }
@@ -129,15 +132,15 @@ final class Workbench {
         activeTools.filter { showsCommands($0.id) }.flatMap { tool -> [(tool: Tool, command: ToolCommand)] in
             var list = (tool.commands + (tool.liveCommands?() ?? [])).map { (tool: tool, command: $0) }
             if tool.panel != nil {
-                list.insert((tool: tool, command: ToolCommand(id: "open", title: "Open \(tool.title)", subtitle: tool.summary,
+                list.insert((tool: tool, command: ToolCommand(id: "open", title: String(localized: "Open \(tool.title)"), subtitle: tool.summary,
                                                              symbol: tool.symbol, keywords: ["panel", "tool"]) { browser in
                     browser.showPanel(tool.id)
                 }), at: 0)
             }
             if tool.sidebar != nil {
                 let shown = sidebarToolIDs.contains(tool.id)
-                list.append((tool: tool, command: ToolCommand(id: "sidebar", title: shown ? "Remove \(tool.title) from Sidebar" : "Add \(tool.title) to Sidebar",
-                                                             symbol: "sidebar.left", keywords: ["sidebar", "section"]) { [weak self] _ in
+                list.append((tool: tool, command: ToolCommand(id: "sidebar", title: shown ? String(localized: "Remove \(tool.title) from Sidebar") : String(localized: "Add \(tool.title) to Sidebar"),
+                                                             symbol: "sidebar.leading", keywords: ["sidebar", "section"]) { [weak self] _ in
                     self?.toggleSidebar(tool.id)
                 }))
             }

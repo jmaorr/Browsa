@@ -50,7 +50,7 @@ elsewhere.
 
 ## Agents
 
-Turn on Settings > Agents, then press Add next to Claude Code, Codex, Cursor or VS Code. Claude
+Turn on Settings > AI, then press Add next to Claude Code, Codex, Cursor or VS Code. Claude
 Code is added with its own `claude mcp add --scope user`; the others get Browsa's entry written
 into their settings file (`~/.codex/config.toml`, `~/.cursor/mcp.json`, VS Code's user `mcp.json`),
 leaving everything else in it as it was. Each row says whether the agent has Browsa, whether its
@@ -67,12 +67,31 @@ Without `--scope user`, Claude Code only has Browsa in the folder it was added f
 other agents, and what to check when one won't connect, is at
 [browsa.app/mac/developers/#connect](https://browsa.app/mac/developers/#connect).
 
-Tools: `tabs_list`, `tab_open`, `page_navigate`, `page_read`, `page_screenshot`, `page_click`,
-`page_type`, `page_eval` (localhost only), `notes_list`, `notes_add`, `notes_reply`,
-`notes_resolve`. Agents open pages in an **Agent** space. Acting on a site asks once per site
-(localhost never asks), every call shows in the Agents panel, and Stop refuses everything that
-changes a page until resumed. The endpoint listens on 127.0.0.1 only, needs the bearer token, and
-refuses requests that carry a web page's Origin.
+Tools: `tabs_list`, `tab_open`, `tab_close`, `page_navigate`, `page_read`, `page_do`, `page_click`,
+`page_type`, `page_screenshot`, `page_handoff`, `page_eval` (localhost only), `notes_list`, `notes_add`,
+`notes_reply`, `notes_resolve`. Agents open pages in an **Agent** space, and can close only tabs there.
+Acting on a site asks once per site (localhost never asks), every call shows in the Agents panel, and Stop
+refuses everything that changes a page until resumed. The endpoint listens on 127.0.0.1 only, needs the
+bearer token, and refuses requests that carry a web page's Origin.
+
+**Working in few, small calls.** The page tools are built so an agent spends little time and text:
+
+- `tab_open` and `page_navigate` answer with the page itself, so there's no separate read.
+- `page_read` gives a short outline, not the page's code: text, with a number on everything you can use
+  (`[13 button:Add]`). A number works until its element is gone, and is never used again for another one.
+  `find`, `selector` and `scope` narrow it down.
+- `page_do` runs up to 40 steps (click, type, press, scroll, hover, wait) in one call and stops at the
+  first that fails.
+- An action answers with what changed on the page, so there's no need to read it again.
+
+Passwords and card numbers are masked in what an agent reads. Frames from another site can't be read; a
+screenshot shows them.
+
+**On the page.** While an agent works in a tab, light flows in over the page's edges and the agent has a
+cursor of its own, in its own colour, that says what it's doing. The bar at the bottom has Take Over, which
+keeps the agent off that tab until you press Give Back, and Stop. With `page_handoff` the agent asks you to
+do a step itself, such as signing in, and carries on when you press Done. The drawing is in
+`Mac/Sources/Agents/AgentPresence.swift` and `AgentGlow.metal`, the page script in `AgentPageScript.swift`.
 
 **Where a note points.** A note on an element stores several ways to find it, and `notes_list` gives
 an agent all of them, to use in this order:

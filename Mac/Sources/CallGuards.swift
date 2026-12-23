@@ -20,13 +20,13 @@ enum CallGuards {
     static func confirmLeaving(_ tabs: [BrowserTab], quitting: Bool) -> Bool {
         guard let tab = tabs.first else { return true }
         let alert = NSAlert()
-        let name = tab.title.isEmpty ? (tab.url?.host() ?? "a call") : tab.title
-        alert.messageText = quitting ? "You're on a call. Quit Browsa?" : "Leave the call?"
+        let name = tab.title.isEmpty ? (tab.url?.host() ?? String(localized: "a call")) : tab.title
+        alert.messageText = quitting ? String(localized: "You're on a call. Quit Browsa?") : String(localized: "Leave the call?")
         alert.informativeText = quitting
-            ? "\(name) is using your microphone or camera. Quitting ends the call."
-            : "\(name) is using your microphone or camera. Closing the tab ends the call."
-        alert.addButton(withTitle: quitting ? "Quit" : "Leave Call")
-        alert.addButton(withTitle: "Cancel")
+            ? String(localized: "\(name) is using your microphone or camera. Quitting ends the call.")
+            : String(localized: "\(name) is using your microphone or camera. Closing the tab ends the call.")
+        alert.addButton(withTitle: quitting ? String(localized: "Quit") : String(localized: "Leave Call"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
 }

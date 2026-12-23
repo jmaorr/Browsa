@@ -18,20 +18,20 @@ struct LiveFoldersSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            group("Pull Requests", detail: "A folder of your open pull requests, from the GitHub account each Space is signed in to.") {
+            group(String(localized: "Pull Requests"), detail: String(localized: "A folder of your open pull requests, from the GitHub account each Space is signed in to.")) {
                 card { spaces }
             }
-            group("Show in Pull Requests", detail: nil) { card { filters } }
-            group("Merge Requests", detail: "A folder of your open merge requests, from the GitLab account each Space is signed in to.") {
+            group(String(localized: "Show in Pull Requests"), detail: nil) { card { filters } }
+            group(String(localized: "Merge Requests"), detail: String(localized: "A folder of your open merge requests, from the GitLab account each Space is signed in to.")) {
                 card { mergeRequestSpaces }
             }
-            group("Show in Merge Requests", detail: nil) { card { mergeRequestFilters } }
+            group(String(localized: "Show in Merge Requests"), detail: nil) { card { mergeRequestFilters } }
             if !organisationSpaces.isEmpty {
-                group("Organisations", detail: "Where each Space's pull requests come from. Turn one off to keep, say, work pull requests out of Personal.") {
+                group(String(localized: "Organisations"), detail: String(localized: "Where each Space's pull requests come from. Turn one off to keep, say, work pull requests out of Personal.")) {
                     card { organisations }
                 }
             }
-            group("Sites", detail: nil) { card { sites } }
+            group(String(localized: "Sites"), detail: nil) { card { sites } }
         }
     }
 
@@ -44,7 +44,7 @@ struct LiveFoldersSettings: View {
                 if i > 0 { Divider().padding(.leading, 58) }
                 let folder = library.gitHubFolder(in: s)
                 toggleRow(symbol: s.symbol, title: s.name,
-                          detail: folder?.live?.lastError ?? (folder == nil ? "Off" : folder!.live!.items.isEmpty ? "No open pull requests" : "\(folder!.live!.items.count) open"),
+                          detail: folder?.live?.lastError ?? (folder == nil ? String(localized: "Off") : folder!.live!.items.isEmpty ? String(localized: "No open pull requests") : String(localized: "\(folder!.live!.items.count) open")),
                           isOn: Binding(get: { library.gitHubFolder(in: s) != nil },
                                         set: { on in withAnimation(Motion.snappy) { library.setPullRequests(on, in: s) } }))
             }
@@ -121,9 +121,9 @@ struct LiveFoldersSettings: View {
 
     private static func detail(_ filter: GitHubPulls.Filter) -> String {
         switch filter {
-        case .createdByMe: "Pull requests you opened that are still open."
-        case .reviewRequests: "Pull requests where someone asked you for a review."
-        case .teamReviewRequests: "Pull requests asking a team you're on for a review."
+        case .createdByMe: String(localized: "Pull requests you opened that are still open.")
+        case .reviewRequests: String(localized: "Pull requests where someone asked you for a review.")
+        case .teamReviewRequests: String(localized: "Pull requests asking a team you're on for a review.")
         }
     }
 
@@ -136,7 +136,7 @@ struct LiveFoldersSettings: View {
                 if i > 0 { Divider().padding(.leading, 58) }
                 let folder = library.gitLabFolder(in: s)
                 toggleRow(symbol: s.symbol, title: s.name,
-                          detail: folder?.live?.lastError ?? (folder == nil ? "Off" : folder!.live!.items.isEmpty ? "No open merge requests" : "\(folder!.live!.items.count) open"),
+                          detail: folder?.live?.lastError ?? (folder == nil ? String(localized: "Off") : folder!.live!.items.isEmpty ? String(localized: "No open merge requests") : String(localized: "\(folder!.live!.items.count) open")),
                           isOn: Binding(get: { library.gitLabFolder(in: s) != nil },
                                         set: { on in withAnimation(Motion.snappy) { library.setMergeRequests(on, in: s) } }))
             }
@@ -166,9 +166,9 @@ struct LiveFoldersSettings: View {
 
     private static func detail(_ filter: GitLabMergeRequests.Filter) -> String {
         switch filter {
-        case .createdByMe: "Merge requests you opened that are still open."
-        case .assignedToMe: "Merge requests assigned to you."
-        case .reviewRequests: "Merge requests where someone asked you for a review."
+        case .createdByMe: String(localized: "Merge requests you opened that are still open.")
+        case .assignedToMe: String(localized: "Merge requests assigned to you.")
+        case .reviewRequests: String(localized: "Merge requests where someone asked you for a review.")
         }
     }
 
