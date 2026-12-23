@@ -293,7 +293,8 @@ struct TabGridOverlay: View {
                     }
                     .scrollTargetLayout()
                     if listed.isEmpty && !hasPinned {
-                        ContentUnavailableView("No tabs", systemImage: "square.on.square",
+                        ContentUnavailableView(space.isPrivate ? "No private tabs" : "No tabs",
+                                               systemImage: space.isPrivate ? "eye.slash" : "square.on.square",
                                                description: Text("Tap plus to open one."))
                     }
                 }

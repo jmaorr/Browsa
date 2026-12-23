@@ -32,6 +32,7 @@ let package = Package(
             name: "BrowserCore",
             dependencies: [
                 "Suggest",
+                "BrowserEngine",
             ],
             resources: [
                 .copy("Resources/blocklist.json"),

@@ -25,8 +25,12 @@ is, or fork it as a starting point for your own browser. See it at [browsa.app](
 - **New-tab sheet:** the keyboard is up right away and favourites appear above it. You get
   suggestions from the first keystroke (favourites, open tabs, history ranked by frecency, a
   bundled list of popular sites and search-engine suggestions), plus inline autocomplete like Safari's.
-- **Private browsing:** a Private space that appears with your first private tab (hold any plus
-  button) and goes away, with its cookies and storage, when the last one closes.
+- **Private browsing:** a Private space at the end of your Spaces. Its cookies and storage go when
+  its last tab closes. Settings can hide it while it's empty.
+- **Zoom:** smaller and bigger in a page's ⋯ menu (or ⌘− and ⌘+), remembered for each site.
+- **Light, Dark or Automatic:** Settings sets it for Browsa and for websites with a dark mode of their own.
+- **Home devices:** a router or Home Assistant with its own certificate opens with Visit Anyway, which
+  trusts that one certificate. Settings can allow every device on your own network.
 - **Saved:** Save in a page's ⋯ menu keeps it in a flat, newest-first list (⋯ > Saved).
 - **Reader:** a distraction-free view of the page, in a sheet or full screen, using Readability.js.
 - **Video:** fullscreen hands the video to the system player, with picture-in-picture and AirPlay.

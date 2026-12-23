@@ -7,7 +7,8 @@ import OSLog
 let webViewLog = Logger(subsystem: "com.orriginal.browsa", category: "webview")
 
 /// Hosts a tab's live WKWebView. The same WKWebView instance is re-parented when the layout
-/// changes (fold/unfold), so pages never reload because of a posture change.
+/// changes (fold/unfold), so the page carries on as it was. If it's then the wrong kind of site for the
+/// screen, desktop or mobile, `TabSession.matchSiteModeToScreen` loads it again when that's safe.
 public struct WebViewHost: UIViewRepresentable {
     let session: TabSession
     /// Space at the top covered by a translucent bar. The page lays out below it and scrolls under.
@@ -32,6 +33,8 @@ public struct WebViewHost: UIViewRepresentable {
     public func makeUIView(context: Context) -> ContainerView {
         let v = ContainerView()
         v.webView = session.webView
+        // The phone may have been folded or unfolded since this tab was last on screen.
+        session.matchSiteModeToScreen()
         return v
     }
 

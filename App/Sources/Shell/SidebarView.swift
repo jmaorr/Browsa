@@ -114,7 +114,7 @@ struct SidebarView: View {
 
     private func newTabRow(_ space: Space) -> some View {
         Button { browser.presentNewTab() } label: {
-            Label("New Tab", systemImage: "plus")
+            Label(space.isPrivate ? "New Private Tab" : "New Tab", systemImage: "plus")
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, minHeight: TabRow.pitch - 2, alignment: .leading)
                 .contentShape(.rect)
@@ -156,7 +156,7 @@ struct SidebarView: View {
     private var addressButton: some View {
         Button { browser.presentAddressEditor() } label: {
             HStack(spacing: 8) {
-                if browser.currentTab?.isPrivate == true {
+                if browser.currentSpace.isPrivate {
                     Image(systemName: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Private")
                 }
                 if let url = browser.currentTab?.url {

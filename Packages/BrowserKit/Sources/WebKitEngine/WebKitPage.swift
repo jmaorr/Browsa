@@ -2,7 +2,6 @@
 import AppKit
 import WebKit
 import CoreServices
-import CryptoKit
 import Security
 import BrowserEngine
 
@@ -472,39 +471,20 @@ extension WebKitPage: WKNavigationDelegate {
         if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
         if ns.domain == "WebKitErrorDomain" && [102, 204].contains(ns.code) { return }
         // A certificate failure carries the certificate that was refused, for "Visit Anyway".
-        if ns.domain == NSURLErrorDomain, Self.certificateErrors.contains(ns.code),
-           let url = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url, let host = url.host(),
-           let fingerprint = seenCertificates[ServerCertificate.site(host: host, port: url.port)] {
-            var info = ns.userInfo
-            info[ServerCertificate.errorUserInfoKey] = fingerprint
-            ns = NSError(domain: ns.domain, code: ns.code, userInfo: info)
-        }
+        ns = ServerCertificate.adding(seenCertificates, to: ns, url: webView.url)
         delegate?.page(self, didFailWith: ns)
     }
-
-    private static let certificateErrors: Set<Int> = [
-        NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted,
-        NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
-    ]
 
     /// Every HTTPS connection asks. Nothing changes unless the app trusts a certificate the system
     /// doesn't: then the site loads as if it were trusted.
     private func serverTrust(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
-        guard let trust = space.serverTrust, let delegate, let fingerprint = Self.fingerprint(of: trust) else {
+        guard let trust = space.serverTrust, let delegate, let certificate = ServerCertificate(space) else {
             return (.performDefaultHandling, nil)
         }
-        let certificate = ServerCertificate(host: space.host, port: space.port, fingerprint: fingerprint)
-        seenCertificates[certificate.site] = fingerprint
+        seenCertificates[certificate.site] = certificate.fingerprint
         guard delegate.page(self, trusts: certificate) else { return (.performDefaultHandling, nil) }
         return (.useCredential, URLCredential(trust: trust))
-    }
-
-    /// SHA-256 of the site's own certificate, the first in the chain.
-    private static func fingerprint(of trust: SecTrust) -> String? {
-        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return nil }
-        let der = SecCertificateCopyData(leaf) as Data
-        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
