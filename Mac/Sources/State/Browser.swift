@@ -89,6 +89,8 @@ final class Browser {
     var pickedTabs: Set<UUID> = []
     /// Tidy Tabs is working.
     var isTidyingTabs = false
+    /// The sheet for sharing tabs, or for adding ones someone shared.
+    var collectionSheet: CollectionSheet?
     @ObservationIgnored var pickAnchor: UUID?
     /// The place among the panes a dragged tab would open in, from the left, while it's held over the page.
     var splitDrop: Int?
@@ -384,7 +386,11 @@ final class Browser {
 
     func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: favorites) }
     func addFavorite(url: URL, title: String) {
-        if !isFavorite(url), FavoriteRules.isFull(favorites) { return showToast(FavoriteRules.fullMessage) }
+        if !isFavorite(url), FavoriteRules.isFull(favorites) {
+            return showToast(FavoriteRules.fullMessage, actions: library.workbench.isEnabled("favorites") ? [
+                ToastAction(title: String(localized: "Add to More Favourites")) { [weak self] in self?.keepForLater(url, title: title) }
+            ] : [])
+        }
         library.addFavorite(url: url, title: title, in: currentSpace)
     }
     func removeFavorite(_ fav: Favorite) { library.removeFavorite(fav) }
@@ -954,6 +960,7 @@ final class Browser {
 
     /// A link from another app (when Browsa is the default browser).
     func openExternal(_ url: URL) {
+        if openSharedCollection(url) { return }
         commandBar = nil
         let here = currentSpace.isPrivate ? regularSpaces[0] : currentSpace
         let target = SpaceRouter.shared.space(for: url, in: library)

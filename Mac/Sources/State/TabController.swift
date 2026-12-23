@@ -172,6 +172,15 @@ final class TabController: EnginePageDelegate {
             library.openInNewTab(request.url, from: tab, foreground: request.wantsForeground)
             return .cancel
         }
+        // A collection someone shared: Browsa offers to add it, rather than open the page that lists it.
+        if request.isMainFrame, SharedCollection(link: request.url) != nil, let window = library.window(showing: tab) ?? library.activeWindow {
+            let url = request.url
+            Task {
+                _ = window.openSharedCollection(url)
+                if tab.url == nil || tab.url == url { window.close(tab) }
+            }
+            return .cancel
+        }
         let scheme = request.url.scheme?.lowercased() ?? ""
         guard ["http", "https", "about", "blob", "data", "file", "javascript", "webkit-extension", "chrome-extension"].contains(scheme) else {
             // mailto:, zoommtg:, App Store links and the like belong to other apps. Browsa asks first (as

@@ -1,0 +1,6 @@
+.collection ul { list-style: none; margin: 0; padding: 0; }
+.collection ul ul { padding-left: 18px; }
+.collection li { padding: 7px 0; }
+.collection li > a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection li > span { opacity: 0.6; font-size: 0.85em; }
+.collection li > strong { display: block; padding-top: 8px; }

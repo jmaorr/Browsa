@@ -86,6 +86,7 @@ from the repository root.
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Puzzle piece with extensions, Capture, Boost, Zap and Notify Me as tiles | No | #169 | `Mac/Sources/Views/PagePanel.swift` |
 | Cross-site cookies blocked and trackers learned on the Mac | Yes, WebKit's own | 1.0 | WebKit's tracking prevention, on by default; `PrivacySwitches.preventCrossSiteTracking` now makes sure of it (#169) |
+| More Favourites: folders, tags and notes, each folder and tag with its own icon and colour | No | #169 | `Mac/Sources/Favorites/`. Kept on this Mac, not synced |
 | Private windows always block known trackers and clean links | No | #169 | `Library.protectsPrivateWindows`, Settings › Privacy |
 | New extensions see a site only when you click them there | No | #169 | `ExtensionAccess` in `WebKitExtensions.swift`. Extensions added before keep every site; change it on the extension's page in the Library |
 | Hides your IP address from trackers | Partly | | No relay like Apple's. A blocked tracker is never contacted, so it sees nothing; the sites you visit see your address |
