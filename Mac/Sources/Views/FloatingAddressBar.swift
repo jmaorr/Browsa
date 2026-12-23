@@ -1,104 +1,82 @@
 import SwiftUI
 import BrowserCore
 
-/// The address bar as a rounded bar floating over the page. Back, forward and reload sit at its left
-/// end, and the sidebar pill's site, copy, zoom and extension controls come along. Auto-hide
-/// first shrinks it to a small site-and-reload bar, then hides it completely; scrolling up,
-/// hovering it, pointing at the page's top edge, a tab switch or the command bar brings it back.
+/// The address bar as a rounded glass bar over the page, for when you want it. Nothing covers the page the rest
+/// of the time: near its top a small handle shows, the one a split's panes have, and a click grows it into the
+/// bar. Pulling the page down past its top brings it out too. A click on the page, scrolling down or Escape
+/// shrinks it back. Back, forward and reload sit at its left
+/// end, and the sidebar pill's site, copy, zoom and extension controls come along.
 struct FloatingAddressBar: View {
     @Environment(Browser.self) private var browser
     @State private var hovering = false
 
-    /// Idle seconds before auto-hide starts the shrink-and-dismiss sequence.
-    static let idleSeconds: TimeInterval = 2
     /// A squircle rather than a pill.
     private static let radius: CGFloat = 13
+    private static let height: CGFloat = 38
+    private static let handle = CGSize(width: 34, height: 18)
 
     var body: some View {
-        let tab = browser.currentTab
-        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-        let compact = browser.floatingBarCompact && browser.addressBarAutoHide && !browser.floatingBarHidden
-        Group {
-            if compact {
-                compactContent(tab: tab)
-                    .transition(.opacity)
-            } else {
-                fullContent(tab: tab, zoom: browser.currentZoom,
-                            isWelcome: Welcome.isWelcome(tab?.url) || BuiltInPage.isOne(tab?.url))
-                    .transition(.opacity)
-            }
+        let open = browser.floatingBarOpen
+        GeometryReader { geo in
+            // Watches the pointer without taking it: the page keeps every hover and click.
+            PageHoverTracker { point in browser.showFloatingHandle(point.map { $0.y < SplitPages.handleDepth } ?? false) }
+                .overlay(alignment: .top) {
+                    if open || browser.floatingHandleShown || !browser.addressBarAutoHide {
+                        surface(open: open, width: min(560, max(200, geo.size.width - 32)))
+                            .padding(.top, open ? 10 : 6)
+                            // In from under the page's top edge, and back up behind it.
+                            .transition(.offset(y: -16).combined(with: .scale(scale: 0.7, anchor: .top)).combined(with: .opacity))
+                    }
+                }
         }
-        .font(.system(size: 13))
-        // The buttons sit 6 in from the bar's edge, so their corners are 6 less than its own.
-        .environment(\.iconButtonRadius, Self.radius - 6)
-        .padding(.horizontal, compact ? 10 : 6)
-        .frame(height: compact ? 32 : 38)
-        .frame(width: compact ? 240 : nil)
-        .frame(maxWidth: compact ? nil : 560)
-        .background {
-            // Apple's glass draws its own edge. The material fallback needs no competing stroke;
-            // a soft offset shadow separates it from the page without making it look outlined.
-            if !browser.liquidGlass(for: .addressBar) {
-                shape.fill(.regularMaterial)
-            }
-        }
-        .liquidGlass(browser.liquidGlass(for: .addressBar), in: shape)
-        .shadow(color: .black.opacity(compact ? 0.08 : 0.10), radius: compact ? 6 : 12, y: compact ? 2 : 3)
-        // The bar uses the same loader in both its full and compact states.
-        .overlay(alignment: .bottom) {
-            let height: CGFloat = compact ? 32 : 38
-            ProgressLine(isLoading: tab?.isLoading == true, progress: tab?.estimatedProgress ?? 0,
-                         beamHeight: height, insideField: true)
-                .clipShape(shape)
-                .allowsHitTesting(false)
-        }
-        .contentShape(shape)
-        .onHover { inside in
-            hovering = inside
-            // Touching the small bar expands it before any of its controls can be used.
-            if inside { browser.revealFloatingBar() }
-            else { browser.noteFloatingBarActivity() }
-        }
-        .animation(Motion.dock, value: compact)
-        .animation(Motion.snappy, value: hovering)
-        .onAppear { browser.revealFloatingBar() }
-        // Idle auto-hide: about once a second, ask the browser to start the two-stage dismissal.
-        .task(id: browser.floatingBarHidden) {
-            guard !browser.floatingBarHidden else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, !browser.floatingBarHidden else { return }
-                browser.hideFloatingBarIfIdle(hovering: hovering, idleSeconds: Self.idleSeconds)
-            }
-        }
-        // The command bar and a tab switch always bring the full bar back.
-        .onChange(of: browser.commandBar) { if browser.commandBar != nil { browser.revealFloatingBar() } }
-        .onChange(of: browser.currentTab?.id) { browser.revealFloatingBar() }
-        // A same-tab navigation or reload is a page entry too, not just a tab-switch.
-        .onChange(of: browser.currentTab?.loadGeneration) { browser.revealFloatingBar() }
-        .onChange(of: browser.addressBarAutoHide) { _, enabled in
-            if !enabled { browser.resetFloatingBar() }
-        }
+        // What the bar shows would be another page's.
+        .onChange(of: browser.currentTab?.id) { browser.setFloatingBar(open: false) }
+        .onChange(of: browser.commandBar != nil) { _, showing in if showing { browser.setFloatingBar(open: false) } }
+        .onAppear { TrackpadFingers.watch() }
+        .onDisappear { browser.resetFloatingBar() }
     }
 
-    /// The short-lived intermediate state: enough context to know where the bar went, without a
-    /// row of shrunken controls that would be impossible to read or hit.
-    private func compactContent(tab: BrowserTab?) -> some View {
-        HStack(spacing: 6) {
-            SiteMenu()
-            Text(AddressPill.title(for: tab))
-                .lineLimit(1)
-                .foregroundStyle(tab?.url == nil ? .secondary : .primary)
-            Spacer(minLength: 0)
-            if tab?.isLoading == true {
-                SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help(String(localized: "Stop"), .stop)) { browser.stopLoading() }
-            } else {
-                SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help(String(localized: "Reload"), .reload), enabled: tab?.url != nil) { browser.reload() }
+    /// The handle and the bar are one piece of glass that changes size, so one grows out of the other. What's in the
+    /// bar keeps the bar's full width all along and is uncovered, instead of being squeezed.
+    private func surface(open: Bool, width: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: open ? Self.radius : Self.handle.height / 2, style: .continuous)
+        let isGlass = browser.liquidGlass(for: .addressBar)
+        return Color.clear
+            .frame(width: open ? width : Self.handle.width, height: open ? Self.height : Self.handle.height)
+            .overlay {
+                if open {
+                    bar.frame(width: width, height: Self.height).transition(.blurReplace)
+                } else {
+                    Button { browser.setFloatingBar(open: true) } label: { PageHandleLabel() }
+                        .buttonStyle(.plain)
+                        .help("Show the full address bar")
+                        .accessibilityLabel(Text("Show the full address bar"))
+                        .transition(.blurReplace)
+                }
             }
-        }
-        .contentShape(.rect)
-        .onTapGesture { browser.revealFloatingBar() }
-        .help("Show the full address bar")
+            .clipShape(shape)
+            .background { if !isGlass { shape.fill(.regularMaterial) } }
+            .liquidGlass(isGlass, in: shape)
+            .background { if open { OutsideClickWatcher { browser.setFloatingBar(open: false) } } }
+            .contentShape(shape)
+            .onHover { hovering = $0 }
+            .animation(Motion.snappy, value: hovering)
+    }
+
+    private var bar: some View {
+        let tab = browser.currentTab
+        return fullContent(tab: tab, zoom: browser.currentZoom,
+                           isWelcome: Welcome.isWelcome(tab?.url) || BuiltInPage.isOne(tab?.url))
+            .font(.system(size: 13))
+            // The buttons sit 6 in from the bar's edge, so their corners are 6 less than its own.
+            .environment(\.iconButtonRadius, Self.radius - 6)
+            .padding(.horizontal, 6)
+            .frame(maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                ProgressLine(isLoading: tab?.isLoading == true, progress: tab?.estimatedProgress ?? 0,
+                             beamHeight: Self.height, insideField: true)
+                    .allowsHitTesting(false)
+            }
     }
 
     private func fullContent(tab: BrowserTab?, zoom: Double, isWelcome: Bool) -> some View {
@@ -155,5 +133,25 @@ struct FloatingAddressBar: View {
             // TopTabBar already owns the extensions menu; the expanded sidebar needs it here.
             if !browser.showsTopTabBar { ExtensionsMenu() }
         }
+    }
+}
+
+/// Whether there are fingers on the trackpad behind a scroll, rather than a flick running out or a mouse wheel.
+@MainActor enum TrackpadFingers {
+    private static var last = Date.distantPast
+    private static var monitor: Any?
+
+    static var areScrolling: Bool { Date.now.timeIntervalSince(last) < 0.15 }
+
+    static func watch() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            MainActor.assumeIsolated { note(event) }
+            return event
+        }
+    }
+
+    static func note(_ event: NSEvent) {
+        if event.phase.contains(.changed) { last = .now }
     }
 }

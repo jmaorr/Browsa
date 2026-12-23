@@ -254,33 +254,55 @@ struct PerformanceTotal: View {
     }
 }
 
-/// A filled line chart with its newest point marked.
+/// A filled line chart with its newest point marked. The oldest part fades out, and so does the fill at both
+/// ends, so nothing stops at a hard edge.
 struct Sparkline: View {
     let values: [Double]
     let top: Double
     let tint: Color
 
+    /// Room for the whole dot, and its halo, inside the canvas.
+    private let dot: CGFloat = 2.5, halo: CGFloat = 5
+
     var body: some View {
         Canvas { g, size in
             guard values.count > 1, top > 0 else { return }
-            let step = size.width / CGFloat(values.count - 1)
+            let end = size.width - halo, low = size.height - halo, step = end / CGFloat(values.count - 1)
             let points = values.enumerated().map { i, v in
-                CGPoint(x: CGFloat(i) * step, y: size.height - 2 - (size.height - 4) * CGFloat(min(v, top) / top))
+                CGPoint(x: CGFloat(i) * step, y: low - (low - halo) * CGFloat(min(v, top) / top))
             }
             var line = Path()
             line.addLines(points)
             var area = line
-            area.addLine(to: CGPoint(x: size.width, y: size.height))
+            area.addLine(to: CGPoint(x: end, y: size.height))
             area.addLine(to: CGPoint(x: 0, y: size.height))
             area.closeSubpath()
-            g.fill(area, with: .linearGradient(Gradient(colors: [tint.opacity(0.22), tint.opacity(0.02)]),
-                                               startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-            g.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+            fading(g, size, to: end, atEnd: true) {
+                $0.fill(area, with: .linearGradient(Gradient(colors: [tint.opacity(0.28), tint.opacity(0)]),
+                                                    startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            }
+            fading(g, size, to: end, atEnd: false) {
+                $0.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+            }
             if let last = points.last {
-                g.fill(Path(ellipseIn: CGRect(x: last.x - 2.5, y: last.y - 2.5, width: 5, height: 5)), with: .color(tint))
+                for (r, strength) in [(halo, 0.25), (dot, 1)] {
+                    g.fill(Path(ellipseIn: CGRect(x: last.x - r, y: last.y - r, width: 2 * r, height: 2 * r)), with: .color(tint.opacity(strength)))
+                }
             }
         }
         .accessibilityHidden(true)
+    }
+
+    /// Draws on a layer of its own, then lets it fade in from the left, and out again before `end` if asked.
+    private func fading(_ g: GraphicsContext, _ size: CGSize, to end: CGFloat, atEnd: Bool, _ draw: @escaping (GraphicsContext) -> Void) {
+        g.drawLayer { layer in
+            draw(layer)
+            layer.blendMode = .destinationIn
+            let stops: [Gradient.Stop] = [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                                          .init(color: .black, location: 0.8), .init(color: atEnd ? .clear : .black, location: 1)]
+            layer.fill(Path(CGRect(origin: .zero, size: size)),
+                       with: .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: end, y: 0)))
+        }
     }
 }
 
