@@ -115,7 +115,7 @@ enum ShortcutPreset: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .browsa: String(localized: "Close to Arc's keys: ⌘D pins a tab, ⌘S shows the sidebar, ⇧⌘R opens Reader.")
         case .arc: String(localized: "Arc's keys: ⌘D pins a tab, ⌥⌘↓ moves down your tabs, ⇧⌘R reloads without the cache.")
-        case .dia: String(localized: "Dia's keys: ⌘\\ shows the sidebar, ⌘D adds a favourite.")
+        case .dia: String(localized: "Dia's keys: ⌘E opens Chat, ⌘\\ shows the sidebar, ⌘D adds a favourite.")
         case .zen: String(localized: "Zen's keys: ⇧⌘D pins a tab, ⌥⌘→ moves between Spaces, ⌥⌘V adds a Split View.")
         case .chrome: String(localized: "Chrome's keys: ⌘D adds a favourite, ⌥⌘→ moves between tabs, ⇧⌘R reloads without the cache.")
         case .firefox: String(localized: "Firefox's keys: ⇧⌘P opens a private tab, ⌘J opens Downloads, ⇧⌘H opens the archive.")
@@ -137,7 +137,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case splitView = "split-view"
     // Spaces and window
     case nextSpace = "next-space", previousSpace = "previous-space"
-    case sidebar, panel, notes, comment, downloads
+    case sidebar, panel, chat, notes, comment, downloads
     // Page
     case back, forward, reload, hardReload = "hard-reload", stop
     case find, findNext = "find-next", findPrevious = "find-previous"
@@ -166,7 +166,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .newTab, .openLocation, .commands, .newWindow, .privateTab, .littleWindow, .close, .reopen, .closeOthers,
              .clearToday, .nextTab, .previousTab, .pin, .favourite, .archive, .newFolder, .splitView: .tabs
         case .nextSpace, .previousSpace, .sidebar, .panel: .spaces
-        case .notes, .comment, .downloads, .captureArea, .captureVisible, .captureFullPage, .captureElement: .tools
+        case .chat, .notes, .comment, .downloads, .captureArea, .captureVisible, .captureFullPage, .captureElement: .tools
         default: .page
         }
     }
@@ -194,6 +194,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .previousSpace: String(localized: "Previous Space")
         case .sidebar: String(localized: "Show or Hide Sidebar")
         case .panel: String(localized: "Show or Hide Panel")
+        case .chat: String(localized: "Chat")
         case .notes: String(localized: "Notes")
         case .comment: String(localized: "Comment on Page")
         case .downloads: String(localized: "Downloads")
@@ -261,7 +262,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case (.sidebar, .dia): return [k("\\"), k("s")]
         case (.sidebar, _): return [k("s")]
         case (.panel, _): return [k("s", optCmd)]
+        case (.chat, .dia): return [k("e")]
         // No key of its own elsewhere: ⌘E is what websites use to centre text. Settings can give it one.
+        case (.chat, _): return []
         case (.notes, _): return [k("m", shiftCmd)]
         // One hand, and near Figma's C. Option makes characters, so the key monitor leaves it alone while you type.
         case (.comment, _): return [k("c", .option)]

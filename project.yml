@@ -126,6 +126,8 @@ targets:
       - package: BrowserKit
         product: Extensibility
       - package: BrowserKit
+        product: ChatKit
+      - package: BrowserKit
         product: Account
       - package: BrowserKit
         product: Sync
@@ -256,6 +258,8 @@ targets:
         product: WebKitEngine
       - package: BrowserKit
         product: Extensibility
+      - package: BrowserKit
+        product: ChatKit
       # Compiles the Mac sources, so it needs the package; it gets no account keys, so Sync is unavailable.
       - package: BrowserKit
         product: Account

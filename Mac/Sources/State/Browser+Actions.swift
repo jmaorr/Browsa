@@ -36,6 +36,7 @@ extension Browser {
 
     func navigate(to url: URL, replacing: Bool, source: Frecency.VisitSource) {
         if LibraryPage.isLibrary(url) { openLibrary(LibraryPage.target(url)); return }
+        if ChatTab.isChat(url) { openChat(ChatTab.chatID(url)); return }
         if NotePage.isNote(url) { if let t = library.allTabs.first(where: { $0.url == url }) { select(t) } else { openNote() }; return }
         if replacing, let tab = currentTab {
             if isReaderShowing { closeReader() }
@@ -129,6 +130,10 @@ extension Browser {
         }
         if let last = recentlyClosed.last {
             out.append(BrowserCommand(id: "reopen", title: String(localized: "Reopen Closed Tab"), subtitle: last.displayTitle, keywords: ["undo", "restore"]))
+        }
+        if AIFeature.chat.isOn(in: library) {
+            out.append(BrowserCommand(id: "new-chat", title: String(localized: "New Chat in a Tab"), keywords: ["ai", "ask", "assistant"]))
+            if currentTab != nil { out.append(BrowserCommand(id: "chat-beside", title: String(localized: "Chat Beside This Page"), subtitle: String(localized: "Split View"), keywords: ["ai", "ask", "split"])) }
         }
         out.append(BrowserCommand(id: "new-note", title: String(localized: "New Note"), keywords: ["write", "text", "document"]))
         if currentTab != nil { out.append(BrowserCommand(id: "note-beside", title: String(localized: "Note Beside This Page"), subtitle: String(localized: "Split View"), keywords: ["write", "split"])) }
@@ -250,6 +255,8 @@ extension Browser {
         case "mute-site": if let t = currentTab { library.setMuted(!library.isMuted(t), siteOf: t) }
         case "clear-site": if let t = currentTab { clearSiteData(of: t) }
         case "cast": if let t = currentTab { library.existingController(for: t)?.page.media(.chooseScreen) }
+        case "new-chat": openChat()
+        case "chat-beside": openChat(beside: true)
         case "new-note": openNote()
         case "note-beside": openNote(beside: true)
         case "reopen-window": library.reopenClosedWindow()
@@ -411,6 +418,7 @@ extension Browser {
         case .previousSpace: selectAdjacentSpace(-1)
         case .sidebar: toggleSidebar()
         case .panel: togglePanel()
+        case .chat: if library.workbench.isEnabled("chat") { showPanel("chat", toggles: true) }
         case .notes: showPanel("notes", toggles: true)
         case .comment: toggleCommentMode()
         case .downloads: showPanel("downloads", toggles: true)

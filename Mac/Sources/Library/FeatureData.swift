@@ -11,6 +11,7 @@ struct FeatureData {
 
     static func of(_ id: String) -> FeatureData? {
         switch id {
+        case "chat": FeatureData(files: [at("Chats"), at("chat-tasks.json")])
         case "notes": FeatureData(files: [at("Browser/margin.json")])
         case "boosts": FeatureData(files: [at("Browser/boosts.json")])
         // Easels
@@ -21,6 +22,9 @@ struct FeatureData {
     /// Through each feature's own store, so nothing it still has in memory is written back.
     @MainActor static func delete(_ id: String, in library: Library) {
         switch id {
+        case "chat":
+            ChatHistory.shared.deleteAll()
+            for t in ChatTasks.shared.tasks { ChatTasks.shared.remove(t.id) }
         case "notes": for n in library.margin.notes { library.margin.delete(n.id) }
         case "boosts": for b in BoostStore.shared.boosts { BoostStore.shared.remove(b.id) }
         // Easels
@@ -31,6 +35,7 @@ struct FeatureData {
     /// Whether there's anything of the person's in it: an emptied list still has a file of a few bytes.
     @MainActor static func isEmpty(_ id: String, in library: Library) -> Bool {
         switch id {
+        case "chat": ChatHistory.shared.records.isEmpty && ChatTasks.shared.tasks.isEmpty
         case "notes": library.margin.notes.isEmpty
         case "boosts": BoostStore.shared.boosts.isEmpty
         // Easels

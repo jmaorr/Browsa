@@ -46,5 +46,9 @@
     <command name="reload tab" code="BrwsRelo" description="Loads a tab's page again.">
       <direct-parameter type="tab" description="The tab."/>
     </command>
+    <command name="ask chat" code="BrwsAsk " description="Asks Chat something, in a new chat tab. The answer appears there.">
+      <cocoa class="BrowsaAskCommand"/>
+      <direct-parameter type="text" description="The question."/>
+    </command>
   </suite>
 </dictionary>

@@ -425,6 +425,46 @@ enum SpikeHarness {
             NotificationCenter.default.post(name: .init("AppPreviewForceShow"), object: j["host"] as? String)
         case "downloads":
             return .json(["files": browser.downloads.map(\.filename)])
+        case "chat":
+            // {"attach":"/path"}, {"ask":"…"}, {"fill":true}, {"history":true}: Chat without the file picker.
+            let chat = ChatSession.session(for: browser)
+            if let path = j["attach"] as? String { chat.attach([URL(filePath: path)]) }
+            if let on = j["history"] as? Bool { chat.showsHistory = on }
+            if let q = j["ask"] as? String {
+                for _ in 0..<150 where chat.reading > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+                chat.ask(q, in: browser)
+            }
+            // {"private":"https://…"} opens a private tab; {"delete":"title"} deletes the saved chats with that title.
+            if let u = (j["private"] as? String).flatMap(URL.init(string:)) { browser.newTab(url: u, isPrivate: true) }
+            if let t = j["delete"] as? String { for r in ChatHistory.shared.records where r.title == t { ChatHistory.shared.delete(r.id) } }
+            // {"local":"http://127.0.0.1:…"} answers with a server of our own, {"service":"apple"} goes back.
+            if let a = j["local"] as? String {
+                do { try await ChatSettings.shared.connect(.otherLocal, address: a, key: "") } catch { return .error("\(error)") }
+            }
+            if let s = (j["service"] as? String).flatMap(ChatService.init(rawValue:)) { ChatSettings.shared.pick(s) }
+            // {"connect":"http://…"} adds a connected app; {"disconnect":true} takes the ones on this Mac away.
+            if let u = (j["connect"] as? String).flatMap(URL.init(string:)) {
+                do { try await Connectors.shared.connect(name: "Stand-in", address: u, in: browser) } catch { return .error("\(error)") }
+            }
+            if j["disconnect"] != nil { for c in Connectors.shared.list where c.name == "Stand-in" { Connectors.shared.remove(c.id) } }
+            if j["removeLocal"] != nil { try? ChatSettings.shared.disconnect(.otherLocal) }
+            // The chat in front: a tab's, or the panel's.
+            let front = browser.currentTab.flatMap { ChatTab.isChat($0.url) ? ChatSession.session(for: $0) : nil } ?? chat
+            if let q = j["say"] as? String { front.ask(q, in: browser) }
+            if let a = j["answer"] as? String { front.answer(a == "yes" ? .once : a == "always" ? .always : .no) }
+            if let p = j["pause"] as? Bool { front.isPaused = p }
+            if j["stop"] != nil { front.stop() }
+            if j["openTab"] != nil { browser.openChat(beside: j["beside"] != nil) }
+            if j["note"] != nil { browser.openNote(beside: j["beside"] != nil) }
+            // {"task":"…"} runs a task now, without keeping it.
+            if let p = j["task"] as? String { let t = ChatTask(title: p, prompt: p, schedule: .once(.now)); ChatTasks.shared.run(t); ChatTasks.shared.remove(t.id) }
+            if j["read"] != nil {
+                return .json(["approval": front.approval.map { "\($0.title) | \($0.detail ?? "")" } ?? "", "queue": front.queue.map(\.text), "running": front.isRunning,
+                              "service": ChatSettings.shared.service.rawValue,
+                              "exchanges": front.exchanges.map { e in ["q": e.question, "a": e.answer, "error": e.error?.message ?? "",
+                                                                      "steps": (e.steps ?? []).map { "\($0.title): \($0.state)" }] as [String: Any] }])
+            }
+            if j["fill"] != nil, let last = chat.exchanges.last { await chat.fill(last.id, in: browser) }
         case "menuAt":
             // {"x":…,"y":…}: the right-click menu there, each item with whether it has an icon. It isn't opened.
             guard let w = browser.nsWindow, let root = w.contentView, let x = j["x"] as? Double, let y = j["y"] as? Double else { return .error("x and y") }
@@ -466,10 +506,11 @@ enum SpikeHarness {
                 page.contentView.scroll(to: NSPoint(x: 0, y: j["y"] as? Double ?? 0)); page.reflectScrolledClipView(page.contentView)
             }
         case "aiSettings":
+            // {"picker":true}: the app picker, else the chat half of Settings › AI, in a window of its own to photograph.
             // {"split":3}: a split pane's open menu, as one of that many panes.
             // {"pane":"appearance"}: Settings, on that page.
             if let pane = j["pane"] as? String { library.openSettings(pane: pane); break }
-            let shown = j["split"] != nil ? AnyView(HStack { if let t = browser.currentTab { PaneControls(tab: t, index: 1, count: j["split"] as? Int ?? 2, open: .constant(true)) } }.padding(24)) : AnyView(EmptyView())
+            let shown = j["split"] != nil ? AnyView(HStack { if let t = browser.currentTab { PaneControls(tab: t, index: 1, count: j["split"] as? Int ?? 2, open: .constant(true)) } }.padding(24)) : j["picker"] != nil ? AnyView(j["step"] != nil ? AnyView(ConnectorPicker(choice: .offer(ConnectorOffer.all.first { $0.id == "github" }!))) : AnyView(ConnectorList { _ in })) : AnyView(Form { ChatSettingsSections(showsLocalModels: true) }.formStyle(.grouped).frame(width: 640, height: 760))
             let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.title = "AI test"

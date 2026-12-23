@@ -103,6 +103,10 @@ enum LibraryCatalog {
     }
 
     static let plugins: [PluginInfo] = [
+        .init(id: "chat", title: String(localized: "Chat"), symbol: "sparkles", tint: .purple,
+              blurb: String(localized: "Ask AI about the page you're on."),
+              surfaces: [String(localized: "Panel"), "⌘K"],
+              about: String(localized: "Summarizes and explains the page in front, or answers anything else. Apple Intelligence does it on this Mac; add your own Claude, ChatGPT, Gemini or Mistral key in Settings to use those instead. Pages in private tabs are never sent to them.")),
         .init(id: "notes", title: String(localized: "Notes"), symbol: "text.bubble.fill", tint: Color(red: 0.96, green: 0.71, blue: 0.04),
               blurb: String(localized: "Notes on any page, for you and your agents."),
               surfaces: [String(localized: "Panel"), "⌘K", String(localized: "Agent tools")],
@@ -212,6 +216,7 @@ enum LibraryActions {
         default:
             library.workbench.setEnabled(id, on)
             if id == "agents" { library.agents.isEnabled = on }   // Agents is the MCP endpoint itself.
+            if id == "chat", !on { ChatSession.stopAll() }
             if id == "radar", on, !library.workbench.sidebarToolIDs.contains("radar") { library.workbench.toggleSidebar("radar") }
             if !on, browser.panel == id { browser.panel = nil }
         }

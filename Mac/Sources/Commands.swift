@@ -35,6 +35,7 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut(keys.shortcut(.privateTab))
             Divider()
+            Button("New Chat in a Tab") { browser?.openChat() }.disabled(browser == nil || !AIFeature.chat.isOn(in: library))
             // Easels
             Button("New Note") { browser?.openNote() }.disabled(browser == nil)
             Divider()
@@ -291,6 +292,7 @@ struct BrowserCommands: Commands {
     /// The key of a tool that has one.
     private static func key(for tool: Tool) -> ShortcutAction? {
         switch tool.id {
+        case "chat": .chat
         case "notes": .notes
         case "downloads": .downloads
         default: nil

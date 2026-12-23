@@ -29,7 +29,7 @@ struct AgentPackPanel: View {
     private var on: Bool { LibraryActions.isPackOn(pack, in: browser) }
 
     private var groups: [(title: String, plugins: [PluginInfo])] {
-        let ai = ["agents"]
+        let ai = ["chat", "agents"]
         return [(String(localized: "AI"), ai.compactMap(LibraryCatalog.plugin)),
                 (String(localized: "Browsa Plugins"), LibraryCatalog.toolPlugins.filter { !ai.contains($0.id) }),
                 (String(localized: "Privacy and Performance"), LibraryCatalog.privacyPlugins)]
