@@ -1,0 +1,991 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSBluetoothAlwaysUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكنك تسجيل الدخول باستخدام مفتاح مرور على هاتفك القريب."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সাইন ইন করতে আপনি কাছে থাকা ফোনের পাসকি ব্যবহার করতে পারেন।"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kan logge ind med en adgangsnøgle på din telefon i nærheden."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Anmeldungen kann ein Passkey auf deinem Telefon in der Nähe verwendet werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-ins can use a passkey on your phone nearby."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes iniciar sesión con una llave de acceso guardada en tu teléfono cercano."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes iniciar sesión con una llave de acceso guardada en tu teléfono cercano."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sisselogimiseks saad kasutada läheduses oleva telefoni pääsuvõtit."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voit kirjautua sisään lähellä olevan puhelimesi pääsyavaimella."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puwede kang mag-sign in gamit ang passkey sa telepono mong nasa malapit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez vous connecter avec une clé d’identification enregistrée sur votre téléphone à proximité."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez vous connecter avec une clé d’identification enregistrée sur votre téléphone à proximité."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साइन इन करते समय आप पास में मौजूद अपने फ़ोन की पासकी इस्तेमाल कर सकते हैं।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anda dapat masuk menggunakan kunci sandi di ponsel Anda yang ada di dekat sini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puoi accedere con una passkey salvata sul tuo telefono nelle vicinanze."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインインに、近くにあるスマートフォンのパスキーを使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인할 때 가까이 있는 휴대폰의 패스키를 사용할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prisijungdami galite naudoti netoliese esančio telefono prieigos raktą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pierakstoties varat izmantot piekļuves atslēgu tuvumā esošā tālrunī."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anda boleh mendaftar masuk dengan kunci laluan pada telefon anda yang berdekatan."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kan logge på med en passnøkkel på telefonen din i nærheten."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bij het inloggen kun je een passkey op je telefoon in de buurt gebruiken."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do logowania możesz użyć klucza dostępu z telefonu w pobliżu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode iniciar sessão com uma chave-senha guardada no seu telefone por perto."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pode iniciar sessão com uma chave‑passe guardada no seu telefone por perto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для входа можно использовать ключ доступа на Вашем телефоне поблизости."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kan logga in med en lösennyckel på din telefon i närheten."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คุณลงชื่อเข้าใช้ด้วยพาสคีย์บนโทรศัพท์ที่อยู่ใกล้ๆ ได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yakındaki telefonunuzda bulunan bir geçiş anahtarıyla giriş yapabilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn có thể đăng nhập bằng mã khóa trên điện thoại của bạn ở gần đó."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录时可以使用附近手机上的通行密钥。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登入時可以使用附近手機上的通行密鑰。"
+          }
+        }
+      }
+    },
+    "NSCalendarsFullAccessUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعرض الاجتماعات مكالمات اليوم وتذكّرك قبل بدئها مباشرة. يبقى تقويمك على هذا الـ Mac."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "মিটিং আজকের কলগুলি দেখায় এবং শুরু হওয়ার ঠিক আগে মনে করিয়ে দেয়। আপনার ক্যালেন্ডার এই Mac-এই থাকে।"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Møder viser dagens opkald og minder dig om dem lige før. Din kalender bliver på denne Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Meetings“ zeigt die heutigen Termine und erinnert dich kurz davor. Dein Kalender bleibt auf diesem Mac."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meetings shows today's calls and reminds you just before one. Your calendar stays on this Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reuniones muestra las llamadas de hoy y te avisa justo antes. Tu calendario se queda en este Mac."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reuniones muestra las llamadas de hoy y te avisa justo antes. Tu calendario se queda en esta Mac."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koosolekud näitab tänaseid kõnesid ja tuletab need vahetult enne algust meelde. Sinu kalender jääb sellesse Maci."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kokoukset näyttää päivän puhelut ja muistuttaa niistä juuri ennen alkua. Kalenterisi pysyy tällä Macilla."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ipinapakita ng Mga Meeting ang mga tawag ngayong araw at pinaaalalahanan ka bago magsimula. Nananatili sa Mac na ito ang kalendaryo mo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réunions affiche les appels du jour et vous les rappelle juste avant. Votre calendrier reste sur ce Mac."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réunions affiche les appels du jour et vous les rappelle juste avant. Votre calendrier reste sur ce Mac."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "मीटिंग आज की कॉल दिखाता है और शुरू होने से ठीक पहले आपको याद दिलाता है। आपका कैलेंडर इसी Mac पर रहता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapat menampilkan panggilan hari ini dan mengingatkan Anda sesaat sebelumnya. Kalender Anda tetap berada di Mac ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riunioni mostra le chiamate di oggi e te le ricorda poco prima. Il tuo calendario resta su questo Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「ミーティング」には今日の通話が表示され、直前に通知されます。カレンダーの内容はこのMacの外に出ません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의에는 오늘의 통화가 표시되며 시작 직전에 알려 줍니다. 캘린더는 이 Mac에만 보관됩니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Susitikimai“ rodo šios dienos skambučius ir primena prieš pat jų pradžią. Jūsų kalendorius lieka šiame „Mac“."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sapulces rāda šodienas zvanus un atgādina par tiem īsi pirms sākuma. Jūsu kalendārs paliek šajā Mac datorā."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesyuarat menunjukkan panggilan hari ini dan mengingatkan anda sejurus sebelum bermula. Kalendar anda kekal pada Mac ini."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Møter viser dagens samtaler og minner deg på dem rett før. Kalenderen din blir på denne Macen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergaderingen toont de afspraken van vandaag en herinnert je er vlak van tevoren aan. Je agenda blijft op deze Mac."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotkania pokazują dzisiejsze rozmowy i przypominają o nich tuż przed rozpoczęciem. Twój kalendarz pozostaje na tym Macu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reuniões mostra as chamadas de hoje e avisa você pouco antes. Seu calendário fica neste Mac."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reuniões mostra as chamadas de hoje e avisa pouco antes. O seu calendário fica neste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Встречи» показывают звонки на сегодня и напоминают о них незадолго до начала. Ваш календарь остаётся на этом Mac."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Möten visar dagens samtal och påminner dig strax innan. Din kalender stannar på den här datorn."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การประชุมแสดงสายของวันนี้และเตือนคุณก่อนเริ่มไม่นาน ปฏิทินของคุณจะอยู่บน Mac เครื่องนี้เท่านั้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toplantılar bugünkü görüşmeleri gösterir ve başlamadan hemen önce size anımsatır. Takviminiz bu Mac’te kalır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuộc họp hiển thị các cuộc gọi hôm nay và nhắc bạn ngay trước khi bắt đầu. Lịch của bạn chỉ nằm trên máy Mac này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“会议”会显示今天的通话，并在开始前提醒你。你的日历只保留在这台 Mac 上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「會議」會顯示今天的通話，並在開始前提醒你。你的行事曆只會留在這部 Mac 上。"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن للمواقع التي تسمح لها استخدام الكاميرا، لمكالمات الفيديو مثلًا."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি যে ওয়েবসাইটগুলিকে অনুমতি দেন সেগুলি ক্যামেরা ব্যবহার করতে পারে, যেমন ভিডিও কলের জন্য।"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websteder, du giver lov, kan bruge kameraet, for eksempel til videoopkald."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites, denen du es erlaubst, können die Kamera verwenden, zum Beispiel für Videoanrufe."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites you allow can use the camera, for example for video calls."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los sitios web que permitas pueden usar la cámara, por ejemplo para videollamadas."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los sitios web que permitas pueden usar la cámara, por ejemplo para videollamadas."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veebisaidid, millele annad loa, saavad kasutada kaamerat, näiteks videokõnedeks."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sallimasi verkkosivustot voivat käyttää kameraa esimerkiksi videopuheluihin."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magagamit ng mga website na pinapayagan mo ang camera, halimbawa para sa mga video call."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sites web que vous autorisez peuvent utiliser la caméra, par exemple pour les appels vidéo."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sites web que vous autorisez peuvent utiliser la caméra, par exemple pour les appels vidéo."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जिन वेबसाइटों को आप अनुमति देते हैं, वे कैमरा इस्तेमाल कर सकती हैं, जैसे वीडियो कॉल के लिए।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Situs web yang Anda izinkan dapat menggunakan kamera, misalnya untuk panggilan video."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I siti web che autorizzi possono usare la fotocamera, ad esempio per le videochiamate."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可したWebサイトは、ビデオ通話などにカメラを使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용한 웹 사이트는 화상 통화 등에 카메라를 사용할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svetainės, kurioms leisite, galės naudoti kamerą, pavyzdžiui, vaizdo skambučiams."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vietnes, kurām to atļaujat, var izmantot kameru, piemēram, videozvaniem."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laman web yang anda benarkan boleh menggunakan kamera, contohnya untuk panggilan video."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettsteder du tillater, kan bruke kameraet, for eksempel til videosamtaler."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites die je toestaat, kunnen de camera gebruiken, bijvoorbeeld voor videogesprekken."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Witryny, którym na to pozwolisz, mogą używać kamery, na przykład do rozmów wideo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os sites que você permitir podem usar a câmera, por exemplo, para chamadas de vídeo."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os sites que permitir podem usar a câmara, por exemplo, para videochamadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сайты, которым Вы разрешите доступ, смогут использовать камеру, например для видеозвонков."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webbplatser som du tillåter kan använda kameran, till exempel för videosamtal."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เว็บไซต์ที่คุณอนุญาตจะใช้กล้องได้ เช่น สำหรับวิดีโอคอล"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzin verdiğiniz web siteleri, örneğin görüntülü aramalar için kamerayı kullanabilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các trang web bạn cho phép có thể dùng camera, ví dụ để gọi video."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你允许的网站可以使用摄像头，例如用于视频通话。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你允許的網站可以使用攝影機，例如用於視訊通話。"
+          }
+        }
+      }
+    },
+    "NSLocationUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن للمواقع التي تسمح لها معرفة موقعك، لعرض الأماكن القريبة مثلًا."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি যে ওয়েবসাইটগুলিকে অনুমতি দেন সেগুলি আপনার লোকেশন দেখতে পারে, যেমন কাছাকাছি জায়গা দেখানোর জন্য।"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websteder, du giver lov, kan se din placering, for eksempel for at vise steder i nærheden."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites, denen du es erlaubst, können deinen Standort sehen, zum Beispiel um Orte in der Nähe anzuzeigen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites you allow can see your location, for example to show nearby places."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los sitios web que permitas pueden ver tu ubicación, por ejemplo para mostrar lugares cercanos."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los sitios web que permitas pueden ver tu ubicación, por ejemplo para mostrar lugares cercanos."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veebisaidid, millele annad loa, näevad sinu asukohta, näiteks lähedal asuvate kohtade kuvamiseks."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sallimasi verkkosivustot voivat nähdä sijaintisi esimerkiksi lähellä olevien paikkojen näyttämiseksi."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Makikita ng mga website na pinapayagan mo ang lokasyon mo, halimbawa para ipakita ang mga lugar sa malapit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sites web que vous autorisez peuvent voir votre position, par exemple pour afficher des lieux à proximité."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sites web que vous autorisez peuvent voir votre position, par exemple pour afficher des lieux à proximité."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जिन वेबसाइटों को आप अनुमति देते हैं, वे आपका स्थान देख सकती हैं, जैसे आस-पास की जगहें दिखाने के लिए।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Situs web yang Anda izinkan dapat melihat lokasi Anda, misalnya untuk menampilkan tempat terdekat."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I siti web che autorizzi possono vedere la tua posizione, ad esempio per mostrare luoghi nelle vicinanze."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可したWebサイトは、近くの場所を表示するためなどに位置情報を利用できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용한 웹 사이트는 주변 장소 표시 등을 위해 사용자의 위치를 볼 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svetainės, kurioms leisite, galės matyti jūsų vietą, pavyzdžiui, kad parodytų netoliese esančias vietas."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vietnes, kurām to atļaujat, var redzēt jūsu atrašanās vietu, piemēram, lai parādītu tuvumā esošas vietas."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laman web yang anda benarkan boleh melihat lokasi anda, contohnya untuk menunjukkan tempat berdekatan."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettsteder du tillater, kan se hvor du er, for eksempel for å vise steder i nærheten."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites die je toestaat, kunnen je locatie zien, bijvoorbeeld om plekken in de buurt te tonen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Witryny, którym na to pozwolisz, mogą widzieć Twoje położenie, na przykład aby pokazać miejsca w pobliżu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os sites que você permitir podem ver sua localização, por exemplo, para mostrar lugares próximos."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os sites que permitir podem ver a sua localização, por exemplo, para mostrar locais próximos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сайты, которым Вы разрешите доступ, смогут видеть Вашу геопозицию, например чтобы показывать места поблизости."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webbplatser som du tillåter kan se din plats, till exempel för att visa ställen i närheten."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เว็บไซต์ที่คุณอนุญาตจะเห็นตำแหน่งที่ตั้งของคุณได้ เช่น เพื่อแสดงสถานที่ใกล้เคียง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzin verdiğiniz web siteleri, örneğin yakındaki yerleri göstermek için konumunuzu görebilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các trang web bạn cho phép có thể xem vị trí của bạn, ví dụ để hiển thị các địa điểm gần đó."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你允许的网站可以获取你的位置，例如用于显示附近的地点。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你允許的網站可以取得你的位置，例如用於顯示附近的地點。"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن للمواقع التي تسمح لها استخدام الميكروفون، لمكالمات الفيديو مثلًا."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি যে ওয়েবসাইটগুলিকে অনুমতি দেন সেগুলি মাইক্রোফোন ব্যবহার করতে পারে, যেমন ভিডিও কলের জন্য।"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websteder, du giver lov, kan bruge mikrofonen, for eksempel til videoopkald."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites, denen du es erlaubst, können das Mikrofon verwenden, zum Beispiel für Videoanrufe."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites you allow can use the microphone, for example for video calls."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los sitios web que permitas pueden usar el micrófono, por ejemplo para videollamadas."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los sitios web que permitas pueden usar el micrófono, por ejemplo para videollamadas."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veebisaidid, millele annad loa, saavad kasutada mikrofoni, näiteks videokõnedeks."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sallimasi verkkosivustot voivat käyttää mikrofonia esimerkiksi videopuheluihin."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magagamit ng mga website na pinapayagan mo ang mikropono, halimbawa para sa mga video call."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sites web que vous autorisez peuvent utiliser le micro, par exemple pour les appels vidéo."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les sites web que vous autorisez peuvent utiliser le micro, par exemple pour les appels vidéo."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जिन वेबसाइटों को आप अनुमति देते हैं, वे माइक्रोफ़ोन इस्तेमाल कर सकती हैं, जैसे वीडियो कॉल के लिए।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Situs web yang Anda izinkan dapat menggunakan mikrofon, misalnya untuk panggilan video."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I siti web che autorizzi possono usare il microfono, ad esempio per le videochiamate."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可したWebサイトは、ビデオ通話などにマイクを使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용한 웹 사이트는 화상 통화 등에 마이크를 사용할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svetainės, kurioms leisite, galės naudoti mikrofoną, pavyzdžiui, vaizdo skambučiams."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vietnes, kurām to atļaujat, var izmantot mikrofonu, piemēram, videozvaniem."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laman web yang anda benarkan boleh menggunakan mikrofon, contohnya untuk panggilan video."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettsteder du tillater, kan bruke mikrofonen, for eksempel til videosamtaler."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Websites die je toestaat, kunnen de microfoon gebruiken, bijvoorbeeld voor videogesprekken."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Witryny, którym na to pozwolisz, mogą używać mikrofonu, na przykład do rozmów wideo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os sites que você permitir podem usar o microfone, por exemplo, para chamadas de vídeo."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os sites que permitir podem usar o microfone, por exemplo, para videochamadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сайты, которым Вы разрешите доступ, смогут использовать микрофон, например для видеозвонков."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webbplatser som du tillåter kan använda mikrofonen, till exempel för videosamtal."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เว็บไซต์ที่คุณอนุญาตจะใช้ไมโครโฟนได้ เช่น สำหรับวิดีโอคอล"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzin verdiğiniz web siteleri, örneğin görüntülü aramalar için mikrofonu kullanabilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các trang web bạn cho phép có thể dùng micrô, ví dụ để gọi video."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你允许的网站可以使用麦克风，例如用于视频通话。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你允許的網站可以使用麥克風，例如用於視訊通話。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

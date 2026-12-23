@@ -13,6 +13,9 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     DEVELOPMENT_TEAM: UAU4449Y7J
+    # Languages: Mac/Resources/Localizable.xcstrings holds every text and its translations.
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
 packages:
   BrowserKit:
     path: Packages/BrowserKit

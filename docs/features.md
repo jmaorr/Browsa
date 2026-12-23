@@ -51,6 +51,7 @@ from the repository root.
 | Address bar in the page, in the page's own colour (Integrated) | No | #169 | `Mac/Sources/Views/PageSurface.swift`, Settings › Appearance › Address bar |
 | Grain in a Space's theme | No | #169 | `themeGrain` in `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `SurfaceGrain` in `Mac/Sources/Support/Style.swift`; synced |
 | Arc, Dia, Zen and Firefox shortcut presets | No | #169 | `Mac/Sources/State/Shortcuts.swift` |
+| 35 languages, chosen in Settings › General › Language | No | #169 | `Mac/Resources/Localizable.xcstrings`, `Mac/Sources/Support/AppLanguage.swift`, `docs/languages.md` |
 | Turn features on and off during onboarding, AI included | No | #169 | `Mac/Sources/Welcome/WelcomeLibrary.swift` |
 | Command bar (⌘T, ⌘K) with sums and !bangs | Yes | 1.0, bangs 1.1 | `Mac/Sources/Views/CommandBar.swift`, `Packages/BrowserKit/Sources/Suggest/Bangs.swift`; tests `BangsAndCalculatorTests.swift` |
 | Rules that send links to a Space (Space Routing) | Yes | 1.1 | `Mac/Sources/State/SpaceRouting.swift`, [`docs/space-routing.md`](space-routing.md) |

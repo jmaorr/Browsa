@@ -465,6 +465,10 @@ enum SpikeHarness {
                let page = all(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
                 page.contentView.scroll(to: NSPoint(x: 0, y: j["y"] as? Double ?? 0)); page.reflectScrolledClipView(page.contentView)
             }
+        case "language":
+            // {"code":"nl","restart":true}: Settings › General › Language. An empty code follows the Mac.
+            AppLanguage.chosen = (j["code"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            if j["restart"] as? Bool == true { Task { AppRestart.now() } }
         case "aiSettings":
             // {"split":3}: a split pane's open menu, as one of that many panes.
             // {"pane":"appearance"}: Settings, on that page.
