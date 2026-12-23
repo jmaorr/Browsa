@@ -28,6 +28,8 @@ public final class TabSession: NSObject {
     private var siteModeTask: Task<Void, Never>?
     /// The certificate each site ("host:port") last showed this tab, so a failure can offer "Visit Anyway".
     private var seenCertificates: [String: String] = [:]
+    /// What each frame last said about its video and sound.
+    private var frameActivity = PageActivity.Frames()
     /// The site the zoom was last set for.
     private var zoomedHost: String?
 
@@ -323,6 +325,20 @@ public final class TabSession: NSObject {
         matchSiteModeToScreen()
     }
 
+    /// A frame's activity script reported in.
+    func activityChanged(_ report: PageActivity.Report) {
+        frameActivity.update(report)
+        mediaChanged()
+    }
+
+    private func mediaChanged() {
+        let media = TabMedia(frameActivity.media)
+        if tab.media != media { tab.media = media }
+    }
+
+    /// Pops the page's main video out, or puts it back, whatever the site's own player offers.
+    func togglePictureInPicture() { frameActivity.perform(.togglePictureInPicture, in: webView) }
+
     /// Captures state so the web view can be torn down and rebuilt later.
     func freeze() {
         // Not while an address from another device is loading: this would be the old page's list.
@@ -343,6 +359,8 @@ extension TabSession: WKNavigationDelegate {
         tab.loadError = nil
         browser?.cancelPrompts(for: tab.id)   // dialogs from the previous page are moot
         useSavedZoom()
+        frameActivity = PageActivity.Frames()
+        mediaChanged()
         newPageArrived(true)
     }
 
@@ -501,6 +519,15 @@ extension TabSession: WKUIDelegate {
 
     public func webViewDidClose(_ webView: WKWebView) {
         browser?.close(tab)
+    }
+
+    /// The floating video window's "back to page" button. WebKit puts the video back once its page is on
+    /// screen, so with another tab showing, the button did nothing. This isn't in the public headers; if it
+    /// ever goes, that's what happens again.
+    @objc(_webViewFullscreenMayReturnToInline:)
+    func webViewFullscreenMayReturnToInline(_ webView: WKWebView) {
+        guard let browser, browser.currentTab?.id != tab.id else { return }
+        browser.select(tab)
     }
 
     // MARK: JavaScript dialogs

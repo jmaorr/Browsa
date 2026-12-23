@@ -108,13 +108,19 @@ final class WebViewPool {
         sessions.values.forEach { $0.freeze() }
     }
 
+    private func isPlaying(_ id: UUID) -> Bool {
+        guard let media = sessions[id]?.tab.media else { return false }
+        return media.isAudible || media.isPictureInPicture
+    }
+
     private func touch(_ id: UUID) {
         lru.removeAll { $0 == id }
         lru.append(id)
     }
 
     private func evictIfNeeded(keeping id: UUID) {
-        while lru.count > capacity, let victim = lru.first(where: { $0 != id }) {
+        // Something playing goes last: a video in picture in picture stops with its page.
+        while lru.count > capacity, let victim = lru.first(where: { $0 != id && !isPlaying($0) }) ?? lru.first(where: { $0 != id }) {
             sessions[victim]?.freeze()
             remove(victim)
         }

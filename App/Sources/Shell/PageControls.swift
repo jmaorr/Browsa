@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import WebKit
 import BrowserCore
@@ -156,6 +157,14 @@ struct PageMenu: View {
                     ShareLink(item: url)
                 }
                 Section { ZoomControls(tab: tab) }
+                if AVPictureInPictureController.isPictureInPictureSupported(), tab.media.hasVideo || tab.media.isPictureInPicture {
+                    Section {
+                        Button(tab.media.isPictureInPicture ? "Put Video Back in Page" : "Picture in Picture",
+                               systemImage: tab.media.isPictureInPicture ? "pip.exit" : "pip.enter") {
+                            presenting { browser.togglePictureInPicture(tab) }
+                        }
+                    }
+                }
                 Section {
                     Button(browser.isSaved(url) ? "Unsave" : "Save",
                            systemImage: browser.isSaved(url) ? "bookmark.slash" : "bookmark") {

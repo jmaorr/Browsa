@@ -56,6 +56,10 @@ extension BrowserState {
         session(for: tab).webView.reloadFromOrigin()
     }
 
+    // MARK: Video
+
+    public func togglePictureInPicture(_ tab: BrowserTab) { session(for: tab).togglePictureInPicture() }
+
     // MARK: Certificates the system doesn't trust
 
     func trusts(_ certificate: ServerCertificate, in tab: BrowserTab) -> Bool {

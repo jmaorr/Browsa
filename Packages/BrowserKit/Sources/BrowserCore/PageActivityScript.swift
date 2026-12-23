@@ -1,4 +1,4 @@
-#if os(macOS)
+import BrowserEngine
 import WebKit
 
 /// Tells the app when a page is playing sound or holds text someone typed, so a busy tab isn't
@@ -7,12 +7,14 @@ import WebKit
 ///
 /// The same script plays, pauses and pops out the frame's main video when the app asks
 /// (`window.__browsaMedia(action)` in this world), and lifts a site's `disablePictureInPicture`.
-enum PageActivity {
-    @MainActor static let world = WKContentWorld.world(name: "browsa.activity")
-    static let messageName = "browsaActivity"
+///
+/// Shared by the Mac and iOS. On iOS it's what puts Picture in Picture in the page menu.
+public enum PageActivity {
+    @MainActor public static let world = WKContentWorld.world(name: "browsa.activity")
+    public static let messageName = "browsaActivity"
 
     /// One frame's state. `frame` is a token the frame's script made up, unique per document.
-    struct Report {
+    public struct Report {
         let frame: String
         let audible: Bool
         let typed: Bool
@@ -30,23 +32,66 @@ enum PageActivity {
         var frameInfo: WKFrameInfo?
     }
 
+    /// What every frame of a page last said, by the frame's own token.
+    public struct Frames {
+        private var reports: [String: Report] = [:]
+
+        public init() {}
+
+        public mutating func update(_ report: Report) { reports[report.frame] = report }
+
+        public var hasTypedText: Bool { reports.values.contains { $0.typed } }
+
+        public var media: PageMedia {
+            let all = reports.values
+            return PageMedia(hasVideo: all.contains { $0.video }, isPlaying: all.contains { $0.playing },
+                             hasPlayed: all.contains { $0.played }, isAudible: all.contains { $0.audible },
+                             isWatching: all.contains { $0.watching }, isPictureInPicture: all.contains { $0.pip })
+        }
+
+        /// Acts in the frame whose video is out, or playing with sound, or playing, or there at all.
+        @MainActor public func perform(_ action: MediaAction, in webView: WKWebView) {
+            func first(_ test: (Report) -> Bool) -> Report? { reports.values.first(where: test) }
+            func toPopOut() -> Report? { first { $0.watching } ?? first { $0.video && $0.playing } ?? first { $0.video } }
+            let target: Report?
+            let script: String
+            switch action {
+            case .playPause:
+                target = first { $0.audible } ?? first { $0.played } ?? first { $0.video } ?? first { $0.playing }
+                script = "playpause"
+            case .enterPictureInPicture:
+                target = toPopOut()
+                script = "enter"
+            case .exitPictureInPicture:
+                target = first { $0.pip }
+                script = "exit"
+            case .togglePictureInPicture:
+                let out = first { $0.pip }
+                target = out ?? toPopOut()
+                script = out == nil ? "enter" : "exit"
+            }
+            guard let frame = target?.frameInfo else { return }
+            PageActivity.run(script, in: frame, of: webView)
+        }
+    }
+
     /// Runs a media action in the frame that reported it.
-    @MainActor static func run(_ action: String, in frame: WKFrameInfo, of webView: WKWebView) {
+    @MainActor private static func run(_ action: String, in frame: WKFrameInfo, of webView: WKWebView) {
         webView.evaluateJavaScript("window.__browsaMedia && window.__browsaMedia('\(action)')", in: frame, in: world) { _ in }
     }
 
-    @MainActor static var script: WKUserScript {
+    @MainActor public static var script: WKUserScript {
         WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
     }
 
-    final class Handler: NSObject, WKScriptMessageHandler {
+    public final class Handler: NSObject, WKScriptMessageHandler {
         private let onReport: @MainActor (WKWebView, Report) -> Void
 
-        init(onReport: @escaping @MainActor (WKWebView, Report) -> Void) {
+        public init(onReport: @escaping @MainActor (WKWebView, Report) -> Void) {
             self.onReport = onReport
         }
 
-        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        public func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let frame = body["frame"] as? String,
                   frame.count <= 32, let webView = message.webView else { return }
             func flag(_ key: String) -> Bool { body[key] as? Bool ?? false }
@@ -68,14 +113,28 @@ enum PageActivity {
       var frame = Math.random().toString(36).slice(2, 14);
       var media = new Set(), fields = new Set(), last = '', recheck = 0, played = false, lastHeard = null;
 
+      // Many players keep their video inside a component of their own (a shadow root), where neither
+      // the page's queries nor its media events reach. Each one found is searched and listened to as well.
+      var roots = new Set([document]);
+      function findRoots(within) {
+        within.querySelectorAll('*').forEach(function (el) {
+          var root = el.shadowRoot;
+          if (!root) return;
+          if (!roots.has(root)) { roots.add(root); listen(root); }
+          findRoots(root);
+        });
+      }
       function collect() {
-        document.querySelectorAll('audio, video').forEach(function (m) { media.add(m); });
+        roots.forEach(function (root) {
+          if (root !== document && !root.host.isConnected) { roots.delete(root); return; }
+          root.querySelectorAll('audio, video').forEach(function (m) { media.add(m); });
+        });
         media.forEach(function (m) { if (!m.isConnected && m.paused) media.delete(m); });
       }
       function running(m) { return !m.paused && !m.ended; }
       function heard(m) { return running(m) && !m.muted && m.volume > 0; }
       function inPiP(v) {
-        return document.pictureInPictureElement === v || v.webkitPresentationMode === 'picture-in-picture';
+        return document.pictureInPictureElement === v || v.getRootNode().pictureInPictureElement === v || v.webkitPresentationMode === 'picture-in-picture';
       }
       // The video to pop out: the one in picture in picture, else a playing one with sound, else a
       // playing one, else the biggest. Tiny ones (icons, previews) don't count.
@@ -167,6 +226,7 @@ enum PageActivity {
         });
       }
       window.__browsaMedia = function (action) {
+        findRoots(document);
         collect();
         var v = mainVideo();
         if (action === 'playpause') {
@@ -182,13 +242,25 @@ enum PageActivity {
         }
       };
 
-      ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied', 'loadedmetadata', 'resize',
-       'enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged'].forEach(function (type) {
-        document.addEventListener(type, function (e) {
-          if (e.target instanceof HTMLMediaElement) media.add(e.target);
-          soon();
-        }, true);
-      });
+      function listen(root) {
+        ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied', 'loadedmetadata', 'resize',
+         'enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged'].forEach(function (type) {
+          root.addEventListener(type, function (e) {
+            if (e.target instanceof HTMLMediaElement) media.add(e.target);
+            soon();
+          }, true);
+        });
+      }
+      listen(document);
+      // Components appear as the page loads, and players often only once they're tapped.
+      var looking = 0;
+      function lookAgain() {
+        if (looking) return;
+        looking = setTimeout(function () { looking = 0; findRoots(document); soon(); }, 700);
+      }
+      document.addEventListener('DOMContentLoaded', lookAgain);
+      window.addEventListener('load', lookAgain);
+      document.addEventListener('click', lookAgain, true);
       document.addEventListener('input', function (e) {
         if (!e.isTrusted) return;
         var el = e.target && e.target.isContentEditable ? e.target.closest('[contenteditable]') || e.target : e.target;
@@ -208,4 +280,3 @@ enum PageActivity {
     })();
     """
 }
-#endif

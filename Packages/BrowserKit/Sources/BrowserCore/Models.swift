@@ -1,3 +1,4 @@
+import BrowserEngine
 import Foundation
 import CoreGraphics
 import Observation
@@ -105,6 +106,11 @@ public struct TabMedia: Equatable, Sendable {
         self.isAudible = isAudible
         self.isWatching = isWatching
         self.isPictureInPicture = isPictureInPicture
+    }
+
+    public init(_ page: PageMedia) {
+        self.init(hasVideo: page.hasVideo, isPlaying: page.isPlaying, hasPlayed: page.hasPlayed, isAudible: page.isAudible,
+                  isWatching: page.isWatching, isPictureInPicture: page.isPictureInPicture)
     }
 
     /// Worth a play/pause button: something played with sound (playing now or paused since), or a video is out.
