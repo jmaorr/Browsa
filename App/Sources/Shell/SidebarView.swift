@@ -15,7 +15,13 @@ struct SidebarView: View {
     private static let cascadeDistance: CGFloat = 140
     /// How far the tab list has followed a sideways swipe towards the next or previous Space.
     @State private var swipeOffset: CGFloat = 0
-    @State private var sidebarWidth: CGFloat = 288
+    @State private var sidebarWidth: CGFloat = SidebarWidth.standard
+    @State private var favoritesHeight: CGFloat = 0
+    /// Three rows of favourites and the top of a fourth. Any more scroll within that, so they never
+    /// squeeze the tabs out.
+    @ScaledMetric(relativeTo: .body) private var favoritesLimit: CGFloat = 226
+    /// Room inside the favourites' scrolling area for the lit tile's shadow, which it would cut off.
+    private static let shadowRoom: CGFloat = 8
 
     var body: some View {
         let space = browser.currentSpace
@@ -23,6 +29,22 @@ struct SidebarView: View {
             if showsAddress {
                 addressButton
                     .padding(.horizontal, 12)
+            }
+
+            // The same in every Space, so they stay put while the tabs scroll and the Spaces change.
+            if !browser.sortedFavorites.isEmpty {
+                ScrollView {
+                    FavoriteTiles()
+                        .padding(.vertical, Self.shadowRoom)
+                        .padding(.horizontal, 12)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { favoritesHeight = $0 }
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(favoritesHeight, favoritesLimit))
+                .softScrollEdges(16)
+                // The room is for the shadow, not more space round the tiles.
+                .padding(.vertical, 2 - Self.shadowRoom)
             }
 
             // The list follows a swipe inside its own slot, clipped there, so its rows never slide out
@@ -88,9 +110,6 @@ struct SidebarView: View {
         // first tile's menu, and none of them could be dragged.
         return ScrollView {
             LazyVStack(spacing: 2) {
-                // Favourites scroll with the rest, so many of them never squeeze the tabs out.
-                FavoriteTiles()
-                    .padding(.bottom, 6)
                 if pinnedCount > 0 {
                     PinnedList(space: space, mode: .sidebar)
                     Divider()
@@ -105,8 +124,14 @@ struct SidebarView: View {
                 }
             }
             .reorders(BrowserTab.self, move: reorder)
-            .padding(.vertical, 1)
+            .padding(.top, 1)
+            // Inside the scrolling area, so it doesn't cut off the selected tab's shadow.
+            .padding(.bottom, 6)
+            .padding(.horizontal, 12)
         }
+        // Clear of the grabber on the sidebar's edge.
+        .contentMargins(.trailing, 9, for: .scrollIndicators)
+        .softScrollEdges()
         // The swipe moves this space's list, not whichever list is showing: on release the old one leaves
         // from where the finger left it, and the new one starts in place.
         .offset(x: swipeOffset)
@@ -115,7 +140,6 @@ struct SidebarView: View {
         .id(space.id)
         .transition(SpaceListChange(browser: browser))
         .frame(maxHeight: .infinity)
-        .padding(.horizontal, 12)
         // Tabs moving between spaces stay inside the sidebar, and run right up to its edge.
         .clipped()
     }
