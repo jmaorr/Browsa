@@ -299,7 +299,7 @@ struct TabGridOverlay: View {
                     }
                 }
                 .id(space.id)
-                .transition(.spaceListChange(forward: browser.lastSpaceSwitch?.forward ?? true))
+                .transition(SpaceListChange(browser: browser))
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)

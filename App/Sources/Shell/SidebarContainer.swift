@@ -96,7 +96,9 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
     private var pageCard: some View {
         // Where the page's near edge is on screen right now, sliding or not.
         let near = (laidOutDocked ? width : 0) + slide
-        return content()
+        // One card, whose page changes inside it. Without the stack, a page swapped for another (a tab or
+        // space change) would take its card with it, and the sidebar's colour would show between the two.
+        return ZStack { content() }
             // Inside the ring, so it doesn't cover the page's edges.
             .padding(.vertical, laidOutDocked ? Self.gap : 0)
             // The page's content stays clear of the system's bar; the card runs on under it in the page's colour.
