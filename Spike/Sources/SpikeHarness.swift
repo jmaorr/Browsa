@@ -298,6 +298,17 @@ enum SpikeHarness {
                 BoostStore.shared.save(boost)
                 await BoostStore.shared.preview(boost, on: page)
             } else { ZapPicker.zapOnCurrentPage(in: browser) }
+        case "notifyAdd":
+            // Watch a page for a number at or under "atMost", or any change: notifyAdd '{"url":"…","selector":"#price","atMost":100}'
+            guard let s = j["url"] as? String, let url = URL(string: s) else { return .error("Give url") }
+            PageWatcher.shared.add(PageWatch(url: url, title: "Test watch", spaceID: browser.currentSpace.id, selector: j["selector"] as? String,
+                                             condition: (j["atMost"] as? Double).map { .atMost($0) } ?? .changes, everyMinutes: 60))
+        case "notifyCheck":
+            // Looks at every watch now and says what it knows; "clear" forgets the test ones.
+            for w in PageWatcher.shared.watches { await PageWatcher.shared.check(w.id) }
+            let all = PageWatcher.shared.watches.map { ["text": $0.lastText ?? "", "problem": $0.problem ?? "", "told": $0.lastNotified != nil, "held": $0.held ?? false] as [String: Any] }
+            if j["clear"] as? Bool == true { for w in PageWatcher.shared.watches where w.title == "Test watch" { PageWatcher.shared.remove(w.id) } }
+            return .json(["ok": true, "watches": all])
         case "newWindow":
             library.openWindow()
         case "closeEmptyWindows":

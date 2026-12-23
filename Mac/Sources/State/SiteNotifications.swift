@@ -72,6 +72,17 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Notify Me: something you asked about happened on a page. Clicking opens it.
+    func show(_ watch: PageWatch, news: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = watch.title
+        content.body = news
+        content.sound = .default
+        content.userInfo = [Key.watch: watch.url.absoluteString, Key.space: watch.spaceID.uuidString]
+        guard await systemAllows() else { tellOff(in: library?.activeWindow); return }
+        try? await center.add(UNNotificationRequest(identifier: "watch|\(watch.id.uuidString)", content: content, trigger: nil))
+    }
+
     /// Posts a site's notification. False if macOS won't show it.
     func show(_ notification: WebNotification, from tab: BrowserTab, in window: Browser?) async -> Bool {
         let content = UNMutableNotificationContent()
@@ -114,6 +125,10 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let tab = (info[Key.tab] as? String).flatMap(UUID.init(uuidString:))
         let id = info[Key.id] as? String
+        if let url = (info[Key.watch] as? String).flatMap(URL.init(string:)) {
+            await openWatched(url, space: (info[Key.space] as? String).flatMap(UUID.init(uuidString:)))
+            return
+        }
         guard let tabID = tab, let id else { return }
         await clicked(tab: tabID, id: id)
     }
@@ -130,11 +145,21 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    private func openWatched(_ url: URL, space: UUID?) {
+        guard let library else { return }
+        NSApp.activate()
+        guard let window = library.activeWindow else { library.openWindow(.url(url)); return }
+        window.newTab(url: url, in: library.regularSpaces.first { $0.id == space })
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+    }
+
     // MARK: Helpers
 
     private enum Key {
         static let tab = "browsaTab"
         static let id = "browsaNotification"
+        static let watch = "browsaWatch"
+        static let space = "browsaSpace"
     }
 
     /// One per tab and tag, so a newer notification with the same tag replaces the older one, as on the web.

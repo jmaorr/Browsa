@@ -74,6 +74,7 @@ struct PagePanel: View {
 
     @ViewBuilder private var pageTiles: some View {
         let boosts = url.map { library.workbench.isEnabled("boosts") && tab?.isPrivate != true && SiteBoost.key(for: $0) != nil } ?? false
+        let notify = library.workbench.isEnabled("notify") && tab?.isPrivate != true
         let own = BoostStore.shared.boost(for: url)
         VStack(spacing: Self.spacing) {
             if boosts {
@@ -86,8 +87,13 @@ struct PagePanel: View {
                     }
                 }
             }
-            if Compatibility.shared.isOn {
+            if notify || Compatibility.shared.isOn {
                 HStack(spacing: Self.spacing) {
+                if notify {
+                    WideTile(title: String(localized: "Notify Me"), detail: String(localized: "When it changes"), tint: .blue, symbol: "bell.badge.fill") {
+                        after { browser.showPanel("notify") }
+                    }
+                }
                 if let tab, let url, Compatibility.shared.isOn {
                     let onChromium = Compatibility.shared.isOnChromium(tab, in: library)
                     WideTile(title: onChromium ? String(localized: "Use WebKit") : String(localized: "Use Chromium"), detail: onChromium ? String(localized: "Now on Chromium") : String(localized: "If this site misbehaves"),

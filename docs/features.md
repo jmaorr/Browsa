@@ -85,6 +85,7 @@ from the repository root.
 |---|---|---|---|
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Puzzle piece with extensions, Capture, Boost, Zap and Notify Me as tiles | No | #169 | `Mac/Sources/Views/PagePanel.swift` |
+| Notify Me: a notification when a page changes, words appear or go, a number passes a limit, or a question in your own words comes true | No | #169 | [`docs/notify-me.md`](notify-me.md) |
 | Cross-site cookies blocked and trackers learned on the Mac | Yes, WebKit's own | 1.0 | WebKit's tracking prevention, on by default; `PrivacySwitches.preventCrossSiteTracking` now makes sure of it (#169) |
 | Private windows always block known trackers and clean links | No | #169 | `Library.protectsPrivateWindows`, Settings › Privacy |
 | New extensions see a site only when you click them there | No | #169 | `ExtensionAccess` in `WebKitExtensions.swift`. Extensions added before keep every site; change it on the extension's page in the Library |
