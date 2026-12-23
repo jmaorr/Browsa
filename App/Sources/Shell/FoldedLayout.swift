@@ -97,10 +97,10 @@ struct NewTabMenu: View {
                 browser.presentNewTab()
             }
         }
-        if browser.privateSpace != nil {
+        if browser.privateSpace?.allTabs.isEmpty == false {
             Divider()
             Button("Close Private Tabs", systemImage: "xmark", role: .destructive) {
-                withAnimation(Motion.spring) { browser.closePrivateSpace() }
+                withAnimation(Motion.spring) { browser.closePrivateTabs() }
             }
         }
     }
@@ -139,7 +139,7 @@ struct BottomBar: View {
         // The reload button's own frame gives it room, and the address needs every point on a phone.
         return HStack(spacing: 2) {
             HStack(spacing: 8) {
-                if tab?.isPrivate == true {
+                if browser.currentSpace.isPrivate {
                     Image(systemName: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Private")
                 }
                 if let url = tab?.url {

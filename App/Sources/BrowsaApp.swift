@@ -145,6 +145,12 @@ struct BrowsaApp: App {
                 Divider()
                 Button("Find on Page") { browser.findInPage() }
                     .keyboardShortcut("f", modifiers: .command)
+                Button("Zoom In") { browser.zoomPage(.bigger) }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Zoom Out") { browser.zoomPage(.smaller) }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button("Actual Size") { browser.zoomPage(.actualSize) }
+                    .keyboardShortcut("0", modifiers: .command)
                 Button(browser.currentTab?.url.map(browser.isFavorite) == true ? "Remove from Favourites" : "Add to Favourites") {
                     browser.toggleFavoriteForCurrentTab()
                 }

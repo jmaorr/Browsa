@@ -122,22 +122,12 @@ final class TabController: EnginePageDelegate {
         if tab.pageZoom != z { tab.pageZoom = z }
     }
 
-    private static let zoomSteps: [Double] = [0.5, 0.67, 0.75, 0.85, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
-
     func zoom(by direction: Int) {
-        let current = page.zoom
-        let next: Double
-        if direction == 0 {
-            next = 1
-        } else if direction > 0 {
-            next = Self.zoomSteps.first { $0 > current + 0.001 } ?? Self.zoomSteps.last!
-        } else {
-            next = Self.zoomSteps.last { $0 < current - 0.001 } ?? Self.zoomSteps.first!
-        }
+        let next = PageZoom.step(from: page.zoom, direction == 0 ? .actualSize : direction > 0 ? .bigger : .smaller)
         setZoom(next)
         // Private tabs zoom for now only: the saved per-site zoom would record the host.
         if !tab.isPrivate, let host = tab.url?.host() { Preferences.setZoom(next, for: host) }
-        window?.showToast(direction == 0 ? "Actual Size" : "Zoom \(Int((next * 100).rounded()))%")
+        window?.showToast(direction == 0 ? "Actual Size" : "Zoom \(PageZoom.percent(next))")
     }
 
     // MARK: EnginePageDelegate
@@ -378,9 +368,7 @@ final class TabController: EnginePageDelegate {
 
     func page(_ page: any EnginePage, trusts certificate: ServerCertificate) -> Bool {
         guard let library else { return false }
-        if library.settings.allowLocalCertificateErrors, LocalNetwork.contains(host: certificate.host) { return true }
-        if tab.isPrivate, library.privateCertificateExceptions[certificate.site] == certificate.fingerprint { return true }
-        return library.settings.certificateExceptions[certificate.site] == certificate.fingerprint
+        return library.settings.trusts(certificate, privateExceptions: tab.isPrivate ? library.privateCertificateExceptions : [:])
     }
 
     /// "Visit Anyway" on a certificate error: trust the certificate the site showed, then load it again.

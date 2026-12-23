@@ -26,8 +26,36 @@ import Testing
         var list = spaces() + [Space(name: "Private", isPrivate: true)]
         let added = SpaceRules.add(to: &list)
         #expect(list.map(\.name) == ["Personal", "Work", "Space 3", "Private"])
-        // Private doesn't count towards the name, but does towards the colour fallback.
+        // Private doesn't count towards the name.
         #expect(added.name == "Space 3")
+    }
+
+    @Test func privateDoesntTakeAColourFromANewSpace() {
+        // Private is grey, so its colour number is free for others.
+        var list = [Space(name: "Work", colorIndex: 1), Space(name: "Private", colorIndex: 0, isPrivate: true)]
+        #expect(SpaceRules.add(to: &list).colorIndex == 0)
+    }
+
+    @Test func theEmptyPrivateSpaceComesAndGoesWithTheSetting() {
+        var list = spaces()
+        SpaceRules.fitPrivateSpace(in: &list, showsWhenEmpty: true)
+        #expect(list.map(\.name) == ["Personal", "Work", "Private"])
+        #expect(list.last?.isPrivate == true)
+        let made = list.last?.id
+        // Already there: the same one stays.
+        SpaceRules.fitPrivateSpace(in: &list, showsWhenEmpty: true)
+        #expect(list.map(\.id).last == made)
+        #expect(list.count == 3)
+        SpaceRules.fitPrivateSpace(in: &list, showsWhenEmpty: false)
+        #expect(list.map(\.name) == ["Personal", "Work"])
+    }
+
+    @Test func aPrivateSpaceWithTabsStaysWhateverTheSetting() {
+        var list = spaces()
+        SpaceRules.fitPrivateSpace(in: &list, showsWhenEmpty: true)
+        list[2].today = [BrowserTab(url: nil, isPrivate: true)]
+        SpaceRules.fitPrivateSpace(in: &list, showsWhenEmpty: false)
+        #expect(list.count == 3)
     }
 
     @Test func deletingForgetsTheExternalLinksSpaceAndNeverTakesTheLastOne() {
