@@ -93,7 +93,7 @@ struct SplitPages: View {
             // One watcher for the whole split decides which handle shows. Hover tracking per pane
             // over the web views misses moves and sticks; an AppKit tracking area doesn't.
             .overlay {
-                SplitHoverTracker { point in
+                PageHoverTracker { point in
                     guard movingPane == nil else { return }
                     let pane = point.flatMap { p in
                         p.y < Self.handleDepth + (browser.displayedUsesIntegratedAddressBar ? IntegratedAddressBar.height : 0) ? paneIndex(atX: ReadingDirection.x(p.x, in: geo.size.width), widths: widths, available: available, gap: gap) : nil
@@ -159,7 +159,7 @@ struct SplitPages: View {
     }
 
     /// How far down from a pane's top edge its handle appears.
-    private static let handleDepth: CGFloat = 44
+    static let handleDepth: CGFloat = 44
 
     /// The pane under `x`, or nil over a gap.
     private func paneIndex(atX x: CGFloat, widths: [Double], available: CGFloat, gap: CGFloat) -> Int? {
@@ -282,11 +282,7 @@ struct PaneControls: View {
                     if !isFront { browser.select(tab) }
                     open = true
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 18)
-                        .contentShape(.capsule)
+                    PageHandleLabel()
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .capsule)
@@ -360,6 +356,17 @@ struct PaneControls: View {
     }
 }
 
+/// The small grip at the top of a page that its controls or address bar open from.
+struct PageHandleLabel: View {
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.secondary)
+            .frame(width: 34, height: 18)
+            .contentShape(.capsule)
+    }
+}
+
 /// What can be done to a split from one of its tabs, worded the same in the pane's panel and the
 /// tab's sidebar menu.
 struct SplitAction: Identifiable {
@@ -423,10 +430,10 @@ private struct PanelButtonStyle: ButtonStyle {
     }
 }
 
-/// Tells SplitPages where the pointer is over the split (top-left origin), or nil once it leaves.
+/// Tells where the pointer is over the page or the split (top-left origin), or nil once it leaves.
 /// A tracking area reaches its owner wherever the pointer is in its rect, whatever view is on
 /// top, so the pages can't swallow the moves. Never takes a click.
-private struct SplitHoverTracker: NSViewRepresentable {
+struct PageHoverTracker: NSViewRepresentable {
     let onMove: (CGPoint?) -> Void
 
     func makeNSView(context: Context) -> Tracker {
@@ -464,7 +471,7 @@ private struct SplitHoverTracker: NSViewRepresentable {
 
 /// Calls back on Escape, or a click anywhere outside this view's frame, while it's on screen.
 /// The click still goes where it was headed.
-private struct OutsideClickWatcher: NSViewRepresentable {
+struct OutsideClickWatcher: NSViewRepresentable {
     let onOutside: () -> Void
 
     func makeNSView(context: Context) -> Watcher {

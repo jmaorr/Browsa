@@ -351,8 +351,8 @@ private struct AppearanceSettings: View {
                 if browser.addressBarPlacement == .floating {
                     Toggle(isOn: $browser.addressBarAutoHide) {
                         VStack(alignment: .leading) {
-                            Text("Auto-hide floating address bar")
-                            Text("On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back.")
+                            Text("Auto-hide the handle")
+                            Text("It shows when you point at the top of the page, and leaves as you scroll down.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -382,7 +382,7 @@ private struct AppearanceSettings: View {
         case (_, .integrated):
             String(localized: "A plain bar across the top of the page, in the page's own colour, with the address and the page's title.")
         case (_, .floating):
-            String(localized: "A glass bar floats over the page. It can tuck itself away while you read.")
+            String(localized: "A small handle at the top of the page opens a glass address bar. Pulling the page down past its top does too.")
         default:
             String(localized: "Choose where navigation and the address pill live.")
         }

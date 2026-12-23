@@ -34,7 +34,7 @@ struct EmptyPage: View {
                     .controlSize(.large)
                 }
                 .padding(narrow ? 24 : 36)
-                // The floating address bar covers the top.
+                // The floating address bar opens over the top.
                 .padding(.top, narrow ? 44 : 0)
             }
             .frame(width: size.width, height: size.height, alignment: narrow ? .topLeading : .bottomLeading)
