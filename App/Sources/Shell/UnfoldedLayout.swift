@@ -7,10 +7,11 @@ import Suggest
 /// An iPad has no vertical bar at all, so it goes by the shape of its window.
 struct UnfoldedLayout: View {
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
+    @Environment(\.gutterIsOff) private var gutterIsOff
     @State private var isLandscape = false
 
     private var isWide: Bool {
-        verticalBarEdge != nil || (UIDevice.current.userInterfaceIdiom == .pad && isLandscape)
+        verticalBarEdge != nil || ((gutterIsOff || UIDevice.current.userInterfaceIdiom == .pad) && isLandscape)
     }
 
     var body: some View {
@@ -33,6 +34,7 @@ struct UnfoldedLayout: View {
 struct UnfoldedWideLayout: View {
     @Environment(BrowserState.self) private var browser
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
+    @Environment(\.gutterIsOff) private var gutterIsOff
 
     /// Put the sidebar on the edge opposite the system vertical bar so they never stack.
     private var sidebarEdge: HorizontalEdge { verticalBarEdge == .leading ? .trailing : .leading }
@@ -51,7 +53,9 @@ struct UnfoldedWideLayout: View {
                 SidebarView(showsAddress: verticalBarEdge != nil).padding(.top, verticalBarEdge == nil ? topInset : 0)
             } content: {
                 if verticalBarEdge == nil {
-                    WebContentView(topObscuredInset: space.isSidebarOpen ? statusInset : topInset,
+                    // Docked, the page already starts below the ring round it.
+                    let top = space.isSidebarOpen ? max(0, statusInset - SidebarContainer<EmptyView, EmptyView>.gap) : topInset
+                    WebContentView(topObscuredInset: GutterlessTrial.shared.pageTop(top),
                                    bottomObscuredInset: BarMetrics.underCapsuleInset)
                 } else {
                     WebContentView(bottomObscuredInset: space.isSidebarOpen ? BarMetrics.dockedPageInset : BarMetrics.underCapsuleInset)
@@ -62,7 +66,7 @@ struct UnfoldedWideLayout: View {
             .overlay(alignment: .bottom) {
                 if verticalBarEdge == nil {
                     // Across the page, beside the sidebar when it's docked.
-                    NoGutterBar(bottomInset: bottomInset) { toggleSidebar() }
+                    GutterlessTrialBar { NoGutterBar(bottomInset: bottomInset) { toggleSidebar() } }
                         .padding(.leading, space.isSidebarOpen ? SidebarContainer<EmptyView, EmptyView>.defaultWidth : 0)
                 } else if !space.isSidebarOpen {
                     // The sidebar holds the address; with it hidden, the same capsule as the outer display.
@@ -76,6 +80,7 @@ struct UnfoldedWideLayout: View {
             .pageColoredSurroundings(browser.currentTab, isEnabled: !space.isSidebarOpen || verticalBarEdge != nil)
             .toolbarTitleDisplayMode(.inline)
             .duoVerticalBarPrefersOurItems()
+            .duoVerticalBar(isOff: gutterIsOff)
             // "Show All Tabs" (⇧⌘\\) means the sidebar here, not the grid.
             .onChange(of: browser.isTabSwitcherPresented) { _, wanted in
                 guard wanted else { return }
@@ -113,6 +118,8 @@ struct UnfoldedWideLayout: View {
         // Bottom-bar items land at the far end of the vertical bar.
         ToolbarItem(placement: .bottomBar) { NewTabButton() }
         .duoPinnedToVerticalBar()
+        // Its own glass, apart from the plus.
+        ToolbarSpacer(.fixed, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
             SidebarButton { toggleSidebar() }
                 .sensoryFeedback(.selection, trigger: browser.currentSpace.isSidebarOpen)

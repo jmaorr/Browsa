@@ -34,6 +34,8 @@ struct BrowsaApp: App {
         #if DEBUG
         if let browser = UITestSupport.makeBrowser() { return browser }
         #endif
+        GutterlessTrial.shared.reveal.launched(
+            hasSavedTabs: FileManager.default.fileExists(atPath: BrowserState.defaultSnapshotURL().path), isDuo: ThisDevice.isDuo)
         return BrowserState()
     }
 
@@ -74,7 +76,7 @@ struct BrowsaApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            GutterlessTrialRoot()
                 .environment(browser)
                 .environment(account)
                 .environment(sync)
@@ -93,7 +95,10 @@ struct BrowsaApp: App {
                     archiveStaleTabs()
                 }
                 // Links opened from other apps once this is the default browser.
-                .onOpenURL { url in browser.openExternal(url) }
+                .onOpenURL { url in
+                    GutterlessTrial.shared.reveal.openedLink()
+                    browser.openExternal(url)
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
