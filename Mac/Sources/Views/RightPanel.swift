@@ -11,6 +11,8 @@ import Extensibility
 struct RightPanel: View {
     @Environment(Browser.self) private var browser
     let toolID: String
+    /// The panel's own corners. Only the bottom ones change, on a PROLED display.
+    @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     private var workbench: Workbench { browser.library.workbench }
     private var tool: Tool? { workbench.tool(toolID) }
@@ -33,8 +35,12 @@ struct RightPanel: View {
         .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
         // This panel is docked beside the page, not a floating card. Let the window's shared
         // material and space tint through, with only a slight neutral lift for a secondary surface.
-        .background(Color.primary.opacity(0.03), in: .rect(cornerRadius: PageCard.radius, style: .continuous))
-        .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
+        .background(Color.primary.opacity(0.03), in: PageCardShape(radii: radii))
+        .clipShape(PageCardShape(radii: radii))
+        // While it's open, this is the card in the screen's bottom corner, so it follows the display's curve.
+        .background {
+            PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { radii = $0 }
+        }
     }
 
     /// The open tool's name and Close. The way to the other tools is at the foot, as Spaces are in the sidebar.

@@ -123,6 +123,9 @@ private enum PageCardContinuousGeometry {
 struct PageCardShape: Shape {
     let radii: PageCardRadii
 
+    /// The radii are measured on the screen, so left stays left in a right-to-left language too.
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
+
     func path(in rect: CGRect) -> Path {
         guard rect.width > 0, rect.height > 0 else { return Path() }
         // Preserve the original continuous corner path whenever no PROLED expansion is active.

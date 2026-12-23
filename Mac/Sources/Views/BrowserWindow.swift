@@ -368,6 +368,8 @@ private struct PeekClip: Shape {
     let radii: PageCardRadii
     let open: Bool
 
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
+
     func path(in rect: CGRect) -> Path {
         open ? Path(rect.insetBy(dx: -10_000, dy: -10_000))
             : PageCardShape(radii: radii).path(in: rect)
