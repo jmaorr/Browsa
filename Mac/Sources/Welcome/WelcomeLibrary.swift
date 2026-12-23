@@ -1,85 +1,59 @@
 import SwiftUI
 
-// The "Unlock more with Library" card: sells the Agent Pack with real switches, one for the whole pack
-// and one for every other feature, AI included (through LibraryActions, the same as the Library's own cards), and opens the Library.
-// The card ticks when anything in the pack is turned on or the Library has been opened from it.
+// The "Unlock more with Library" card: the few things that are off to begin with, each with a real switch, and AI last,
+// for whoever wants it. Turning one on may ask one question (WelcomeQuestions.swift). The rest is behind Show All.
+// The card ticks when something is turned on, or with That's All I Need: nobody has to add anything, or use AI.
 
-/// The left of the Library card: the Try it badge and a line.
+/// The left of the Library card: a line, and a way past.
 struct LibraryLead: View {
     let done: Bool
+    let complete: () -> Void
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TryBadge(kind: .tryIt, done: done)
-                .environment(\.colorScheme, .light)
+            TryBadge(kind: .choose, done: done).environment(\.colorScheme, .light)
             Text(done ? String(localized: "You're set up. There's more in the Library whenever you want it.")
-                      : String(localized: "Switch on the whole Agent Pack, or just the plugins you want."))
+                      : String(localized: "Browsa is ready as it is. Add something only if you want it."))
                 .font(.system(size: 13, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
+            if !done {
+                Button("That’s All I Need", action: complete)
+                    .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
+                    .padding(.top, 4)
+            }
         }
     }
 }
 
-/// The Agent Pack, set into the right of the Library card: what's in it, and one switch.
-struct AgentPackPanel: View {
-    let done: Bool
+struct AddOnsPanel: View {
     let complete: () -> Void
     @Environment(Browser.self) private var browser
-    private let pack = LibraryCatalog.agentPack
+    /// The one just turned on: only that one shows its question.
+    @State private var asking: String?
+    @State private var showsAll = false
+    @State private var debug = WelcomeDebug.shared
 
-    private var on: Bool { LibraryActions.isPackOn(pack, in: browser) }
-
-    private var groups: [(title: String, plugins: [PluginInfo])] {
+    private var groups: [(title: String?, plugins: [PluginInfo])] {
+        let few = ["notes", "radar"]
         let ai = ["chat", "agents"]
-        return [(String(localized: "AI"), ai.compactMap(LibraryCatalog.plugin)),
-                (String(localized: "Browsa Plugins"), LibraryCatalog.toolPlugins.filter { !ai.contains($0.id) }),
-                (String(localized: "Privacy and Performance"), LibraryCatalog.privacyPlugins)]
-    }
-
-    private func row(_ p: PluginInfo, seed: Int) -> some View {
-        HStack(spacing: 10) {
-            PluginIcon(symbol: p.symbol, tint: p.tint, seed: seed, size: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(p.title).font(.system(size: 12.5, weight: .medium))
-                Text(p.blurb).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Toggle(p.title, isOn: Binding(
-                get: { LibraryActions.isOn(p.id, in: browser) },
-                set: { newValue in
-                    withAnimation(.smooth(duration: 0.3)) { LibraryActions.set(p.id, on: newValue, in: browser) }
-                    if newValue { complete() }
-                }))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
-        }
-        .padding(.vertical, 6)
+        let first: [PluginInfo] = [
+            // Meetings
+        ] + few.compactMap(LibraryCatalog.plugin)
+        let last = (title: String?.some(String(localized: "AI, if you want it")), plugins: ai.compactMap(LibraryCatalog.plugin))
+        guard showsAll else { return [(nil, first), last] }
+        return [(nil, first + LibraryCatalog.toolPlugins.filter { !(few + ai).contains($0.id) }),
+                (String(localized: "Privacy and Performance"), LibraryCatalog.privacyPlugins), last]
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Browsa \(pack.title)").font(.system(size: 15, weight: .semibold))
-                    Text(pack.blurb).font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Toggle("Browsa \(pack.title)", isOn: Binding(
-                    get: { on },
-                    set: { newValue in
-                        withAnimation(.smooth(duration: 0.3)) { LibraryActions.togglePack(pack, on: newValue, in: browser) }
-                        if newValue { complete() }
-                    }))
-                    .toggleStyle(.switch)
-                    .controlSize(.large)
-                    .labelsHidden()
-            }
-            // Everything that can be switched on or off, AI first: Chat and Agents stay off unless chosen here.
+        VStack(alignment: .leading, spacing: 10) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     ForEach(groups, id: \.title) { group in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let title = group.title {
+                                Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.bottom, 2)
+                            }
                             ForEach(Array(group.plugins.enumerated()), id: \.element.id) { i, p in
                                 if i > 0 { Divider() }
                                 row(p, seed: i)
@@ -87,19 +61,19 @@ struct AgentPackPanel: View {
                         }
                     }
                 }
-                .padding(.trailing, 14)
+                .padding(.trailing, showsAll ? 14 : 0)
             }
             .scrollBounceBehavior(.basedOnSize)
             HStack {
+                Button(showsAll ? "Show Less" : "Show All") { withAnimation(.smooth(duration: 0.3)) { showsAll.toggle() } }
                 Spacer()
                 Button("Open the Library", systemImage: "square.grid.2x2") {
                     browser.openLibrary()
                     complete()
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
             }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -107,6 +81,35 @@ struct AgentPackPanel: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
         .padding(.vertical, 20)
         .padding(.trailing, 20)
-        .animation(.smooth(duration: 0.3), value: on)
+        .onChange(of: debug.act?.id) {
+            guard let act = debug.act, act.stop == .library, let id = act.choice else { return }
+            set(id, on: !LibraryActions.isOn(id, in: browser))
+        }
+    }
+
+    private func row(_ p: PluginInfo, seed: Int) -> some View {
+        let on = LibraryActions.isOn(p.id, in: browser)
+        return VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                PluginIcon(symbol: p.symbol, tint: p.tint, seed: seed, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(p.title).font(.system(size: 12.5, weight: .medium))
+                    Text(p.blurb).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Toggle(p.title, isOn: Binding(get: { on }, set: { set(p.id, on: $0) }))
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+            }
+            .padding(.vertical, 7)
+            if on, asking == p.id { AddOnQuestion(id: p.id) }
+        }
+    }
+
+    private func set(_ id: String, on: Bool) {
+        withAnimation(.smooth(duration: 0.3)) {
+            LibraryActions.set(id, on: on, in: browser)
+            asking = on && AddOnQuestion.has(id) ? id : nil
+        }
+        if on { complete() }
     }
 }
