@@ -23,6 +23,20 @@ public struct PinnedFolder: Codable, Equatable, Sendable, Identifiable {
         self.children = children
         self.live = live
     }
+
+    private enum CodingKeys: String, CodingKey { case id, name, isOpen, children, live }
+
+    /// A live source this build can't read (a kind added by a newer Browsa) leaves an ordinary
+    /// folder with its tabs, rather than failing the whole saved state: going back a version once
+    /// lost every Space this way, when the GitHub folder's kind was new.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        isOpen = try c.decode(Bool.self, forKey: .isOpen)
+        children = try c.decode([PinnedNode].self, forKey: .children)
+        live = (try? c.decodeIfPresent(LiveSource.self, forKey: .live)) ?? nil
+    }
 }
 
 /// One entry in the pinned section: a pinned tab, by id, or a folder.

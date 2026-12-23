@@ -1,3 +1,4 @@
+import BrowserEngine
 import Foundation
 import CoreGraphics
 import Observation
@@ -25,6 +26,9 @@ public final class BrowserTab: Identifiable {
     /// The tab whose link or popup opened this one, while this session lasts (not saved). Closing this
     /// tab goes back there, if you came straight from it, like Chrome and Firefox.
     public var openerID: UUID?
+    /// Mac, while pinned tabs are shared across Spaces: the pin this tab stands for in its Space. Every
+    /// Space's copy of the pin has the same key (`SharedPins`). Kept on this device only, never synced.
+    public var pinKey: UUID?
 
     // Live state mirrored from the web view (not persisted).
     public var estimatedProgress: Double = 0
@@ -104,6 +108,11 @@ public struct TabMedia: Equatable, Sendable {
         self.isPictureInPicture = isPictureInPicture
     }
 
+    public init(_ page: PageMedia) {
+        self.init(hasVideo: page.hasVideo, isPlaying: page.isPlaying, hasPlayed: page.hasPlayed, isAudible: page.isAudible,
+                  isWatching: page.isWatching, isPictureInPicture: page.isPictureInPicture)
+    }
+
     /// Worth a play/pause button: something played with sound (playing now or paused since), or a video is out.
     /// Muted autoplay (feeds, backgrounds) doesn't count.
     public var showsControls: Bool { isAudible || hasPlayed || isPictureInPicture }
@@ -132,7 +141,8 @@ public final class Space: Identifiable {
     public var today: [BrowserTab]
     public var selectedTabID: UUID?
     public var isSidebarOpen: Bool
-    /// The Private space: shows in the spaces list only while it has tabs, and is never saved.
+    /// The Private space, which is never saved. On iOS it's always in the list unless the user hides it
+    /// while it's empty; on the Mac it shows only while it has tabs.
     public let isPrivate: Bool
     /// The Mac profile (`BrowserSettings.profiles`) whose cookies and logins the space's pages use.
     /// Nil is the default profile.
@@ -180,8 +190,18 @@ public struct BrowserSettings: Codable, Equatable, Sendable {
     public var externalLinksSpaceID: UUID?
     /// Ask for desktop sites on the inner display (like iPad Safari) and mobile sites when folded.
     public var desktopSitesWhenUnfolded = true
+    /// iOS 27.3+: Apple's Adaptive Dark Mode, which repaints light pages dark in Dark Mode (`AdaptiveDarkMode`).
+    public var adaptiveDarkMode = true
     /// Per-site "Request Desktop/Mobile Site" choices, keyed by host. true = desktop.
     public var siteDesktopOverrides: [String: Bool] = [:]
+    /// iOS: how big each site is shown, keyed by host, where it isn't actual size (`PageZoom`). Per device,
+    /// as the right size depends on the screen. The Mac keeps its own in its preferences.
+    public var siteZoom: [String: Double] = [:]
+    /// iPhone Duo: sites that don't use the usual layout, keyed by host. true = full width, false = side
+    /// controls (`SiteLayout`). Per device, like the layout itself.
+    public var siteFullWidth: [String: Bool] = [:]
+    /// iOS: the Private Space shows only while it has tabs. Off, it's always there, last in the list.
+    public var hidesEmptyPrivateSpace = false
     /// Remembered camera/microphone/motion answers, keyed by host then permission.
     public var sitePermissions: [String: [String: Bool]] = [:]
     /// Click "Reject" on cookie banners automatically (DuckDuckGo's autoconsent).
@@ -221,7 +241,11 @@ public struct BrowserSettings: Codable, Equatable, Sendable {
         blockContent = try c.decodeIfPresent(Bool.self, forKey: .blockContent) ?? true
         externalLinksSpaceID = try c.decodeIfPresent(UUID.self, forKey: .externalLinksSpaceID)
         desktopSitesWhenUnfolded = try c.decodeIfPresent(Bool.self, forKey: .desktopSitesWhenUnfolded) ?? true
+        adaptiveDarkMode = try c.decodeIfPresent(Bool.self, forKey: .adaptiveDarkMode) ?? true
         siteDesktopOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .siteDesktopOverrides) ?? [:]
+        siteZoom = try c.decodeIfPresent([String: Double].self, forKey: .siteZoom) ?? [:]
+        siteFullWidth = try c.decodeIfPresent([String: Bool].self, forKey: .siteFullWidth) ?? [:]
+        hidesEmptyPrivateSpace = try c.decodeIfPresent(Bool.self, forKey: .hidesEmptyPrivateSpace) ?? false
         sitePermissions = try c.decodeIfPresent([String: [String: Bool]].self, forKey: .sitePermissions) ?? [:]
         declineCookieBanners = try c.decodeIfPresent(Bool.self, forKey: .declineCookieBanners) ?? true
         cleanLinks = try c.decodeIfPresent(Bool.self, forKey: .cleanLinks) ?? true
@@ -332,7 +356,7 @@ public struct LoadError: Equatable, Sendable {
         }
     }
 
-    /// The certificate the site showed, when it failed the system's checks (Mac only). Set means
+    /// The certificate the site showed, when it failed the system's checks. Set means
     /// the error page can offer "Visit Anyway" for this exact certificate.
     public let certificateFingerprint: String?
 
@@ -400,6 +424,8 @@ public struct TabRecord: Codable, Sendable {
     public var windowKey: UUID? = nil
     /// Missing in state saved before tabs could be renamed.
     public var customTitle: String? = nil
+    /// Missing unless pinned tabs are shared across Spaces (see `BrowserTab.pinKey`).
+    public var pinKey: UUID? = nil
 }
 
 public struct SpaceRecord: Codable, Sendable {
@@ -439,7 +465,8 @@ extension BrowserTab {
     public var record: TabRecord {
         TabRecord(id: id, url: url, title: title, isPinned: isPinned, lastActive: lastActive,
                   interactionState: interactionState, favoriteID: favoriteID,
-                  windowKey: isPinned || favoriteID != nil ? nil : windowKey, customTitle: customTitle)
+                  windowKey: isPinned || favoriteID != nil ? nil : windowKey, customTitle: customTitle,
+                  pinKey: isPinned ? pinKey : nil)
     }
     public convenience init(_ r: TabRecord) {
         self.init(id: r.id, url: r.url, title: r.title, isPinned: r.isPinned,
@@ -447,6 +474,7 @@ extension BrowserTab {
         favoriteID = r.favoriteID
         windowKey = r.windowKey
         customTitle = r.customTitle
+        pinKey = r.pinKey
     }
 }
 

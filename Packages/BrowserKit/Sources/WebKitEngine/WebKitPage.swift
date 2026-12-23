@@ -2,9 +2,9 @@
 import AppKit
 import WebKit
 import CoreServices
-import CryptoKit
 import Security
 import BrowserEngine
+import BrowserCore
 
 /// One WKWebView, behind the engine-neutral `EnginePage`.
 @MainActor
@@ -19,6 +19,14 @@ public final class WebKitPage: NSObject, EnginePage {
     /// Set while a restored session hasn't shown a page yet. WebKit can sit on a restored history
     /// entry forever (reload just retries it), where a fresh load of the same address works.
     private var awaitingRestore = false
+    /// The last ⌘-click / middle-click whose new tab this page's `decidePolicyFor` already opened
+    /// (the navigation was cancelled there). WebKit on macOS 27 can still call `createWebViewWith`
+    /// for the same navigation afterwards; that call must not open a second, blank tab.
+    private var handledNewTab: (url: URL, at: Date)?
+    /// Set on a popup between WebKit asking for its web view and the popup's first main-frame load.
+    /// That load is what the popup was made for, so it stays here even when WebKit reports it as a
+    /// new-tab gesture (Open Link in New Tab arrives as a link click with button 2).
+    private var isAwaitingPopupLoad = false
     /// The certificate each site ("host:port") last showed this page, so a certificate failure can
     /// say which one was refused. Cleared with each new document.
     private var seenCertificates: [String: String] = [:]
@@ -87,57 +95,25 @@ public final class WebKitPage: NSObject, EnginePage {
         ]
     }
 
-    /// What each frame last said about sound and typing, by the frame's own token.
-    private var frameActivity: [String: PageActivity.Report] = [:]
+    /// What each frame last said about sound and typing.
+    private var frameActivity = PageActivity.Frames()
 
     /// A frame's activity script reported in.
     func activityChanged(_ report: PageActivity.Report) {
-        frameActivity[report.frame] = report
+        frameActivity.update(report)
         updateActivity()
     }
 
     private func updateActivity() {
-        let reports = frameActivity.values
-        let playing = reports.contains { $0.audible }
-        let typed = reports.contains { $0.typed }
-        if state.isPlayingAudio != playing { state.isPlayingAudio = playing }
+        let media = frameActivity.media, typed = frameActivity.hasTypedText
+        if state.isPlayingAudio != media.isAudible { state.isPlayingAudio = media.isAudible }
         if state.hasUnsavedInput != typed { state.hasUnsavedInput = typed }
-        let media = PageMedia(hasVideo: reports.contains { $0.video }, isPlaying: reports.contains { $0.playing },
-                              hasPlayed: reports.contains { $0.played }, isAudible: playing, isWatching: reports.contains { $0.watching },
-                              isPictureInPicture: reports.contains { $0.pip })
         if state.media != media { state.media = media }
     }
 
     // MARK: Media
 
-    public func media(_ action: MediaAction) {
-        // The frame to act in: the one whose video is out, or playing with sound, or playing, or there at all.
-        let reports = Array(frameActivity.values)
-        func first(_ test: (PageActivity.Report) -> Bool) -> PageActivity.Report? { reports.first(where: test) }
-        let target: PageActivity.Report?
-        let script: String
-        switch action {
-        case .playPause:
-            target = first { $0.audible } ?? first { $0.played } ?? first { $0.video } ?? first { $0.playing }
-            script = "playpause"
-        case .enterPictureInPicture:
-            target = first { $0.watching } ?? first { $0.video && $0.playing } ?? first { $0.video }
-            script = "enter"
-        case .exitPictureInPicture:
-            target = first { $0.pip }
-            script = "exit"
-        case .togglePictureInPicture:
-            if let out = first({ $0.pip }) {
-                target = out
-                script = "exit"
-            } else {
-                target = first { $0.watching } ?? first { $0.video && $0.playing } ?? first { $0.video }
-                script = "enter"
-            }
-        }
-        guard let frame = target?.frameInfo else { return }
-        PageActivity.run(script, in: frame, of: webView)
-    }
+    public func media(_ action: MediaAction) { frameActivity.perform(action, in: webView) }
 
     // MARK: EnginePage
 
@@ -320,6 +296,33 @@ public final class WebKitPage: NSObject, EnginePage {
         let h = frame.securityOrigin.host
         return h.isEmpty ? (webView.url?.host() ?? "This page") : h
     }
+
+    /// Whether a navigation action is a ⌘-click or middle-click on a link: one whose new tab
+    /// `decidePolicyFor` opens itself, so `createWebViewWith` must not open another.
+    private static func isNewTabGesture(_ action: WKNavigationAction) -> Bool {
+        opensNewTab(kind: action.navigationType == .linkActivated ? .link : .other, flags: action.modifierFlags,
+                    buttonNumber: action.buttonNumber, isPopupFirstLoad: false)
+    }
+
+    /// `WKNavigationAction.buttonNumber` is a mask of WebKit's buttons, not an NSEvent button number:
+    /// left 1, right 2, middle 4 (WebEventFactory::toNSButtonNumber). Matching 2 caught the right
+    /// button, which every right-click › Open Link in New Tab carries.
+    nonisolated static let middleButton = 1 << 2
+
+    /// Whether a link navigation goes to a new tab instead of this page: a ⌘-click or a middle-click,
+    /// except a popup's first load, which is the new tab already.
+    nonisolated static func opensNewTab(kind: NavigationRequest.Kind, flags: NSEvent.ModifierFlags, buttonNumber: Int,
+                            isPopupFirstLoad: Bool) -> Bool {
+        !isPopupFirstLoad && kind == .link && (flags.contains(.command) || buttonNumber & middleButton != 0)
+    }
+
+    /// Whether `url` is the link of a new-tab gesture `decidePolicyFor` just handled. Consumes the
+    /// record, so one gesture can't suppress two popups.
+    private func consumeHandledNewTab(_ url: URL) -> Bool {
+        guard let handled = handledNewTab, handled.url == url, Date().timeIntervalSince(handled.at) < 2 else { return false }
+        handledNewTab = nil
+        return true
+    }
 }
 
 // MARK: - Navigation
@@ -336,8 +339,23 @@ extension WebKitPage: WKNavigationDelegate {
         }
         if navigationAction.shouldPerformDownload { return (.download, preferences) }
         guard let url = navigationAction.request.url else { return (.allow, preferences) }
+        let kind: NavigationRequest.Kind = switch navigationAction.navigationType {
+        case .linkActivated: .link
+        case .formSubmitted, .formResubmitted: .formSubmit
+        case .backForward: .backForward
+        case .reload: .reload
+        default: .other
+        }
+        let flags = navigationAction.modifierFlags
+        let isPopupFirstLoad = isAwaitingPopupLoad && (navigationAction.targetFrame?.isMainFrame ?? true)
+        if isPopupFirstLoad { isAwaitingPopupLoad = false }
+        // A ⌘-click or middle-click on a link opens it in a new tab (decided below), not in this one.
+        var newTab = Self.opensNewTab(kind: kind, flags: flags, buttonNumber: navigationAction.buttonNumber,
+                                      isPopupFirstLoad: isPopupFirstLoad)
         // Click IDs (gclid, fbclid, msclkid…) off a page's address before it loads (PrivacySwitches).
-        if navigationAction.targetFrame?.isMainFrame ?? true, (navigationAction.request.httpMethod ?? "GET") == "GET",
+        // Not for a new-tab gesture: the link goes to its own tab, where the cleaning applies to that
+        // tab's load instead of navigating this one.
+        if !newTab, navigationAction.targetFrame?.isMainFrame ?? true, (navigationAction.request.httpMethod ?? "GET") == "GET",
            let clean = PrivacySwitches.withoutClickIDs(url) {
             var request = navigationAction.request
             request.url = clean
@@ -352,15 +370,6 @@ extension WebKitPage: WKNavigationDelegate {
             if ExtensionAuth.isSimulated(url) { return (.allow, preferences) }
             if ExtensionAuth.intercept(url, in: webView, page: self, host: engine?.webExtensions?.host) { return (.cancel, preferences) }
         }
-        let kind: NavigationRequest.Kind = switch navigationAction.navigationType {
-        case .linkActivated: .link
-        case .formSubmitted, .formResubmitted: .formSubmit
-        case .backForward: .backForward
-        case .reload: .reload
-        default: .other
-        }
-        let flags = navigationAction.modifierFlags
-        var newTab = kind == .link && (flags.contains(.command) || navigationAction.buttonNumber == 2)
         // An extension's page (its own web view setup) leaving for the web, e.g. 1Password's Sign In: the
         // web page goes in a normal tab, so it gets Browsa's usual web view.
         let fromExtension = ExtensionAddress.isExtensionPage(webView.url) && (navigationAction.targetFrame?.isMainFrame ?? true)
@@ -375,6 +384,10 @@ extension WebKitPage: WKNavigationDelegate {
         case .allow:
             return (.allow, preferences)
         case .cancel:
+            // The delegate opened a tab for a ⌘-click / middle-click. WebKit (macOS 27) can still ask
+            // `createWebViewWith` for a web view for the same navigation: remember it, so that call
+            // doesn't open a second, blank tab.
+            if request.wantsNewTab { handledNewTab = (url, .now) }
             return (.cancel, preferences)
         case .download:
             return (.download, preferences)
@@ -402,7 +415,7 @@ extension WebKitPage: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         awaitingRestore = false
         // A new document: the old one's sound and drafts are gone, and its frames report afresh.
-        frameActivity = [:]
+        frameActivity = PageActivity.Frames()
         seenCertificates = [:]
         updateActivity()
         delegate?.page(self, didCommit: webView.url)
@@ -427,39 +440,20 @@ extension WebKitPage: WKNavigationDelegate {
         if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
         if ns.domain == "WebKitErrorDomain" && [102, 204].contains(ns.code) { return }
         // A certificate failure carries the certificate that was refused, for "Visit Anyway".
-        if ns.domain == NSURLErrorDomain, Self.certificateErrors.contains(ns.code),
-           let url = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url, let host = url.host(),
-           let fingerprint = seenCertificates[ServerCertificate.site(host: host, port: url.port)] {
-            var info = ns.userInfo
-            info[ServerCertificate.errorUserInfoKey] = fingerprint
-            ns = NSError(domain: ns.domain, code: ns.code, userInfo: info)
-        }
+        ns = ServerCertificate.adding(seenCertificates, to: ns, url: webView.url)
         delegate?.page(self, didFailWith: ns)
     }
-
-    private static let certificateErrors: Set<Int> = [
-        NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted,
-        NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
-    ]
 
     /// Every HTTPS connection asks. Nothing changes unless the app trusts a certificate the system
     /// doesn't: then the site loads as if it were trusted.
     private func serverTrust(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
-        guard let trust = space.serverTrust, let delegate, let fingerprint = Self.fingerprint(of: trust) else {
+        guard let trust = space.serverTrust, let delegate, let certificate = ServerCertificate(space) else {
             return (.performDefaultHandling, nil)
         }
-        let certificate = ServerCertificate(host: space.host, port: space.port, fingerprint: fingerprint)
-        seenCertificates[certificate.site] = fingerprint
+        seenCertificates[certificate.site] = certificate.fingerprint
         guard delegate.page(self, trusts: certificate) else { return (.performDefaultHandling, nil) }
         return (.useCredential, URLCredential(trust: trust))
-    }
-
-    /// SHA-256 of the site's own certificate, the first in the chain.
-    private static func fingerprint(of trust: SecTrust) -> String? {
-        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return nil }
-        let der = SecCertificateCopyData(leaf) as Data
-        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -509,6 +503,11 @@ extension WebKitPage: WKUIDelegate {
 
     public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                         for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        // The same ⌘-click / middle-click that `decidePolicyFor` already opened a tab for can reach
+        // here too (macOS 27 delivers the gesture to both delegate methods): don't open a second,
+        // blank tab for it.
+        if Self.isNewTabGesture(navigationAction), let url = navigationAction.request.url,
+           consumeHandledNewTab(url) { return nil }
         guard let engine, let delegate else { return nil }
         let popup = engine.makePopup(configuration: configuration, opener: self)
         let features = PopupFeatures(width: windowFeatures.width?.doubleValue,
@@ -520,6 +519,7 @@ extension WebKitPage: WKUIDelegate {
             return nil
         }
         popup.delegate = popupDelegate
+        popup.isAwaitingPopupLoad = true
         return popup.webView
     }
 

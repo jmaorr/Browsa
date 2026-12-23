@@ -37,14 +37,23 @@ extension BrowserState {
             out.append(BrowserCommand(id: "desktop", title: tab.isDesktopSite ? "Request Mobile Site" : "Request Desktop Site",
                                       keywords: ["desktop", "mobile", "user agent"]))
             out.append(BrowserCommand(id: "find", title: "Find on Page", keywords: ["search", "text"]))
+            if PageZoom.canStep(from: tab.pageZoom, .bigger) {
+                out.append(BrowserCommand(id: "zoom-in", title: "Zoom In", subtitle: PageZoom.percent(tab.pageZoom), keywords: ["bigger", "larger", "text", "size"]))
+            }
+            if PageZoom.canStep(from: tab.pageZoom, .smaller) {
+                out.append(BrowserCommand(id: "zoom-out", title: "Zoom Out", subtitle: PageZoom.percent(tab.pageZoom), keywords: ["smaller", "text", "size"]))
+            }
+            if PageZoom.canStep(from: tab.pageZoom, .actualSize) {
+                out.append(BrowserCommand(id: "zoom-reset", title: "Actual Size", subtitle: PageZoom.percent(tab.pageZoom), keywords: ["zoom", "reset", "100"]))
+            }
             out.append(BrowserCommand(id: "reload", title: "Reload Page", keywords: ["refresh"]))
         }
         if !downloads.items.isEmpty {
             out.append(BrowserCommand(id: "downloads", title: "Show Downloads", subtitle: "\(downloads.items.count) files", keywords: ["files"]))
         }
         out.append(BrowserCommand(id: "private", title: "New Private Tab", keywords: ["incognito"]))
-        if let p = privateSpace {
-            out.append(BrowserCommand(id: "close-private", title: "Close Private Tabs", subtitle: "\(p.allTabs.count) tabs",
+        if let p = privateSpace, !p.allTabs.isEmpty {
+            out.append(BrowserCommand(id: "close-private", title: "Close Private Tabs", subtitle: p.allTabs.count == 1 ? "1 tab" : "\(p.allTabs.count) tabs",
                                       keywords: ["incognito", "private", "clear"]))
         }
         for s in spaces where s.id != selectedSpaceID {
@@ -69,7 +78,7 @@ extension BrowserState {
         case "private":
             newTab(url: nil, isPrivate: true)
             presentAddressEditor()
-        case "close-private": closePrivateSpace()
+        case "close-private": closePrivateTabs()
         case "save": toggleSavedForCurrentTab()
         case "saved": isSavedPresented = true
         case "reopen": reopenClosedTab()
@@ -78,6 +87,9 @@ extension BrowserState {
             Task { try? await Task.sleep(for: .milliseconds(350)); findInPage() }
         case "reload": reload()
         case "desktop": toggleDesktopSite()
+        case "zoom-in": zoomPage(.bigger)
+        case "zoom-out": zoomPage(.smaller)
+        case "zoom-reset": zoomPage(.actualSize)
         case "downloads": isDownloadsPresented = true
         case "settings": isSettingsPresented = true
         case "archive": isArchivePresented = true

@@ -4,8 +4,8 @@ import BrowserCore
 import Suggest
 
 /// Live Folders' page in the Library, under its switch: Pull Requests (your GitHub pull requests
-/// and review requests, read with this space's github.com login) with what it shows, the sites
-/// you follow, and following a new one by its address.
+/// and review requests, read with this space's github.com login) and Merge Requests (the same for
+/// GitLab) with what they show, the sites you follow, and following a new one by its address.
 struct LiveFoldersSettings: View {
     @Environment(Browser.self) private var browser
     @State private var address = ""
@@ -22,6 +22,10 @@ struct LiveFoldersSettings: View {
                 card { spaces }
             }
             group("Show in Pull Requests", detail: nil) { card { filters } }
+            group("Merge Requests", detail: "A folder of your open merge requests, from the GitLab account each Space is signed in to.") {
+                card { mergeRequestSpaces }
+            }
+            group("Show in Merge Requests", detail: nil) { card { mergeRequestFilters } }
             if !organisationSpaces.isEmpty {
                 group("Organisations", detail: "Where each Space's pull requests come from. Turn one off to keep, say, work pull requests out of Personal.") {
                     card { organisations }
@@ -120,6 +124,51 @@ struct LiveFoldersSettings: View {
         case .createdByMe: "Pull requests you opened that are still open."
         case .reviewRequests: "Pull requests where someone asked you for a review."
         case .teamReviewRequests: "Pull requests asking a team you're on for a review."
+        }
+    }
+
+    // MARK: Merge Requests
+
+    /// One switch per Space, as for Pull Requests: each can be signed in to its own GitLab account.
+    private var mergeRequestSpaces: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(browser.regularSpaces.enumerated()), id: \.element.id) { i, s in
+                if i > 0 { Divider().padding(.leading, 58) }
+                let folder = library.gitLabFolder(in: s)
+                toggleRow(symbol: s.symbol, title: s.name,
+                          detail: folder?.live?.lastError ?? (folder == nil ? "Off" : folder!.live!.items.isEmpty ? "No open merge requests" : "\(folder!.live!.items.count) open"),
+                          isOn: Binding(get: { library.gitLabFolder(in: s) != nil },
+                                        set: { on in withAnimation(Motion.snappy) { library.setMergeRequests(on, in: s) } }))
+            }
+        }
+    }
+
+    private var mergeRequestFilters: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(GitLabMergeRequests.Filter.allCases.enumerated()), id: \.element) { i, filter in
+                if i > 0 { Divider().padding(.leading, 58) }
+                let on = library.gitLabFilters.contains(filter)
+                toggleRow(symbol: Self.symbol(filter), title: filter.title, detail: Self.detail(filter),
+                          isOn: Binding(get: { on }, set: { library.setGitLabFilter(filter, on: $0) }))
+                    // One stays on: a folder showing nothing would just look broken.
+                    .disabled(on && library.gitLabFilters.count == 1)
+            }
+        }
+    }
+
+    private static func symbol(_ filter: GitLabMergeRequests.Filter) -> String {
+        switch filter {
+        case .createdByMe: "person"
+        case .assignedToMe: "person.crop.circle.badge.checkmark"
+        case .reviewRequests: "eye"
+        }
+    }
+
+    private static func detail(_ filter: GitLabMergeRequests.Filter) -> String {
+        switch filter {
+        case .createdByMe: "Merge requests you opened that are still open."
+        case .assignedToMe: "Merge requests assigned to you."
+        case .reviewRequests: "Merge requests where someone asked you for a review."
         }
     }
 

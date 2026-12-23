@@ -20,6 +20,9 @@ public enum LiveSourceKind: Codable, Equatable, Hashable, Sendable {
     /// Arc's GitHub folder: your open pull requests and the reviews asked of you and your teams,
     /// read with the space's own GitHub login.
     case githubPullRequests
+    /// The same folder for GitLab: your open merge requests, the ones assigned to you and the
+    /// reviews asked of you, read with the space's own GitLab login through GitLab's API.
+    case gitlabMergeRequests
 
     /// The GitHub searches offered when making a folder.
     public static let githubPresets: [(name: String, query: String)] = [
@@ -33,6 +36,29 @@ public enum LiveSourceKind: Codable, Equatable, Hashable, Sendable {
         switch self {
         case .feed: false
         case .github, .githubPullRequests: true
+        case .gitlabMergeRequests: false
+        }
+    }
+
+    /// Read with the space's gitlab.com login.
+    public var usesGitLabLogin: Bool {
+        switch self {
+        case .gitlabMergeRequests: true
+        case .feed, .github, .githubPullRequests: false
+        }
+    }
+
+    /// Either signed-in source: these check often while Browsa is in front, with the space's own
+    /// cookies, rather than on the feed's slower schedule.
+    public var usesSignedInLogin: Bool { usesGitHubLogin || usesGitLabLogin }
+
+    /// The page whose login reads this source. The space's cookies for it go along with the
+    /// fetch, as they would in a tab; a feed has no login.
+    public var signedInPage: URL? {
+        switch self {
+        case .feed: nil
+        case .github, .githubPullRequests: URL(string: "https://github.com/pulls")
+        case .gitlabMergeRequests: URL(string: "https://gitlab.com/dashboard/merge_requests")
         }
     }
 
@@ -41,6 +67,7 @@ public enum LiveSourceKind: Codable, Equatable, Hashable, Sendable {
         switch self {
         case .feed(let url): url.host() ?? url.absoluteString
         case .githubPullRequests: "GitHub · your pull requests and review requests"
+        case .gitlabMergeRequests: "GitLab · your merge requests and review requests"
         case .github(let query):
             Self.githubPresets.first { $0.query == query }.map { "GitHub · \($0.name)" } ?? "GitHub · \(query)"
         }

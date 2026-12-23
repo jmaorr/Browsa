@@ -55,12 +55,9 @@ struct FavoriteTiles: View {
                             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         }
                         LazyVGrid(columns: columns, spacing: 8) {
-                            ForEach(favorites) { tile($0) }
-                                .reorderable()
+                            ReorderableItems(items: favorites, move: reorder) { tile($0) }
                         }
-                        .reorderContainer(for: Favorite.self) { difference in
-                            reorder(difference.sources, to: difference.destination.position)
-                        }
+                        .reorders(Favorite.self, move: reorder)
                         if cut || (showsAll && limit.map { all.count > $0 } == true) {
                             Button(showsAll ? "Show Fewer" : "Show All \(all.count)") {
                                 withAnimation(Motion.snappy) { showsAll.toggle() }
@@ -135,17 +132,12 @@ struct FavoriteTiles: View {
     }
 
     /// A drag between tiles: each moved tile goes just before the one it was dropped on, in order.
-    private func reorder(_ ids: [UUID], to position: ReorderDifference<UUID, ReorderableSingleCollectionIdentifier>.Destination.Position) {
-        let all = browser.favorites
-        let target: Favorite? = switch position {
-        case .before(let id): all.first { $0.id == id }
-        case .end: nil
-        }
+    private func reorder(_ ids: [UUID], before target: UUID?) {
         withAnimation(Motion.snappy) {
             for id in ids {
                 // Looked up each time: every move renumbers the list.
                 guard let fav = browser.favorites.first(where: { $0.id == id }) else { continue }
-                browser.moveFavorite(fav, before: target.flatMap { t in browser.favorites.first { $0.id == t.id } })
+                browser.moveFavorite(fav, before: target.flatMap { t in browser.favorites.first { $0.id == t } })
             }
         }
     }

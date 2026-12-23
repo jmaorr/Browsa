@@ -17,7 +17,7 @@ struct PhoneLayout: View {
 
     var body: some View {
         ZStack {
-            WebContentView(topObscuredInset: topInset, bottomObscuredInset: BarMetrics.underCapsuleInset)
+            WebContentView(topObscuredInset: DuoLayout.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             TabGridOverlay()
             // The gallery has its own bar (Done, Spaces, new tab) while it's up. This one comes back
@@ -44,14 +44,8 @@ struct PhoneLayout: View {
                 if browser.downloads.isIndicatorVisible {
                     DownloadProgressButton().glassCircleButton().transition(.opacity)
                 }
-                HStack(spacing: 0) {
-                    TabsButton().frame(width: 42, height: BarMetrics.capsuleHeight).contentShape(.rect)
-                    NewTabButton().frame(width: 42, height: BarMetrics.capsuleHeight).contentShape(.rect)
-                }
-                .labelStyle(.iconOnly)
-                .fontWeight(.medium)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .transition(.opacity)
+                TabsButton().glassCircleButton().transition(.opacity)
+                NewTabButton().glassCircleButton().transition(.opacity)
             }
         }
         .frame(maxWidth: BarMetrics.floatingBarMaxWidth)

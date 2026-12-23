@@ -59,8 +59,52 @@
       hasListeners() { return listeners.size > 0; },
     };
   };
+  // webRequest.onAuthRequired listeners, recorded so the proxy bridge can replay them (WebKit never
+  // fires the event itself, so an auth-requiring proxy's 407 could otherwise not be answered).
+  const authListeners = new Set();
+  const collectProxyCredentials = (value) => {
+    const single = (value.rules && value.rules.singleProxy) || {};
+    const details = {
+      isProxy: true, scheme: 'http', host: String(single.host || ''), port: Number(single.port || 0),
+      realm: 'proxy', challenger: { host: String(single.host || '') }, frameId: 0, tabId: -1,
+      timeStamp: Date.now(), url: '', method: '', statusCode: 407,
+    };
+    for (const fn of [...authListeners]) {
+      try {
+        const answer = fn(details, () => {});
+        const creds = answer && answer.authCredentials;
+        if (creds && creds.username) {
+          try { chrome.runtime.sendNativeMessage('browsa.proxy', { action: 'auth', username: String(creds.username), password: String(creds.password || '') }).catch(() => {}); } catch (e) {}
+          return;
+        }
+      } catch (e) {}
+    }
+  };
   const unsupported = (name) => () => Promise.reject(new Error(`${name} isn't supported in Browsa`));
   const resolves = (value) => () => Promise.resolve(value);
+  // The MV2 action aliases (pageAction, browserAction) as views of the real chrome.action: the
+  // events are shared, the setters delegate with the tab id dropped (WebKit's action is per tab).
+  function actionAlias() {
+    const a = (globalThis.chrome && chrome.action) || {};
+    const call = (name) => (details, cb) => {
+      try {
+        const fn = a[name];
+        if (typeof fn === 'function') {
+          const r = cb ? fn.call(a, details, cb) : fn.call(a, details);
+          if (r && r.then) return r;
+        }
+      } catch (e) {}
+      if (typeof cb === 'function') { setTimeout(cb); return undefined; }
+      return Promise.resolve(undefined);
+    };
+    return {
+      onClicked: a.onClicked,
+      setTitle: call('setTitle'), setIcon: call('setIcon'), setPopup: call('setPopup'), setBadgeText: call('setBadgeText'),
+      enable: () => {}, disable: () => {}, show: () => {}, hide: () => {},
+      getTitle: (cb) => { if (typeof cb === 'function') cb(''); return Promise.resolve(''); },
+      isEnabled: (cb) => { const p = Promise.resolve(true); if (cb) p.then(cb); return p; },
+    };
+  }
 
   // Namespaces WebKit doesn't have. Events never fire; calls either answer the way a browser with
   // nothing to report would, or reject.
@@ -159,6 +203,75 @@
       return p;
     }, getRedirectURL: (p = '') => `https://${chrome.runtime.id}.chromiumapp.org/${p}`, onSignInChanged: event() }),
     contentSettings: () => ({}),
+    // chrome.proxy, bridged for real: Browsa applies the configuration to its website data stores'
+    // proxyConfigurations (ExtensionProxy.swift), so a VPN extension genuinely routes traffic.
+    // WebKit never fires webRequest.onAuthRequired, so after a fixed_servers set we replay the
+    // extension's own auth listeners with a synthetic proxy challenge and hand the credentials to
+    // the bridge, which attaches them to the proxy configuration.
+    proxy: () => {
+      const call = (body) => chrome.runtime.sendNativeMessage('browsa.proxy', body);
+      const settings = {
+        get: (details, cb) => {
+          // Browsa answers Chrome's levelOfControl: controllable_by_this_extension,
+          // controlled_by_this_extension or controlled_by_other_extensions.
+          const p = call({ action: 'get' }).then(
+            (r) => ({ value: (r && r.value) || { mode: 'direct' }, levelOfControl: (r && r.levelOfControl) || 'controllable_by_this_extension' }),
+            () => ({ value: { mode: 'direct' }, levelOfControl: 'not_controllable' }));
+          if (typeof cb === 'function') { p.then(cb); return undefined; }
+          return p;
+        },
+        set: (details, cb) => {
+          const value = (details && details.value) || {};
+          const p = call({ action: 'set', value })
+            .then((r) => { if (!r || !r.ok) throw new Error((r && r.error) || 'proxy.set failed in Browsa'); }, () => { throw new Error('proxy.set failed in Browsa'); });
+          if (value.mode === 'fixed_servers') collectProxyCredentials(value);
+          if (typeof cb === 'function') {
+            p.then(() => cb(), (e) => {
+              try { chrome.runtime.lastError = { message: e.message }; } catch (x) {}
+              try { cb(); } finally { try { chrome.runtime.lastError = undefined; } catch (x) {} }
+            });
+            return undefined;
+          }
+          return p;
+        },
+        clear: (details, cb) => {
+          const p = call({ action: 'clear' }).then(() => ({}), () => ({}));
+          if (typeof cb === 'function') { p.then(cb); return undefined; }
+          return p;
+        },
+        onChange: event(),
+      };
+      return { settings, onChange: event(), onProxyError: event() };
+    },
+    // Keyboard shortcuts: Browsa has no UI for them. getAll answers none registered.
+    commands: () => ({
+      getAll: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; },
+      onCommand: event(),
+    }),
+    // System info (some extensions ask for displays when placing a window). Nothing to report.
+    system: () => ({
+      display: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onDisplayChanged: event() },
+      cpu: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
+      memory: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
+      storage: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onChange: event() },
+    }),
+    // Screen/tab capture, for meeting recorders. WebKit has none; refuse rather than hang.
+    tabCapture: () => ({
+      capture: unsupported('tabCapture.capture'), getCapturedTabs: resolves([]),
+      getMediaStreamId: unsupported('tabCapture.getMediaStreamId'), onStatusChanged: event(),
+    }),
+    desktopCapture: () => ({
+      chooseDesktopMedia: (sources, targetTab, cb) => {
+        if (typeof cb === 'function') { setTimeout(() => cb('')); return undefined; }
+        return Promise.reject(new Error('desktopCapture.chooseDesktopMedia isn\'t supported in Browsa'));
+      },
+      cancelChooseDesktopMedia: () => {},
+    }),
+    // The MV2-era action aliases, as aliases of the real action: pageAction.onClicked and
+    // browserAction.onClicked share the action's event, so a toolbar click on an extension with
+    // no popup (Save to Cosmos) still fires the handler it registered there.
+    pageAction: () => actionAlias(),
+    browserAction: () => actionAlias(),
   };
   // Events missing from namespaces WebKit does have.
   const events = {
@@ -183,6 +296,8 @@
     // Only the offscreen document is reported; other contexts aren't tracked.
     // The offscreen document and side panel pages; other contexts aren't tracked.
     runtime: {
+      // Compared with onInstalled's reason (DeepL reads it at startup).
+      OnInstalledReason: { INSTALL: 'install', UPDATE: 'update', CHROME_UPDATE: 'chrome_update', SHARED_MODULE_UPDATE: 'shared_module_update' },
       // Read by Claude's side panel to check where it is.
       ContextType: { TAB: 'TAB', POPUP: 'POPUP', BACKGROUND: 'BACKGROUND', OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT', SIDE_PANEL: 'SIDE_PANEL', DEVELOPER_TOOLS: 'DEVELOPER_TOOLS' },
       getContexts: (filter = {}) => {
@@ -205,6 +320,20 @@
     tabs: { TAB_ID_NONE: -1, TAB_INDEX_NONE: -1 },
     windows: { WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2 },
     offscreen: { Reason: offscreenReasons },
+    // Chrome's names for the strings rules are written with. WebKit takes the strings but has none of the
+    // names, and Mailtrack builds its rules from them at startup (RuleActionType.REDIRECT, ResourceType.IMAGE).
+    declarativeNetRequest: {
+      RuleActionType: { BLOCK: 'block', REDIRECT: 'redirect', ALLOW: 'allow', UPGRADE_SCHEME: 'upgradeScheme',
+        MODIFY_HEADERS: 'modifyHeaders', ALLOW_ALL_REQUESTS: 'allowAllRequests' },
+      ResourceType: { MAIN_FRAME: 'main_frame', SUB_FRAME: 'sub_frame', STYLESHEET: 'stylesheet', SCRIPT: 'script',
+        IMAGE: 'image', FONT: 'font', OBJECT: 'object', XMLHTTPREQUEST: 'xmlhttprequest', PING: 'ping',
+        CSP_REPORT: 'csp_report', MEDIA: 'media', WEBSOCKET: 'websocket', WEBTRANSPORT: 'webtransport',
+        WEBBUNDLE: 'webbundle', OTHER: 'other' },
+      RequestMethod: { CONNECT: 'connect', DELETE: 'delete', GET: 'get', HEAD: 'head', OPTIONS: 'options',
+        PATCH: 'patch', POST: 'post', PUT: 'put', OTHER: 'other' },
+      HeaderOperation: { APPEND: 'append', SET: 'set', REMOVE: 'remove' },
+      DomainType: { FIRST_PARTY: 'firstParty', THIRD_PARTY: 'thirdParty' },
+    },
   };
   const missing = [];
   for (const root of roots) {
@@ -262,6 +391,51 @@
         } catch (e) {}
       }
     }
+    // Record webRequest.onAuthRequired listeners for the proxy bridge (see collectProxyCredentials).
+    if (root.webRequest && root.webRequest.onAuthRequired && typeof root.webRequest.onAuthRequired.addListener === 'function'
+        && !root.webRequest.onAuthRequired.__browsaAuth) {
+      const auth = root.webRequest.onAuthRequired;
+      const add = auth.addListener.bind(auth), remove = auth.removeListener.bind(auth);
+      try {
+        auth.addListener = function (fn, filter, extra) {
+          if (typeof fn === 'function') authListeners.add(fn);
+          return add(fn, filter, extra);
+        };
+        auth.removeListener = function (fn) { authListeners.delete(fn); return remove(fn); };
+        auth.__browsaAuth = true;
+        keep(auth);
+      } catch (e) {}
+    }
+    // webNavigation event details carry transitionType/transitionQualifiers in Chrome; WebKit
+    // omits both, and listeners that read them (some extensions' onCommitted, say) throw. Fill in the
+    // Chrome defaults as the event arrives.
+    if (root.webNavigation && typeof root.webNavigation.onCommitted !== 'undefined') {
+      keep(root.webNavigation);
+      const wrapped = new WeakMap();
+      for (const name of ['onBeforeNavigate', 'onCommitted', 'onDOMContentLoaded', 'onCompleted', 'onErrorOccurred', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated', 'onTabReplaced']) {
+        const ev = root.webNavigation[name];
+        if (!ev || typeof ev.addListener !== 'function' || ev.__browsaTransitions) continue;
+        const add = ev.addListener.bind(ev), remove = ev.removeListener.bind(ev);
+        const wrap = (fn) => function (details, ...rest) {
+          try {
+            if (details && typeof details === 'object') {
+              if (details.transitionType === undefined) details.transitionType = '';
+              if (details.transitionQualifiers === undefined) details.transitionQualifiers = [];
+            }
+          } catch (e) {}
+          return fn.call(this, details, ...rest);
+        };
+        try {
+          ev.addListener = function (fn, filter) {
+            if (typeof fn !== 'function') return add(fn, filter);
+            const w = wrap(fn); wrapped.set(fn, w); return add(w, filter);
+          };
+          ev.removeListener = function (fn) { return remove(wrapped.get(fn) || fn); };
+          ev.__browsaTransitions = true;
+          keep(ev);
+        } catch (e) {}
+      }
+    }
     if (root.storage && root.storage.managed === undefined) {
       try {
         // Chrome's callback form too: Grammarly passes a callback and waits for it (timing out otherwise).
@@ -301,6 +475,104 @@
       catch (e) { try { perms[fn] = wrapped; } catch (e2) {} }
     }
     try { keep(perms); } catch (e) {}
+  }
+  // Request rules whose regexFilter has alternatives ("a|b"). WebKit compiles rule patterns into its content
+  // blocker, which has no alternation, and refuses the whole rule ("not a supported regular expression").
+  // Mailtrack's two rules both use it: "(?:meips|proxy)" and "($|&)", and without them your own views of a
+  // sent message count as the recipient opening it. Such a rule is added as one rule per alternative: the
+  // first keeps the rule's id and the rest get ids worked out from it, so removing the rule removes them all.
+  const extraRuleBase = 1000000000, extraRulesEach = 8;
+  const extraRuleIds = (id) => Array.from({ length: extraRulesEach - 1 }, (_, k) => extraRuleBase + id * extraRulesEach + k + 1);
+  // The pattern once for each combination of alternatives, or null if it can't be written without them
+  // (alternatives under a quantifier or a lookahead, or more than eight combinations).
+  const withoutAlternatives = (pattern, keepGroups) => {
+    let at = 0;
+    const parse = (nested) => {
+      const alts = [[]];
+      let text = '';
+      const flush = () => { if (text) { alts[alts.length - 1].push(text); text = ''; } };
+      while (at < pattern.length) {
+        const c = pattern[at];
+        if (c === '\\') { text += pattern.slice(at, at + 2); at += 2; }
+        else if (c === '[') {
+          let end = at + 1;
+          while (end < pattern.length && pattern[end] !== ']') end += pattern[end] === '\\' ? 2 : 1;
+          text += pattern.slice(at, end + 1); at = end + 1;
+        } else if (c === '(') {
+          flush();
+          const open = (/^\((\?(:|=|!|<=|<!|<[^>]*>))?/.exec(pattern.slice(at)) || ['('])[0];
+          at += open.length;
+          const inner = parse(true);
+          if (pattern[at] !== ')') throw new Error('unclosed group');
+          at += 1;
+          const quantifier = (/^([*+?]|\{\d*,?\d*\})\??/.exec(pattern.slice(at)) || [''])[0];
+          at += quantifier.length;
+          alts[alts.length - 1].push({ open, alts: inner, quantifier });
+        } else if (c === '|') { flush(); alts.push([]); at += 1; }
+        else if (c === ')' && nested) break;
+        else { text += c; at += 1; }
+      }
+      flush();
+      return alts;
+    };
+    const expand = (alts) => alts.flatMap((items) => items.reduce((sofar, item) => {
+      let choices;
+      if (typeof item === 'string') choices = [item];
+      else {
+        const inner = expand(item.alts);
+        if (item.alts.length === 1) choices = inner.map((x) => item.open + x + ')' + item.quantifier);
+        else if (item.quantifier || (item.open !== '(' && item.open !== '(?:')) throw new Error('alternatives that can\'t be split');
+        else choices = item.open === '(' && keepGroups ? inner.map((x) => '(' + x + ')') : inner;
+      }
+      const next = sofar.flatMap((a) => choices.map((b) => a + b));
+      if (next.length > extraRulesEach) throw new Error('too many alternatives');
+      return next;
+    }, ['']));
+    try {
+      const all = expand(parse(false));
+      return all.length <= extraRulesEach ? all : null;
+    } catch (e) { return null; }
+  };
+  const splitRules = (options = {}) => {
+    const added = Array.isArray(options.addRules) ? options.addRules : [];
+    const removed = Array.isArray(options.removeRuleIds) ? options.removeRuleIds : [];
+    const rules = [];
+    for (const rule of added) {
+      const filter = rule && rule.condition && rule.condition.regexFilter;
+      const patterns = typeof filter === 'string' && filter.includes('|') && Number.isInteger(rule.id) && rule.id < 100000000
+        ? withoutAlternatives(filter, !!(rule.action && rule.action.redirect && rule.action.redirect.regexSubstitution)) : null;
+      if (!patterns || patterns.length < 2) { rules.push(rule); continue; }
+      const ids = [rule.id, ...extraRuleIds(rule.id)];
+      patterns.forEach((p, i) => rules.push({ ...rule, id: ids[i], condition: { ...rule.condition, regexFilter: p } }));
+    }
+    // A rule's extra copies go whenever it's removed or replaced, whether or not it had any.
+    const ids = [...new Set([...removed, ...added.map((r) => r && r.id)].filter(Number.isInteger))];
+    return { ...options, addRules: rules, removeRuleIds: [...removed, ...ids.flatMap(extraRuleIds)] };
+  };
+  for (const root of roots) {
+    const dnr = root.declarativeNetRequest;
+    if (!dnr) continue;
+    const replace = (fn, wrapped) => {
+      try { Object.defineProperty(dnr, fn, { value: wrapped, configurable: true, writable: true }); }
+      catch (e) { try { dnr[fn] = wrapped; } catch (e2) {} }
+    };
+    for (const fn of ['updateDynamicRules', 'updateSessionRules']) {
+      if (typeof dnr[fn] !== 'function') continue;
+      const original = dnr[fn].bind(dnr);
+      replace(fn, (options, cb) => (cb ? original(splitRules(options), cb) : original(splitRules(options))));
+    }
+    // The extension sees the rules it added, not the extra copies.
+    for (const fn of ['getDynamicRules', 'getSessionRules']) {
+      if (typeof dnr[fn] !== 'function') continue;
+      const original = dnr[fn].bind(dnr);
+      const own = (rules) => (Array.isArray(rules) ? rules.filter((r) => !(r && r.id >= extraRuleBase)) : rules);
+      replace(fn, (...args) => {
+        const cb = typeof args[args.length - 1] === 'function' ? args.pop() : null;
+        if (cb) return original(...args, (rules) => cb(own(rules)));
+        return Promise.resolve(original(...args)).then(own);
+      });
+    }
+    try { keep(dnr); } catch (e) {}
   }
   globalThis.__browsaCompatMissing = missing;
 

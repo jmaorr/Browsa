@@ -44,6 +44,7 @@ enum AgentWords {
         case "page_read": return "Read \(page)"
         case "page_screenshot": return "Took a screenshot of \(page)"
         case "page_click": return "Clicked \(target)"
+        case "page_type" where f["control"] == "select": return "Chose ‘\(f["text"] ?? "")’ in \(target)"
         case "page_type": return "Typed ‘\(f["text"] ?? "")’ into \(target)"
         case "page_eval": return "Ran a script on \(page)"
         case "notes_list": return "Read your notes"
@@ -56,7 +57,7 @@ enum AgentWords {
 
     /// Present-tense, for the caption on the page while it happens.
     static func caption(_ sentence: String) -> String {
-        let pairs = [("Clicked", "Clicking"), ("Typed", "Typing"), ("Read", "Reading"), ("Took a screenshot", "Taking a screenshot"),
+        let pairs = [("Clicked", "Clicking"), ("Typed", "Typing"), ("Chose", "Choosing"), ("Read", "Reading"), ("Took a screenshot", "Taking a screenshot"),
                      ("Opened", "Opening"), ("Went to", "Going to"), ("Ran", "Running"), ("Left a note", "Leaving a note"),
                      ("Replied", "Replying"), ("Resolved", "Resolving"), ("Looked at", "Looking at")]
         for (past, now) in pairs where sentence.hasPrefix(past) { return now + sentence.dropFirst(past.count) }

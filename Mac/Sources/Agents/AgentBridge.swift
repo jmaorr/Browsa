@@ -311,10 +311,14 @@ final class AgentBridge {
         var fields = AgentWords.fields(args)
         // Name what it's about to click or type into, as the page does ("Add to menu"), not "item 5".
         if let tab, tool.name == "page_click" || tool.name == "page_type", args["ref"] != nil || args["selector"] != nil {
-            let js = "const el = \(AgentCursor.target(args)); \(BrowserAgentTools.labelJS) return el ? browsaLabel(el) : null;"
-            if let label = try? await library.controller(for: tab).page.evaluate(js, inWorld: "browsa.agent") as? String, !label.isEmpty {
-                fields["label"] = label
-            }
+            let js = """
+                const el = \(AgentCursor.target(args)); \(BrowserAgentTools.labelJS)
+                return el ? { label: browsaLabel(el), control: el.tagName.toLowerCase() } : null;
+                """
+            let named = JSONValue(any: try? await library.controller(for: tab).page.evaluate(js, inWorld: "browsa.agent"))
+            if let label = named["label"]?.string, !label.isEmpty { fields["label"] = label }
+            // So a dropdown reads "Chose ‘Yes’ in …", not "Typed ‘Yes’ into …".
+            fields["control"] = named["control"]?.string
         }
         let text = AgentWords.sentence(tool: tool.name, fields: fields, tabTitle: tab?.displayTitle)
         withAnimation(Motion.snappy) {

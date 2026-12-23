@@ -186,57 +186,35 @@ private struct SignInSheet: View {
     }
 }
 
+/// Email, then code: a heading for each step, fields that look like fields, and one button that
+/// does the step. The secondary actions are plain text buttons under it.
 private struct SignInForm: View {
     @Bindable var flow: SignInFlow
     let dismiss: () -> Void
     @FocusState private var focused: Bool
 
+    /// Clerk's email codes are six digits.
+    private static let codeLength = 6
+
+    private var trimmedEmail: String { flow.email.trimmingCharacters(in: .whitespaces) }
+
     var body: some View {
-        Form {
-            switch flow.step {
-            case .email:
-                Section {
-                    TextField("Email address", text: $flow.email)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focused)
-                        .onSubmit(send)
-                    Button("Continue", action: send)
-                        .disabled(flow.isWorking || flow.email.trimmingCharacters(in: .whitespaces).isEmpty)
-                } footer: {
-                    Text("Enter your email and we'll send you a code. New here? This creates your account.")
-                }
-            case .code, .done:
-                Section {
-                    TextField("Code", text: $flow.code)
-                        .textContentType(.oneTimeCode)
-                        .keyboardType(.numberPad)
-                        .focused($focused)
-                        .onSubmit(verify)
-                    Button("Continue", action: verify)
-                        .disabled(flow.isWorking || flow.code.trimmingCharacters(in: .whitespaces).isEmpty)
-                } footer: {
-                    Text("Enter the code we sent to \(flow.email.trimmingCharacters(in: .whitespaces)).")
-                }
-                Section {
-                    ResendButton(flow: flow)
-                    Button("Use a Different Email") { flow.useDifferentEmail() }
-                        .disabled(flow.isWorking)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                switch flow.step {
+                case .email: emailStep
+                case .code, .done: codeStep
                 }
             }
-            if flow.isWorking || flow.errorMessage != nil || flow.notice != nil {
-                Section {
-                    if flow.isWorking { ProgressView() }
-                    if let error = flow.errorMessage {
-                        Text(error).foregroundStyle(.red)
-                    } else if let notice = flow.notice {
-                        Text(notice).foregroundStyle(.secondary)
-                    }
-                }
-            }
+            .frame(maxWidth: 440, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
+            .animation(Motion.snappy, value: flow.step)
+            .animation(Motion.snappy, value: flow.errorMessage)
         }
+        .scrollDismissesKeyboard(.interactively)
         .onAppear { focused = true }
         .onChange(of: flow.step) {
             focused = true
@@ -244,8 +222,173 @@ private struct SignInForm: View {
         }
     }
 
-    private func send() { Task { await flow.sendCode() } }
-    private func verify() { Task { await flow.verify() } }
+    // MARK: Email
+
+    @ViewBuilder private var emailStep: some View {
+        header(symbol: "arrow.triangle.2.circlepath",
+               title: "Sync your tabs",
+               detail: "Your Spaces, tabs and favourites, the same on every device. Enter your email and we'll send you a code. New here? This makes your account.")
+
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Email").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Image(systemName: "envelope").foregroundStyle(.secondary)
+                TextField("you@example.com", text: $flow.email)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.send)
+                    .focused($focused)
+                    .onSubmit(send)
+                if !flow.email.isEmpty, focused {
+                    Button { flow.email = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).foregroundStyle(.tertiary)
+                        .accessibilityLabel("Clear")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .fieldBox(focused: focused, error: flow.errorMessage != nil)
+            .contentShape(.rect)
+            .onTapGesture { focused = true }
+            message
+        }
+
+        primaryButton("Send Code", action: send, disabled: trimmedEmail.isEmpty)
+    }
+
+    // MARK: Code
+
+    @ViewBuilder private var codeStep: some View {
+        header(symbol: "envelope.badge",
+               title: "Check your email",
+               detail: "We sent a \(Self.codeLength)-digit code to \(trimmedEmail). It may take a minute to arrive.")
+
+        VStack(alignment: .leading, spacing: 8) {
+            CodeBoxes(code: $flow.code, length: Self.codeLength, focused: $focused,
+                      error: flow.errorMessage != nil)
+                .onChange(of: flow.code) { _, code in
+                    // All the digits are in, typed or filled from Mail: check it straight away.
+                    if code.count == Self.codeLength, !flow.isWorking { verify() }
+                }
+            message
+        }
+
+        primaryButton("Continue", action: verify, disabled: flow.code.count < Self.codeLength)
+
+        HStack(spacing: 18) {
+            ResendButton(flow: flow)
+            Button("Use a Different Email") { flow.useDifferentEmail() }
+                .disabled(flow.isWorking)
+        }
+        .buttonStyle(.borderless)
+        .font(.subheadline)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Parts
+
+    private func header(symbol: String, title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.tint)
+                .frame(width: 48, height: 48)
+                .background(.tint.opacity(0.12), in: .rect(cornerRadius: 14, style: .continuous))
+            Text(title).font(.title2.weight(.bold))
+            Text(detail).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 4)
+    }
+
+    /// The error under the field, or a quieter notice ("We sent a new code").
+    @ViewBuilder private var message: some View {
+        if let error = flow.errorMessage {
+            Label(error, systemImage: "exclamationmark.circle.fill")
+                .font(.footnote).foregroundStyle(.red)
+                .transition(.opacity)
+        } else if let notice = flow.notice {
+            Text(notice).font(.footnote).foregroundStyle(.secondary)
+                .transition(.opacity)
+        }
+    }
+
+    private func primaryButton(_ title: String, action: @escaping () -> Void, disabled: Bool) -> some View {
+        Button(action: action) {
+            ZStack {
+                Text(title).opacity(flow.isWorking ? 0 : 1)
+                if flow.isWorking { ProgressView() }
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 30)
+        }
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .disabled(disabled || flow.isWorking)
+    }
+
+    private func send() {
+        guard !trimmedEmail.isEmpty, !flow.isWorking else { return }
+        Task { await flow.sendCode() }
+    }
+
+    private func verify() {
+        guard !flow.code.isEmpty, !flow.isWorking else { return }
+        Task { await flow.verify() }
+    }
+}
+
+/// A code as a row of digit boxes. One real text field sits underneath, so the keyboard, paste and
+/// "From Mail" autofill all work as usual; the boxes only show what's in it.
+private struct CodeBoxes: View {
+    @Binding var code: String
+    let length: Int
+    var focused: FocusState<Bool>.Binding
+    let error: Bool
+
+    var body: some View {
+        let digits = Array(code)
+        ZStack {
+            TextField("", text: $code)
+                .textContentType(.oneTimeCode)
+                .keyboardType(.numberPad)
+                .focused(focused)
+                .foregroundStyle(.clear)
+                .tint(.clear)
+                .accessibilityLabel("Code")
+                .onChange(of: code) { _, typed in
+                    let kept = String(typed.filter(\.isNumber).prefix(length))
+                    if kept != typed { code = kept }
+                }
+            HStack(spacing: 8) {
+                ForEach(0..<length, id: \.self) { i in
+                    let isNext = focused.wrappedValue && i == min(digits.count, length - 1)
+                    Text(i < digits.count ? String(digits[i]) : "")
+                        .font(.title2.monospacedDigit().weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 58)
+                        .fieldBox(focused: isNext, error: error)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .contentShape(.rect)
+        .onTapGesture { focused.wrappedValue = true }
+    }
+}
+
+private extension View {
+    /// A text field's box: filled, outlined, and outlined in the accent colour (or red) while it matters.
+    func fieldBox(focused: Bool, error: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return background(Color(.secondarySystemBackground), in: shape)
+            .overlay(shape.strokeBorder(error ? Color.red : focused ? Color.accentColor : Color(.separator),
+                                        lineWidth: error || focused ? 2 : 1))
+            .animation(.easeOut(duration: 0.15), value: focused)
+    }
 }
 
 /// "Send a New Code", counting down until it can.

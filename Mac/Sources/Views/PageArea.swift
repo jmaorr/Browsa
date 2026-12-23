@@ -270,7 +270,14 @@ struct PageHost: NSViewRepresentable {
 
         /// Only moves are passed on: WebKit works out entering and leaving links from those itself.
         private func forwardHover(_ event: NSEvent) {
-            guard !isForwarding, event.trackingArea === hoverArea else { return }
+            // Don't read event.trackingArea here: on macOS 27 it throws NSInternalInconsistencyException for
+            // events whose tracking area is stale, such as a mouse move delivered while another window runs
+            // modally, which is exactly what happens when Sparkle's update alert appears right after the
+            // Check for Updates click; the uncaught exception took the whole app down (#184). This view has
+            // a single tracking area. Moves reach it only from that area (or bubbled up from a page, which
+            // isForwarding and webKitTracks cover), and AppKit documents trackingNumber only for entered and
+            // exited events, so it's read only for those: a non-zero number means the event is ours.
+            guard !isForwarding, event.type == .mouseMoved || event.trackingNumber != 0 else { return }
             guard !webKitTracks else { hoveredPage = nil; return }
             // Only the page that's actually under the pointer, not one covered by the find bar or a panel.
             let page = pageUnderPointer(event)

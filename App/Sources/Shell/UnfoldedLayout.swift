@@ -7,17 +7,24 @@ import Suggest
 /// An iPad has no vertical bar at all, so it goes by the shape of its window.
 struct UnfoldedLayout: View {
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
+    @Environment(\.gutterIsOff) private var gutterIsOff
     @State private var isLandscape = false
 
     private var isWide: Bool {
-        verticalBarEdge != nil || (UIDevice.current.userInterfaceIdiom == .pad && isLandscape)
+        verticalBarEdge != nil || ((gutterIsOff || UIDevice.current.userInterfaceIdiom == .pad) && isLandscape)
     }
 
     var body: some View {
         Group {
             if isWide { UnfoldedWideLayout() } else { UnfoldedPortraitLayout() }
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscape = $0 }
+        // The whole screen, keyboard included: without it, typing in portrait would look like landscape and swap
+        // the layout under you.
+        .background {
+            Color.clear
+                .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscape = $0 }
+                .ignoresSafeArea()
+        }
         // Rotating swaps layouts outright, for the same reason PostureReader does.
         .transaction(value: isWide) { t in
             t.animation = nil
@@ -33,9 +40,14 @@ struct UnfoldedLayout: View {
 struct UnfoldedWideLayout: View {
     @Environment(BrowserState.self) private var browser
     @Environment(\.duoToolbarVerticalEdge) private var verticalBarEdge
+    @Environment(\.gutterIsOff) private var gutterIsOff
 
     /// Put the sidebar on the edge opposite the system vertical bar so they never stack.
     private var sidebarEdge: HorizontalEdge { verticalBarEdge == .leading ? .trailing : .leading }
+    @AppStorage(SidebarWidth.key) private var chosenWidth = Double(SidebarWidth.standard)
+    /// The width under your finger, while you drag the sidebar's edge.
+    @State private var draggedWidth: CGFloat?
+    @State private var layoutWidth: CGFloat = 0
     /// The status bar alone, for the page when the docked sidebar sits under the window's controls.
     @State private var statusInset: CGFloat = 0
     @State private var topInset: CGFloat = 0
@@ -43,17 +55,27 @@ struct UnfoldedWideLayout: View {
 
     var body: some View {
         let space = browser.currentSpace
+        let sidebarWidth = draggedWidth ?? fit(chosenWidth)
         NavigationStack {
-            SidebarContainer(isDocked: space.isSidebarOpen, edge: sidebarEdge,
-                             tint: SpacePalette.color(for: space)) {
+            SidebarContainer(isDocked: space.isSidebarOpen, edge: sidebarEdge, width: sidebarWidth,
+                             tint: SpacePalette.color(for: space),
+                             pageFill: browser.currentTab?.pageBackground.map { Color(cgColor: $0) } ?? Color(.systemBackground)) {
                 // Clears the status bar or an iPad window's controls.
                 SidebarView(showsAddress: verticalBarEdge != nil).padding(.top, verticalBarEdge == nil ? topInset : 0)
             } content: {
-                if verticalBarEdge == nil {
-                    WebContentView(topObscuredInset: space.isSidebarOpen ? statusInset : topInset,
-                                   bottomObscuredInset: BarMetrics.underCapsuleInset)
-                } else {
-                    WebContentView(bottomObscuredInset: space.isSidebarOpen ? BarMetrics.dockedPageInset : BarMetrics.underCapsuleInset)
+                // One view for both layouts. In an `if` for each, the page was taken out and put back when a site
+                // changed the layout, and went blank for a moment.
+                WebContentView(topObscuredInset: pageTop, bottomObscuredInset: pageBottom)
+            }
+            .overlay(alignment: sidebarEdge == .leading ? .leading : .trailing) {
+                if space.isSidebarOpen {
+                    SidebarResizeHandle(isSidebarOpen: true, width: sidebarWidth, edge: sidebarEdge, fit: fit) { draggedWidth = $0 } onEnd: {
+                        chosenWidth = $0
+                        draggedWidth = nil
+                    }
+                    // Centred on the sidebar's margin, just short of the page.
+                    .padding(sidebarEdge == .leading ? .leading : .trailing, sidebarWidth - SidebarResizeHandle.thickness / 2 - 6)
+                    .transition(.opacity)
                 }
             }
             // The keyboard goes over the page without resizing it. WebKit scrolls the field into view.
@@ -62,7 +84,7 @@ struct UnfoldedWideLayout: View {
                 if verticalBarEdge == nil {
                     // Across the page, beside the sidebar when it's docked.
                     NoGutterBar(bottomInset: bottomInset) { toggleSidebar() }
-                        .padding(.leading, space.isSidebarOpen ? SidebarContainer<EmptyView, EmptyView>.defaultWidth : 0)
+                        .padding(.leading, space.isSidebarOpen ? sidebarWidth : 0)
                 } else if !space.isSidebarOpen {
                     // The sidebar holds the address; with it hidden, the same capsule as the outer display.
                     BottomBar().frame(maxWidth: 480).hiddenWhileKeyboardIsUp().transition(.opacity)
@@ -70,10 +92,12 @@ struct UnfoldedWideLayout: View {
             }
             .toolbar { if verticalBarEdge != nil { verticalBar } }
             .toolbar(verticalBarEdge == nil ? .hidden : .automatic, for: .navigationBar)
-            // Docked, the space's tint surrounds the page instead.
-            .pageColoredSurroundings(browser.currentTab, isEnabled: !space.isSidebarOpen)
+            // The page's colour runs under the system's bars. Docked beside the Duo's vertical bar, the card runs on
+            // under the bar, so the bar's buttons and status items still take the page's light or dark.
+            .pageColoredSurroundings(browser.currentTab, isEnabled: !space.isSidebarOpen || verticalBarEdge != nil)
             .toolbarTitleDisplayMode(.inline)
             .duoVerticalBarPrefersOurItems()
+            .duoVerticalBar(isOff: gutterIsOff)
             // "Show All Tabs" (⇧⌘\\) means the sidebar here, not the grid.
             .onChange(of: browser.isTabSwitcherPresented) { _, wanted in
                 guard wanted else { return }
@@ -81,6 +105,7 @@ struct UnfoldedWideLayout: View {
                 toggleSidebar()
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { layoutWidth = $0 }
         // Measured outside the stack, whose bar counts as safe area until it has finished hiding.
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusInset = $0 }
         .onGeometryChange(for: CGFloat.self) { BarMetrics.topCornerInset($0) } action: { topInset = $0 }
@@ -90,6 +115,20 @@ struct UnfoldedWideLayout: View {
             Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: .command).hidden()
         }
     }
+
+    private var pageTop: CGFloat {
+        guard verticalBarEdge == nil else { return 0 }
+        // Docked, the page already starts below the ring round it.
+        let isDocked = browser.currentSpace.isSidebarOpen
+        return DuoLayout.shared.pageTop(isDocked ? max(0, statusInset - SidebarContainer<EmptyView, EmptyView>.gap) : topInset)
+    }
+
+    private var pageBottom: CGFloat {
+        verticalBarEdge != nil && browser.currentSpace.isSidebarOpen ? BarMetrics.dockedPageInset : BarMetrics.underCapsuleInset
+    }
+
+    /// At most half the window, so the page always has the other half.
+    private func fit(_ width: CGFloat) -> CGFloat { SidebarWidth.fitted(width, in: layoutWidth, share: 0.5) }
 
     private func toggleSidebar() {
         let space = browser.currentSpace
@@ -111,6 +150,8 @@ struct UnfoldedWideLayout: View {
         // Bottom-bar items land at the far end of the vertical bar.
         ToolbarItem(placement: .bottomBar) { NewTabButton() }
         .duoPinnedToVerticalBar()
+        // Its own glass, apart from the plus.
+        ToolbarSpacer(.fixed, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
             SidebarButton { toggleSidebar() }
                 .sensoryFeedback(.selection, trigger: browser.currentSpace.isSidebarOpen)

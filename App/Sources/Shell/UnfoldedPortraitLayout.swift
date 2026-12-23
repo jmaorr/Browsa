@@ -4,28 +4,42 @@ import BrowserCore
 /// Inner display, portrait: the page gets the whole width and scrolls under the status bar.
 ///
 /// - Bottom: `NoGutterBar`, with everything in reach. The top is just the status bar.
-/// - The sidebar slides in over the page and never resizes it. Tap outside it to put it away.
+/// - The sidebar slides in over the page and never resizes it. Tap outside it to put it away. It's always
+///   there, just off the screen: put in and taken out each time, it vanished instead of sliding away, and its
+///   Space icons didn't move with the rest.
 struct UnfoldedPortraitLayout: View {
     @Environment(BrowserState.self) private var browser
     @State private var isSidebarShown = false
     @State private var topInset: CGFloat = 0
     @State private var bottomInset: CGFloat = 0
+    @AppStorage(SidebarWidth.key) private var chosenWidth = Double(SidebarWidth.standard)
+    /// The width under your finger, while you drag the sidebar's edge.
+    @State private var draggedWidth: CGFloat?
+    @State private var layoutWidth: CGFloat = 0
+
+    private var sidebarWidth: CGFloat { draggedWidth ?? fit(chosenWidth) }
 
     var body: some View {
         ZStack(alignment: .leading) {
             NavigationStack {
                 page
                     .toolbar(.hidden, for: .navigationBar)
+                    .duoVerticalBar(isOff: DuoLayout.shared.isFullWidth)
                     .pageColoredSurroundings(browser.currentTab)
             }
-            if isSidebarShown {
-                Color.black.opacity(0.18)
-                    .ignoresSafeArea()
-                    .onTapGesture { setSidebar(false) }
-                    .transition(.opacity)
-                sidebar.transition(.move(edge: .leading))
-            }
+            Color.black.opacity(isSidebarShown ? 0.18 : 0)
+                .ignoresSafeArea()
+                .contentShape(.rect)
+                .onTapGesture { setSidebar(false) }
+                .allowsHitTesting(isSidebarShown)
+                .accessibilityHidden(true)
+            sidebar
+                // Its shadow too.
+                .offset(x: isSidebarShown ? 0 : -(sidebarWidth + 60))
+                .allowsHitTesting(isSidebarShown)
+                .accessibilityHidden(!isSidebarShown)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { layoutWidth = $0 }
         // Measured outside the stack, whose bar counts as safe area until it has finished hiding.
         .onGeometryChange(for: CGFloat.self) { BarMetrics.topCornerInset($0) } action: { topInset = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
@@ -49,7 +63,7 @@ struct UnfoldedPortraitLayout: View {
 
     private var page: some View {
         ZStack {
-            WebContentView(topObscuredInset: topInset, bottomObscuredInset: BarMetrics.underCapsuleInset)
+            WebContentView(topObscuredInset: DuoLayout.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             Color.clear
                 .allowsHitTesting(false)
@@ -59,10 +73,10 @@ struct UnfoldedPortraitLayout: View {
 
     private var sidebar: some View {
         SidebarView(showsAddress: false)
-            .padding(.vertical, 12)
-            // Clears the status bar or an iPad window's controls.
-            .padding(.top, topInset)
-            .frame(width: 320)
+            // Clears an iPad's status bar or window controls. The Duo has its time and camera on the other side.
+            .padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? topInset : 6)
+            .padding(.bottom, 12)
+            .frame(width: sidebarWidth)
             .frame(maxHeight: .infinity)
             .ignoresSafeArea(.container, edges: .vertical)
             .background {
@@ -74,7 +88,17 @@ struct UnfoldedPortraitLayout: View {
                 .shadow(color: .black.opacity(0.22), radius: 24, x: 8)
                 .ignoresSafeArea()
             }
+            .overlay(alignment: .trailing) {
+                SidebarResizeHandle(isSidebarOpen: isSidebarShown, width: sidebarWidth, fit: fit) { draggedWidth = $0 } onEnd: {
+                    chosenWidth = $0
+                    draggedWidth = nil
+                }
+                .offset(x: SidebarResizeHandle.thickness / 2 - 6)
+            }
     }
+
+    /// Always leaves some of the page to tap.
+    private func fit(_ width: CGFloat) -> CGFloat { SidebarWidth.fitted(width, in: layoutWidth, share: 0.65) }
 
     private func setSidebar(_ shown: Bool) {
         guard shown != isSidebarShown else { return }
