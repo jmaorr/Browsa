@@ -318,6 +318,25 @@ enum SpikeHarness {
             NSApp.delegate?.application?(NSApp, open: [u])
             return .json(["space": (library.activeWindow ?? browser).currentSpace.name, "littleWindows": library.littleWindows.count,
                           "tab": browser.currentTab?.url?.absoluteString ?? ""])
+        case "routesSheet":
+            // Air Traffic Control's sheet in a window of its own, for a screenshot. {} again closes it.
+            if let open = NSApp.windows.first(where: { $0.title == "routes" }) { open.close(); return .ok }
+            let w = NSWindow(contentViewController: NSHostingController(rootView: AirTrafficControlSheet().environment(library)))
+            w.title = "routes"; w.isReleasedWhenClosed = false; w.orderFront(nil)
+        case "routes":
+            // {"set":[["contains","meet.google.com","Work"]]}: Air Traffic Control. The last is a Space, "current" or "little".
+            if let rows = j["set"] as? [[String]] {
+                AirTrafficControl.shared.routes = rows.map { r in
+                    let to: LinkDestination = r[2] == "little" ? .littleWindow : r[2] == "current" ? .currentSpace
+                        : .space(library.regularSpaces.first { $0.name == r[2] }?.id ?? UUID())
+                    return LinkRoute(match: .init(rawValue: r[0]) ?? .contains, text: r[1], destination: to)
+                }
+            }
+            return .json(["routes": AirTrafficControl.shared.routes.map { "\($0.match.rawValue) \($0.text) \($0.destination)" }])
+        case "emailLink":
+            // {"link":"mailto:…"}: the page it would open, for every website.
+            guard let l = (j["link"] as? String).flatMap(URL.init(string:)) else { return .error("Give link") }
+            return .json(["pages": EmailLinks.Site.allCases.map { $0.compose(l)?.absoluteString ?? "" }])
         case "glance":
             // {"url":"…"} opens a Peek; {} closes it.
             if let u = (j["url"] as? String).flatMap(URL.init(string:)) { browser.openGlance(u, isPrivate: false) } else { browser.closeGlance() }

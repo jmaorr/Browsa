@@ -203,6 +203,14 @@ final class TabController: EnginePageDelegate {
         let url = request.url
         let scheme = url.scheme?.lowercased() ?? ""
         guard request.isMainFrame || request.kind == .link else { return }
+        if scheme == "mailto" {
+            // On the website you picked, beside this page, or in the app.
+            if let page = EmailLinks.page(for: url), let window {
+                window.newTab(url: page, isPrivate: tab.isPrivate, source: .link)
+                return
+            }
+            if EmailLinks.app != nil { EmailLinks.openInApp(url); return }
+        }
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else {
             window?.showToast(String(localized: "No app on this Mac opens \(scheme): links"))
             return

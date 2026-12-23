@@ -88,6 +88,7 @@ private struct GeneralSettings: View {
     @State private var importing = false
     @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
     @State private var showsWebApps = false
+    @State private var showsRoutes = false
     @AppStorage(Library.opensDownloadsKey) private var opensDownloadsWhenFinished = true
     @AppStorage(SystemScreenshots.key) private var listsSystemScreenshots = true
 
@@ -116,10 +117,19 @@ private struct GeneralSettings: View {
                 Toggle(isOn: $linksInLittleWindow) {
                     VStack(alignment: .leading) {
                         Text("Use a little window for them")
-                        Text("A small window with just the page. ⌘O keeps it as a tab. Space Routing comes first.")
+                        Text("A small window with just the page. ⌘O keeps it as a tab. Your routes and Space Routing come first.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                EmailLinksRow()
+                LabeledContent {
+                    let count = AirTrafficControl.shared.routes.count
+                    Button(count == 0 ? String(localized: "Set Up…") : "\(count) \(count == 1 ? String(localized: "Route") : String(localized: "Routes"))…") { showsRoutes = true }
+                } label: {
+                    Text("Air Traffic Control")
+                    Text("Send some links to a Space of their own: Google Meet to Work, everything else to a little window.")
+                }
+                .sheet(isPresented: $showsRoutes) { AirTrafficControlSheet() }
                 LabeledContent {
                     Button("Open…") { openLibrary("space-routing") }
                 } label: {
