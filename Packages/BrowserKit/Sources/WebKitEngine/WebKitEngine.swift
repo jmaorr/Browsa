@@ -490,10 +490,13 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         }, contentWorld: PageActivity.world, name: PageActivity.messageName)
         controller.addUserScript(PageScroll.script)
         controller.removeScriptMessageHandler(forName: PageScroll.messageName, contentWorld: PageScroll.world)
-        controller.add(PageScroll.Handler { [weak self] webView, delta in
+        controller.add(PageScroll.Handler(onScroll: { [weak self] webView, delta in
             guard let page = self?.page(for: webView) else { return }
             page.delegate?.page(page, didScroll: delta)
-        }, contentWorld: PageScroll.world, name: PageScroll.messageName)
+        }, onPull: { [weak self] webView in
+            guard let page = self?.page(for: webView) else { return }
+            page.delegate?.pageWasPulledPastTop(page)
+        }), contentWorld: PageScroll.world, name: PageScroll.messageName)
         // Browsa's handlers for page-world scripts live in its own world, behind the relay (PageBridge).
         controller.addUserScript(PageBridge.relay)
         controller.removeScriptMessageHandler(forName: CallAudioHandler.name, contentWorld: .page)

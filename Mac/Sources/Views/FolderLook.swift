@@ -289,6 +289,8 @@ struct TickSlider: View {
     @Binding var value: Double
     var tint: Color = .primary
     var isSpecks = false
+    /// How far an arrow key goes: one step, where the value has steps.
+    var step = 0.025
     @State private var hovering = false
     @State private var tick = -1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -327,12 +329,12 @@ struct TickSlider: View {
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         // For the keyboard only, as the Mac's own sliders do: a click or drag puts no ring around it.
         .focusable(interactions: .activate).onMoveCommand { d in
-            if d == .left || d == .down { turn(to: value - 0.025) } else { turn(to: value + 0.025) }
+            if d == .left || d == .down { turn(to: value - step) } else { turn(to: value + step) }
         }
         .accessibilityElement()
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(value, format: .percent.precision(.fractionLength(0))))
-        .accessibilityAdjustableAction { d in turn(to: value + (d == .increment ? 0.1 : -0.1)) }
+        .accessibilityAdjustableAction { d in turn(to: value + (d == .increment ? 1 : -1) * max(0.1, step)) }
     }
 
     private func turn(to new: Double) {

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import BrowserCore
 
 // MARK: - Intro
 
@@ -101,10 +102,10 @@ enum WelcomePalette {
 
 // MARK: - Stops and levels
 
-/// The getting-started stops, in order. The three passive habits make you a Pro; bringing your
-/// things over, the tour and the Library make you a Master; agents and the default browser finish it.
+/// The getting-started stops, in order. None of them
+/// needs AI: agents are one of the switches in the Library card, and every card can be done without it.
 enum WelcomeStop: String, CaseIterable, Identifiable {
-    case spaces, newTab, commands, importing, tour, library, agents, makeDefault
+    case spaces, look, newTab, commands, importing, tour, library, makeDefault
     var id: String { rawValue }
 
     var title: String {
@@ -115,7 +116,7 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .importing: String(localized: "Bring your stuff")
         case .tour: String(localized: "See it in action")
         case .library: String(localized: "Unlock more with Library")
-        case .agents: String(localized: "Let your agents in")
+        case .look: String(localized: "Make it look like you")
         case .makeDefault: String(localized: "Make it yours")
         }
     }
@@ -127,8 +128,8 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .commands: String(localized: "Launch powerful plugins like Radar, Comments and more, without leaving the keyboard.")
         case .importing: String(localized: "Bring over your bookmarks and history, and from Arc, your spaces and tabs. Your old browser stays as it is.")
         case .tour: String(localized: "Browsa's film: Spaces, notes on any page, and your agents at work. Sound on.")
-        case .library: String(localized: "Powerful plugins, extensions and MCPs built for the hustle.")
-        case .agents: String(localized: "Browsa runs an MCP server on your Mac, so your agents can open tabs, read pages and leave notes.")
+        case .library: String(localized: "Extras for when you want them. Everything else stays out of the way.")
+        case .look: String(localized: "Your tabs, your colour. Browsa changes as you click.")
         case .makeDefault: String(localized: "Links from Mail, Slack and everywhere else will open here.")
         }
     }
@@ -142,7 +143,7 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .importing: String(localized: "Everything comes with you")
         case .tour: String(localized: "A quick look at the rest")
         case .library: String(localized: "Unlock more with Library")
-        case .agents: String(localized: "Your agents can browse too")
+        case .look: String(localized: "Make it look like you")
         case .makeDefault: String(localized: "Make Browsa your browser")
         }
     }
@@ -154,8 +155,8 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .commands: String(localized: "Press ⌘K")
         case .importing: String(localized: "Import from another browser")
         case .tour: String(localized: "Watch the film")
-        case .library: String(localized: "Turn on the Agent Pack")
-        case .agents: String(localized: "Connect an agent")
+        case .library: String(localized: "Unlock more with Library")
+        case .look: String(localized: "Make it look like you")
         case .makeDefault: String(localized: "Set Browsa as your default browser")
         }
     }
@@ -163,9 +164,9 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
     var time: String {
         switch self {
         case .newTab, .commands, .makeDefault: String(localized: "10 sec")
-        case .spaces: String(localized: "30 sec")
+        case .spaces, .look: String(localized: "30 sec")
         case .tour: String(localized: "40 sec")
-        case .importing, .library, .agents: String(localized: "1 min")
+        case .importing, .library: String(localized: "1 min")
         }
     }
 
@@ -177,7 +178,7 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .importing: "square.and.arrow.down"
         case .tour: "play.fill"
         case .library: "square.grid.2x2.fill"
-        case .agents: "pointer.arrow.ipad.rays"
+        case .look: "paintpalette.fill"
         case .makeDefault: "star.fill"
         }
     }
@@ -191,7 +192,7 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .importing: 0.07
         case .tour: 0.92
         case .library: 0.42
-        case .agents: 0.54
+        case .look: 0.83
         case .makeDefault: 0.11
         }
     }
@@ -421,6 +422,7 @@ struct WelcomePage: View {
     private var gallery: some View {
         VStack(spacing: 20) {
             card(.spaces, 2)
+            card(.look, 2.5)
             HStack(alignment: .top, spacing: 20) {
                 card(.newTab, 3, vertical: true)
                 card(.commands, 3.5, vertical: true)
@@ -428,9 +430,8 @@ struct WelcomePage: View {
             card(.importing, 4)
             card(.tour, 5)
             card(.library, 6)
-            card(.agents, 7)
             DefaultCard(done: progress.done.contains(.makeDefault)) { complete(.makeDefault) }
-                .welcomeArrival(8, shown: shown, distance: 22)
+                .welcomeArrival(7, shown: shown, distance: 22)
         }
     }
 
@@ -569,7 +570,8 @@ private struct GalleryCard: View {
     private var height: CGFloat {
         switch stop {
         case .spaces: 320
-        case .library: 460   // Room for its list of switches.
+        case .look: 318
+        case .library: 440   // Room for its switches, and a question.
         default: 300
         }
     }
@@ -723,8 +725,7 @@ private struct GalleryCard: View {
             if let name = choice, let s = importer.sources.first(where: { $0.name == name }) { importer.pick(s) }
             Task { await importer.run(into: browser.library) }
         case .tour: WelcomeFilm.shared.toggle(finished: complete)
-        case .library: break
-        case .agents: break
+        case .library, .look: break
         case .makeDefault: play(completeAt: 0.5)
         case .newTab, .commands: pressPlay()
         case .spaces: break
@@ -743,11 +744,11 @@ private struct GalleryCard: View {
                     // The film itself, playing in the card.
                     FilmPanel(complete: complete)
                 } else if stop == .library {
-                    // The real switches: the Agent Pack at once, or any feature by itself.
-                    AgentPackPanel(done: done, complete: complete).environment(\.colorScheme, scheme)
-                } else if stop == .agents {
-                    // So does the real agent connector, on the card's dark surface.
-                    AgentConnectPanel(done: done, complete: complete).environment(\.colorScheme, .dark)
+                    // The real switches, and one question for some of them.
+                    AddOnsPanel(complete: complete).environment(\.colorScheme, scheme)
+                } else if stop == .look {
+                    // The real settings: the window around the card changes with them.
+                    LookPanel(complete: complete).environment(\.colorScheme, scheme)
                 } else {
                     StopHero(stop: stop, playing: playing && stop != .spaces, start: playStart,
                              spacePos: stop == .spaces ? spacePos : nil,
@@ -764,7 +765,7 @@ private struct GalleryCard: View {
                 act()
             }, isEnabled: stop == .makeDefault && !done)
             .pointerStyle(stop == .makeDefault && !done ? .link : nil)
-            .allowsHitTesting(stop == .importing || stop == .agents || stop == .library || stop == .tour || stop == .makeDefault)
+            .allowsHitTesting(stop == .importing || stop == .look || stop == .library || stop == .tour || stop == .makeDefault)
     }
 
     // MARK: Text column
@@ -840,9 +841,9 @@ private struct GalleryCard: View {
                 .accessibilityLabel(filmPlaying ? String(localized: "Pause the film") : String(localized: "Play the film"))
             } below: { EmptyView() }
         case .library:
-            LibraryLead(done: done)
-        case .agents:
-            AgentsLead(done: done)
+            LibraryLead(done: done, complete: complete)
+        case .look:
+            LookLead(done: done, complete: complete)
         case .makeDefault:
             Instruction(kind: .tryIt, done: done, title: done ? String(localized: "Browsa is your default") : String(localized: "Make Browsa your default")) {
                 Text(done ? String(localized: "Links from everywhere open here.") : String(localized: "Click the menu on the right. macOS will ask you to confirm.")).foregroundStyle(.secondary)
@@ -856,6 +857,7 @@ private struct DefaultCard: View {
     let done: Bool
     let complete: () -> Void
     @State private var asking = false
+    @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
 
     var body: some View {
         VStack(spacing: 14) {
@@ -912,6 +914,15 @@ private struct DefaultCard: View {
                 Text("macOS will ask you to confirm.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.7))
+            } else {
+                Picker("Open links from other apps in", selection: $linksInLittleWindow) {
+                    Text("A tab").tag(false)
+                    Text("Little Window").tag(true)
+                }
+                .pickerStyle(.segmented).fixedSize()
+                .environment(\.colorScheme, .dark)
+                .padding(.top, 4)
+                .transition(.opacity)
             }
         }
         .foregroundStyle(.white)
@@ -950,8 +961,9 @@ struct Instruction<Hint: View, Trailing: View, Below: View>: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(title).font(.system(size: 14, weight: .semibold)).fixedSize()
-                        hint.font(.system(size: 11.5)).fixedSize()
+                        // Longer languages go on to a second line; the card keeps its width.
+                        Text(title).font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                        hint.font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                     trailing

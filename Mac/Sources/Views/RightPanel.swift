@@ -12,6 +12,9 @@ struct RightPanel: View {
     @Environment(Browser.self) private var browser
     let toolID: String
 
+    /// The same corners as the page beside it.
+    @State private var radii = PageCardRadii.flat(PageCard.radius)
+
     private var workbench: Workbench { browser.library.workbench }
     private var tool: Tool? { workbench.tool(toolID) }
 
@@ -33,8 +36,8 @@ struct RightPanel: View {
         .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
         // This panel is docked beside the page, not a floating card. Let the window's shared
         // material and space tint through, with only a slight neutral lift for a secondary surface.
-        .background(Color.primary.opacity(0.03), in: .rect(cornerRadius: PageCard.radius, style: .continuous))
-        .clipShape(.rect(cornerRadius: PageCard.radius, style: .continuous))
+        .background(Color.primary.opacity(0.03), in: PageCardShape(radii: radii))
+        .clipShape(PageCardShape(radii: radii))
     }
 
     /// The open tool's name and Close. The way to the other tools is at the foot, as Spaces are in the sidebar.
@@ -56,6 +59,9 @@ struct RightPanel: View {
 /// Every tool, in a capsule across the panel's foot like the sidebar's Spaces. Its name shows above it as soon as
 /// you point at it. Only with more than fit (plugins add their own) is there a grid of all of them beside it.
 private struct PanelToolBar: View {
+    /// The capsule's height is twice its end radius, and it keeps the same gap to the panel's sides and bottom.
+    static let radius: CGFloat = 17, gap: CGFloat = 7
+
     @Environment(Browser.self) private var browser
     let toolID: String
     @State private var showingAll = false
@@ -65,7 +71,7 @@ private struct PanelToolBar: View {
     @State private var width: CGFloat = 0
     /// How many fit, each wide enough to click.
     private var most: Int {
-        let room = (width > 0 ? width : browser.panelWidth) - 26
+        let room = (width > 0 ? width : browser.panelWidth) - 2 * (Self.gap + 3)
         return tools.count <= Int(room / 25) ? tools.count : max(3, Int((room - 36) / 25))
     }
 
@@ -109,8 +115,8 @@ private struct PanelToolBar: View {
                     .popover(isPresented: $showingAll, arrowEdge: .top) { all }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 0, maxWidth: .infinity).frame(height: 46)
+        .padding(.horizontal, Self.gap)
+        .frame(minWidth: 0, maxWidth: .infinity).frame(height: 2 * (Self.radius + Self.gap))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .zIndex(1)
         .accessibilityElement(children: .contain)

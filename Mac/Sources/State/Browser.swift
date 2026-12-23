@@ -61,17 +61,11 @@ final class Browser {
     /// Browsa slid the sidebar out itself, to show something in it, and will slide it back. Until
     /// then it stays out wherever the pointer is.
     var isSidebarPeekHeld = false
-    /// The floating address bar is tucked away by auto-hide. Callers also check
-    /// `addressBarAutoHide`, so switching auto-hide off mid-hide can't leave the bar stuck away.
-    var floatingBarHidden = false
-    /// Counts the front page's scroll reports, so the band behind the floating bar can redraw.
-    var pageScrollTick = 0
-    /// The first auto-hide stage: a small capsule before the bar disappears completely.
-    var floatingBarCompact = false
-    @ObservationIgnored private var floatingBarHideTask: Task<Void, Never>?
-    /// The last moment the bar was revealed or used, for the idle half of auto-hide.
-    @ObservationIgnored var floatingBarLastActivity = Date.now
-    /// Downward scroll accumulated while the bar is up, so a trackpad's jitter doesn't hide it.
+    /// The floating address bar is out. The rest of the time only its handle shows, near the top of the page.
+    var floatingBarOpen = false
+    /// Its handle shows: the pointer is near the top of the page.
+    var floatingHandleShown = false
+    /// Downward scroll accumulated while the bar is out, so a trackpad's jitter doesn't close it.
     private var floatingScrollAccum: CGFloat = 0
     /// The window is in macOS full screen, where the traffic lights also drop down with the menu bar
     /// and minimise is greyed out.
@@ -125,7 +119,7 @@ final class Browser {
         get { library.floatingAddressBar }
         set { library.floatingAddressBar = newValue }
     }
-    /// The floating address bar tucks itself away on scroll-down or idle.
+    /// The floating address bar's handle only shows while the pointer is near the top of the page.
     var addressBarAutoHide: Bool {
         get { library.addressBarAutoHide }
         set { library.addressBarAutoHide = newValue }
@@ -305,82 +299,42 @@ final class Browser {
         showToast(String(localized: "Tab offloaded. It reloads when you open it."))
     }
 
-    // MARK: Floating address bar auto-hide
+    // MARK: Floating address bar
 
-    /// Brings the floating bar back and counts as activity for the idle timer. Scrolling up, the
-    /// pointer at the top of the page, a tab switch and the command bar all come through here.
-    func revealFloatingBar() {
-        floatingBarHideTask?.cancel()
-        floatingBarHideTask = nil
-        floatingBarLastActivity = .now
+    func setFloatingBar(open: Bool) {
         floatingScrollAccum = 0
-        guard floatingBarHidden || floatingBarCompact else { return }
-        withAnimation(Self.floatingBarMotion) {
-            floatingBarHidden = false
-            floatingBarCompact = false
-        }
+        guard floatingBarOpen != open else { return }
+        withAnimation(open ? Motion.bouncy : Motion.snappy) { floatingBarOpen = open }
     }
 
-    /// Any use of the bar itself (hovering it, pressing its buttons) keeps it alive.
-    func noteFloatingBarActivity() { floatingBarLastActivity = .now }
+    func showFloatingHandle(_ shown: Bool) {
+        guard floatingHandleShown != shown else { return }
+        withAnimation(shown ? Motion.bouncy : Motion.snappy) { floatingHandleShown = shown }
+    }
 
-    /// Clear both hide stages when the layout changes or the bar's owning tab changes.
+    /// The layout changed: back to the handle, without a move.
     func resetFloatingBar() {
-        floatingBarHideTask?.cancel()
-        floatingBarHideTask = nil
-        floatingBarHidden = false
-        floatingBarCompact = false
-        floatingBarLastActivity = .now
+        floatingBarOpen = false
+        floatingHandleShown = false
         floatingScrollAccum = 0
     }
 
-    /// The front page scrolled. Positive is down: past a small threshold the bar shrinks, then
-    /// disappears; scrolling back up brings it straight back, like Safari's bar.
+    /// The front page scrolled. Positive is down: past a small threshold you're reading, and the bar and its handle
+    /// both leave. The handle is back as soon as the pointer moves near the top again.
     func notePageScrolled(_ delta: CGFloat) {
-        pageScrollTick &+= 1
-        guard usesFloatingAddressBar, addressBarAutoHide, delta.isFinite else { return }
-        if delta > 0 {
-            // Once hidden, leave the accumulator alone; the next upward gesture starts fresh.
-            guard !floatingBarHidden else { return }
-            floatingScrollAccum += delta
-            guard floatingScrollAccum >= 30 else { return }
-            floatingScrollAccum = 0
-            tuckFloatingBar()
-        } else if delta < 0 {
-            revealFloatingBar()
-        }
+        guard floatingBarOpen || floatingHandleShown, delta.isFinite else { return }
+        floatingScrollAccum = max(0, floatingScrollAccum + delta)
+        guard floatingScrollAccum >= 30 else { return }
+        setFloatingBar(open: false)
+        showFloatingHandle(false)
     }
 
-    /// The idle half of auto-hide, called about once a second while the bar is up: after a few
-    /// seconds with no pointer on the bar and no command bar open, it tucks itself away.
-    func hideFloatingBarIfIdle(hovering: Bool, idleSeconds: TimeInterval) {
-        // The bar sits in its own band above the page (`FloatingBarBand`), so standing still covers
-        // nothing: only scrolling down tucks it away. Hiding on idle would also make the page jump
-        // up by the band's height while you're reading.
-        guard !FloatingBarBand.isEnabled else { return }
-        guard usesFloatingAddressBar, addressBarAutoHide, !floatingBarHidden else { return }
-        guard commandBar == nil else { floatingBarLastActivity = .now; return }
-        // Hovering pauses the idle clock; it must not keep rewriting the timestamp forever.
-        // FloatingAddressBar records fresh activity when the pointer leaves the capsule.
-        guard !hovering else { return }
-        guard Date.now.timeIntervalSince(floatingBarLastActivity) >= idleSeconds else { return }
-        tuckFloatingBar()
+    /// The front page was pulled past its top: the bar comes out in one go. Not when a flick only runs out there,
+    /// or going back to the top would cover the site's own menu every time.
+    func notePagePulled() {
+        guard displayedUsesFloatingAddressBar, shownTabs.count < 2, commandBar == nil, TrackpadFingers.areScrolling else { return }
+        setFloatingBar(open: true)
     }
-
-    /// The bar lifts away in one smooth move. (It used to shrink to a small capsule first, but the
-    /// two shapes cross-faded over each other and the second step started before the first settled.)
-    private func tuckFloatingBar() {
-        guard usesFloatingAddressBar, addressBarAutoHide, !floatingBarHidden else { return }
-        floatingBarHideTask?.cancel()
-        floatingBarHideTask = nil
-        withAnimation(Self.floatingBarMotion) {
-            floatingBarCompact = false
-            floatingBarHidden = true
-        }
-    }
-
-    /// One curve for the floating bar leaving and coming back, so the two feel like the same motion.
-    static let floatingBarMotion = Animation.smooth(duration: 0.34)
 
     func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: favorites) }
     func addFavorite(url: URL, title: String) {
