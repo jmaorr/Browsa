@@ -19,10 +19,10 @@ public struct AgentTool: Sendable {
 
         public static func text(_ s: String) -> Result { Result([.text(s)]) }
         public static func error(_ s: String) -> Result { Result([.text(s)], isError: true) }
-        /// Pretty JSON as text, which agents read well.
+        /// JSON as text. Not indented: agents read it as well either way, and pay for every space.
         public static func json(_ value: JSONValue) -> Result {
             let e = JSONEncoder()
-            e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let text = (try? e.encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
             return .text(text)
         }
@@ -172,6 +172,10 @@ public final class AgentToolbox {
                 the user, so act as a careful guest: ask before anything that spends money, sends messages or \
                 deletes. Margin notes (notes_list) are the user's feedback on pages; when you've acted on one, \
                 reply and resolve it with notes_resolve.
+                Work in few calls: tab_open and page_navigate already return the page, clicking and typing return what \
+                changed, page_do takes several steps at once, and page_read can look for one thing with find. Read \
+                again only when you need more. For a sign-in, a code or a CAPTCHA, use page_handoff. Close tabs \
+                you no longer need with tab_close.
                 """,
             ])
         case "ping":
@@ -198,6 +202,13 @@ public final class AgentToolbox {
         default:
             return Self.error(id: id, code: -32601, message: "Method not found: \(method)")
         }
+    }
+
+    /// For Browsa's own Chat: the same call an outside agent makes, with the same questions to the user.
+    /// Cancelling the task that waits ends the call.
+    public func call(named name: String, args: JSONValue, caller: AgentCaller) async -> AgentTool.Result {
+        guard let tool = tools[name] else { return .error("Unknown tool \(name)") }
+        return await call(tool, args: args, caller: caller)
     }
 
     func call(_ tool: AgentTool, args: JSONValue, caller: AgentCaller) async -> AgentTool.Result {
@@ -239,7 +250,8 @@ public final class AgentToolbox {
     /// whichever comes first.
     private func run(_ tool: AgentTool, args: JSONValue, caller: AgentCaller) async -> Outcome {
         let id = UUID()
-        return await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
             let call = RunningCall(cont)
             running[id] = call
             call.task = Task { @MainActor [weak self] in
@@ -253,6 +265,9 @@ public final class AgentToolbox {
                 self?.running[id] = nil
                 call.finish(outcome)
             }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.running.removeValue(forKey: id)?.stop() }
         }
     }
 

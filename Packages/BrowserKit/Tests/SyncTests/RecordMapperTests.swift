@@ -13,9 +13,23 @@ import BrowserCore
         #expect(home["symbol"] == .string("star"))
         #expect(home["colorIndex"] == .number(1))
         #expect(home["themeHue"] == .null && home["appearance"] == .null)
-        #expect(Set(home.keys) == Set(RecordFields.space))
+        // Grain is only sent once a Space has some, so one without stays as earlier versions wrote it.
+        #expect(Set(home.keys) == Set(RecordFields.space).subtracting(["themeGrain", "themeMix"]))
         let work = r[Fx.key(.space, 2)]!
         #expect(home["position"]!.stringValue! < work["position"]!.stringValue!)
+    }
+
+    @Test func grainIsSentOnceASpaceHasSome() {
+        var snapshot = Fx.rich()
+        let i = snapshot.spaces.firstIndex { $0.id == Fx.id(1) }!
+        snapshot.spaces[i].themeGrain = 0.4
+        let sent = RecordMapper.records(from: snapshot, exclusions: Fx.agentExcluded).records
+        #expect(sent[Fx.key(.space, 1)]?["themeGrain"] == .number(0.4))
+        let mix = [ThemePoint(hue: 268, strength: 0.9), ThemePoint(hue: 24.5, strength: 0.75)]
+        snapshot.spaces[i].themeMix = mix
+        let mixed = RecordMapper.records(from: snapshot, exclusions: Fx.agentExcluded).records[Fx.key(.space, 1)]?["themeMix"]
+        #expect(mixed?.stringValue.flatMap(ThemePoint.points) == mix)
+        #expect(ThemePoint.points("nonsense") == nil)
     }
 
     @Test func theAgentSpaceAndEverythingInItStaysHere() {

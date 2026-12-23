@@ -15,11 +15,13 @@ struct BrowsaMacApp: App {
         // (Browsa's own WebKit, if any, was taken up before main(): PatchedWebKitStart.c.)
         // Before anything opens a store: bring data over from the old sandbox container, once.
         SandboxMigration.runIfNeeded()
+        ReadingDirection.mirrorWindowsIfNeeded()
     }
 
     var body: some Scene {
         WindowGroup(id: "browser") {
             WindowRoot(library: appDelegate.library)
+                .followsReduceMotion()
         }
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -194,7 +196,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// SwiftUI's own object is `NSApp.delegate` and passes things on to this one, so scripts find it here.
+    static weak var current: AppDelegate?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.current = self
         BrowsaAppearance.apply()
         account.launch()
         startSync()
@@ -417,7 +423,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Links from other apps, when Browsa is the default browser. Handled here so they open as
     /// tabs in the window in use rather than in a new window.
     func application(_ application: NSApplication, open urls: [URL]) {
-        // With little windows on (Settings › Tabs & Windows), a link opens in one unless a Space Routing rule claims it.
+        // Air Traffic Control's routes come first. With little windows on (Settings › General), the rest open in
+        // one unless a Space Routing rule claims them.
         let asTabs = urls.filter { !library.openExternalInLittleWindow($0) }
         guard !asTabs.isEmpty else { return }
         for url in asTabs { library.openExternal(url) }
@@ -425,6 +432,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // and only a window can ask it for one: the link waited for a window that never came. A reopen (what clicking
         // the Dock icon sends) makes SwiftUI open one, which then picks the link up.
         if library.openWindowAction == nil { Self.askForFirstWindow() }
+    }
+
+    /// Handoff: a page from your iPhone, iPad or another Mac.
+    func application(_ application: NSApplication, continue userActivity: NSUserActivity,
+                     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb, let url = userActivity.webpageURL else { return false }
+        library.openExternal(url)
+        if library.openWindowAction == nil { Self.askForFirstWindow() }
+        return true
     }
 
     static func askForFirstWindow() {
@@ -476,11 +492,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A capture still open in its editor is saved to Downloads, as closing its window would have done.
         CaptureEditors.shared.saveOpenCaptures()
         library.saveNow()
+        // The last pages visited may not have been written yet, and the app is gone once this returns.
+        let saved = DispatchSemaphore(value: 0)
+        let history = library.history
+        Task.detached { await history.saveNow(); saved.signal() }
+        _ = saved.wait(timeout: .now() + 2)
         library.margin.saveNow()
         library.agents.stop()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        library.saveNow()
+        library.saveInBackground()
     }
 }

@@ -246,7 +246,7 @@ extension Library {
     /// Turns the space's Pull Requests folder on or off. Off takes it away with its items.
     func setPullRequests(_ on: Bool, in space: Space) {
         if on {
-            if gitHubFolder(in: space) == nil { newLiveFolder(.githubPullRequests, name: "Pull Requests", in: space) }
+            if gitHubFolder(in: space) == nil { newLiveFolder(.githubPullRequests, name: String(localized: "Pull Requests"), in: space) }
         } else if let folder = gitHubFolder(in: space) {
             removeLiveFolder(folder.id, in: space)
         }
@@ -300,7 +300,7 @@ extension Library {
     /// Turns the space's Merge Requests folder on or off. Off takes it away with its items.
     func setMergeRequests(_ on: Bool, in space: Space) {
         if on {
-            if gitLabFolder(in: space) == nil { newLiveFolder(.gitlabMergeRequests, name: "Merge Requests", in: space) }
+            if gitLabFolder(in: space) == nil { newLiveFolder(.gitlabMergeRequests, name: String(localized: "Merge Requests"), in: space) }
         } else if let folder = gitLabFolder(in: space) {
             removeLiveFolder(folder.id, in: space)
         }
@@ -367,12 +367,12 @@ extension Library {
     func follow(_ feed: PageFeed, in space: Space, toastIn browser: Browser? = nil) -> UUID? {
         if let existing = feedFolder(feed.url, in: space) {
             setPinnedFolder(existing.id, open: true, in: space)
-            browser?.showToast("Already following \(existing.name)")
+            browser?.showToast(String(localized: "Already following \(existing.name)"))
             return existing.id
         }
         guard let id = withAnimation(Motion.snappy, { newLiveFolder(.feed(url: feed.url), name: feed.name, in: space) }) else { return nil }
-        browser?.showToast("Following \(feed.name)", actions: [
-            ToastAction(title: "Undo") { [weak self] in
+        browser?.showToast(String(localized: "Following \(feed.name)"), actions: [
+            ToastAction(title: String(localized: "Undo")) { [weak self] in
                 withAnimation(Motion.snappy) { self?.removeLiveFolder(id, in: space) }
             },
         ])
@@ -385,9 +385,9 @@ extension Library {
         var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if !text.contains("://") { text = "https://" + text }
-        guard let url = URL(string: text), url.host() != nil else { return "That doesn't look like a web address." }
+        guard let url = URL(string: text), url.host() != nil else { return String(localized: "That doesn't look like a web address.") }
         guard let found = await Self.resolveFeed(url) else {
-            return "\(URLNormalizer.displayHost(url)) doesn't have a feed to follow."
+            return String(localized: "\(URLNormalizer.displayHost(url)) doesn't have a feed to follow.")
         }
         let name = found.title.trimmingCharacters(in: .whitespacesAndNewlines)
         follow(PageFeed(url: found.url, name: name.isEmpty ? URLNormalizer.displayHost(url) : String(name.prefix(40))), in: space)
@@ -471,9 +471,9 @@ extension Library {
             guard case .success(let items)? = try? await Self.fetchGitHubPulls(GitHubPulls.queries(for: gitHubFilters), cookies: header),
                   !items.isEmpty, gitHubFolder(in: space) == nil else { return }
             UserDefaults.standard.set(done + [key], forKey: Self.gitHubAutoKey)
-            withAnimation(Motion.snappy) { _ = newLiveFolder(.githubPullRequests, name: "Pull Requests", in: space) }
-            window(showing: tab)?.showToast("Your pull requests are in the sidebar", actions: [
-                ToastAction(title: "Undo") { [weak self] in
+            withAnimation(Motion.snappy) { _ = newLiveFolder(.githubPullRequests, name: String(localized: "Pull Requests"), in: space) }
+            window(showing: tab)?.showToast(String(localized: "Your pull requests are in the sidebar"), actions: [
+                ToastAction(title: String(localized: "Undo")) { [weak self] in
                     guard let self, let folder = self.gitHubFolder(in: space) else { return }
                     withAnimation(Motion.snappy) { self.removeLiveFolder(folder.id, in: space) }
                 },
@@ -527,11 +527,11 @@ extension Library {
     /// Fetches `url` without cookies, stopping at `feedByteLimit`.
     nonisolated static func feedData(from url: URL) async throws -> (Data, URLResponse) {
         let (bytes, response) = try await liveSession.bytes(from: url)
-        if response.expectedContentLength > Int64(feedByteLimit) { throw LiveError(message: "That feed is too big to follow.") }
+        if response.expectedContentLength > Int64(feedByteLimit) { throw LiveError(message: String(localized: "That feed is too big to follow.")) }
         var data = Data()
         for try await byte in bytes {
             data.append(byte)
-            if data.count > feedByteLimit { throw LiveError(message: "That feed is too big to follow.") }
+            if data.count > feedByteLimit { throw LiveError(message: String(localized: "That feed is too big to follow.")) }
         }
         return (data, response)
     }
@@ -618,7 +618,7 @@ extension Library {
                 }
             case .feed(let url):
                 guard let feed = try await fetchFeed(url) else {
-                    return .failure(LiveError(message: "This address isn't a feed any more."))
+                    return .failure(LiveError(message: String(localized: "This address isn't a feed any more.")))
                 }
                 return .success(feed.items)
             case .github(let query):
@@ -628,12 +628,12 @@ extension Library {
                     return .success(items)
                 }
                 if query.contains("@me") {
-                    return .failure(LiveError(message: "Sign in to GitHub in this space to see your own pull requests."))
+                    return .failure(LiveError(message: String(localized: "Sign in to GitHub in this space to see your own pull requests.")))
                 }
                 let (data, response) = try await liveSession.data(for: GitHubSearch.request(query: query))
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard status == 200 else {
-                    return .failure(LiveError(message: GitHubSearch.message(from: data) ?? "GitHub said \(status)."))
+                    return .failure(LiveError(message: GitHubSearch.message(from: data) ?? String(localized: "GitHub said \(String(status)).")))
                 }
                 return .success(try GitHubSearch.items(from: data))
             }
@@ -641,7 +641,7 @@ extension Library {
             return .failure(error)
         } catch {
             return .failure(LiveError(message: (error as? URLError)?.code == .notConnectedToInternet
-                                      ? "You're offline." : error.localizedDescription))
+                                      ? String(localized: "You're offline.") : error.localizedDescription))
         }
     }
 

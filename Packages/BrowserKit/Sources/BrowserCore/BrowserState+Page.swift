@@ -18,7 +18,7 @@ extension BrowserState {
         session(for: tab).load(url, source: .link)
         // Loading made it most-recently-used in the pool; the visible tab must stay ahead of it.
         if let current = currentTab { _ = session(for: current) }
-        showToast("Opened in background")
+        showToast(String(localized: "Opened in background"))
         scheduleSave()
     }
 

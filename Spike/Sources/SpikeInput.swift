@@ -55,10 +55,18 @@ enum SpikeInput {
         guard let window, let e = mouse(.mouseMoved, point(x, y, in: window), in: window, clicks: 0, pressure: 0) else { return }
         window.acceptsMouseMovedEvents = true
         NSApp.postEvent(e, atStart: false)
+        // Tracking areas follow the real pointer, so the split's own watcher is told directly.
+        func tell(_ view: NSView) {
+            if String(describing: Swift.type(of: view)) == "Tracker" { view.mouseMoved(with: e) }
+            view.subviews.forEach(tell)
+        }
+        window.contentView.map(tell)
     }
 
-    static func drag(from a: (Double, Double), to b: (Double, Double), steps: Int = 12, flags: NSEvent.ModifierFlags = []) async {
-        guard let window else { return }
+    /// How much longer a drag stays down at its end, for a photo of it.
+    static var holds = 0
+    static func drag(from a: (Double, Double), to b: (Double, Double), steps: Int = 12, flags: NSEvent.ModifierFlags = [], in other: NSWindow? = nil) async {
+        guard let window = other ?? window else { return }
         let start = point(a.0, a.1, in: window)
         if let down = mouse(.leftMouseDown, start, in: window, flags: flags) { NSApp.postEvent(down, atStart: false) }
         let n = max(2, steps)
@@ -68,8 +76,20 @@ enum SpikeInput {
             let p = point(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, in: window)
             if let e = mouse(.leftMouseDragged, p, in: window, flags: flags) { NSApp.postEvent(e, atStart: false) }
         }
-        try? await Task.sleep(for: .milliseconds(30))
+        try? await Task.sleep(for: .milliseconds(30 + holds))
         if let up = mouse(.leftMouseUp, point(b.0, b.1, in: window), in: window, flags: flags, pressure: 0) { NSApp.postEvent(up, atStart: false) }
+    }
+
+    /// The wheel held down and moved.
+    static func wheelDrag(from a: (Double, Double), by d: (Double, Double)) async {
+        guard let window else { return }
+        for i in 0...10 {
+            let t = Double(i) / 10
+            if let e = mouse(i == 0 ? .otherMouseDown : .otherMouseDragged, point(a.0 + d.0 * t, a.1 + d.1 * t, in: window), in: window) { NSApp.postEvent(e, atStart: false) }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        if let e = mouse(.otherMouseUp, point(a.0 + d.0, a.1 + d.1, in: window), in: window) { NSApp.postEvent(e, atStart: false) }
+        try? await Task.sleep(for: .milliseconds(60))
     }
 
     /// Scrolls whatever is under the point: lines, positive `dy` scrolls down.
@@ -84,6 +104,28 @@ enum SpikeInput {
         guard let event = NSEvent(cgEvent: cg) else { return }
         let target = content.superview?.hitTest(content.convert(p, from: nil)) ?? content.hitTest(content.convert(p, from: nil))
         (target ?? content).scrollWheel(with: event)
+    }
+
+    /// Two fingers pulling down on a trackpad, held for a moment and let go.
+    static func pull(x: Double, y: Double, by distance: Double) async {
+        guard let window, let content = window.contentView else { return }
+        let p = point(x, y, in: window)
+        let target = content.superview?.hitTest(content.convert(p, from: nil)) ?? content
+        let screen = window.convertPoint(toScreen: p)
+        let steps = 16
+        for step in 0...(steps + 1) {
+            let moves = step > 0 && step <= steps
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                   wheel1: moves ? Int32(distance / Double(steps)) : 0, wheel2: 0, wheel3: 0) else { return }
+            cg.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - screen.y)
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            // Began, changed, ended.
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: step == 0 ? 1 : moves ? 2 : 4)
+            if step > steps { try? await Task.sleep(for: .milliseconds(400)) }
+            // Straight to the page, past the app's own watchers, so tell the one that cares.
+            if let event = NSEvent(cgEvent: cg) { TrackpadFingers.note(event); target.scrollWheel(with: event) }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
     }
 
     // MARK: Keys
@@ -131,7 +173,7 @@ enum SpikeInput {
         if name.count > 1, (115...126).contains(code) { f.insert(.function) }
         // Shortcuts go straight to the menu bar: an app in the background doesn't route posted
         // key equivalents through its menus.
-        if f.contains(.command), let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f,
+        if f.contains(.command), !NSApp.isActive, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f,
                                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                                           context: nil, characters: chars, charactersIgnoringModifiers: ignoring,
                                                           isARepeat: false, keyCode: code),

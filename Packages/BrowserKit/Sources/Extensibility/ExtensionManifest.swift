@@ -33,7 +33,7 @@ public struct ExtensionManifest: Sendable, Equatable {
         raw = json
         // "__MSG_appName__" names are localised; the folder's _locales has the text. The caller can
         // replace it with `localizedName(in:)`.
-        name = json["name"]?.string ?? "Untitled extension"
+        name = json["name"]?.string ?? String(localized: "Untitled extension")
         version = json["version"]?.string ?? "0"
         manifestVersion = json["manifest_version"]?.int ?? 2
         let perms = (json["permissions"]?.array ?? []).compactMap(\.string)
@@ -187,19 +187,19 @@ public struct PluginRequest: Sendable, Equatable {
 /// Permission names, in plain words, for the add sheet and Settings.
 public func describePermission(_ permission: String) -> String? {
     switch permission {
-    case "<all_urls>", "*://*/*", "http://*/*", "https://*/*": "Read and change every website you visit"
-    case "tabs": "See the titles and addresses of your tabs"
-    case "history": "Read and change your browsing history"
-    case "bookmarks": "Read and change your bookmarks"
-    case "nativeMessaging": "Talk to an app on your Mac"
-    case "cookies": "Read and change cookies"
-    case "downloads": "Manage your downloads"
-    case "clipboardRead": "Read what you copy"
-    case "browsa.sidebar": "Add a section to your sidebar"
-    case "browsa.panel": "Add a panel on the right"
-    case "browsa.commands": "Add commands to the command bar"
-    case "browsa.agentTools": "Offer tools to coding agents you've connected"
-    case "browsa.badges": "Put badges on your tabs"
+    case "<all_urls>", "*://*/*", "http://*/*", "https://*/*": String(localized: "Read and change every website you visit")
+    case "tabs": String(localized: "See the titles and addresses of your tabs")
+    case "history": String(localized: "Read and change your browsing history")
+    case "bookmarks": String(localized: "Read and change your bookmarks")
+    case "nativeMessaging": String(localized: "Talk to an app on your Mac")
+    case "cookies": String(localized: "Read and change cookies")
+    case "downloads": String(localized: "Manage your downloads")
+    case "clipboardRead": String(localized: "Read what you copy")
+    case "browsa.sidebar": String(localized: "Add a section to your sidebar")
+    case "browsa.panel": String(localized: "Add a panel on the right")
+    case "browsa.commands": String(localized: "Add commands to the command bar")
+    case "browsa.agentTools": String(localized: "Offer tools to coding agents you've connected")
+    case "browsa.badges": String(localized: "Put badges on your tabs")
     default: permission.contains("://") ? "Read and change \(permission)" : nil
     }
 }
@@ -220,13 +220,13 @@ extension ExtensionManifest {
     public var permissionSummary: [PermissionSummary] {
         var lines: [PermissionSummary] = []
         if !hostPermissions.isDisjoint(with: Self.everySite) {
-            lines.append(.init(symbol: "globe", text: "Read and change every website you visit", sites: []))
+            lines.append(.init(symbol: "globe", text: String(localized: "Read and change every website you visit"), sites: []))
         } else {
             let sites = Set(hostPermissions.compactMap(Self.siteName)).sorted()
             if sites.count == 1 {
-                lines.append(.init(symbol: "globe", text: "Read and change pages on \(sites[0])", sites: []))
+                lines.append(.init(symbol: "globe", text: String(localized: "Read and change pages on \(sites[0])"), sites: []))
             } else if !sites.isEmpty {
-                lines.append(.init(symbol: "globe", text: "Read and change pages on \(sites.count) sites", sites: sites))
+                lines.append(.init(symbol: "globe", text: String(localized: "Read and change pages on \(sites.count) sites"), sites: sites))
             }
         }
         for permission in permissions.union(browsa?.permissions ?? []).sorted() where !permission.contains("://") {

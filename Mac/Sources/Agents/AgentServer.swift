@@ -16,6 +16,8 @@ final class AgentServer {
     private(set) var isRunning = false
     /// Why it isn't running, for Settings.
     private(set) var problem: String?
+    /// Connections whose request isn't all here yet.
+    private var arriving: Set<ObjectIdentifier> = []
     /// Something on this Mac called with a missing or wrong token.
     var onRejected: (() -> Void)?
 
@@ -61,8 +63,17 @@ final class AgentServer {
     // MARK: HTTP
 
     private func accept(_ connection: NWConnection) {
+        // Anything on this Mac can connect before it shows a token, so what it can hold on to is limited.
+        guard arriving.count < 64 else { return connection.cancel() }
+        let id = ObjectIdentifier(connection)
+        arriving.insert(id)
         connection.start(queue: .main)
         receive(on: connection, buffer: Data())
+        Task { [weak self] in
+            // Holding on to the connection here also keeps its id from being given to another.
+            try? await Task.sleep(for: .seconds(30))
+            if self?.arriving.remove(id) != nil { connection.cancel() }
+        }
     }
 
     private func receive(on connection: NWConnection, buffer: Data) {
@@ -72,8 +83,10 @@ final class AgentServer {
                 var buffer = buffer
                 if let data { buffer.append(data) }
                 if let request = HTTPRequest(buffer) {
+                    self.arriving.remove(ObjectIdentifier(connection))
                     Task { @MainActor in await self.respond(to: request, on: connection) }
-                } else if isComplete || error != nil || buffer.count > 8 << 20 {
+                } else if isComplete || error != nil || HTTPRequest.isHopeless(buffer) {
+                    self.arriving.remove(ObjectIdentifier(connection))
                     connection.cancel()
                 } else {
                     self.receive(on: connection, buffer: buffer)
@@ -84,7 +97,11 @@ final class AgentServer {
 
     private func respond(to request: HTTPRequest, on connection: NWConnection) async {
         // A page in a browser can reach localhost; it can't send our token, and it always sends an Origin.
-        if let origin = request.headers["origin"], !origin.hasPrefix("http://127.0.0.1"), !origin.hasPrefix("http://localhost") {
+        // A site can also point its own name at this Mac; then the Host it asks for isn't this Mac's.
+        if let origin = request.headers["origin"], !Self.isThisMac(origin) {
+            return send(.init(status: 403, body: "Forbidden"), on: connection)
+        }
+        if let host = request.headers["host"], !Self.isThisMac("http://" + host) {
             return send(.init(status: 403, body: "Forbidden"), on: connection)
         }
         // Supper, the demo site agents can practise on, from the app bundle: public, read-only and
@@ -92,12 +109,12 @@ final class AgentServer {
         if request.method == "GET", request.path == "/demo" || request.path.hasPrefix("/demo/") {
             return send(Self.demoFile(request.path), on: connection)
         }
-        guard request.headers["authorization"] == "Bearer \(token)" else {
+        guard Self.isSame(request.headers["authorization"] ?? "", "Bearer \(token)") else {
             // Only MCP calls count: a page someone opens at this port isn't an agent.
             if request.path == "/mcp" { onRejected?() }
             let why = request.headers["authorization"] == nil
-                ? "Browsa needs its token. Open Browsa › Settings › Agents and press Add next to your agent, or copy the setup from there."
-                : "That isn't Browsa's current token (it was probably reset). Open Browsa › Settings › Agents and press Update next to your agent."
+                ? "Browsa needs its token. Open Browsa › Settings › AI and press Add next to your agent, or copy the setup from there."
+                : "That isn't Browsa's current token (it was probably reset). Open Browsa › Settings › AI and press Update next to your agent."
             return send(.init(status: 401, body: why), on: connection)
         }
         guard request.path == "/mcp" else { return send(.init(status: 404, body: "Not found"), on: connection) }
@@ -115,6 +132,18 @@ final class AgentServer {
             // No server-to-client event stream yet.
             send(.init(status: 405, body: "Method not allowed"), on: connection)
         }
+    }
+
+    /// The whole name, not how it starts: "http://localhost.evil.example" isn't this Mac.
+    private static func isThisMac(_ address: String) -> Bool {
+        guard let url = URL(string: address), url.scheme == "http" else { return false }
+        return ["127.0.0.1", "localhost"].contains(url.host()?.lowercased())
+    }
+
+    /// Takes as long for a nearly right token as for a wrong one, so its time gives nothing away.
+    private static func isSame(_ a: String, _ b: String) -> Bool {
+        let a = Array(a.utf8), b = Array(b.utf8)
+        return a.count == b.count && zip(a, b).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
     /// /demo → supper.html; /demo/supper.css, /demo/supper.js, /demo/img/supper-*.jpg → those files.
@@ -145,6 +174,19 @@ struct HTTPRequest {
     let headers: [String: String]
     let body: Data
 
+    static let mostHeaders = 64 << 10, mostBytes = 8 << 20
+
+    /// More won't make a request of this: too much of it, or a length that isn't one.
+    static func isHopeless(_ data: Data) -> Bool {
+        guard data.count <= mostBytes else { return true }
+        guard let end = data.firstRange(of: Data("\r\n\r\n".utf8)) else { return data.count > mostHeaders }
+        guard let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else { return true }
+        for line in head.lowercased().components(separatedBy: "\r\n") where line.hasPrefix("content-length:") {
+            guard let n = Int(line.dropFirst(15).trimmingCharacters(in: .whitespaces)), (0...mostBytes).contains(n) else { return true }
+        }
+        return false
+    }
+
     /// Nil until the whole request (headers and `Content-Length` bytes of body) has arrived.
     init?(_ data: Data) {
         guard let end = data.firstRange(of: Data("\r\n\r\n".utf8)),
@@ -157,7 +199,8 @@ struct HTTPRequest {
             guard let colon = line.firstIndex(of: ":") else { continue }
             headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
-        let length = Int(headers["content-length"] ?? "0") ?? 0
+        // Below zero would read backwards from the body and crash.
+        guard let length = Int(headers["content-length"] ?? "0"), length >= 0 else { return nil }
         let bodyStart = end.upperBound
         guard data.distance(from: bodyStart, to: data.endIndex) >= length else { return nil }
         method = String(start[0])

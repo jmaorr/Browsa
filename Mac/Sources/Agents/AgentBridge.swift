@@ -69,7 +69,7 @@ final class AgentBridge {
     var endpoint: String { "http://127.0.0.1:\(Self.port)/mcp" }
     /// Watch a Demo, in the Agents panel.
     @ObservationIgnored let demo = AgentDemo()
-    /// One-click Add for Claude Code, Codex, Cursor and VS Code, in Settings and the Agents panel.
+    /// One-click Add for every supported client, in Settings and the Agents panel.
     @ObservationIgnored let setup = AgentSetup()
     /// When something last called with a missing or old token: usually an agent set up before a
     /// Reset Token, or pasted with the token cut off. Settings and the Agents panel say so.
@@ -124,8 +124,8 @@ final class AgentBridge {
         self.server = server
     }
 
-    /// A new token: the old one stops working at once. Every agent Browsa can set up that has it
-    /// (Claude Code, Codex, Cursor, VS Code) gets the new one. Returns those it updated.
+    /// A new token: the old one stops working at once. Every supported agent that has it gets the
+    /// new one. Returns those it updated.
     @discardableResult
     func resetToken() async -> [AgentClient] {
         let old = token
@@ -143,7 +143,7 @@ final class AgentBridge {
     var problemDescription: String? {
         guard let problem else { return nil }
         if problem.localizedCaseInsensitiveContains("address already in use") || problem.contains("48") {
-            return "Another app is using port \(Self.port), so agents can't reach Browsa. Quit that app, then turn agents off and on again."
+            return String(localized: "Another app is using port \(String(Self.port)), so agents can't reach Browsa. Quit that app, then turn agents off and on again.")
         }
         return problem
     }
@@ -168,6 +168,7 @@ final class AgentBridge {
     func stopAll() {
         isPaused = true
         toolbox.stopAll()
+        withAnimation(.easeInOut(duration: 0.4)) { presence.removeAll() }
         for id in requests.map(\.id) { answer(id, allow: false) }
         if let space = existingAgentSpace {
             for tab in space.today where tab.isLoading { library.controller(for: tab).page.stopLoading() }
@@ -210,11 +211,16 @@ final class AgentBridge {
     /// tab you happen to be looking at: an agent has to name one of yours, and that asks.
     func tab(_ id: String?) -> BrowserTab? {
         if let id {
-            guard let uuid = UUID(uuidString: id), let tab = library.tab(id: uuid), !tab.isPrivate else { return nil }
-            return tab
+            if let uuid = UUID(uuidString: id) { return library.tab(id: uuid).flatMap { $0.isPrivate ? nil : $0 } }
+            // The short form agents are given: a full id costs them some twenty tokens every time.
+            guard id.count >= 8 else { return nil }
+            let matches = allTabs.filter { $0.id.uuidString.hasPrefix(id.uppercased()) }
+            return matches.count == 1 ? matches[0] : nil
         }
         return existingAgentSpace?.today.first
     }
+
+    static func shortID(_ tab: BrowserTab) -> String { String(tab.id.uuidString.prefix(8)) }
 
     func isInAgentSpace(_ tab: BrowserTab) -> Bool {
         guard let id = Preferences.agentSpaceID else { return false }
@@ -262,13 +268,16 @@ final class AgentBridge {
         if !connectedAgents.contains(caller.name) { connectedAgents.append(caller.name) }
         lastCall = Date()
         updateDriving()
+        if tool.name.hasPrefix("page_") || tool.name == "tab_close", let id = tab(args["tab"]?.string)?.id, holds[id] != nil {
+            return .deny(Self.heldMessage)
+        }
         for grant in grants(for: tool, args: args) {
             let allowed = await ask(grant, caller: caller.name, action: tool.title)
             if isPaused { return .deny(AgentToolbox.stoppedMessage) }
             if !allowed { return .deny("The user declined this in Browsa.") }
         }
         noteWork(tool, args: args, caller: caller.name)
-        await step(tool, args: args, caller: caller.name)
+        step(tool, args: args, caller: caller.name)
         return .allow
     }
 
@@ -288,7 +297,7 @@ final class AgentBridge {
     private(set) var currentStep: Step?
     /// An agent made a call in the last `actingFor` seconds: what "Driving" means.
     private(set) var isActing = false
-    static let actingFor: TimeInterval = 15
+    static let actingFor: TimeInterval = 20
     /// When each agent last called, to grey out ones that have gone quiet.
     private(set) var lastSeen: [String: Date] = [:]
     @ObservationIgnored private var actingTask: Task<Void, Never>?
@@ -297,45 +306,122 @@ final class AgentBridge {
         lastSeen[agent].map { Date().timeIntervalSince($0) > Self.idleAfter } ?? true
     }
 
-    /// Records the step, and for a click or typing in a tab you can see, shows the agent's cursor
-    /// arriving there first, so you can follow it.
-    private func step(_ tool: AgentTool, args: JSONValue, caller: String) async {
+    // MARK: On the page
+
+    /// An agent at work in one tab: what the glow, the cursor and the bar on that page show.
+    struct Presence: Equatable {
+        var caller: String
+        /// "Clicking ‘Add to basket’".
+        var text: String
+        var at = Date()
+        /// Where its cursor is, in the page's own view. Nil until it first points at something.
+        var cursor: CGPoint?
+        /// Goes up with every click, for the ripple.
+        var clicks = 0
+        /// The field it's typing into.
+        var field: CGRect?
+    }
+
+    /// Tabs agents are working in now. Several agents can each have their own.
+    private(set) var presence: [UUID: Presence] = [:]
+    @ObservationIgnored private var leaving: [UUID: Task<Void, Never>] = [:]
+
+    /// A tab you've taken over, or that an agent handed you, and why.
+    struct Hold: Equatable {
+        let caller: String
+        /// What the agent needs you to do. Nil when you took the tab yourself.
+        let reason: String?
+    }
+
+    /// No agent can use these tabs, reads included, until you give them back.
+    private(set) var holds: [UUID: Hold] = [:]
+
+    static let heldMessage = "The user has control of this tab now. Don't work around it: tell them what you were doing and wait until they say to carry on, then read the page again, as it may have changed."
+
+    /// Take Over: agents keep off this tab from their next step on.
+    func takeOver(_ tab: UUID, caller: String? = nil, reason: String? = nil) {
+        holds[tab] = Hold(caller: caller ?? presence[tab]?.caller ?? "", reason: reason)
+        presence[tab] = nil
+    }
+
+    func giveBack(_ tab: UUID) { holds[tab] = nil }
+
+    /// Says what an agent is doing in a tab, on the page, in the sidebar and in the activity list.
+    func narrate(_ tab: BrowserTab, caller: String, tool: String, label: String?, text: String? = nil, url: URL? = nil, picks: Bool = false) {
+        var fields = ["label": label ?? "the page"]
+        // So a dropdown reads "Chose ‘Yes’ in …", not "Typed ‘Yes’ into …".
+        if picks { fields["control"] = "select" }
+        fields["text"] = text
+        fields["url"] = url?.absoluteString
+        let sentence = AgentWords.sentence(tool: tool, fields: fields, tabTitle: tab.displayTitle)
+        withAnimation(Motion.snappy) { currentStep = Step(caller: caller, tabID: tab.id, text: sentence, at: Date()) }
+        show(tab.id, caller: caller, text: AgentWords.caption(sentence))
+    }
+
+    /// Moves the agent's cursor there, and waits for it to arrive when you can see it. Out of sight it
+    /// costs no time at all.
+    func point(at rect: CGRect, in tab: BrowserTab, field: Bool) async {
+        guard var p = presence[tab.id] else { return }
+        let zoom = tab.pageZoom
+        let r = CGRect(x: rect.minX * zoom, y: rect.minY * zoom, width: rect.width * zoom, height: rect.height * zoom)
+        let spot = CGPoint(x: r.minX + min(r.width / 2, 40), y: r.midY)
+        let far = p.cursor.map { hypot($0.x - spot.x, $0.y - spot.y) > 4 } ?? true
+        p.cursor = spot
+        p.field = field ? r : nil
+        p.at = Date()
+        presence[tab.id] = p
+        guard far, library.window(showing: tab) != nil, !Motion.reduced else { return }
+        try? await Task.sleep(for: .seconds(AgentCursorView.glide))
+    }
+
+    func clicked(in tab: BrowserTab) { presence[tab.id]?.clicks += 1 }
+
+    private func show(_ id: UUID, caller: String, text: String) {
+        var p = presence[id] ?? Presence(caller: caller, text: text)
+        p.caller = caller; p.text = text; p.at = Date()
+        if presence[id] == nil { withAnimation(.easeOut(duration: 0.45)) { presence[id] = p } } else { presence[id] = p }
+        leaving[id]?.cancel()
+        leaving[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.actingFor))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.7)) { self?.presence[id] = nil }
+        }
+    }
+
+    /// The first free element number in a tab (see `AgentPageScript.call`).
+    @ObservationIgnored var nextNumber: [UUID: Int] = [:]
+
+    /// Puts a tab nobody is looking at in the hidden window, so it lays out and paints.
+    func prepare(_ tab: BrowserTab) {
+        if library.window(showing: tab) == nil { stage.host(library.controller(for: tab).page.view) }
+    }
+
+    /// Closes a tab in the Agent space.
+    func close(_ tab: BrowserTab) {
+        presence[tab.id] = nil; holds[tab.id] = nil; nextNumber[tab.id] = nil
+        library.close(tab)
+    }
+
+    /// Records the step, so the sidebar and the page can show it. A click or typing says more
+    /// once it has found what it's about (`narrate`).
+    private func step(_ tool: AgentTool, args: JSONValue, caller: String) {
         lastSeen[caller] = Date()
         let tab = tool.name.hasPrefix("page_") ? self.tab(args["tab"]?.string) : nil
-        // A tab nobody is looking at still gets a window, a hidden one, so it lays out, paints and
-        // can be screenshotted like a tab on screen.
-        if let tab, library.window(showing: tab) == nil {
-            stage.host(library.controller(for: tab).page.view)
-        }
+        if let tab { prepare(tab) }
         if let tab, isInAgentSpace(tab) { follow(tab) }
-        var fields = AgentWords.fields(args)
-        // Name what it's about to click or type into, as the page does ("Add to menu"), not "item 5".
-        if let tab, tool.name == "page_click" || tool.name == "page_type", args["ref"] != nil || args["selector"] != nil {
-            let js = """
-                const el = \(AgentCursor.target(args)); \(BrowserAgentTools.labelJS)
-                return el ? { label: browsaLabel(el), control: el.tagName.toLowerCase() } : null;
-                """
-            let named = JSONValue(any: try? await library.controller(for: tab).page.evaluate(js, inWorld: "browsa.agent"))
-            if let label = named["label"]?.string, !label.isEmpty { fields["label"] = label }
-            // So a dropdown reads "Chose ‘Yes’ in …", not "Typed ‘Yes’ into …".
-            fields["control"] = named["control"]?.string
-        }
+        let fields = AgentWords.fields(args)
         let text = AgentWords.sentence(tool: tool.name, fields: fields, tabTitle: tab?.displayTitle)
         withAnimation(Motion.snappy) {
             currentStep = Step(caller: caller, tabID: tab?.id, text: text, at: Date())
             isActing = true
         }
+        if let tab, tool.name != "page_handoff" { show(tab.id, caller: caller, text: AgentWords.caption(text)) }
         actingTask?.cancel()
         actingTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.actingFor))
             guard !Task.isCancelled, let self else { return }
             withAnimation(Motion.snappy) { self.isActing = false }
         }
-        guard let tab, tool.name == "page_click" || tool.name == "page_type",
-              library.window(showing: tab) != nil, let page = library.existingController(for: tab)?.page else { return }
-        let target = AgentCursor.target(args)
-        _ = try? await page.evaluate(AgentCursor.script + "\nreturn await window.__browsaAgentCursor(\(target), \(tool.name == "page_click"));",
-                                     inWorld: "browsa.agent")
     }
 
     /// Pages an agent is working on right now, by `MarginStore.pageKey`, for the Notes panel's
@@ -411,14 +497,15 @@ final class AgentBridge {
     private(set) var activityText: [UUID: String] = [:]
 
     private func record(_ entry: AgentActivity) {
-        if activityText[entry.id] == nil, let step = currentStep, step.caller == entry.caller, Date().timeIntervalSince(step.at) < 3 {
+        // Again when it ends: by then a click knows the name of what it clicked.
+        if activityText[entry.id] == nil || ["page_click", "page_type"].contains(entry.tool), let step = currentStep, step.caller == entry.caller, Date().timeIntervalSince(step.at) < 3 {
             activityText[entry.id] = step.text
         }
         var entry = entry
         // "tab: 600B939B-…" says nothing to you; the tab's title does.
-        if let range = entry.summary.range(of: #"tab: [0-9A-F-]{36}"#, options: .regularExpression),
-           let id = UUID(uuidString: String(entry.summary[range].dropFirst(5))) {
-            entry.summary.replaceSubrange(range, with: "tab: “\(library.tab(id: id)?.displayTitle ?? "closed tab")”")
+        if let range = entry.summary.range(of: #"tab: [0-9A-Fa-f-]{8,36}"#, options: .regularExpression),
+           case let id = String(entry.summary[range].dropFirst(5)) {
+            entry.summary.replaceSubrange(range, with: "tab: “\(tab(id)?.displayTitle ?? "closed tab")”")
         }
         if let i = activity.firstIndex(where: { $0.id == entry.id }) {
             activity[i] = entry
@@ -435,12 +522,13 @@ extension Preferences {
         set { UserDefaults.standard.set(newValue, forKey: "agentsEnabled") }
     }
 
-    /// Made once, kept in user defaults (sandboxed to Browsa). Anyone who can read it can already
-    /// read your cookies, so the keychain wouldn't add much.
+    /// Made once, kept in user defaults. Each agent has it in a settings file of its own too, so the keychain
+    /// wouldn't add much.
     static var agentToken: String {
         if let t = UserDefaults.standard.string(forKey: "agentToken") { return t }
         var bytes = [UInt8](repeating: 0, count: 24)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        // A token anyone could guess is worse than none.
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { fatalError("macOS gave no random numbers") }
         let t = "browsa_" + Data(bytes).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         UserDefaults.standard.set(t, forKey: "agentToken")
@@ -467,6 +555,7 @@ extension Preferences {
 @MainActor
 final class AgentStage {
     private static let parked = NSPoint(x: -40_000, y: -40_000)
+    private static let pages = 4
     private var observers: [NSObjectProtocol] = []
 
     private lazy var window: NSWindow = {
@@ -495,7 +584,8 @@ final class AgentStage {
 
     func host(_ view: NSView) {
         guard view.window == nil, let content = window.contentView else { return }
-        content.subviews.forEach { $0.removeFromSuperview() }
+        // A few at once, so agents working side by side don't keep taking the window from each other.
+        content.subviews.dropLast(Self.pages - 1).forEach { $0.removeFromSuperview() }
         view.frame = content.bounds
         view.autoresizingMask = [.width, .height]
         content.addSubview(view)

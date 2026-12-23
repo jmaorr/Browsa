@@ -91,7 +91,7 @@ struct FilmPanel: View {
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(film.isMuted ? "Unmute the film" : "Mute the film")
+            .accessibilityLabel(film.isMuted ? String(localized: "Unmute the film") : String(localized: "Mute the film"))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(10)
             GeometryReader { geo in

@@ -78,16 +78,16 @@ struct StarterSet: Identifiable {
     }
 
     static let all: [StarterSet] = [
-        StarterSet(id: "work", title: "Work tools", spaceNames: ["work", "office", "job", "business", "studio"], patterns: [
+        StarterSet(id: "work", title: String(localized: "Work tools"), spaceNames: ["work", "office", "job", "business", "studio"], patterns: [
             "slack.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "linear.app", "atlassian.net", "notion.so", "figma.com",
             "miro.com", "loom.com", "asana.com", "github.com", "gitlab.com", "vercel.com", "dash.cloudflare.com",
             "app.hubspot.com", "force.com", "localhost", "127.0.0.1",
         ], onByDefault: true),
-        StarterSet(id: "watching", title: "Watching and social", spaceNames: ["personal", "home", "life", "me", "fun"], patterns: [
+        StarterSet(id: "watching", title: String(localized: "Watching and social"), spaceNames: ["personal", "home", "life", "me", "fun"], patterns: [
             "youtube.com", "netflix.com", "open.spotify.com", "music.apple.com", "twitch.tv", "reddit.com", "instagram.com",
             "facebook.com", "tiktok.com", "x.com", "bsky.app", "letterboxd.com",
         ], onByDefault: true),
-        StarterSet(id: "shopping", title: "Shopping and travel", spaceNames: ["personal", "home", "life", "me"], patterns: [
+        StarterSet(id: "shopping", title: String(localized: "Shopping and travel"), spaceNames: ["personal", "home", "life", "me"], patterns: [
             "amazon.com", "amazon.com.au", "amazon.co.uk", "amazon.de", "amazon.ca", "ebay.com", "ebay.com.au", "ebay.co.uk",
             "etsy.com", "airbnb.com", "airbnb.com.au", "airbnb.co.uk", "booking.com", "skyscanner.net", "skyscanner.com.au",
         ], onByDefault: false),
@@ -197,10 +197,10 @@ final class SpaceRouter {
     }
 
     @discardableResult
-    func addEmptySet(name: String = "New Set", space: Space?) -> RouteSet {
+    func addEmptySet(name: String = String(localized: "New Set"), space: Space?) -> RouteSet {
         var name = name
         var n = 2
-        while sets.contains(where: { $0.name == name }) { name = "New Set \(n)"; n += 1 }
+        while sets.contains(where: { $0.name == name }) { name = String(localized: "New Set \(n)"); n += 1 }
         let set = RouteSet(name: name, sites: [], spaceID: space?.id)
         sets.append(set)
         return set
@@ -271,7 +271,7 @@ final class SpaceRouter {
         guard let file = try? JSONDecoder().decode(RouteSet.File.self, from: data) else { return false }
         let sites = file.sites.map(Self.clean).filter { !$0.isEmpty }
         guard !sites.isEmpty else { return false }
-        sets.append(RouteSet(name: file.name.isEmpty ? "Imported Set" : file.name, sites: sites, spaceID: nil))
+        sets.append(RouteSet(name: file.name.isEmpty ? String(localized: "Imported Set") : file.name, sites: sites, spaceID: nil))
         return true
     }
 
@@ -379,8 +379,8 @@ final class SpaceRouter {
         // Turned on before sets existed (or before this build): add Browsa's sets once.
         if shared.isEnabled { shared.seedIfNeeded() }
         workbench.register(Tool(
-            id: "routing", title: "Space Routing", symbol: "arrow.triangle.branch",
-            summary: "Sites that always open in a given Space",
+            id: "routing", title: String(localized: "Space Routing"), symbol: "arrow.triangle.branch",
+            summary: String(localized: "Sites that always open in a given Space"),
             liveCommands: { [weak library] in
                 guard let library, let browser = library.activeWindow, let tab = browser.currentTab, !tab.isPrivate, let url = tab.url,
                       url.scheme == "http" || url.scheme == "https",
@@ -389,27 +389,27 @@ final class SpaceRouter {
                 let current = shared.match(for: url, in: spaces)
                 var out: [ToolCommand] = []
                 if let current {
-                    out.append(ToolCommand(id: "stop", title: "Stop Routing \(current.pattern) to \(current.space.name)",
+                    out.append(ToolCommand(id: "stop", title: String(localized: "Stop Routing \(current.pattern) to \(current.space.name)"),
                                            symbol: "arrow.triangle.branch", keywords: ["route", "space", "air traffic"]) { b in
                         shared.stop(current)
-                        b.showToast("\(current.pattern) opens wherever you are")
+                        b.showToast(String(localized: "\(current.pattern) opens wherever you are"))
                     })
                 }
                 for space in spaces where space.id != current?.space.id {
-                    out.append(ToolCommand(id: "route-\(space.id.uuidString)", title: "Always Open \(host) in \(space.name)",
+                    out.append(ToolCommand(id: "route-\(space.id.uuidString)", title: String(localized: "Always Open \(host) in \(space.name)"),
                                            symbol: space.symbol, keywords: ["route", "space", "routing", "air traffic"]) { b in
                         let wasOn = shared.isEnabled
                         shared.add(pattern: host, to: space)
-                        b.showToast(wasOn ? "New \(host) tabs open in \(space.name)"
-                                          : "Space Routing is on: new \(host) tabs open in \(space.name)")
+                        b.showToast(wasOn ? String(localized: "New \(host) tabs open in \(space.name)")
+                                          : String(localized: "Space Routing is on: new \(host) tabs open in \(space.name)"))
                     })
                 }
                 if let deeper = RouteRule.pattern(for: url, depth: 1), deeper != host,
                    let space = spaces.first(where: { $0.id == browser.currentSpace.id }) {
-                    out.append(ToolCommand(id: "route-path", title: "Always Open \(deeper) in \(space.name)",
+                    out.append(ToolCommand(id: "route-path", title: String(localized: "Always Open \(deeper) in \(space.name)"),
                                            symbol: space.symbol, keywords: ["route", "space", "routing", "path"]) { b in
                         shared.add(pattern: deeper, to: space)
-                        b.showToast("New \(deeper) tabs open in \(space.name)")
+                        b.showToast(String(localized: "New \(deeper) tabs open in \(space.name)"))
                     })
                 }
                 return out
@@ -481,7 +481,7 @@ struct SpaceRoutingSettings: View {
             Section("From Browsa") {
                 ForEach(StarterSet.all) { template in
                     let added = router.hasSet(from: template)
-                    Button(added ? "\(template.title) (Added)" : "\(template.title) · \(template.patterns.count) sites") {
+                    Button(added ? "\(template.title) (Added)" : String(localized: "\(template.title) · \(template.patterns.count) sites")) {
                         router.addSet(from: template, space: SpaceRouter.namedSpace(for: template, in: spaces))
                     }
                     .disabled(added)
@@ -541,7 +541,7 @@ private struct RouteSetRow: View {
         header
         if expanded {
             ForEach(set.sites, id: \.self) { site in
-                SiteRow(pattern: site, removeTitle: "Remove from \(set.name)") {
+                SiteRow(pattern: site, removeTitle: String(localized: "Remove from \(set.name)")) {
                     Section("Move to Set") {
                         ForEach(router.sets.filter { $0.id != set.id }) { other in
                             Button(other.name) { router.moveSite(site, from: set.id, to: other.id) }
@@ -551,7 +551,7 @@ private struct RouteSetRow: View {
                 } onRename: { router.renameSite(site, to: $0, in: set.id) } onRemove: { router.removeSite(site, from: set.id) }
                 .padding(.leading, 20)
             }
-            AddSiteRow(placeholder: "Add a site to \(set.name)…") { router.addSite($0, to: set.id) }
+            AddSiteRow(placeholder: String(localized: "Add a site to \(set.name)…")) { router.addSite($0, to: set.id) }
                 .padding(.leading, 20)
             if set.differsFromTemplate {
                 HStack {
@@ -566,7 +566,7 @@ private struct RouteSetRow: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(systemName: "chevron.right")
+            Image(systemName: "chevron.forward")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -612,9 +612,9 @@ private struct RouteSetRow: View {
     }
 
     private var subtitle: String {
-        let count = set.sites.count == 1 ? "1 site" : "\(set.sites.count) sites"
-        if set.spaceID == nil { return count + " · choose a Space to use it" }
-        return count + (set.templateID == nil ? " · your set" : "")
+        let count = set.sites.count == 1 ? String(localized: "1 site") : String(localized: "\(set.sites.count) sites")
+        if set.spaceID == nil { return count + String(localized: " · choose a Space to use it") }
+        return count + (set.templateID == nil ? String(localized: " · your set") : "")
     }
 
     private func startRename() {
@@ -648,7 +648,7 @@ private struct RuleRow: View {
     private var router: SpaceRouter { .shared }
 
     var body: some View {
-        SiteRow(pattern: rule.pattern, removeTitle: "Remove Rule", trailing: {
+        SiteRow(pattern: rule.pattern, removeTitle: String(localized: "Remove Rule"), trailing: {
             SpacePicker(spaces: library.regularSpaces, selection: rule.spaceID) { id in
                 if let space = library.regularSpaces.first(where: { $0.id == id }) { router.setRuleSpace(rule.id, to: space) }
             }
@@ -694,7 +694,7 @@ private struct AddRuleRow: View {
 /// in words (also on right-click).
 private struct SiteRow<Trailing: View, MoveItems: View>: View {
     let pattern: String
-    var removeTitle = "Remove"
+    var removeTitle = String(localized: "Remove")
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder let moveItems: () -> MoveItems
     let onRename: (String) -> Void
@@ -754,7 +754,7 @@ private struct SiteRow<Trailing: View, MoveItems: View>: View {
 }
 
 extension SiteRow where Trailing == EmptyView {
-    init(pattern: String, removeTitle: String = "Remove", @ViewBuilder moveItems: @escaping () -> MoveItems,
+    init(pattern: String, removeTitle: String = String(localized: "Remove"), @ViewBuilder moveItems: @escaping () -> MoveItems,
          onRename: @escaping (String) -> Void, onRemove: @escaping () -> Void) {
         self.init(pattern: pattern, removeTitle: removeTitle, trailing: { EmptyView() }, moveItems: moveItems,
                   onRename: onRename, onRemove: onRemove)

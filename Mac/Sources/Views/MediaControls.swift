@@ -43,13 +43,13 @@ struct TabMediaControls: View {
         HStack(spacing: 4) {
             if media.hasVideo, hovering || media.isPictureInPicture {
                 MediaButton(symbol: media.isPictureInPicture ? "pip.exit" : "pip.enter",
-                            help: media.isPictureInPicture ? "Put Video Back in Page" : Shortcuts.shared.help("Picture in Picture", .pictureInPicture)) {
+                            help: media.isPictureInPicture ? String(localized: "Put Video Back in Page") : Shortcuts.shared.help(String(localized: "Picture in Picture"), .pictureInPicture)) {
                     browser.library.videoPiP.toggle(tab)
                 }
                 .transition(.scale.combined(with: .opacity))
             }
             MediaButton(symbol: media.isPlaying ? "pause.fill" : "play.fill",
-                        help: media.isPlaying ? "Pause" : "Play") {
+                        help: media.isPlaying ? String(localized: "Pause") : String(localized: "Play")) {
                 browser.library.videoPiP.playPause(tab)
             }
         }
@@ -113,12 +113,12 @@ struct NowPlaying: View {
             .help("Go to \(tab.displayTitle)")
             if tab.media.hasVideo {
                 MediaButton(symbol: tab.media.isPictureInPicture ? "pip.exit" : "pip.enter",
-                            help: tab.media.isPictureInPicture ? "Put Video Back in Page" : "Picture in Picture", size: 26) {
+                            help: tab.media.isPictureInPicture ? String(localized: "Put Video Back in Page") : String(localized: "Picture in Picture"), size: 26) {
                     browser.library.videoPiP.toggle(tab)
                 }
             }
             MediaButton(symbol: tab.media.isPlaying ? "pause.fill" : "play.fill",
-                        help: tab.media.isPlaying ? "Pause" : "Play", size: 26) {
+                        help: tab.media.isPlaying ? String(localized: "Pause") : String(localized: "Play"), size: 26) {
                 browser.library.videoPiP.playPause(tab)
             }
         }
@@ -127,8 +127,8 @@ struct NowPlaying: View {
     }
 
     private func subtitle(_ tab: BrowserTab) -> String {
-        let state = tab.media.isPictureInPicture ? "Picture in picture" : tab.media.isPlaying ? "Playing" : "Paused"
+        let state = tab.media.isPictureInPicture ? String(localized: "Picture in picture") : tab.media.isPlaying ? String(localized: "Playing") : String(localized: "Paused")
         guard let space = browser.space(containing: tab), space.id != browser.currentSpace.id else { return state }
-        return "\(state) in \(space.name)"
+        return String(localized: "\(state) in \(space.name)")
     }
 }

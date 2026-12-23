@@ -13,7 +13,7 @@ public enum SpaceRules {
         let regular = spaces.filter { !$0.isPrivate }
         let used = Set(regular.map(\.colorIndex))
         let color = (0..<SpaceColors.paletteCount).first { !used.contains($0) } ?? regular.count
-        return Space(name: "Space \(regular.count + 1)", symbol: "circle.fill", colorIndex: color)
+        return Space(name: String(localized: "Space \(regular.count + 1)"), symbol: "circle.fill", colorIndex: color)
     }
 
     /// Puts a Space at the end of the list, but before Private, which always stays last.
@@ -31,7 +31,7 @@ public enum SpaceRules {
 
     /// The Private Space, which is never saved or synced.
     public static func makePrivateSpace() -> Space {
-        Space(name: "Private", symbol: "eye.slash", colorIndex: 0, isPrivate: true)
+        Space(name: String(localized: "Private"), symbol: "eye.slash", colorIndex: 0, isPrivate: true)
     }
 
     /// Adds or takes away the empty Private Space (iOS). It's always there, last in the list, unless the
@@ -85,7 +85,7 @@ public enum SpaceRules {
     @discardableResult
     public static func ensureRegularSpace(in spaces: inout [Space]) -> Space? {
         guard !spaces.contains(where: { !$0.isPrivate }) else { return nil }
-        let space = Space(name: "Personal", symbol: "house.fill", colorIndex: 0)
+        let space = Space(name: String(localized: "Personal"), symbol: "house.fill", colorIndex: 0)
         spaces.insert(space, at: 0)
         return space
     }

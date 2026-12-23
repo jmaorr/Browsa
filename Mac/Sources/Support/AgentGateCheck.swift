@@ -37,8 +37,8 @@ struct AgentGateCheck {
         check(agents.requests.isEmpty && r.text.contains("Example Domain"), "Agent space reads without asking")
 
         // 2. With no tab named, an agent gets the Agent space, never your tab.
-        let agentTab = agents.agentSpace.today.first?.id.uuidString ?? "none"
-        check(r.text.contains(agentTab) && !r.text.contains(yours.id.uuidString), "page_read with no tab reads the Agent space, not yours")
+        let agentTab = agents.agentSpace.today.first.map(AgentBridge.shortID) ?? "none"
+        check(r.text.contains(agentTab) && !r.text.contains(AgentBridge.shortID(yours)), "page_read with no tab reads the Agent space, not yours")
 
         // 3. The tab list asks; declining still lists the Agent space.
         r = await answering(browser, "ask-your-tabs", allow: false) { await call(box, "tabs_list", [:]) }

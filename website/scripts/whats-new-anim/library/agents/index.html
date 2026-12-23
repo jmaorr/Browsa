@@ -16,12 +16,11 @@
 const $ = (id) => document.getElementById(id);
 $("side").innerHTML = sidebar({
   addr: `${img("linear.app").replace("<img", '<img style="width:18px;height:18px;border-radius:4px"')}linear.app/browsa/my-issues`,
-  body: `<div id="pillwrap" style="overflow:hidden"><div class="pill" id="pill"><span class="av">${CLAUDE}</span>
-      <div style="flex:1;min-width:0"><b>Claude Code</b><span id="step"></span></div>
-      <span class="stop"><svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="#fff"/></svg></span></div></div>
-    <div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear", "sel")}${R(img("github.com"), "Pull requests · GitHub")}${R(img("figma.com"), "Library · Figma")}
+  body: `    <div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear", "sel")}${R(img("github.com"), "Pull requests · GitHub")}${R(img("figma.com"), "Library · Figma")}
     <div class="sect">Today</div>${R(img("stripe.com"), "Payments · Stripe")}`,
-  foot: {},
+  foot: { bottom: `<div id="pillwrap" style="overflow:hidden"><div class="pill" id="pill"><span class="av">${CLAUDE}</span>
+      <div style="flex:1;min-width:0"><b>Claude Code</b><span id="step"></span></div>
+      <span class="stop"><svg width="9" height="9" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="#fff"/></svg></span></div></div>${radarCard()}` },
 });
 $("page").innerHTML = site("linear") + `
   <div class="ask" id="ask"><span class="av" style="width:22px;height:22px;border-radius:7px;background:#d97757;display:grid;place-items:center">${CLAUDE}</span>
@@ -66,5 +65,6 @@ window.render = (t) => {
   // Only the window's contents fade at the loop point; the desktop and window stay put.
   const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
 };
+camera("#d97757", [4.8, 610, 136, 490], [[0, 655, 130, 640], [3.2, 140, 385, 330], [4.2, 610, 136, 490], [6.0, 610, 136, 490], [7.6, 560, 190, 680]]);
 render(0);
 </script></body></html>

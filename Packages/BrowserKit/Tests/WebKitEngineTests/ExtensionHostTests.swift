@@ -2,6 +2,8 @@
 import Foundation
 import Testing
 import JavaScriptCore
+import WebKit
+import BrowserEngine
 @testable import WebKitEngine
 
 @Suite struct ExtensionHostTests {
@@ -23,10 +25,49 @@ import JavaScriptCore
         #expect(ExtensionAuth.redirectOwner(URL(string: "https://notanid.chromiumapp.org/")) == nil)
     }
 
+    @MainActor @Test func aRestrictedExtensionSeesOnlyTheSiteItWasClickedOn() async throws {
+        guard #available(macOS 15.4, *) else { return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ext-access-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"manifest_version":3,"name":"T","version":"1","host_permissions":["*://*/*"],"content_scripts":[{"matches":["https://*.example.com/*"],"js":["c.js"]}]}"#.utf8)
+            .write(to: folder.appending(path: "manifest.json"))
+        try Data("1".utf8).write(to: folder.appending(path: "c.js"))
+        let id = "test-\(UUID().uuidString)"
+        defer { ExtensionAccess.forget(id) }
+        let host = WebKitEngine(), extensions = try #require(host.webExtensions)
+        let context = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
+        let shop = URL(string: "https://shop.example.com/a")!, bank = URL(string: "https://bank.example/")!
+
+        extensions.grant(context, id: id)   // nothing chosen: added before Browsa asked
+        #expect(context.hasAccess(to: shop) && context.hasAccess(to: bank))
+
+        ExtensionAccess.set(id, .whenClicked)
+        extensions.grant(context, id: id)
+        #expect(!context.hasAccess(to: shop) && !context.hasAccess(to: bank))
+
+        #expect(extensions.allowClickedSite(id, context, url: shop, isPrivate: false))
+        #expect(context.hasAccess(to: shop) && !context.hasAccess(to: bank))
+        #expect(!extensions.allowClickedSite(id, context, url: shop, isPrivate: false))
+
+        // A click in a private window counts, but isn't written down.
+        #expect(extensions.allowClickedSite(id, context, url: bank, isPrivate: true))
+        #expect(Array(ExtensionAccess.sites(id).keys) == ["shop.example.com"])
+        #expect(ExtensionAccess.sites(id, now: .now.addingTimeInterval(25 * 3600)).isEmpty)
+    }
+
+    @MainActor @Test func webKitsTrackingPreventionIsOn() {
+        #expect(PrivacySwitches.preventsCrossSiteTracking(WebKitEngine().configuration(for: .standard).websiteDataStore) != false)
+        #expect(PrivacySwitches.preventsCrossSiteTracking(WebKitEngine().configuration(for: .ephemeral).websiteDataStore) != false)
+    }
+
     @MainActor @Test func externalPagesFollowChromesRules() throws {
         #expect(ExtensionExternal.allowed("https://claude.ai/*"))
         #expect(ExtensionExternal.allowed("https://*.claude.ai/*"))
         #expect(!ExtensionExternal.allowed("*://*/*"))
+        // Google's pages are left out, except the one that is only a control panel for its extension.
+        #expect(!ExtensionExternal.allowed("https://ads.google.com/*"))
+        #expect(!ExtensionExternal.allowed("https://*.tagassistant.google.com/*"))
+        #expect(ExtensionExternal.allowed("https://tagassistant.google.com/*"))
         #expect(!ExtensionExternal.allowed("https://*.com/*"))
         let script = try #require(ExtensionExternal.script(["fcoeoabgfenejglbffodgkkbkcdhcgfn": ["https://claude.ai/*", "*://*/*"]]))
         #expect(script.source.contains("claude.ai"))

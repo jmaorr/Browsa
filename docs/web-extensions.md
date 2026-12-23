@@ -75,6 +75,28 @@ which Browsa can't connect it to.
    `DomainType`) and `runtime.OnInstalledReason`. Mailtrack needs both: its two rules stop your own views of
    a sent message counting as the recipient opening it.
 
+9. **Saving an encryption key freezes service workers (WebKit bug).** The same cause as the WebSocket one:
+   storing a `CryptoKey` in IndexedDB from a worker waits for the main thread, which is the thread the worker is
+   on. The background stops for good and, sharing its process, so do the extension's pages. A page doesn't wait,
+   so the extensions in `ExtensionCompat.backgroundAsPage` (NordPass) get their background as a hidden page.
+   WebKit protects such keys with a "WebCrypto Master Key" in the Mac's keychain. An ad hoc signed test build is
+   a new app to macOS after every rebuild, so it asks for the login password again.
+
+10. **`chrome.tts`, `navigator.connection`.** Reading aloud uses the Mac's voices (`ExtensionSpeech` in
+   `ExtensionBridges.swift`); the connection always reads as a good one. DeepL and Photoshop use them.
+
+11. **One extension at a time.** WebKit tells an extension that is loaded again that it was just installed, so
+   adding, removing or updating one made all the others open their welcome pages and restart. Only the one that
+   changed is reloaded now (`Library.reloadExtensions(only:)`).
+
+12. **Tab sound (`chrome.tabCapture`).** WebKit has no tab capture. Browsa listens to WebKit's graphics process
+   with macOS's audio tap and hands the extension a MediaStream (`ExtensionTabAudio.swift`). Every tab's sound
+   comes out of that one process, so it's all of Browsa's sound rather than one tab's; other apps and the
+   microphone aren't in it. Only for an extension that asks for `tabCapture`, only while its popup is open or
+   within a minute of pressing its button, and not while a private window plays sound (unless the extension is
+   allowed in private windows). macOS can ask for permission to record audio; if it's refused the extension
+   hears silence. The picture can't be captured. Shazam uses it.
+
 ## Compatibility
 
 ### In the released app (1.3, November 2026)
@@ -86,6 +108,22 @@ history, and where they disagree with this table, this table is right.
 |---|---|---|
 | Grammarly | Signs in and checks writing in text fields. It didn't work before 1.3 (see the passes below). | ✅ Works |
 | 1Password | Signs in, fills, and can unlock with the 1Password app | ✅ Works |
+
+### Eight more (2026-12-23)
+
+The SpikeBrowsa test app, on the Mac's own WebKit, with fixes 9 to 12. **Nobody was signed in**, so nothing that
+needs an account was tried: for the password managers that is saving and filling.
+
+| Extension | Version | Result | In the Library |
+|---|---|---|---|
+| DeepL | 1.111.0 | Popup and side panel work; translated English to German; reading aloud works through `chrome.tts` (tried on its own, not with its button) | Yes |
+| Adobe Photoshop | 1.0.24 | The button opens its panel in the right sidebar; its badge is put on images. Adding and editing an image not tried | Yes |
+| Grammarly | 14.1356.0 | Popup and side panel ask to sign in; attaches to pages | Yes |
+| Canva | 1.1.2 | Popup asks to log in; attaches to pages | Yes |
+| Dashlane | 6.2651.2 | Popup asks to log in; marks GitHub's log-in form | Yes |
+| NordPass | 7.14.7 | Froze before fix 9. Now opens its welcome screens and puts its icon in GitHub's log-in field | Yes |
+| Tag Assistant | 26.335.2.44 | Its background runs, and tagassistant.google.com can now reach it (`ExtensionExternal.googlePages`), but a debugging session didn't start in the test | No |
+| Shazam | 2.7.0 | Named "Monkeys Spinning Monkeys" from a page playing it, and says when nothing is playing (fix 12). Needs no account | Yes |
 
 ### Mailtrack (2026-12-09)
 

@@ -2,7 +2,7 @@
 
 `browsa://library` is where people add things to Browsa. It lists, in order:
 
-1. **Packs**: sets of plugins switched on together. Today, the Browsa Agent Pack (Radar, Notes, Agents).
+1. **Packs**: sets of plugins switched on together. Today, the Agent Pack (Radar, Notes, Agents), the Developer Pack (Radar, Developer, Performance Monitor) and the Privacy Pack. Turning a pack off leaves on what another pack that's on still uses.
 2. **Browsa Plugins**: our own tools. Off by default for new installs; onboarding (or the Agent Pack) turns them on.
 3. **Privacy**: the ad and tracker blocker, cookie banner decliner and link cleaning. On by default. They're settings under the hood (`BrowserSettings.blockContent`, `declineCookieBanners`, `cleanLinks`); the Library shows them as plugins so their value is visible.
 4. **Extensions**: verified extensions to add in one click, then everything you've added.

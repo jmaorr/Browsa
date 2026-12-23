@@ -43,6 +43,8 @@ struct LocalOnly {
     var tabs: Set<UUID> = []
     /// Live Folders and every folder inside one, and every folder in an excluded Space.
     var folders: Set<UUID> = []
+    /// Favourites kept to an excluded Space.
+    var favourites: Set<UUID> = []
 
     init(_ snapshot: BrowserSnapshot, _ exclusions: SyncExclusions) {
         for space in snapshot.spaces {
@@ -63,11 +65,12 @@ struct LocalOnly {
                 tabs.insert(tab.id)
             }
         }
+        favourites = Set(snapshot.favorites.filter { $0.spaceID.map(spaces.contains) ?? false }.map(\.id))
         for tab in snapshot.archive where exclusions.excludes(tabID: tab.id, url: tab.url) { tabs.insert(tab.id) }
     }
 
     var keys: Set<RecordKey> {
         Set(spaces.map { RecordKey(.space, $0.uuidString) } + tabs.map { RecordKey(.tab, $0.uuidString) }
-            + folders.map { RecordKey(.folder, $0.uuidString) })
+            + folders.map { RecordKey(.folder, $0.uuidString) } + favourites.map { RecordKey(.favourite, $0.uuidString) })
     }
 }

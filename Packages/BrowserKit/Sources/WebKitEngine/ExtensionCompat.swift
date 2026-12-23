@@ -3,13 +3,23 @@ import Foundation
 import CryptoKit
 
 /// Prepares an unpacked extension built for Chrome to run in WebKit: copies it into Browsa's own
-/// folder and puts `extension-compat.js` in front of its background (see that file). The extension's
-/// own files aren't changed, apart from the manifest's background entry.
+/// folder and puts compat scripts in front of its background, extension pages and manifest content
+/// scripts (see those files). The source folder isn't changed.
 enum ExtensionCompat {
     static let compatFile = "_browsa_compat.js"
+    static let contentCompatFile = "_browsa_content_compat.js"
     static let entryFile = "_browsa_background.js"
     static let diagnosticsFile = "_browsa_diagnostics.js"
     static let keepAlivePage = "_browsa_keepalive.html"
+
+    /// Extensions whose background runs as a hidden page rather than a service worker. WebKit runs an
+    /// extension's worker on its web process's main thread, and saving a CryptoKey (to IndexedDB) from a
+    /// worker waits for that same thread, so the background stops for good and its popup never loads.
+    /// From a page the save doesn't wait. NordPass saves one as it starts. Only for a background that
+    /// is one plain script and uses nothing a page lacks (importScripts, clients, skipWaiting).
+    static let backgroundAsPage: Set<String> = [
+        "chrome:eiaeiblijfjekdanodkjadfinkhbfgcd", // NordPass
+    ]
 
     /// The prepared copy of `source`, under `root`. Re-made each time, so it follows the source.
     static func prepare(_ source: URL, id: String, in root: URL) throws -> URL {
@@ -23,8 +33,10 @@ enum ExtensionCompat {
         guard var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
             return target
         }
-        guard let compat = Bundle.module.url(forResource: "extension-compat", withExtension: "js") else { return target }
+        guard let compat = Bundle.module.url(forResource: "extension-compat", withExtension: "js"),
+              let contentCompat = Bundle.module.url(forResource: "extension-content-compat", withExtension: "js") else { return target }
         try fm.copyItem(at: compat, to: target.appending(path: compatFile))
+        try fm.copyItem(at: contentCompat, to: target.appending(path: contentCompatFile))
         var preludes = [compatFile]
         #if DEBUG
         if ProcessInfo.processInfo.environment["BROWSA_EXT_DIAGNOSTICS"] != nil,
@@ -33,6 +45,18 @@ enum ExtensionCompat {
             preludes.append(diagnosticsFile)
         }
         #endif
+
+        // Content scripts get only the small API prelude, never the background's native bridges. Proton's
+        // detector calls requestIdleCallback, which WebKit lacks. Scripts it injects later with
+        // scripting.executeScript inherit the same isolated or MAIN world, covering client.js/elements.js.
+        if var contentScripts = manifest["content_scripts"] as? [[String: Any]] {
+            for index in contentScripts.indices {
+                guard let files = contentScripts[index]["js"] as? [String],
+                      !files.isEmpty, !files.contains(contentCompatFile) else { continue }
+                contentScripts[index]["js"] = [contentCompatFile] + files
+            }
+            manifest["content_scripts"] = contentScripts
+        }
 
         // The extension's own pages (popup, options, onboarding) get the compat script too: they use the
         // same missing APIs and user-agent checks as the background.
@@ -68,22 +92,25 @@ enum ExtensionCompat {
         }
         if var background = manifest["background"] as? [String: Any] {
             if let worker = background["service_worker"] as? String, isSafePath(worker) {
-                // A module worker imports the compat script first; a classic one loads it with importScripts.
                 let module = (background["type"] as? String) == "module"
-                if module {
+                if backgroundAsPage.contains(id), !module {
+                    background = ["scripts": preludes + [worker]]
+                } else if module {
                     // Module specifiers resolve against the importing file, so the entry can sit at the root.
                     let entry = (preludes + [worker]).map { "import './\($0)';\n" }.joined()
                     try entry.write(to: target.appending(path: entryFile), atomically: true, encoding: .utf8)
                     background["service_worker"] = entryFile
                 } else {
-                    // A classic worker's relative importScripts resolve against its own URL, not the
-                    // importing script's, so the entry must sit next to the original worker or the
-                    // extension's own relative imports break (Save to Cosmos's loader: "Load failed").
+                    // A classic worker's importScripts paths resolve against the entry's URL. Put the entry
+                    // beside the original worker so its own relative imports keep working, and import that
+                    // worker by its sibling name: "js/backgroundLoader.js" from inside js/ would resolve as
+                    // js/js/backgroundLoader.js (Save to Cosmos's loader then fails and no click handler runs).
                     let dir = (worker as NSString).deletingLastPathComponent
                     let up = dir.isEmpty ? "" : String(repeating: "../", count: dir.components(separatedBy: "/").filter { !$0.isEmpty }.count)
                     let entryDir = dir.isEmpty ? target : target.appending(path: dir)
                     try fm.createDirectory(at: entryDir, withIntermediateDirectories: true)
-                    let entry = "importScripts(\((preludes.map { "\(up)\($0)" } + [worker]).map { "'\($0)'" }.joined(separator: ", ")));\n"
+                    let sibling = (worker as NSString).lastPathComponent
+                    let entry = "importScripts(\((preludes.map { "\(up)\($0)" } + [sibling]).map { "'\($0)'" }.joined(separator: ", ")));\n"
                     try entry.write(to: entryDir.appending(path: entryFile), atomically: true, encoding: .utf8)
                     background["service_worker"] = dir.isEmpty ? entryFile : dir + "/" + entryFile
                 }

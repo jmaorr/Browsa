@@ -17,13 +17,13 @@ enum CaptureTool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .ellipse: "Ellipse"
-        case .arrow: "Arrow"
-        case .rectangle: "Rectangle"
-        case .line: "Line"
-        case .pen: "Pen"
-        case .text: "Text"
-        case .select: "Select and Move"
+        case .ellipse: String(localized: "Ellipse")
+        case .arrow: String(localized: "Arrow")
+        case .rectangle: String(localized: "Rectangle")
+        case .line: String(localized: "Line")
+        case .pen: String(localized: "Pen")
+        case .text: String(localized: "Text")
+        case .select: String(localized: "Select and Move")
         }
     }
 
@@ -60,7 +60,7 @@ enum CaptureStroke: String, CaseIterable, Identifiable {
     case thin, medium, thick
 
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { String(localized: String.LocalizationValue(rawValue.capitalized)) }
     var lineWidth: CGFloat { [.thin: 2, .medium: 4, .thick: 7][self] ?? 4 }
     var fontSize: CGFloat { [.thin: 14, .medium: 20, .thick: 30][self] ?? 20 }
 }
@@ -147,7 +147,7 @@ final class CaptureEditorModel {
     func copy() {
         canvas?.endTextEditing()
         guard let png = AnnotationRenderer.pngData(image, annotations: document.annotations, scale: scale) else {
-            message = "Couldn't copy the capture"
+            message = String(localized: "Couldn't copy the capture")
             return
         }
         let pasteboard = NSPasteboard.general
@@ -157,20 +157,20 @@ final class CaptureEditorModel {
         if image.width * image.height < 30_000_000, let tiff = NSBitmapImageRep(data: png)?.tiffRepresentation(using: .lzw, factor: 0) {
             pasteboard.setData(tiff, forType: .tiff)
         }
-        browser?.showToast("Copied the capture")
+        browser?.showToast(String(localized: "Copied the capture"))
         finish(.exported)
     }
 
     func savePNG() {
         canvas?.endTextEditing()
-        if writePNG() { finish(.exported) } else { message = "Couldn't save the capture" }
+        if writePNG() { finish(.exported) } else { message = String(localized: "Couldn't save the capture") }
     }
 
     func savePDF() {
         canvas?.endTextEditing()
         guard let library, let pdf = AnnotationRenderer.pdfData(image, annotations: document.annotations, scale: scale),
               library.saveScreenshot(pdf, fileExtension: "pdf", sourceURL: sourceURL, in: browser) else {
-            message = "Couldn't save the capture"
+            message = String(localized: "Couldn't save the capture")
             return
         }
         finish(.exported)
@@ -230,7 +230,7 @@ final class CaptureEditors: NSObject, NSWindowDelegate {
                                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                          backing: .buffered, defer: false)
         window.model = model
-        window.title = "Capture"
+        window.title = String(localized: "Capture")
         // No bar across the top: the title bar is see-through and the controls float in its place, on the
         // same backdrop as the picture.
         window.titlebarAppearsTransparent = true
@@ -390,9 +390,9 @@ private struct CaptureToolbar: View {
                 separator
                 styleButton
                 separator
-                iconButton("arrow.uturn.backward", "Undo", help: "Undo (⌘Z)") { model.undo() }
+                iconButton("arrow.uturn.backward", String(localized: "Undo"), help: String(localized: "Undo (⌘Z)")) { model.undo() }
                     .disabled(!model.document.canUndo)
-                iconButton("arrow.uturn.forward", "Redo", help: "Redo (⇧⌘Z)") { model.redo() }
+                iconButton("arrow.uturn.forward", String(localized: "Redo"), help: String(localized: "Redo (⇧⌘Z)")) { model.redo() }
                     .disabled(!model.document.canRedo)
             }
             .padding(.horizontal, 8)

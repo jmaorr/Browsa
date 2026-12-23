@@ -32,10 +32,10 @@ public enum ExtensionSource: Codable, Hashable, Sendable {
     /// Shown under the name in Settings and the Library.
     public var label: String {
         switch self {
-        case .safariApp: "Safari, on this Mac"
-        case .folder: "Unpacked folder"
-        case .chromeWebStore: "Chrome Web Store"
-        case .firefoxAddons: "Firefox Add-ons"
+        case .safariApp: String(localized: "Safari, on this Mac")
+        case .folder: String(localized: "Unpacked folder")
+        case .chromeWebStore: String(localized: "Chrome Web Store")
+        case .firefoxAddons: String(localized: "Firefox Add-ons")
         }
     }
 

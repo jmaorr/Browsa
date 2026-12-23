@@ -1,13 +1,33 @@
 import Foundation
 import Suggest
 
-// Favourites, as the Mac has them (like Arc's): one list shared by every Space, shown as tiles.
+// Favourites, as the Mac has them (like Arc's): one list, shown as tiles. A tile shows in every Space, or only in
+// the one it was kept to (`Favorite.spaceID`); `shown(_:in:)` is what one Space's grid holds.
 // A tile can own a tab (`BrowserTab.favoriteID`), which stays out of the Today list and comes back
 // when the tile is clicked. Keeping history's bookmark flag in step is left to callers, since it
 // needs the history store.
 
 @MainActor
 public enum FavoriteRules {
+    /// The favourites one Space shows: the ones for every Space, and its own.
+    public static func shown(_ favorites: [Favorite], in space: UUID?) -> [Favorite] {
+        favorites.filter { $0.spaceID == nil || $0.spaceID == space }
+    }
+
+    /// Keeps a tile to one Space, or with nil shows it in all of them. Tabs it owned in other Spaces go back to
+    /// being ordinary Today tabs. Showing it everywhere takes over from the same address kept to other Spaces.
+    public static func keep(_ id: UUID, to space: Space?, in favorites: inout [Favorite], spaces: [Space]) {
+        guard let i = favorites.firstIndex(where: { $0.id == id }) else { return }
+        favorites[i].spaceID = space?.id
+        if let space {
+            for s in spaces where s.id != space.id { for t in s.allTabs where t.favoriteID == id { t.favoriteID = nil } }
+        } else {
+            let key = URLNormalizer.key(for: favorites[i].url)
+            let same = favorites.filter { $0.id != id && URLNormalizer.key(for: $0.url) == key }
+            for fav in same { remove(fav, from: &favorites, tabs: spaces.flatMap(\.allTabs)) }
+        }
+    }
+
     public static func favorite(for url: URL, in favorites: [Favorite]) -> Favorite? {
         let key = URLNormalizer.key(for: url)
         return favorites.first { URLNormalizer.key(for: $0.url) == key }
@@ -27,7 +47,7 @@ public enum FavoriteRules {
     public static func isFull(_ favorites: [Favorite]) -> Bool { favorites.count >= limit }
 
     /// What to tell someone who tries to add one more.
-    public static let fullMessage = "You have \(limit) favourites, which is the most Browsa keeps. Remove one to add another."
+    public static let fullMessage = String(localized: "You have \(limit) favourites, which is the most Browsa keeps. Remove one to add another.")
 
     /// The tiles in the order they show.
     public static func sorted(_ favorites: [Favorite]) -> [Favorite] {
@@ -36,10 +56,21 @@ public enum FavoriteRules {
 
     /// Adds a tile at the end, unless that address is already a favourite or the list is full (`limit`).
     /// Returns the new one.
+    ///
+    /// `space` is the Space whose grid it's added from: only what that shows counts. With `onlyThere`, it's kept to it.
     @discardableResult
-    public static func add(url: URL, title: String, to favorites: inout [Favorite]) -> Favorite? {
-        guard !isFavorite(url, in: favorites), !isFull(favorites) else { return nil }
-        let fav = Favorite(url: url, title: title, order: (favorites.map(\.order).max() ?? -1) + 1)
+    public static func add(url: URL, title: String, to favorites: inout [Favorite], in space: UUID? = nil,
+                           onlyThere: Bool = false) -> Favorite? {
+        let there = space == nil ? favorites : shown(favorites, in: space)
+        guard !isFavorite(url, in: there), !isFull(there) else { return nil }
+        // For every Space: the ones that had it to themselves don't show it twice.
+        if !onlyThere, let i = favorites.firstIndex(where: { URLNormalizer.key(for: $0.url) == URLNormalizer.key(for: url) }) {
+            favorites[i].spaceID = nil
+            let kept = favorites[i]
+            favorites.removeAll { $0.id != kept.id && URLNormalizer.key(for: $0.url) == URLNormalizer.key(for: url) }
+            return kept
+        }
+        let fav = Favorite(url: url, title: title, order: (favorites.map(\.order).max() ?? -1) + 1, spaceID: onlyThere ? space : nil)
         favorites.append(fav)
         return fav
     }
@@ -67,8 +98,17 @@ public enum FavoriteRules {
     }
 
     /// The same, by offsets into the sorted list (a SwiftUI list's onMove).
-    public static func move(fromOffsets source: IndexSet, toOffset destination: Int, in favorites: inout [Favorite]) {
-        var list = sorted(favorites).movingElements(fromOffsets: source, toOffset: destination)
+    public static func move(fromOffsets source: IndexSet, toOffset destination: Int, in favorites: inout [Favorite],
+                            shownIn space: UUID? = nil) {
+        guard let space else {
+            var list = sorted(favorites).movingElements(fromOffsets: source, toOffset: destination)
+            renumber(&list)
+            favorites = list
+            return
+        }
+        // The ones other Spaces keep to themselves hold their places.
+        var moved = sorted(shown(favorites, in: space)).movingElements(fromOffsets: source, toOffset: destination).makeIterator()
+        var list = sorted(favorites).map { $0.spaceID == nil || $0.spaceID == space ? moved.next()! : $0 }
         renumber(&list)
         favorites = list
     }
@@ -121,18 +161,20 @@ public enum FavoriteRules {
     /// The new list is handed to `setFavorites` before `unpin` runs, so callers can apply it to their own
     /// store. `isNew` says a tile was added, for callers that keep history's bookmark flag in step.
     @discardableResult
-    public static func makeFavorite(_ tab: BrowserTab, at index: Int? = nil, favorites: [Favorite],
+    public static func makeFavorite(_ tab: BrowserTab, at index: Int? = nil, favorites: [Favorite], in space: UUID? = nil, onlyThere: Bool = false,
                                     setFavorites: ([Favorite]) -> Void,
                                     unpin: (BrowserTab) -> Void) -> (favorite: Favorite, isNew: Bool)? {
         guard let url = tab.url else { return nil }
         var list = favorites
-        let others = sorted(list)
-        let isNew = add(url: url, title: tab.displayTitle, to: &list) != nil
-        guard let fav = favorite(for: url, in: list) else { return nil }
+        func here(_ l: [Favorite]) -> [Favorite] { space == nil ? l : shown(l, in: space) }
+        let others = sorted(here(list))
+        let isNew = add(url: url, title: tab.displayTitle, to: &list, in: space, onlyThere: onlyThere) != nil
+        guard let fav = favorite(for: url, in: here(list)) else { return nil }
         if let index, index < others.count { move(fav, before: others[index], in: &list) }
         setFavorites(list)
         if tab.isPinned { unpin(tab) }
         tab.favoriteID = fav.id
+        tab.todayFolderID = nil
         return (fav, isNew)
     }
 
@@ -141,7 +183,7 @@ public enum FavoriteRules {
     public static func makeFavorite(_ tab: BrowserTab, at index: Int? = nil, in favorites: inout [Favorite],
                                     space: Space) -> (favorite: Favorite, isNew: Bool)? {
         var list = favorites
-        let made = makeFavorite(tab, at: index, favorites: favorites, setFavorites: { list = $0 },
+        let made = makeFavorite(tab, at: index, favorites: favorites, in: space.id, setFavorites: { list = $0 },
                                 unpin: { TabRules.move($0, before: nil, pinned: false, from: space, to: space) })
         favorites = list
         return made

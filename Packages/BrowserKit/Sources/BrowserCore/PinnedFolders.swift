@@ -14,9 +14,17 @@ public struct PinnedFolder: Codable, Equatable, Sendable, Identifiable {
     public var children: [PinnedNode]
     /// Set for a Live Folder, which fills itself from a feed or a GitHub search (`LiveFolders`).
     public var live: LiveSource?
+    /// The name of a colour you gave it (`FolderColor` on the Mac), and an SF Symbol in place of the folder icon.
+    public var color: String?
+    public var symbol: String?
+    /// How strong the colour is behind it, 0 to 1. Nil is as it always was, 0.5.
+    public var strength: Double?
 
     public init(id: UUID = UUID(), name: String, isOpen: Bool = true, children: [PinnedNode] = [],
-                live: LiveSource? = nil) {
+                live: LiveSource? = nil, color: String? = nil, symbol: String? = nil, strength: Double? = nil) {
+        self.strength = strength
+        self.color = color
+        self.symbol = symbol
         self.id = id
         self.name = name
         self.isOpen = isOpen
@@ -24,7 +32,7 @@ public struct PinnedFolder: Codable, Equatable, Sendable, Identifiable {
         self.live = live
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, isOpen, children, live }
+    private enum CodingKeys: String, CodingKey { case id, name, isOpen, children, live, color, symbol, strength }
 
     /// A live source this build can't read (a kind added by a newer Browsa) leaves an ordinary
     /// folder with its tabs, rather than failing the whole saved state: going back a version once
@@ -36,6 +44,9 @@ public struct PinnedFolder: Codable, Equatable, Sendable, Identifiable {
         isOpen = try c.decode(Bool.self, forKey: .isOpen)
         children = try c.decode([PinnedNode].self, forKey: .children)
         live = (try? c.decodeIfPresent(LiveSource.self, forKey: .live)) ?? nil
+        color = try c.decodeIfPresent(String.self, forKey: .color)
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
+        strength = ((try? c.decodeIfPresent(Double.self, forKey: .strength)) ?? nil).map { min(max($0, 0), 1) }
     }
 }
 

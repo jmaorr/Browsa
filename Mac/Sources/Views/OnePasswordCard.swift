@@ -128,7 +128,7 @@ final class OnePasswordSetup {
     func retryIfWaiting(in library: Library) {
         guard preview == nil, stage(in: library) == .addBrowser, Date().timeIntervalSince(lastRetry) > 20 else { return }
         lastRetry = Date()
-        library.reloadExtensions()
+        library.reloadExtensions(only: [Self.catalogID])
     }
 
     func openApp() {
@@ -169,8 +169,8 @@ struct OnePasswordCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if stage == .addBrowser || stage == .done {
                 VStack(alignment: .leading, spacing: 5) {
-                    step("In 1Password, open Settings › Browser", done: stage == .done)
-                    step("Click Add Browser and choose Browsa", done: stage == .done)
+                    step(String(localized: "In 1Password, open Settings › Browser"), done: stage == .done)
+                    step(String(localized: "Click Add Browser and choose Browsa"), done: stage == .done)
                 }
                 .padding(.top, 4)
             }
@@ -209,27 +209,27 @@ struct OnePasswordCard: View {
 
     private func title(_ stage: Stage) -> String {
         switch stage {
-        case .move: "Unlock 1Password with its app"
-        case .signIn: "Sign in to 1Password once"
-        case .addBrowser: "Add Browsa to 1Password"
-        case .done: "1Password is connected"
+        case .move: String(localized: "Unlock 1Password with its app")
+        case .signIn: String(localized: "Sign in to 1Password once")
+        case .addBrowser: String(localized: "Add Browsa to 1Password")
+        case .done: String(localized: "1Password is connected")
         }
     }
 
     private func message(_ stage: Stage) -> String {
         switch stage {
-        case .move: "1Password's extension needs a quick update in Browsa before the 1Password app can unlock it. You'll sign in to it once afterwards."
-        case .signIn: "The extension is updated. Open it and sign in, or unlock it with the 1Password app."
-        case .addBrowser: "The 1Password app doesn't know Browsa yet, so the extension can't unlock with it."
-        case .done: "The extension now unlocks with the 1Password app."
+        case .move: String(localized: "1Password's extension needs a quick update in Browsa before the 1Password app can unlock it. You'll sign in to it once afterwards.")
+        case .signIn: String(localized: "The extension is updated. Open it and sign in, or unlock it with the 1Password app.")
+        case .addBrowser: String(localized: "The 1Password app doesn't know Browsa yet, so the extension can't unlock with it.")
+        case .done: String(localized: "The extension now unlocks with the 1Password app.")
         }
     }
 
     private func action(_ stage: Stage) -> (title: String, run: () -> Void)? {
         switch stage {
-        case .move: ("Update 1Password", { setup.move(in: browser.library) })
-        case .signIn: ("Sign In", signIn)
-        case .addBrowser: ("Open 1Password", {
+        case .move: (String(localized: "Update 1Password"), { setup.move(in: browser.library) })
+        case .signIn: (String(localized: "Sign In"), signIn)
+        case .addBrowser: (String(localized: "Open 1Password"), {
             setup.openApp()
             // Previewing: stands in for 1Password accepting Browsa a moment later.
             if setup.preview != nil {

@@ -1,20 +1,30 @@
 import AppKit
+import SwiftUI
 import BrowserCore
 import BrowserEngine
 import Extensibility
 
+/// A last look at each step before it happens, for callers that want one (Chat). Answers why not, or nil.
+enum AgentConfirm {
+    struct Step: Sendable { let kind: String, label: String?, submits: Bool, host: String }
+    @TaskLocal static var current: (@MainActor @Sendable (Step) async -> String?)?
+}
+
 /// The tools Browsa itself gives agents: tabs, pages and Margin notes.
 ///
-/// Pages are read as text plus a numbered list of the things you can click or type into, which is
-/// cheaper and more reliable for an agent than a screenshot. Screenshots are there when looks matter.
+/// Made to be quick and cheap for an agent. A page comes back as text with everything usable marked and
+/// numbered in place, only as much as is on screen when it's long. An action answers with what changed,
+/// so there's no need to read the page again, and `page_do` takes a whole form in one call. Nothing waits
+/// for a fixed time: each step goes on as soon as the page has settled.
 @MainActor
 enum BrowserAgentTools {
-    /// Scripts run in their own content world, so a page can't see or tamper with them.
-    static let world = "browsa-agent"
+    static let world = AgentPageScript.world
     static let noTab = "No such tab. Open one with tab_open, or pass a tab id from tabs_list."
 
     static func register(in toolbox: AgentToolbox, bridge: AgentBridge) {
-        let tabArg: JSONValue = ["type": "string", "description": "A tab id from tabs_list. Leave out for the newest tab in the Agent space."]
+        let tabArg: JSONValue = ["type": "string", "description": "Tab id. Default: the newest tab in the Agent space."]
+        let ref: JSONValue = ["type": "number", "description": "Number from the page"]
+        let selector: JSONValue = ["type": "string", "description": "CSS selector, instead of ref"]
 
         toolbox.register(AgentTool(
             name: "tabs_list", title: "List tabs",
@@ -29,14 +39,16 @@ enum BrowserAgentTools {
             var seesYours = false
             if !others.isEmpty { seesYours = await bridge.ask(.yourTabs, caller: caller.name, action: "See your open tabs") }
             let tabs: [JSONValue] = (mine + (seesYours ? others : [])).map { t in
-                [
-                    "id": .string(t.id.uuidString),
+                var o: [String: JSONValue] = [
+                    "id": .string(AgentBridge.shortID(t)),
                     "title": .string(t.title),
                     "url": .string(t.url?.absoluteString ?? ""),
-                    "space": .string(bridge.space(of: t)?.name ?? ""),
-                    "agent": .bool(bridge.isInAgentSpace(t)),
-                    "openNotes": .number(Double(openCount(t.url, bridge))),
                 ]
+                if !bridge.isInAgentSpace(t) { o["space"] = .string(bridge.space(of: t)?.name ?? ""); o["users"] = .bool(true) }
+                let notes = openCount(t.url, bridge)
+                if notes > 0 { o["openNotes"] = .number(Double(notes)) }
+                if bridge.holds[t.id] != nil { o["userHasControl"] = .bool(true) }
+                return .object(o)
             }
             if !others.isEmpty, !seesYours {
                 return .json(["tabs": .array(tabs), "note": "The user didn't share their own tabs. These are the Agent space's."])
@@ -46,77 +58,97 @@ enum BrowserAgentTools {
 
         toolbox.register(AgentTool(
             name: "tab_open", title: "Open a page",
-            description: "Opens a URL in a new tab in the Agent space, where the user can watch, and waits for it to load. Returns the tab id.",
+            description: "Opens a URL in a new tab in the Agent space, where the user can watch, and returns the page as page_read does.",
             inputSchema: ["type": "object", "required": ["url"], "properties": [
                 "url": ["type": "string"],
-                "show": ["type": "boolean", "description": "Bring the Agent space to the front. Default true."],
+                "read": ["type": "boolean", "description": "false: only open it."],
             ]],
             readOnly: false
-        ) { args, _ in
+        ) { args, caller in
             guard let url = webURL(args["url"]?.string) else { return .error("Give a full web address, like https://example.com") }
             let tab = bridge.openTab(url, show: args["show"]?.bool ?? true)
-            await waitForLoad(tab)
-            return .json(["tab": .string(tab.id.uuidString), "title": .string(tab.title), "url": .string(tab.url?.absoluteString ?? "")])
+            bridge.prepare(tab)
+            bridge.narrate(tab, caller: caller.name, tool: "tab_open", label: nil, url: url)
+            await loaded(tab, bridge)
+            return try await arrived(tab, bridge, read: args["read"]?.bool ?? true)
+        })
+
+        toolbox.register(AgentTool(
+            name: "tab_close", title: "Close a tab",
+            description: "Closes a tab in the Agent space that you no longer need.",
+            inputSchema: ["type": "object", "required": ["tab"], "properties": ["tab": ["type": "string"]]],
+            readOnly: false
+        ) { args, _ in
+            guard let id = args["tab"]?.string, let tab = bridge.tab(id) else { return .error(noTab) }
+            guard bridge.isInAgentSpace(tab) else { return .error("That's the user's own tab. Only they close those.") }
+            bridge.close(tab)
+            return .text("Closed.")
         })
 
         toolbox.register(AgentTool(
             name: "page_navigate", title: "Navigate",
-            description: "Goes to a URL in a tab, or back, forward or reload.",
+            description: "Goes to a URL in a tab, or back, forward or reload. Returns the page as page_read does.",
             inputSchema: ["type": "object", "properties": [
                 "tab": tabArg,
                 "url": ["type": "string"],
                 "action": ["type": "string", "enum": ["back", "forward", "reload"]],
+                "read": ["type": "boolean", "description": "false: only go there."],
             ]],
             readOnly: false
         ) { args, _ in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
             let c = bridge.controller(for: tab)
-            switch args["action"]?.string {
+            let action = args["action"]?.string
+            let url = webURL(args["url"]?.string)
+            guard url != nil || ["back", "forward", "reload"].contains(action) else {
+                return .error("Give a web address (http or https) or an action.")
+            }
+            _ = try? await script("return B.leaving();", tab, bridge)
+            switch action {
             case "back": c.page.goBack()
             case "forward": c.page.goForward()
             case "reload": c.page.reload()
-            default:
-                guard let url = webURL(args["url"]?.string) else { return .error("Give a web address (http or https) or an action.") }
-                c.load(url, source: .link)
+            default: if let url { c.load(url, source: .link) }
             }
-            await waitForLoad(tab)
-            return .json(["title": .string(tab.title), "url": .string(tab.url?.absoluteString ?? "")])
+            await loaded(tab, bridge)
+            return try await arrived(tab, bridge, read: args["read"]?.bool ?? true)
         })
 
         toolbox.register(AgentTool(
             name: "page_read", title: "Read the page",
             description: """
-            The page as text, plus numbered interactive elements (links, buttons, fields). Use the numbers \
-            with page_click and page_type. Also lists any open Margin notes on the page: the user's feedback.
+            The page as text in reading order. Things you can use are marked in place with a number: [12:More] \
+            is a link, [13 button:Add], [14 field:Email ="a@b.c"], [15 checkbox:Agree (off)]. A long page gives \
+            what's on screen and says how much more there is. Also lists open Margin notes: the user's feedback.
             """,
             inputSchema: ["type": "object", "properties": [
                 "tab": tabArg,
-                "maxCharacters": ["type": "number", "description": "Default 20000."],
+                "find": ["type": "string", "description": "Only the lines with this text, and their neighbours. The cheapest way to look for something."],
+                "selector": ["type": "string", "description": "Only this part of the page"],
+                "scope": ["type": "string", "enum": ["auto", "view", "page"], "description": "view: what's on screen. page: all of it."],
+                "links": ["type": "boolean", "description": "Include link addresses"],
+                "offset": ["type": "number"],
+                "maxCharacters": ["type": "number", "description": "Default 12000"],
             ]],
             readOnly: true
         ) { args, _ in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
-            let max = Int(args["maxCharacters"]?.double ?? 20000)
-            let raw = try await bridge.controller(for: tab).page.evaluate(readScript(max: max), inWorld: world)
-            var page = JSONValue(any: raw)
-            if case .object(var o) = page, let url = tab.url {
-                let notes = bridge.margin.notes(on: url).filter { note in note.status == .open }
-                if !notes.isEmpty { o["notes"] = .array(notes.map(\.agentJSON)) }
-                o["tab"] = .string(tab.id.uuidString)
-                page = .object(o)
-            }
-            return .json(page)
+            var options: [String: JSONValue] = ["max": .number(max(200, args["maxCharacters"]?.double ?? 12000))]
+            for key in ["find", "selector", "scope", "links", "offset"] { options[key] = args[key] }
+            return try await read(tab, bridge, options: options)
         })
 
         toolbox.register(AgentTool(
             name: "page_screenshot", title: "Screenshot",
-            description: "What the tab looks like now. Works for tabs in the Agent space even when nobody is watching them.",
-            inputSchema: ["type": "object", "properties": ["tab": tabArg]],
+            description: "What the tab looks like now, for when looks matter; page_read is cheaper. Works for tabs nobody is watching.",
+            inputSchema: ["type": "object", "properties": [
+                "tab": tabArg, "detail": ["type": "boolean", "description": "Sharper, and costs more"],
+            ]],
             readOnly: true
         ) { args, _ in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
             guard let image = await bridge.controller(for: tab).page.snapshot(),
-                  let data = jpeg(image) else {
+                  let data = jpeg(image, width: args["detail"]?.bool == true ? 1568 : 1000) else {
                 return .error("Browsa can only take a screenshot of a tab that's showing. Open the Agent space in a window.")
             }
             return AgentTool.Result([.image(base64: data.base64EncodedString(), mimeType: "image/jpeg")])
@@ -124,54 +156,82 @@ enum BrowserAgentTools {
 
         toolbox.register(AgentTool(
             name: "page_click", title: "Click",
-            description: "Clicks an element: a number from page_read, or a CSS selector.",
+            description: "Clicks something, and returns what changed on the page, or the new page.",
             inputSchema: ["type": "object", "properties": [
-                "tab": tabArg,
-                "ref": ["type": "number"],
-                "selector": ["type": "string"],
+                "tab": tabArg, "ref": ref, "selector": selector,
+                "text": ["type": "string", "description": "Its exact name, instead of ref"],
             ]],
             readOnly: false
-        ) { args, _ in
+        ) { args, caller in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
-            let target = try targetExpression(args)
-            let raw = try await bridge.controller(for: tab).page.evaluate("""
-                const el = \(target);
-                if (!el) return 'missing';
-                el.scrollIntoView({block: 'center'});
-                el.focus?.();
-                el.click();
-                return 'ok';
-                """, inWorld: world)
-            if raw as? String == "missing" { return .error("Couldn't find that element. Read the page again; it may have changed.") }
-            try? await Task.sleep(for: .milliseconds(300))
-            await waitForLoad(tab)
-            return .text("Clicked. Now on \(tab.url?.absoluteString ?? "the same page").")
+            var step = args.object ?? [:]
+            step["do"] = "click"
+            return try await perform([.object(step)], in: tab, bridge: bridge, caller: caller.name)
         })
 
         toolbox.register(AgentTool(
             name: "page_type", title: "Type",
             description: """
-            Types into a field (a number from page_read, or a CSS selector), replacing what's there. For a \
-            dropdown (select), give the option to choose, by its label or value. Set submit to press Return.
+            Fills in a field, replacing what's there; also picks an option in a select, by name, and ticks a \
+            checkbox with "on" or "off". Returns what changed.
             """,
             inputSchema: ["type": "object", "required": ["text"], "properties": [
-                "tab": tabArg,
-                "ref": ["type": "number"],
-                "selector": ["type": "string"],
+                "tab": tabArg, "ref": ref, "selector": selector,
                 "text": ["type": "string"],
-                "submit": ["type": "boolean"],
+                "submit": ["type": "boolean", "description": "Then press Return"],
             ]],
             readOnly: false
-        ) { args, _ in
+        ) { args, caller in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
-            let target = try targetExpression(args)
-            let submit = args["submit"]?.bool == true
-            let raw = try await bridge.controller(for: tab).page.evaluate(
-                AgentFieldScript.fill(target: target, text: args["text"]?.string ?? "", submit: submit), inWorld: world)
-            let result = JSONValue(any: raw)
-            if let error = result["error"]?.string { return .error(error) }
-            if submit { try? await Task.sleep(for: .milliseconds(300)); await waitForLoad(tab) }
-            return .text(result["chose"]?.string.map { "Chose \"\($0)\"." } ?? "Typed.")
+            var step = args.object ?? [:]
+            step["do"] = "type"
+            step["value"] = step.removeValue(forKey: "text") ?? ""
+            return try await perform([.object(step)], in: tab, bridge: bridge, caller: caller.name)
+        })
+
+        toolbox.register(AgentTool(
+            name: "page_do", title: "Do several things",
+            description: """
+            Takes several steps on a page in one call, stopping at the first that fails, and returns what \
+            changed. Much quicker than a call per step: fill in a whole form with it. If a step leads to another \
+            page, the steps after it can only use text or selector.
+            """,
+            inputSchema: ["type": "object", "required": ["steps"], "properties": [
+                "tab": tabArg,
+                "steps": ["type": "array", "items": ["type": "object", "required": ["do"], "properties": [
+                    "do": ["type": "string", "enum": ["click", "type", "press", "scroll", "hover", "wait"]],
+                    "ref": ["type": "number"], "selector": ["type": "string"],
+                    "text": ["type": "string", "description": "Exact name of what to use, instead of ref. wait: text to wait for."],
+                    "value": ["type": "string", "description": "type: what to type or pick"],
+                    "submit": ["type": "boolean", "description": "type: then press Return"],
+                    "key": ["type": "string", "description": "press: Enter, Escape, Tab, ArrowDown, a…"],
+                    "direction": ["type": "string", "enum": ["down", "up", "top", "bottom"]],
+                    "gone": ["type": "boolean", "description": "wait: until the text is gone"],
+                    "seconds": ["type": "number", "description": "wait: at most this long. Default 10"],
+                ]]],
+            ]],
+            readOnly: false
+        ) { args, caller in
+            guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
+            guard let steps = args["steps"]?.array, !steps.isEmpty else { return .error("Give at least one step.") }
+            guard steps.count <= 40 else { return .error("At most 40 steps in one call.") }
+            return try await perform(steps, in: tab, bridge: bridge, caller: caller.name)
+        })
+
+        toolbox.register(AgentTool(
+            name: "page_handoff", title: "Hand over to the user",
+            description: """
+            Gives the tab to the user for something only they should do: signing in, a code, a CAPTCHA, a payment. \
+            It shows them what you need. Then tell them, and wait until they say it's done.
+            """,
+            inputSchema: ["type": "object", "required": ["reason"], "properties": [
+                "tab": tabArg, "reason": ["type": "string", "description": "Short: \"Sign in to GitHub\""],
+            ]],
+            readOnly: false
+        ) { args, caller in
+            guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
+            withAnimation(Motion.snappy) { bridge.takeOver(tab.id, caller: caller.name, reason: args["reason"]?.string) }
+            return .text("The user has the tab now. Tell them what you need, and wait until they say to carry on.")
         })
 
         toolbox.register(AgentTool(
@@ -188,6 +248,194 @@ enum BrowserAgentTools {
         })
 
         registerNotes(in: toolbox, bridge: bridge)
+    }
+
+    // MARK: Reading
+
+    private static func script(_ body: String, _ tab: BrowserTab, _ bridge: AgentBridge) async throws -> JSONValue {
+        let source = AgentPageScript.call(body, start: bridge.nextNumber[tab.id] ?? 1)
+        let value = JSONValue(any: try await bridge.controller(for: tab).page.evaluate(source, inWorld: world))
+        if let next = value["next"]?.double { bridge.nextNumber[tab.id] = Int(next) }
+        return value
+    }
+
+    private static func json(_ value: JSONValue) -> String {
+        (try? value.data()).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    private static func read(_ tab: BrowserTab, _ bridge: AgentBridge, options: [String: JSONValue]) async throws -> AgentTool.Result {
+        let page = try await script("return B.outline(\(json(.object(options))));", tab, bridge)
+        if let error = page["error"]?.string { return .error(error) }
+        var out = "tab: \(AgentBridge.shortID(tab))\n\(page["title"]?.string ?? "")\n\(page["url"]?.string ?? "")\n"
+        if let text = page["text"]?.string, !text.isEmpty { out += "\n\(text)\n" }
+        if let note = page["note"]?.string { out += "\n(\(note))\n" }
+        if let url = tab.url {
+            let notes = bridge.margin.notes(on: url).filter { note in note.status == .open }
+            if !notes.isEmpty { out += "\nOpen notes from the user:\n" + json(.array(notes.map(\.agentJSON))) }
+        }
+        return .text(out)
+    }
+
+    /// The answer to going somewhere: the page, or why there isn't one.
+    private static func arrived(_ tab: BrowserTab, _ bridge: AgentBridge, read wanted: Bool) async throws -> AgentTool.Result {
+        if let error = tab.loadError { return .error("The page didn't load (tab \(AgentBridge.shortID(tab))): \(error.title). \(error.detail)") }
+        if await probe(tab, bridge)?["blank"]?.bool == true {
+            return .text("tab: \(AgentBridge.shortID(tab))\nThat address has no page to show. If it's a file, Browsa is downloading it for the user.")
+        }
+        guard wanted else { return .text("tab: \(AgentBridge.shortID(tab))\n\(tab.title)\n\(tab.url?.absoluteString ?? "")") }
+        return try await read(tab, bridge, options: ["max": 12000])
+    }
+
+    // MARK: Acting
+
+    private static func perform(_ steps: [JSONValue], in tab: BrowserTab, bridge: AgentBridge, caller: String) async throws -> AgentTool.Result {
+        var said: [String] = []
+        var moved = false
+        let tabsBefore = Set(bridge.allTabs.map(\.id))
+        _ = try await script("return B.begin();", tab, bridge)
+
+        func report(failure: String?) async -> AgentTool.Result {
+            var out = said.joined(separator: "\n")
+            if let failure {
+                out += (out.isEmpty ? "" : "\n") + (steps.count > 1 ? "Step \(said.count + 1) of \(steps.count) failed: " : "") + failure
+            }
+            for new in bridge.allTabs where !tabsBefore.contains(new.id) && bridge.isInAgentSpace(new) {
+                out += "\nIt opened a new tab: \(AgentBridge.shortID(new)) \(new.url?.absoluteString ?? "")"
+            }
+            if moved {
+                if case .text(let page)? = (try? await arrived(tab, bridge, read: true))?.content.first { out += "\nNow on:\n" + page }
+            } else if let changes = try? await script("return B.changes(2500);", tab, bridge)["text"]?.string {
+                // A failed first step changed nothing worth describing.
+                if !changes.isEmpty { out += "\nChanged:\n" + changes } else if failure == nil { out += "\nNothing on the page changed." }
+            }
+            return AgentTool.Result([.text(out)], isError: failure != nil)
+        }
+
+        for step in steps {
+            try Task.checkCancellation()
+            if bridge.holds[tab.id] != nil { return await report(failure: AgentBridge.heldMessage) }
+            let what = step["do"]?.string ?? ""
+            let name = what == "type" ? "page_type" : what == "click" ? "page_click" : "page_" + what
+
+            if what == "wait" {
+                guard let text = step["text"]?.string else { return await report(failure: "wait needs the text to wait for.") }
+                let gone = step["gone"]?.bool == true
+                bridge.narrate(tab, caller: caller, tool: name, label: text)
+                let limit = Date().addingTimeInterval(min(max(step["seconds"]?.double ?? 10, 0.1), 30))
+                var there = false
+                repeat {
+                    there = (try? await script("return B.has(\(jsString(text)));", tab, bridge))?.bool ?? gone
+                    if there != gone { break }
+                    try await Task.sleep(for: .milliseconds(80))
+                } while Date() < limit
+                guard there != gone else { return await report(failure: "“\(text)” \(gone ? "is still there" : "didn't appear").") }
+                said.append(gone ? "“\(text)” is gone." : "“\(text)” is there.")
+                continue
+            }
+            guard ["click", "type", "press", "scroll", "hover"].contains(what) else { return await report(failure: "There is no step called “\(what)”.") }
+            if what == "press", step["key"]?.string == nil { return await report(failure: "press needs a key.") }
+
+            // Where it is first, so its name can show while the cursor travels there.
+            var label: String?
+            let target = json(step)
+            if step["ref"] != nil || step["selector"] != nil || step["text"] != nil || what == "click" || what == "type" || what == "hover" {
+                let aim = try await script("return B.aim(\(target));", tab, bridge)
+                if let error = aim["error"]?.string { return await report(failure: error) }
+                label = aim["label"]?.string
+                bridge.narrate(tab, caller: caller, tool: name, label: label, text: step["value"]?.string, picks: what == "type" && aim["kind"]?.string == "select")
+                if let r = aim["rect"]?.array?.compactMap(\.double), r.count == 4 {
+                    await bridge.point(at: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), in: tab, field: what == "type")
+                }
+                try Task.checkCancellation()
+                if let why = await AgentConfirm.current?(AgentConfirm.Step(kind: what, label: label, submits: step["submit"]?.bool == true, host: tab.url?.host() ?? "")) {
+                    return await report(failure: why)
+                }
+                if bridge.holds[tab.id] != nil { return await report(failure: AgentBridge.heldMessage) }
+            } else {
+                if let why = await AgentConfirm.current?(AgentConfirm.Step(kind: what, label: nil, submits: step["key"]?.string == "Enter", host: tab.url?.host() ?? "")) {
+                    return await report(failure: why)
+                }
+                bridge.narrate(tab, caller: caller, tool: name, label: step["key"]?.string)
+            }
+
+            let from = tab.url, wasLoading = tab.isLoading
+            if what == "click" { bridge.clicked(in: tab) }
+            // A step that leaves the page can end the script before it answers. That's not a failure.
+            let result = try? await script("return B.act(\(target));", tab, bridge)
+            if let error = result?["error"]?.string { return await report(failure: error) }
+            let leads = what == "click" || what == "press" || step["submit"]?.bool == true
+            if await settle(tab, bridge, from: from, wasLoading: wasLoading, leads: leads) { moved = true }
+
+            let named = label.map { "“\($0)”" } ?? "it"
+            var line = switch what {
+            case "click": "Clicked \(named)."
+            case "type": "Filled in \(named)."
+            case "press": "Pressed \(step["key"]?.string ?? "")."
+            case "hover": "Pointing at \(named)."
+            default: "Scrolled."
+            }
+            if let note = result?["note"]?.string { line += " " + note }
+            said.append(line)
+        }
+        return await report(failure: nil)
+    }
+
+    // MARK: Waiting
+
+    private static func probe(_ tab: BrowserTab, _ bridge: AgentBridge) async -> JSONValue? {
+        (try? await bridge.controller(for: tab).page.evaluate(AgentPageScript.probe, inWorld: world)).map { JSONValue(any: $0) }
+    }
+
+    /// Waits for the page to finish answering a step, and says whether it led to another page. It goes on as
+    /// soon as the page has been quiet for a moment, so a plain click costs a few hundredths of a second.
+    private static func settle(_ tab: BrowserTab, _ bridge: AgentBridge, from: URL?, wasLoading: Bool, leads: Bool) async -> Bool {
+        let start = Date()
+        func strip(_ u: URL?) -> String { u?.absoluteString.components(separatedBy: "#").first ?? "" }
+        while !Task.isCancelled {
+            let p = await probe(tab, bridge)
+            if p?["fresh"]?.bool == true { await loaded(tab, bridge); return true }
+            let elapsed = Date().timeIntervalSince(start)
+            let quiet = (p?["quiet"]?.double ?? 0) / 1000, changed = p?["changed"]?.bool == true
+            if tab.isLoading, !wasLoading || strip(tab.url) != strip(from) {
+                // On its way to another page: worth waiting for. Only fetching something: not for long.
+                if elapsed > (strip(tab.url) != strip(from) ? 15 : 2.5) { return false }
+            } else if elapsed > 1.5 || (changed && quiet > 0.1) || (!changed && elapsed > (leads ? 0.3 : 0.05)) {
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return false
+    }
+
+    /// Waits until a page can be used: its text is there and has stopped moving. Not for every last picture
+    /// and tracker, which on some sites never finish.
+    static func loaded(_ tab: BrowserTab, _ bridge: AgentBridge) async {
+        let start = Date()
+        var usable: Date?
+        while !Task.isCancelled, Date().timeIntervalSince(start) < 12 {
+            if tab.loadError != nil { return }
+            let elapsed = Date().timeIntervalSince(start)
+            // An address that turned out to be a file: it downloads, and no page ever comes.
+            if elapsed > 1.2, !tab.isLoading, await probe(tab, bridge)?["blank"]?.bool == true { return }
+            if let p = await probe(tab, bridge), p["blank"]?.bool != true, p["state"]?.string != "loading" {
+                if p["left"]?.bool == true {
+                    // Still the old page. Going back within one page never leaves it.
+                    if elapsed > 0.6, !tab.isLoading { _ = try? await script("window.__browsaLeft = false; return true;", tab, bridge); return }
+                } else if p["fresh"]?.bool == true {
+                    usable = Date()
+                    _ = try? await script("return true;", tab, bridge)
+                } else {
+                    let since = usable.map { Date().timeIntervalSince($0) } ?? 0
+                    if usable == nil { usable = Date() }
+                    let quiet = (p["quiet"]?.double ?? 0) / 1000
+                    if quiet > 0.15 || since > 1.5 {
+                        let text = try? await script("return (document.body?.innerText || '').trim().length > 0;", tab, bridge)
+                        if text?.bool == true || since > 3 { return }
+                    }
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
     }
 
     // MARK: Margin
@@ -299,90 +547,24 @@ enum BrowserAgentTools {
         return bridge.margin.notes(on: url).filter { note in note.status == .open }.count
     }
 
-    /// Up to ten seconds; a page that never settles still gets answered.
-    static func waitForLoad(_ tab: BrowserTab) async {
-        try? await Task.sleep(for: .milliseconds(150))
-        for _ in 0..<100 where tab.isLoading {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
-
-    /// What an element is called, the same way page_read names it.
-    static let labelJS = """
-        const browsaLabel = el => (el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText)
-          || el.innerText || el.value || el.placeholder || el.title || el.alt || el.name || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
-        """
-
-    /// The element for a ref from page_read. Pages that redraw (React, or Supper's cards) drop the
-    /// numbers page_read stamped on them, so a missing ref is found again from what page_read saw:
-    /// its id, else the same kind of element with the same name, in the same position.
-    static func refExpression(_ ref: Int) -> String {
-        """
-        (() => {
-          const found = document.querySelector('[data-browsa-ref="\(ref)"]'); if (found) return found;
-          \(labelJS)
-          let map = {}; try { map = JSON.parse(document.documentElement.dataset.browsaRefMap || '{}'); } catch (e) {}
-          const want = map['\(ref)']; if (!want) return null;
-          let el = want.id ? document.getElementById(want.id) : null;
-          if (!el) {
-            const same = [...document.querySelectorAll(want.sel)].filter(e => browsaLabel(e) === want.label);
-            el = same[want.nth] || same[0] || null;
-          }
-          if (el) el.setAttribute('data-browsa-ref', '\(ref)');
-          return el;
-        })()
-        """
-    }
-
-    static func targetExpression(_ args: JSONValue) throws -> String {
-        if let ref = args["ref"]?.double { return refExpression(Int(ref)) }
-        if let sel = args["selector"]?.string { return "document.querySelector(\(jsString(sel)))" }
-        throw AgentToolError("Give a ref from page_read or a CSS selector.")
-    }
-
     static func jsString(_ s: String) -> String {
         let data = (try? JSONEncoder().encode(s)) ?? Data("\"\"".utf8)
         return String(data: data, encoding: .utf8) ?? "\"\""
     }
 
-    static func jpeg(_ image: CGImage) -> Data? {
-        NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.7])
+    /// At most `width` pixels across. A Retina picture costs an agent several times more and is scaled down
+    /// before the model sees it anyway.
+    static func jpeg(_ image: CGImage, width: Int) -> Data? {
+        var image = image
+        if image.width > width {
+            let height = Int((Double(image.height) * Double(width) / Double(image.width)).rounded())
+            if let context = CGContext(data: nil, width: width, height: max(height, 1), bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+                context.interpolationQuality = .high
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: max(height, 1)))
+                image = context.makeImage() ?? image
+            }
+        }
+        return NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.7])
     }
-
-    /// Numbers what you can act on (`data-browsa-ref`), then returns the readable text and that list.
-    static func readScript(max: Int) -> String {
-        """
-        const visible = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
-          return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-        \(labelJS)
-        const label = browsaLabel;
-        document.querySelectorAll('[data-browsa-ref]').forEach(e => e.removeAttribute('data-browsa-ref'));
-        // How to find each element again if the page redraws (see refExpression).
-        const map = {}, seen = {};
-        const els = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), textarea, select, [role=button], [role=link], [contenteditable=true]')]
-          .filter(visible).slice(0, 300);
-        const elements = els.map((el, i) => {
-          el.setAttribute('data-browsa-ref', String(i + 1));
-          const sel = el.tagName.toLowerCase() + (el.type && el.tagName === 'INPUT' ? '[type="' + el.type + '"]' : '');
-          const key = sel + '|' + label(el); seen[key] = (seen[key] || 0) + 1;
-          map[i + 1] = { id: el.id || null, sel, label: label(el), nth: seen[key] - 1 };
-          const o = { ref: i + 1, kind: el.getAttribute('role') || el.tagName.toLowerCase(), label: label(el) };
-          if (el.type && el.tagName === 'INPUT') o.type = el.type;
-          if (el.href) o.href = el.href;
-          if (el.tagName === 'SELECT') o.chosen = [...el.selectedOptions].map(e => e.label.trim()).join(', ').slice(0, 80);
-          if (el.disabled) o.disabled = true;
-          return o;
-        });
-        document.documentElement.dataset.browsaRefMap = JSON.stringify(map);
-        const text = (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n');
-        return { title: document.title, url: location.href, text: text.slice(0, \(max)),
-                 truncated: text.length > \(max), elements };
-        """
-    }
-}
-
-struct AgentToolError: LocalizedError {
-    let message: String
-    init(_ message: String) { self.message = message }
-    var errorDescription: String? { message }
 }
