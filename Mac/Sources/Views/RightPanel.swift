@@ -12,11 +12,8 @@ struct RightPanel: View {
     @Environment(Browser.self) private var browser
     let toolID: String
 
-    /// The bottom corners share their centre with the round ends of the tool bar: its radius plus the gap around
-    /// it. That's also the display's 30 pt curve less the window's 6 pt inset, so on a PROLED screen all three match.
-    private static let shape = UnevenRoundedRectangle(
-        topLeadingRadius: PageCard.radius, bottomLeadingRadius: PanelToolBar.radius + PanelToolBar.gap,
-        bottomTrailingRadius: PanelToolBar.radius + PanelToolBar.gap, topTrailingRadius: PageCard.radius, style: .continuous)
+    /// The same corners as the page beside it.
+    @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     private var workbench: Workbench { browser.library.workbench }
     private var tool: Tool? { workbench.tool(toolID) }
@@ -39,8 +36,8 @@ struct RightPanel: View {
         .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
         // This panel is docked beside the page, not a floating card. Let the window's shared
         // material and space tint through, with only a slight neutral lift for a secondary surface.
-        .background(Color.primary.opacity(0.03), in: Self.shape)
-        .clipShape(Self.shape)
+        .background(Color.primary.opacity(0.03), in: PageCardShape(radii: radii))
+        .clipShape(PageCardShape(radii: radii))
     }
 
     /// The open tool's name and Close. The way to the other tools is at the foot, as Spaces are in the sidebar.
