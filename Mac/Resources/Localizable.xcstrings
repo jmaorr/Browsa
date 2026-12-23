@@ -41927,215 +41927,6 @@
         }
       }
     },
-    "A glass bar floats over the page. It can tuck itself away while you read.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "شريط زجاجي يطفو فوق الصفحة. يمكنه الاختفاء أثناء القراءة."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "পেজের উপরে একটি গ্লাস বার ভাসে। আপনি পড়ার সময় এটি সরে যেতে পারে।"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En glaslinje flyder over siden. Den kan gemme sig, mens du læser."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eine Glasleiste schwebt über der Seite. Beim Lesen kann sie sich ausblenden."
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A glass bar floats over the page. It can tuck itself away while you read."
-          }
-        },
-        "en-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A glass bar floats over the page. It can tuck itself away while you read."
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A glass bar floats over the page. It can tuck itself away while you read."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una barra de cristal flota sobre la página. Puede esconderse mientras lees."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una barra de cristal flota sobre la página. Puede esconderse mientras lees."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lehe kohal hõljub klaasriba. See võib end lugemise ajaks peita."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lasipalkki kelluu sivun päällä. Se voi väistyä lukemisen ajaksi."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "May glass bar na nakalutang sa page. Kaya nitong magtago habang nagbabasa ka."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une barre en verre flotte au-dessus de la page. Elle peut s’effacer pendant votre lecture."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une barre en verre flotte au-dessus de la page. Elle peut s’effacer pendant votre lecture."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "काँच जैसा बार पेज के ऊपर तैरता है। पढ़ते समय यह अपने आप हट सकता है।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bar kaca mengambang di atas halaman. Bar dapat bersembunyi sendiri saat Anda membaca."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una barra di vetro fluttua sopra la pagina. Può nascondersi mentre leggi."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ページの上にガラスのバーが浮かびます。読んでいる間は自動的に隠せます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "페이지 위에 떠 있는 유리 막대입니다. 읽는 동안 자동으로 가려질 수 있습니다."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Virš puslapio sklando stiklinė juosta. Skaitant ji gali pasislėpti."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stikla josla peld virs lapas. Kamēr lasāt, tā var paslēpties."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bar kaca terapung di atas halaman. Ia boleh menyorok semasa anda membaca."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En glasslinje flyter over siden. Den kan gjemme seg mens du leser."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Een glazen balk zweeft boven de pagina. Hij kan zich verbergen terwijl je leest."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Szklany pasek unosi się nad stroną. Może się chować podczas czytania."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uma barra de vidro flutua sobre a página. Ela pode se recolher enquanto você lê."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uma barra de vidro flutua sobre a página. Pode recolher-se enquanto lê."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Стеклянная панель поверх страницы. Может скрываться, пока Вы читаете."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ett glasfält svävar över sidan. Det kan gömma sig medan du läser."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แถบกระจกลอยอยู่เหนือหน้า และซ่อนตัวเองขณะที่คุณอ่านได้"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sayfanın üzerinde yüzen cam bir çubuk. Siz okurken kendini gizleyebilir."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Một thanh kính nổi trên trang. Thanh có thể tự ẩn đi khi bạn đọc."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "悬浮在页面上方的玻璃栏。阅读时可自动收起。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "浮動在頁面上方的玻璃列。在你閱讀時可以自動收起。"
-          }
-        }
-      }
-    },
     "A navigation and address row sits below the tab chips, inside the same top bar.": {
       "extractionState": "manual",
       "localizations": {
@@ -44025,6 +43816,215 @@
           "stringUnit": {
             "state": "translated",
             "value": "組合是一份網站列表，以及打開這些網站的空間。你可以加入 Browsa 的組合、製作自己的組合，或輸入他人分享的組合。"
+          }
+        }
+      }
+    },
+    "A small handle at the top of the page opens a glass address bar. Pulling the page down past its top does too.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مقبض صغير أعلى الصفحة يفتح شريط عنوان زجاجيًا. ويفتحه أيضًا سحب الصفحة إلى ما بعد أعلاها."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পৃষ্ঠার উপরে একটি ছোট হ্যান্ডেল কাচের অ্যাড্রেস বার খোলে। পৃষ্ঠাটি উপর থেকে আরও নিচে টানলেও খোলে।"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Et lille håndtag øverst på siden åbner en adresselinje af glas. Det gør du også ved at trække siden ned forbi toppen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein kleiner Griff oben auf der Seite öffnet eine gläserne Adressleiste. Das geht auch, indem du die Seite über ihren Anfang hinaus nach unten ziehst."
+          }
+        },
+        "en-AU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A small handle at the top of the page opens a glass address bar. Pulling the page down past its top does too."
+          }
+        },
+        "en-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A small handle at the top of the page opens a glass address bar. Pulling the page down past its top does too."
+          }
+        },
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A small handle at the top of the page opens a glass address bar. Pulling the page down past its top does too."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un pequeño tirador en la parte superior de la página abre una barra de direcciones de vidrio. También se abre si jalas la página más allá del inicio."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un pequeño tirador en la parte superior de la página abre una barra de direcciones de cristal. También se abre si tiras de la página más allá del inicio."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Väike käepide lehe ülaosas avab klaasist aadressiriba. Sama teeb lehe tõmbamine üle selle ülaserva alla."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pieni kahva sivun yläreunassa avaa lasisen osoitepalkin. Sen avaa myös sivun vetäminen alas yläreunansa ohi."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binubuksan ng maliit na hawakan sa itaas ng page ang salaming address bar. Ganoon din kapag hinila mo ang page pababa lampas sa itaas nito."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une petite poignée en haut de la page ouvre une barre d’adresse en verre. Tirer la page au-delà du haut l’ouvre aussi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une petite poignée en haut de la page ouvre une barre d’adresse en verre. Tirer la page au-delà du haut l’ouvre aussi."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पेज के ऊपर एक छोटा हैंडल काँच का ऐड्रेस बार खोलता है। पेज को उसके ऊपरी सिरे से और नीचे खींचने पर भी यह खुलता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagang kecil di bagian atas halaman membuka bar alamat kaca. Menarik halaman ke bawah melewati bagian atasnya juga membukanya."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una piccola maniglia in cima alla pagina apre una barra degli indirizzi in vetro. Si apre anche tirando la pagina oltre l’inizio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ページ上部の小さなハンドルでガラスのアドレスバーが開きます。ページを上端よりさらに下へ引っ張っても開きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페이지 위쪽의 작은 손잡이가 유리 주소 막대를 엽니다. 페이지를 맨 위에서 더 아래로 당겨도 열립니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maža rankenėlė puslapio viršuje atveria stiklinę adreso juostą. Ją atveria ir puslapio patempimas žemyn už jo viršaus."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mazs rokturis lapas augšdaļā atver stikla adreses joslu. To atver arī lapas pavilkšana uz leju pāri tās augšmalai."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemegang kecil di bahagian atas halaman membuka bar alamat kaca. Menarik halaman ke bawah melepasi bahagian atasnya juga membukanya."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Et lite håndtak øverst på siden åpner en adresselinje av glass. Det gjør du også ved å dra siden ned forbi toppen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Een klein greepje boven aan de pagina opent een glazen adresbalk. Dat gebeurt ook als je de pagina voorbij de bovenkant omlaag trekt."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mały uchwyt u góry strony otwiera szklany pasek adresu. Otwiera go też pociągnięcie strony w dół poza jej początek."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma pequena alça no topo da página abre uma barra de endereço de vidro. Puxar a página para além do topo também abre."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma pequena pega no topo da página abre uma barra de endereço de vidro. Puxar a página para além do topo também a abre."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маленькая ручка вверху страницы открывает стеклянную адресную строку. Её также можно открыть, потянув страницу вниз за верхний край."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ett litet handtag högst upp på sidan öppnar ett adressfält i glas. Det gör du även genom att dra sidan nedåt förbi toppen."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ที่จับเล็กๆ ที่ด้านบนของหน้าจะเปิดแถบที่อยู่แบบกระจก การดึงหน้าลงเลยด้านบนสุดก็เปิดได้เช่นกัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sayfanın üstündeki küçük tutamaç cam bir adres çubuğu açar. Sayfayı en üstünden aşağı doğru çekmek de açar."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Một tay nắm nhỏ ở đầu trang mở thanh địa chỉ bằng kính. Kéo trang xuống quá đầu trang cũng mở được."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页面顶部的小手柄可打开玻璃地址栏。在页面顶部继续向下拉也可以打开。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "頁面頂端的小把手可打開玻璃網址列。在頁面頂端繼續向下拉也可以打開。"
           }
         }
       }
@@ -87071,211 +87071,211 @@
         }
       }
     },
-    "Auto-hide floating address bar": {
+    "Auto-hide the handle": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إخفاء شريط العنوان العائم تلقائيًا"
+            "value": "إخفاء المقبض تلقائيًا"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ভাসমান ঠিকানা বার নিজে থেকে লুকান"
+            "value": "হ্যান্ডেল নিজে থেকেই লুকান"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skjul automatisk flydende adresselinje"
+            "value": "Skjul håndtaget automatisk"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schwebende Adressleiste automatisch ausblenden"
+            "value": "Griff automatisch ausblenden"
           }
         },
         "en-AU": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-hide floating address bar"
+            "value": "Auto-hide the handle"
           }
         },
         "en-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-hide floating address bar"
+            "value": "Auto-hide the handle"
           }
         },
         "en-GB": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-hide floating address bar"
+            "value": "Auto-hide the handle"
           }
         },
         "es-419": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultar automáticamente la barra de direcciones flotante"
+            "value": "Ocultar el tirador automáticamente"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultar automáticamente la barra de direcciones flotante"
+            "value": "Ocultar el tirador automáticamente"
           }
         },
         "et": {
           "stringUnit": {
             "state": "translated",
-            "value": "Peida hõljuv aadressiriba automaatselt"
+            "value": "Peida käepide automaatselt"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kätke kelluva osoitepalkki automaattisesti"
+            "value": "Kätke kahva automaattisesti"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Awtomatikong itago ang nakalutang na address bar"
+            "value": "Awtomatikong itago ang hawakan"
           }
         },
         "fr-CA": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masquer automatiquement la barre d’adresse flottante"
+            "value": "Masquer automatiquement la poignée"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masquer automatiquement la barre d’adresse flottante"
+            "value": "Masquer automatiquement la poignée"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "तैरता ऐड्रेस बार अपने आप छिपाएँ"
+            "value": "हैंडल अपने-आप छिपाएँ"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sembunyikan otomatis bar alamat mengambang"
+            "value": "Sembunyikan gagang otomatis"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nascondi automaticamente la barra degli indirizzi fluttuante"
+            "value": "Nascondi automaticamente la maniglia"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フローティングアドレスバーを自動的に隠す"
+            "value": "ハンドルを自動的に隠す"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "떠 있는 주소창 자동으로 가리기"
+            "value": "손잡이 자동으로 가리기"
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automatiškai slėpti slankiąją adreso juostą"
+            "value": "Automatiškai slėpti rankenėlę"
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automātiski slēpt peldošo adreses joslu"
+            "value": "Automātiski paslēpt rokturi"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autosembunyi bar alamat terapung"
+            "value": "Sembunyikan pemegang secara automatik"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skjul flytende adressefelt automatisk"
+            "value": "Skjul håndtaket automatisk"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verberg zwevende adresbalk automatisch"
+            "value": "Verberg greepje automatisch"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automatycznie ukrywaj pływający pasek adresu"
+            "value": "Automatycznie ukrywaj uchwyt"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultar automaticamente a barra flutuante"
+            "value": "Ocultar a alça automaticamente"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ocultar automaticamente a barra flutuante"
+            "value": "Ocultar a pega automaticamente"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Автоматически скрывать плавающую адресную строку"
+            "value": "Автоматически скрывать ручку"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Göm flytande adressfält automatiskt"
+            "value": "Göm handtaget automatiskt"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ซ่อนแถบที่อยู่แบบลอยโดยอัตโนมัติ"
+            "value": "ซ่อนที่จับโดยอัตโนมัติ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yüzen adres çubuğunu otomatik gizle"
+            "value": "Tutamacı otomatik olarak gizle"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tự động ẩn thanh địa chỉ nổi"
+            "value": "Tự động ẩn tay nắm"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自动隐藏悬浮地址栏"
+            "value": "自动隐藏手柄"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "自動隱藏浮動網址列"
+            "value": "自動隱藏把手"
           }
         }
       }
@@ -235889,6 +235889,215 @@
         }
       }
     },
+    "It shows when you point at the top of the page, and leaves as you scroll down.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يظهر عندما تشير إلى أعلى الصفحة ويختفي عند التمرير لأسفل."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি পৃষ্ঠার উপরে পয়েন্ট করলে এটি দেখা যায়, আর নিচে স্ক্রোল করলে চলে যায়।"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det vises, når du peger øverst på siden, og forsvinder, når du ruller ned."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er erscheint, wenn du oben auf die Seite zeigst, und verschwindet beim Scrollen nach unten."
+          }
+        },
+        "en-AU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It shows when you point at the top of the page, and leaves as you scroll down."
+          }
+        },
+        "en-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It shows when you point at the top of the page, and leaves as you scroll down."
+          }
+        },
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It shows when you point at the top of the page, and leaves as you scroll down."
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparece cuando apuntas a la parte superior de la página y se va al desplazarte hacia abajo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparece cuando apuntas a la parte superior de la página y se va al desplazarte hacia abajo."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See ilmub, kui osutad lehe ülaossa, ja kaob alla kerides."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se näkyy, kun osoitat sivun yläreunaa, ja poistuu, kun vierität alas."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lumalabas ito kapag itinuro mo ang itaas ng page, at nawawala kapag nag-scroll ka pababa."
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle apparaît lorsque vous pointez le haut de la page et disparaît quand vous faites défiler vers le bas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle apparaît lorsque vous pointez le haut de la page et disparaît quand vous faites défiler vers le bas."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब आप पेज के ऊपरी हिस्से पर पॉइंट करते हैं तब यह दिखता है और नीचे स्क्रोल करने पर हट जाता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagang muncul saat Anda menunjuk bagian atas halaman, dan hilang saat Anda menggulir ke bawah."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appare quando punti la parte superiore della pagina e sparisce quando scorri verso il basso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ページの上部にポインタを合わせると表示され、下にスクロールすると消えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페이지 위쪽을 가리키면 나타나고 아래로 스크롤하면 사라집니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ji pasirodo, kai rodote į puslapio viršų, ir dingsta slenkant žemyn."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tas parādās, kad norādāt uz lapas augšdaļu, un pazūd, ritinot uz leju."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ia muncul apabila anda menuding bahagian atas halaman, dan hilang apabila anda menatal ke bawah."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det vises når du peker øverst på siden, og forsvinner når du ruller ned."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het verschijnt als je naar de bovenkant van de pagina wijst en verdwijnt als je omlaag scrolt."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pojawia się, gdy wskażesz górę strony, i znika, gdy przewijasz w dół."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ela aparece quando você aponta para o topo da página e some ao rolar para baixo."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparece quando aponta para o topo da página e desaparece ao deslocar para baixo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Она появляется, когда Вы наводите указатель на верх страницы, и исчезает при прокрутке вниз."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det visas när du pekar högst upp på sidan och försvinner när du rullar nedåt."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ที่จับจะแสดงเมื่อคุณชี้ที่ด้านบนของหน้า และหายไปเมื่อคุณเลื่อนลง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sayfanın üst kısmını işaret ettiğinizde görünür, aşağı kaydırdığınızda kaybolur."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tay nắm hiện khi bạn trỏ vào đầu trang và biến mất khi bạn cuộn xuống."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指向页面顶部时显示，向下滚动时消失。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指向頁面頂端時顯示，向下捲動時消失。"
+          }
+        }
+      }
+    },
     "It wants to %@. It works as you, in the Agent space where you can watch. You can take this back in Settings › AI, and Stop pauses every agent.": {
       "extractionState": "manual",
       "localizations": {
@@ -278813,6 +279022,215 @@
         }
       }
     },
+    "New Tab in": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "علامة تبويب جديدة في"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নতুন ট্যাব এখানে"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ny fane i"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Tab in"
+          }
+        },
+        "en-AU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Tab in"
+          }
+        },
+        "en-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Tab in"
+          }
+        },
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Tab in"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nueva pestaña en"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nueva pestaña en"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uus kaart ruumis"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uusi välilehti tilaan"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bagong Tab sa"
+          }
+        },
+        "fr-CA": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvel onglet dans"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvel onglet dans"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "नया टैब इसमें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab Baru di"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuovo pannello in"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新規タブの場所"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음에서 새로운 탭"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nauja kortelė erdvėje"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jauna cilne telpā"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab Baharu dalam"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ny fane i"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nieuw tabblad in"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nowa karta w"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova aba em"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo separador em"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новая вкладка в"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ny flik i"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แท็บใหม่ใน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni Sekmenin Yeri"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab mới trong"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建标签页于"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增標籤頁於"
+          }
+        }
+      }
+    },
     "New Tag": {
       "extractionState": "manual",
       "localizations": {
@@ -307687,215 +308105,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "在分享的 Easel 上"
-          }
-        }
-      }
-    },
-    "On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "قيد التشغيل افتراضيًا. مرّر للأسفل أو توقف عن الحركة لإخفائه؛ ومرّر للأعلى أو أشر إلى أعلى الصفحة لإعادته."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "শুরু থেকে চালু। নিচে স্ক্রোল করলে বা থেমে থাকলে সরে যায়; উপরে স্ক্রোল করলে বা পয়েন্টার উপরে নিলে ফিরে আসে।"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Slået til som standard. Rul ned, eller hold pause for at gemme den. Rul op, eller peg øverst for at få den frem igen."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standardmäßig aktiviert. Scrolle nach unten oder warte kurz, um sie auszublenden. Scrolle nach oben oder bewege den Zeiger an den oberen Rand, um sie wieder einzublenden."
-          }
-        },
-        "en-AU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back."
-          }
-        },
-        "en-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back."
-          }
-        },
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On by default. Scroll down or rest to tuck it away; scroll up or point at the top to bring it back."
-          }
-        },
-        "es-419": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activado de forma predeterminada. Se esconde al desplazarte hacia abajo o al cabo de un momento; vuelve al desplazarte hacia arriba o al señalar la parte superior."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activado por omisión. Se esconde al desplazarte hacia abajo o al cabo de un momento; vuelve al desplazarte hacia arriba o al señalar la parte superior."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vaikimisi sees. Peitmiseks keri alla või oota; tagasi toomiseks keri üles või osuta ülaservale."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oletuksena päällä. Palkki väistyy, kun vierität alas tai olet hetken paikallasi, ja palaa, kun vierität ylös tai osoitat yläreunaa."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naka-on bilang default. Mag-scroll pababa o tumigil para itago ito; mag-scroll pataas o ituro ang itaas para ibalik ito."
-          }
-        },
-        "fr-CA": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activé par défaut. Faites défiler vers le bas ou patientez pour l’effacer; faites défiler vers le haut ou pointez en haut pour la faire revenir."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activé par défaut. Faites défiler vers le bas ou patientez pour l’effacer ; faites défiler vers le haut ou pointez en haut pour la faire revenir."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "डिफ़ॉल्ट रूप से चालू। छिपाने के लिए नीचे स्क्रोल करें या रुकें; वापस लाने के लिए ऊपर स्क्रोल करें या पॉइंटर सबसे ऊपर ले जाएँ।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menyala secara default. Gulir ke bawah atau diam sejenak untuk menyembunyikannya; gulir ke atas atau arahkan penunjuk ke atas untuk memunculkannya."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attivo di default. Scorri verso il basso o fermati per nasconderla; scorri verso l’alto o punta in alto per farla riapparire."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "デフォルトでオンです。下にスクロールするか、しばらく操作しないと隠れます。上にスクロールするか、上端をポイントすると戻ります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기본으로 켜져 있습니다. 아래로 스크롤하거나 가만히 있으면 가려지고, 위로 스크롤하거나 상단을 가리키면 다시 나타납니다."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pagal numatytuosius nustatymus įjungta. Slinkite žemyn arba nejudinkite žymeklio, kad pasislėptų; slinkite aukštyn arba užveskite žymeklį viršuje, kad grįžtų."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pēc noklusējuma ieslēgts. Josla paslēpjas, kad ritināt uz leju vai neko nedarāt; lai to parādītu, ritiniet uz augšu vai norādiet uz lapas augšmalu."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktif secara lalai. Tatal ke bawah atau berhenti sebentar untuk menyorokkannya; tatal ke atas atau tuding ke bahagian atas untuk memunculkannya semula."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "På som standard. Rull ned eller vent litt for å gjemme det, og rull opp eller pek øverst for å hente det tilbake."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standaard aan. Scrol omlaag of wacht even om hem te verbergen; scrol omhoog of wijs naar boven om hem terug te halen."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Domyślnie włączone. Pasek chowa się przy przewijaniu w dół lub bezczynności; wraca przy przewijaniu w górę lub wskazaniu górnej krawędzi."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ativado por padrão. Role para baixo ou pare para recolhê-la; role para cima ou aponte para o topo para trazê-la de volta."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ativado por predefinição. Desloque para baixo ou pare para a recolher; desloque para cima ou aponte para o topo para a trazer de volta."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Включено по умолчанию. Строка скрывается при прокрутке вниз или бездействии; чтобы вернуть её, прокрутите вверх или наведите указатель на верхний край."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "På från början. Rulla nedåt eller vila för att gömma det. Rulla uppåt eller peka högst upp för att få tillbaka det."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เปิดอยู่ตามค่าเริ่มต้น เลื่อนลงหรือหยุดนิ่งเพื่อซ่อน เลื่อนขึ้นหรือชี้ที่ด้านบนสุดเพื่อนำกลับมา"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saptanmış olarak açık. Gizlemek için aşağı kaydırın veya bekleyin; geri getirmek için yukarı kaydırın veya en üste gelin."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bật theo mặc định. Cuộn xuống hoặc để yên thì thanh ẩn đi; cuộn lên hoặc trỏ vào phía trên cùng thì thanh hiện lại."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认开启。向下滚动或停留片刻即可收起；向上滚动或指向顶部即可重新显示。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "預設為開啟。向下捲動或停止操作時會收起；向上捲動或指向頂端即可恢復顯示。"
           }
         }
       }
