@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(AccountManager.self) private var account
     @Environment(SyncCoordinator.self) private var sync: SyncCoordinator?
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(AppearanceChoice.key) private var appearance = AppearanceChoice.automatic
     @State private var braveKey = ""
     @State private var confirmClearHistory = false
     @State private var confirmClearWebsiteData = false
@@ -67,6 +68,14 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
+                    }
+                } footer: {
+                    Text("Automatic follows your device. Websites with a dark mode follow this too.")
+                }
+
+                Section {
                     Picker("Search engine", selection: engineBinding) {
                         ForEach(EngineChoice.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -81,6 +90,8 @@ struct SettingsView: View {
                     Text("Outside private tabs, search suggestions send what you type to \(SuggestEngine.defaultSources(for: browser.settings.searchEngine).map(\.displayName).formatted(.list(type: .and))). Favourites, history, open tabs and the built-in list of popular sites are always matched on the device.")
                 }
 
+                LayoutSettings()
+
                 Section {
                     Toggle("Desktop sites when unfolded", isOn: $browser.settings.desktopSitesWhenUnfolded)
                     if browser.adaptiveDarkModeAvailable {
@@ -90,8 +101,8 @@ struct SettingsView: View {
                 } header: {
                     Text("Websites")
                 } footer: {
-                    Text("On the inner display, pages ask for the desktop version like iPad Safari. Folded, they get the mobile version. Changes apply to pages you open next."
-                         + (browser.adaptiveDarkModeAvailable ? " Adaptive Dark Mode shows light websites in dark colours when your iPhone is in Dark Mode, as Safari does. Sites with their own dark mode are left alone." : ""))
+                    Text("On the inner display, pages ask for the desktop version like iPad Safari. Folded, they get the mobile version. On an iPhone that folds, the page you're on loads again to match, unless you're typing, on a call or playing something."
+                         + (browser.adaptiveDarkModeAvailable ? " Adaptive Dark Mode shows light websites in dark colours when Browsa is dark, as Safari does. Sites with their own dark mode are left alone." : ""))
                 }
 
                 Section("Tabs") {
@@ -141,10 +152,11 @@ struct SettingsView: View {
                     }
                     .onMove { browser.moveSpaces(fromOffsets: $0, toOffset: $1) }
                     Button("Add Space", systemImage: "plus") { browser.addSpace() }
+                    Toggle("Hide Private when empty", isOn: $browser.settings.hidesEmptyPrivateSpace)
                 } header: {
                     Text("Spaces")
                 } footer: {
-                    Text("Drag to reorder. Private always comes last.")
+                    Text("Drag to reorder. Private always comes last. Hidden, it comes back while you have private tabs open.")
                 }
 
                 Section {
@@ -301,14 +313,17 @@ struct WebsiteSettingsView: View {
 
     private var hosts: [String] {
         Set(browser.settings.sitePermissions.keys).union(browser.settings.siteDesktopOverrides.keys)
-            .union(browser.settings.blockingDisabledHosts).sorted()
+            .union(browser.settings.blockingDisabledHosts).union(browser.settings.siteZoom.keys).sorted()
     }
 
+    private var certificateSites: [String] { browser.settings.certificateExceptions.keys.sorted() }
+
     var body: some View {
+        @Bindable var browser = browser
         List {
             if hosts.isEmpty {
                 ContentUnavailableView("No website settings", systemImage: "globe",
-                                       description: Text("Permissions you grant, sites you switch to desktop or mobile, and sites with blockers off show up here."))
+                                       description: Text("Permissions you grant, sites you switch to desktop or mobile, sites you zoom, and sites with blockers off show up here."))
             }
             ForEach(hosts, id: \.self) { host in
                 VStack(alignment: .leading, spacing: 4) {
@@ -322,7 +337,25 @@ struct WebsiteSettingsView: View {
                     browser.forgetPermissions(for: host)
                     browser.settings.siteDesktopOverrides[host] = nil
                     browser.settings.blockingDisabledHosts.remove(host)
+                    browser.setZoom(1, for: host)
                 }
+            }
+            Section {
+                Toggle("Allow local certificate errors", isOn: $browser.settings.allowLocalCertificateErrors)
+                ForEach(certificateSites, id: \.self) { site in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(site.hasSuffix(":443") ? String(site.dropLast(4)) : site).font(.body.weight(.medium))
+                        Text("Certificate trusted with Visit Anyway").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .onDelete { idx in
+                    for site in idx.map({ certificateSites[$0] }) { browser.settings.certificateExceptions[site] = nil }
+                }
+            } header: {
+                Text("Certificates")
+            } footer: {
+                Text("For routers and home devices with their own certificates: private addresses and .local names.")
             }
         }
         .navigationTitle("Website Settings")
@@ -332,6 +365,7 @@ struct WebsiteSettingsView: View {
     private func summary(for host: String) -> String {
         var parts: [String] = []
         if let d = browser.settings.siteDesktopOverrides[host] { parts.append(d ? "Desktop site" : "Mobile site") }
+        if let zoom = browser.settings.siteZoom[host] { parts.append("Zoom \(PageZoom.percent(zoom))") }
         if browser.settings.blockingDisabledHosts.contains(host) { parts.append("Blockers off") }
         for (perm, allowed) in (browser.settings.sitePermissions[host] ?? [:]).sorted(by: { $0.key < $1.key }) {
             let name = SitePermission(rawValue: perm).map { p in

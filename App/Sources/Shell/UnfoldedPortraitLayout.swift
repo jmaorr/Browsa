@@ -16,6 +16,7 @@ struct UnfoldedPortraitLayout: View {
             NavigationStack {
                 page
                     .toolbar(.hidden, for: .navigationBar)
+                    .duoVerticalBar(isOff: DuoLayout.shared.isFullWidth)
                     .pageColoredSurroundings(browser.currentTab)
             }
             if isSidebarShown {
@@ -49,7 +50,7 @@ struct UnfoldedPortraitLayout: View {
 
     private var page: some View {
         ZStack {
-            WebContentView(topObscuredInset: topInset, bottomObscuredInset: BarMetrics.underCapsuleInset)
+            WebContentView(topObscuredInset: DuoLayout.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             Color.clear
                 .allowsHitTesting(false)

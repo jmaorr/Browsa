@@ -1,3 +1,4 @@
+import BrowserEngine
 import Foundation
 import CoreGraphics
 import Observation
@@ -107,6 +108,11 @@ public struct TabMedia: Equatable, Sendable {
         self.isPictureInPicture = isPictureInPicture
     }
 
+    public init(_ page: PageMedia) {
+        self.init(hasVideo: page.hasVideo, isPlaying: page.isPlaying, hasPlayed: page.hasPlayed, isAudible: page.isAudible,
+                  isWatching: page.isWatching, isPictureInPicture: page.isPictureInPicture)
+    }
+
     /// Worth a play/pause button: something played with sound (playing now or paused since), or a video is out.
     /// Muted autoplay (feeds, backgrounds) doesn't count.
     public var showsControls: Bool { isAudible || hasPlayed || isPictureInPicture }
@@ -135,7 +141,8 @@ public final class Space: Identifiable {
     public var today: [BrowserTab]
     public var selectedTabID: UUID?
     public var isSidebarOpen: Bool
-    /// The Private space: shows in the spaces list only while it has tabs, and is never saved.
+    /// The Private space, which is never saved. On iOS it's always in the list unless the user hides it
+    /// while it's empty; on the Mac it shows only while it has tabs.
     public let isPrivate: Bool
     /// The Mac profile (`BrowserSettings.profiles`) whose cookies and logins the space's pages use.
     /// Nil is the default profile.
@@ -187,6 +194,11 @@ public struct BrowserSettings: Codable, Equatable, Sendable {
     public var adaptiveDarkMode = true
     /// Per-site "Request Desktop/Mobile Site" choices, keyed by host. true = desktop.
     public var siteDesktopOverrides: [String: Bool] = [:]
+    /// iOS: how big each site is shown, keyed by host, where it isn't actual size (`PageZoom`). Per device,
+    /// as the right size depends on the screen. The Mac keeps its own in its preferences.
+    public var siteZoom: [String: Double] = [:]
+    /// iOS: the Private Space shows only while it has tabs. Off, it's always there, last in the list.
+    public var hidesEmptyPrivateSpace = false
     /// Remembered camera/microphone/motion answers, keyed by host then permission.
     public var sitePermissions: [String: [String: Bool]] = [:]
     /// Click "Reject" on cookie banners automatically (DuckDuckGo's autoconsent).
@@ -228,6 +240,8 @@ public struct BrowserSettings: Codable, Equatable, Sendable {
         desktopSitesWhenUnfolded = try c.decodeIfPresent(Bool.self, forKey: .desktopSitesWhenUnfolded) ?? true
         adaptiveDarkMode = try c.decodeIfPresent(Bool.self, forKey: .adaptiveDarkMode) ?? true
         siteDesktopOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .siteDesktopOverrides) ?? [:]
+        siteZoom = try c.decodeIfPresent([String: Double].self, forKey: .siteZoom) ?? [:]
+        hidesEmptyPrivateSpace = try c.decodeIfPresent(Bool.self, forKey: .hidesEmptyPrivateSpace) ?? false
         sitePermissions = try c.decodeIfPresent([String: [String: Bool]].self, forKey: .sitePermissions) ?? [:]
         declineCookieBanners = try c.decodeIfPresent(Bool.self, forKey: .declineCookieBanners) ?? true
         cleanLinks = try c.decodeIfPresent(Bool.self, forKey: .cleanLinks) ?? true
@@ -338,7 +352,7 @@ public struct LoadError: Equatable, Sendable {
         }
     }
 
-    /// The certificate the site showed, when it failed the system's checks (Mac only). Set means
+    /// The certificate the site showed, when it failed the system's checks. Set means
     /// the error page can offer "Visit Anyway" for this exact certificate.
     public let certificateFingerprint: String?
 

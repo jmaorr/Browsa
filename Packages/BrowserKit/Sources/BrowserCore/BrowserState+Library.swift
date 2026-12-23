@@ -28,7 +28,7 @@ extension BrowserState {
     }
 
     public func deleteSpace(_ space: Space) {
-        if space.isPrivate { closePrivateSpace(); return }
+        if space.isPrivate { closePrivateTabs(); return }
         let tabs = space.allTabs
         guard SpaceRules.delete(space, from: &spaces, settings: &settings, selected: &selectedSpaceID) else { return }
         tabs.forEach { pool.remove($0.id) }

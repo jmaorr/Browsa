@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import WebKit
 import BrowserCore
@@ -155,6 +156,15 @@ struct PageMenu: View {
                     }
                     ShareLink(item: url)
                 }
+                Section { ZoomControls(tab: tab) }
+                if AVPictureInPictureController.isPictureInPictureSupported(), tab.media.hasVideo || tab.media.isPictureInPicture {
+                    Section {
+                        Button(tab.media.isPictureInPicture ? "Put Video Back in Page" : "Picture in Picture",
+                               systemImage: tab.media.isPictureInPicture ? "pip.exit" : "pip.enter") {
+                            presenting { browser.togglePictureInPicture(tab) }
+                        }
+                    }
+                }
                 Section {
                     Button(browser.isSaved(url) ? "Unsave" : "Save",
                            systemImage: browser.isSaved(url) ? "bookmark.slash" : "bookmark") {
@@ -190,6 +200,27 @@ struct PageMenu: View {
                 Label("More", systemImage: "ellipsis")
             }
         }
+    }
+}
+
+/// Smaller, the size now (tap for actual size) and bigger, side by side in the page menu. The menu stays
+/// open, so you can keep tapping until the page looks right.
+private struct ZoomControls: View {
+    @Environment(BrowserState.self) private var browser
+    let tab: BrowserTab
+
+    var body: some View {
+        ControlGroup {
+            Button("Zoom Out", systemImage: "minus.magnifyingglass") { browser.zoomPage(.smaller) }
+                .disabled(!PageZoom.canStep(from: tab.pageZoom, .smaller))
+            Button(PageZoom.percent(tab.pageZoom), systemImage: "1.magnifyingglass") { browser.zoomPage(.actualSize) }
+                .disabled(!PageZoom.canStep(from: tab.pageZoom, .actualSize))
+                .accessibilityLabel("Actual Size")
+                .accessibilityValue(PageZoom.percent(tab.pageZoom))
+            Button("Zoom In", systemImage: "plus.magnifyingglass") { browser.zoomPage(.bigger) }
+                .disabled(!PageZoom.canStep(from: tab.pageZoom, .bigger))
+        }
+        .menuActionDismissBehavior(.disabled)
     }
 }
 

@@ -87,11 +87,16 @@ extension WebViewPool {
     func setAutoconsent(enabled: Bool, skipping hosts: Set<String>, browser: BrowserState) {
         let scripts = enabled ? CookieBannerHandler.scripts(skipping: hosts) : []
         for c in allContentControllers {
-            // Our only user scripts; replace them wholesale when the allowlist changes.
+            // All our user scripts are added here; replace them wholesale when the allowlist changes.
             c.removeAllUserScripts()
             c.removeScriptMessageHandler(forName: CookieBannerHandler.messageName, contentWorld: CookieBannerHandler.world)
-            // Not a blocker, so it stays whatever the blocking settings.
+            // Not blockers, so they stay whatever the blocking settings.
             c.addUserScript(NativeVideoFullscreen.script)
+            c.addUserScript(PageActivity.script)
+            c.removeScriptMessageHandler(forName: PageActivity.messageName, contentWorld: PageActivity.world)
+            c.add(PageActivity.Handler { [weak self] webView, report in
+                self?.allSessions.first { $0.webView === webView }?.activityChanged(report)
+            }, contentWorld: PageActivity.world, name: PageActivity.messageName)
             guard !scripts.isEmpty else { continue }
             scripts.forEach(c.addUserScript)
             c.add(CookieBannerHandler { [weak browser] in browser?.cookieBannerDeclined(in: $0) }, contentWorld: CookieBannerHandler.world,

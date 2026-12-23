@@ -39,6 +39,10 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
 
     /// The ring's width: the Mac's page card inset.
     static var gap: CGFloat { 6 }
+    /// How much tighter than the system's the card's corners are. The Duo's screen isn't cut to the standard smooth
+    /// corner the system describes it with, which left the ring half a point too wide round the bend. An iPad's
+    /// window is, so it's left alone.
+    private static var cornerTrim: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? 1 : 0 }
     /// The corners next to the sidebar, which aren't near a corner of the screen.
     private let innerRadius: CGFloat = 12
     private var sign: CGFloat { edge == .leading ? 1 : -1 }
@@ -92,17 +96,28 @@ struct SidebarContainer<Sidebar: View, Content: View>: View {
     private var pageCard: some View {
         // Where the page's near edge is on screen right now, sliding or not.
         let near = (laidOutDocked ? width : 0) + slide
-        return content()
+        // One card, whose page changes inside it. Without the stack, a page swapped for another (a tab or
+        // space change) would take its card with it, and the sidebar's colour would show between the two.
+        return ZStack { content() }
+            // Inside the ring, so it doesn't cover the page's edges.
+            .padding(.vertical, laidOutDocked ? Self.gap : 0)
             // The page's content stays clear of the system's bar; the card runs on under it in the page's colour.
-            .padding(farEdge, farBar)
+            .padding(farEdge, laidOutDocked ? max(farBar, Self.gap) : farBar)
             .background(pageFill)
             .padding(nearEdge, laidOutDocked ? width : 0)
-            .offset(x: slide * sign)
+            // Down as the ring opens, to where the resized page will start.
+            .offset(x: slide * sign, y: laidOutDocked ? 0 : Self.gap * ring)
             .mask {
-                ConcentricRectangle(corners: .concentric(minimum: .fixed(innerRadius * ring)))
-                    .padding(.vertical, Self.gap * ring)
-                    .padding(farEdge, Self.gap * ring)
-                    .padding(nearEdge, near)
+                // Laid out a little small, which tightens its corners, then grown back to size.
+                let trim = Self.cornerTrim * ring
+                GeometryReader { proxy in
+                    // The outline is grown, not the view: the system allows for a scaled view, and undoes the trim.
+                    ConcentricRectangle(corners: .concentric(minimum: .fixed(innerRadius * ring)))
+                        .scale(x: 1 + 2 * trim / max(proxy.size.width, 1), y: 1 + 2 * trim / max(proxy.size.height, 1))
+                }
+                .padding(.vertical, Self.gap * ring + trim)
+                .padding(farEdge, Self.gap * ring + trim)
+                .padding(nearEdge, near + trim)
             }
             .shadow(color: .black.opacity(0.08 * ring), radius: 10, y: 2)
             // The card measures its ring from the screen, not from the safe area or the keyboard.

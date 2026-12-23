@@ -2,9 +2,9 @@
 import AppKit
 import WebKit
 import CoreServices
-import CryptoKit
 import Security
 import BrowserEngine
+import BrowserCore
 
 /// One WKWebView, behind the engine-neutral `EnginePage`.
 @MainActor
@@ -95,57 +95,25 @@ public final class WebKitPage: NSObject, EnginePage {
         ]
     }
 
-    /// What each frame last said about sound and typing, by the frame's own token.
-    private var frameActivity: [String: PageActivity.Report] = [:]
+    /// What each frame last said about sound and typing.
+    private var frameActivity = PageActivity.Frames()
 
     /// A frame's activity script reported in.
     func activityChanged(_ report: PageActivity.Report) {
-        frameActivity[report.frame] = report
+        frameActivity.update(report)
         updateActivity()
     }
 
     private func updateActivity() {
-        let reports = frameActivity.values
-        let playing = reports.contains { $0.audible }
-        let typed = reports.contains { $0.typed }
-        if state.isPlayingAudio != playing { state.isPlayingAudio = playing }
+        let media = frameActivity.media, typed = frameActivity.hasTypedText
+        if state.isPlayingAudio != media.isAudible { state.isPlayingAudio = media.isAudible }
         if state.hasUnsavedInput != typed { state.hasUnsavedInput = typed }
-        let media = PageMedia(hasVideo: reports.contains { $0.video }, isPlaying: reports.contains { $0.playing },
-                              hasPlayed: reports.contains { $0.played }, isAudible: playing, isWatching: reports.contains { $0.watching },
-                              isPictureInPicture: reports.contains { $0.pip })
         if state.media != media { state.media = media }
     }
 
     // MARK: Media
 
-    public func media(_ action: MediaAction) {
-        // The frame to act in: the one whose video is out, or playing with sound, or playing, or there at all.
-        let reports = Array(frameActivity.values)
-        func first(_ test: (PageActivity.Report) -> Bool) -> PageActivity.Report? { reports.first(where: test) }
-        let target: PageActivity.Report?
-        let script: String
-        switch action {
-        case .playPause:
-            target = first { $0.audible } ?? first { $0.played } ?? first { $0.video } ?? first { $0.playing }
-            script = "playpause"
-        case .enterPictureInPicture:
-            target = first { $0.watching } ?? first { $0.video && $0.playing } ?? first { $0.video }
-            script = "enter"
-        case .exitPictureInPicture:
-            target = first { $0.pip }
-            script = "exit"
-        case .togglePictureInPicture:
-            if let out = first({ $0.pip }) {
-                target = out
-                script = "exit"
-            } else {
-                target = first { $0.watching } ?? first { $0.video && $0.playing } ?? first { $0.video }
-                script = "enter"
-            }
-        }
-        guard let frame = target?.frameInfo else { return }
-        PageActivity.run(script, in: frame, of: webView)
-    }
+    public func media(_ action: MediaAction) { frameActivity.perform(action, in: webView) }
 
     // MARK: EnginePage
 
@@ -447,7 +415,7 @@ extension WebKitPage: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         awaitingRestore = false
         // A new document: the old one's sound and drafts are gone, and its frames report afresh.
-        frameActivity = [:]
+        frameActivity = PageActivity.Frames()
         seenCertificates = [:]
         updateActivity()
         delegate?.page(self, didCommit: webView.url)
@@ -472,39 +440,20 @@ extension WebKitPage: WKNavigationDelegate {
         if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
         if ns.domain == "WebKitErrorDomain" && [102, 204].contains(ns.code) { return }
         // A certificate failure carries the certificate that was refused, for "Visit Anyway".
-        if ns.domain == NSURLErrorDomain, Self.certificateErrors.contains(ns.code),
-           let url = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url, let host = url.host(),
-           let fingerprint = seenCertificates[ServerCertificate.site(host: host, port: url.port)] {
-            var info = ns.userInfo
-            info[ServerCertificate.errorUserInfoKey] = fingerprint
-            ns = NSError(domain: ns.domain, code: ns.code, userInfo: info)
-        }
+        ns = ServerCertificate.adding(seenCertificates, to: ns, url: webView.url)
         delegate?.page(self, didFailWith: ns)
     }
-
-    private static let certificateErrors: Set<Int> = [
-        NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted,
-        NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
-    ]
 
     /// Every HTTPS connection asks. Nothing changes unless the app trusts a certificate the system
     /// doesn't: then the site loads as if it were trusted.
     private func serverTrust(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
-        guard let trust = space.serverTrust, let delegate, let fingerprint = Self.fingerprint(of: trust) else {
+        guard let trust = space.serverTrust, let delegate, let certificate = ServerCertificate(space) else {
             return (.performDefaultHandling, nil)
         }
-        let certificate = ServerCertificate(host: space.host, port: space.port, fingerprint: fingerprint)
-        seenCertificates[certificate.site] = fingerprint
+        seenCertificates[certificate.site] = certificate.fingerprint
         guard delegate.page(self, trusts: certificate) else { return (.performDefaultHandling, nil) }
         return (.useCredential, URLCredential(trust: trust))
-    }
-
-    /// SHA-256 of the site's own certificate, the first in the chain.
-    private static func fingerprint(of trust: SecTrust) -> String? {
-        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return nil }
-        let der = SecCertificateCopyData(leaf) as Data
-        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

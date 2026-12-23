@@ -215,9 +215,7 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, trusts certificate: ServerCertificate) -> Bool {
-        guard let library else { return false }
-        if library.settings.allowLocalCertificateErrors, LocalNetwork.contains(host: certificate.host) { return true }
-        return library.settings.certificateExceptions[certificate.site] == certificate.fingerprint
+        library?.settings.trusts(certificate) ?? false
     }
 
     func page(_ page: any EnginePage, chooseFiles request: FileChooserRequest) async -> [URL]? {

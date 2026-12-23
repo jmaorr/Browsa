@@ -45,6 +45,9 @@ import Testing
         #expect(s.sitePermissions.isEmpty)
         #expect(s.certificateExceptions.isEmpty)
         #expect(!s.allowLocalCertificateErrors)
+        #expect(s.siteZoom.isEmpty)
+        // Everyone gets the permanent Private Space, people updating included.
+        #expect(!s.hidesEmptyPrivateSpace)
     }
 
     @Test func roundTrips() throws {
@@ -53,6 +56,8 @@ import Testing
         s.sitePermissions["meet.google.com"] = ["camera": true]
         s.certificateExceptions["192.168.3.4:8123"] = "ab12"
         s.allowLocalCertificateErrors = true
+        s.siteZoom["example.com"] = 1.25
+        s.hidesEmptyPrivateSpace = true
         let back = try JSONDecoder().decode(BrowserSettings.self, from: JSONEncoder().encode(s))
         #expect(back == s)
     }
