@@ -306,6 +306,9 @@ enum SpikeHarness {
                 w.nsWindow?.close()
             }
             return .json(["windows": library.windows.count])
+        case "pull":
+            // {"by":300}: pulls the page down with two fingers on the trackpad.
+            await SpikeInput.pull(x: j["x"] as? Double ?? 900, y: j["y"] as? Double ?? 400, by: j["by"] as? Double ?? 300)
         case "bar":
             // {"at":"floating"}: where the address bar goes. {"docked":false} hides the sidebar.
             if let p = (j["at"] as? String).flatMap(AddressBarPlacement.init(rawValue:)) { browser.addressBarPlacement = p }

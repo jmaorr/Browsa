@@ -180,7 +180,8 @@ extension WelcomeStop {
         case .tour: .grain(Color(red: 0.36, green: 0.06, blue: 0.16), Color(red: 0.12, green: 0.04, blue: 0.1))
         case .library: .meshLight([Color(red: 0.7, green: 0.93, blue: 0.82), Color(red: 0.86, green: 0.97, blue: 0.78),
                                    Color(red: 0.62, green: 0.88, blue: 0.86), Color(red: 0.9, green: 0.98, blue: 0.88)])
-        case .agents: .grain(Color(red: 0.08, green: 0.1, blue: 0.13), Color(red: 0.03, green: 0.04, blue: 0.06))
+        case .look: .meshLight([Color(red: 1.0, green: 0.82, blue: 0.86), Color(red: 0.95, green: 0.84, blue: 1.0),
+                                Color(red: 1.0, green: 0.89, blue: 0.78), Color(red: 0.98, green: 0.9, blue: 0.97)])
         case .makeDefault: .mesh([Color(red: 0.98, green: 0.62, blue: 0.2), Color(red: 0.86, green: 0.25, blue: 0.08),
                                   Color(red: 0.99, green: 0.83, blue: 0.45), Color(red: 0.62, green: 0.12, blue: 0.05)])
         }
@@ -199,8 +200,7 @@ extension WelcomeStop {
         case .newTab, .commands: 4.2
         case .importing: 4
         case .tour: 10
-        case .library, .makeDefault: 3
-        case .agents: 6
+        case .library, .look, .makeDefault: 3
         }
     }
 
@@ -217,7 +217,6 @@ extension WelcomeStop {
         switch self {
         case .importing: 0.95 * 4
         case .library, .makeDefault: 0.95 * 3
-        case .agents: 0.9 * 6
         case .tour: 0.6
         default: 0
         }
@@ -259,8 +258,7 @@ struct StopHero: View {
             case .commands: ShortcutHero(t: t, letter: "K", mode: .commands)
             case .importing: ImportHero(t: t, from: choice ?? "Chrome", result: result, playing: playing)
             case .tour: TourHero(t: t, playing: playing)
-            case .library: WelcomeLibraryHero(t: t, kit: choice ?? String(localized: "Developer"))
-            case .agents: AgentsHero(t: t, agent: choice ?? "Claude Code")
+            case .library, .look: EmptyView()   // These two hold their real switches instead.
             case .makeDefault: DefaultHero(t: t)
             }
         }
@@ -281,28 +279,6 @@ enum WelcomeBrowsers {
         ("Brave", "B", Color(red: 0.98, green: 0.38, blue: 0.15)), ("Vivaldi", "V", Color(red: 0.86, green: 0.2, blue: 0.24)),
     ]
     static func info(_ name: String) -> (name: String, letter: String, color: Color) { all.first { $0.name == name } ?? all[0] }
-}
-
-enum WelcomeKits {
-    static let all: [(name: String, items: [(String, String, Color)])] = [
-        (String(localized: "Developer"), [(String(localized: "JSON Viewer"), "curlybraces", .orange), (String(localized: "React Tools"), "atom", .cyan),
-                       (String(localized: "Radar"), "dot.radiowaves.left.and.right", .green), (String(localized: "Notes"), "note.text", .yellow)]),
-        (String(localized: "Agents"), [(String(localized: "MCP Bridge"), "point.3.connected.trianglepath.dotted", .purple), (String(localized: "Agent Space"), "pointer.arrow.ipad.rays", .indigo),
-                    (String(localized: "Notes"), "note.text", .yellow), (String(localized: "Screenshots"), "camera.viewfinder", .teal)]),
-        (String(localized: "Writer"), [(String(localized: "Reader"), "book", .brown), (String(localized: "Clipper"), "scissors", .pink),
-                    (String(localized: "Grammar"), "textformat.abc", .green), (String(localized: "Dictionary"), "character.book.closed", .blue)]),
-    ]
-}
-
-enum WelcomeAgents {
-    static let all = ["Claude Code", "Codex", "Cursor"]
-    static func command(_ agent: String) -> String {
-        switch agent {
-        case "Codex": "codex mcp add browsa"
-        case "Cursor": "cursor --add-mcp browsa"
-        default: "claude mcp add browsa"
-        }
-    }
 }
 
 // MARK: - Little pieces of real UI
@@ -846,125 +822,6 @@ private struct TourHero: View {
             }
             .foregroundStyle(.white)
             .frame(width: 310)
-        }
-    }
-}
-
-/// The Library: a kit of verified extensions, one being added.
-private struct WelcomeLibraryHero: View {
-    let t: Double
-    let kit: String
-
-    var body: some View {
-        let f = t / 3
-        let added = f > 0.25
-        let items = (WelcomeKits.all.first { $0.name == kit } ?? WelcomeKits.all[0]).items
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(kit) kit").font(.system(size: 13, weight: .semibold))
-                    Label("4 verified extensions", systemImage: "checkmark.seal.fill")
-                        .font(.system(size: 9.5)).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(added ? String(localized: "Added") : String(localized: "Add Kit"))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(added ? Color.secondary : Color.white)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(added ? AnyShapeStyle(.quaternary) : AnyShapeStyle(Color.accentColor), in: .capsule)
-                    .scaleEffect(f > 0.18 && f < 0.25 ? 0.92 : 1)
-            }
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                GridRow { tile(items[0], on: f > 0.3); tile(items[1], on: f > 0.38) }
-                GridRow { tile(items[2], on: f > 0.46); tile(items[3], on: f > 0.54) }
-            }
-        }
-        .padding(12)
-        .frame(width: 290)
-        .background(.background, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.14), radius: 16, y: 8)
-    }
-
-    private func tile(_ it: (String, String, Color), on: Bool) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: it.1)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(LinearGradient(colors: [it.2, it.2.opacity(0.75)], startPoint: .top, endPoint: .bottom),
-                            in: .rect(cornerRadius: 6, style: .continuous))
-            Text(it.0).font(.system(size: 10.5, weight: .medium)).lineLimit(1).fixedSize()
-            Spacer(minLength: 0)
-            Image(systemName: on ? "checkmark.circle.fill" : "plus.circle")
-                .font(.system(size: 11))
-                .foregroundStyle(on ? Color.green : Color.secondary)
-        }
-        .padding(7)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8, style: .continuous))
-    }
-}
-
-/// A terminal adding Browsa's MCP server, then Claude Code working in the Agent space.
-private struct AgentsHero: View {
-    let t: Double
-    let agent: String
-
-    var body: some View {
-        let f = t / 6
-        let cmd = WelcomeAgents.command(agent)
-        let n = Int(Double(cmd.count) * welcomeEase((f - 0.05) / 0.3))
-        let connected = f > 0.42
-        ZStack(alignment: .bottomTrailing) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 5) {
-                    ForEach([Color(red: 1, green: 0.37, blue: 0.34), Color(red: 1, green: 0.74, blue: 0.18), Color(red: 0.16, green: 0.78, blue: 0.25)], id: \.self) {
-                        Circle().fill($0).frame(width: 7, height: 7)
-                    }
-                    Spacer()
-                    Text("zsh").font(.system(size: 9)).foregroundStyle(.white.opacity(0.4))
-                    Spacer()
-                }
-                .padding(.bottom, 6)
-                HStack(spacing: 0) {
-                    Text("~/checkout-web ").foregroundStyle(Color(red: 0.4, green: 0.8, blue: 0.95))
-                    Text("❯ ").foregroundStyle(Color(red: 0.6, green: 0.9, blue: 0.5))
-                    Text(String(cmd.prefix(n)))
-                    if !connected { Rectangle().fill(.white.opacity(0.8)).frame(width: 6, height: 11).opacity(n == 0 || n == cmd.count ? 1 : 0.8) }
-                }
-                if connected {
-                    Text("✓ Added Browsa to \(agent)").foregroundStyle(Color(red: 0.6, green: 0.9, blue: 0.5))
-                    Text("  Browsa can open tabs, read pages and leave notes.").foregroundStyle(.white.opacity(0.55))
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 9.5, design: .monospaced))
-            .foregroundStyle(.white.opacity(0.9))
-            .padding(10)
-            .frame(width: 250, height: 130, alignment: .topLeading)
-            .background(Color(white: 0.09).opacity(0.92), in: .rect(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-
-            // Browsa's Agents panel row lighting up once the agent connects.
-            HStack(spacing: 7) {
-                Image(systemName: "pointer.arrow.ipad.rays").font(.system(size: 10, weight: .semibold)).foregroundStyle(.purple)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(agent).font(.system(size: 10.5, weight: .semibold))
-                    Text(f > 0.75 ? String(localized: "Filling the checkout form") : String(localized: "Connected")).font(.system(size: 9)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Circle().fill(.green).frame(width: 6, height: 6)
-            }
-            .padding(9)
-            .frame(width: 168)
-            .background(PanelFill(), in: .rect(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-            .environment(\.colorScheme, .light)
-            .offset(x: 30, y: 26)
-            .opacity(welcomeEase((f - 0.45) / 0.08))
-            .scaleEffect(0.9 + 0.1 * welcomeEase((f - 0.45) / 0.08), anchor: .bottomTrailing)
         }
     }
 }

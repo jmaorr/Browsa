@@ -79,10 +79,13 @@ struct SplitStyleEditor: View {
     @State private var name = ""
     @State private var showsIcons = false
     @State private var showsHues = false
-    @State private var showsDial = false
+    @State private var showsStrength = false
     @State private var search = ""
 
     private var group: SplitStore.Group { browser.library.splits.groups.first { $0.id == groupID } ?? .init(tabIDs: []) }
+
+    /// The ten strengths as 0…1. Without a colour of its own, the split shows its Space’s.
+    private var strength: Double { group.hue == nil ? 0.5 : Double(group.shownStrength - 1) / 9 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -107,14 +110,23 @@ struct SplitStyleEditor: View {
                     }
                     .onSubmit { browser.stylingSplit = nil }
             }
-            swatches
-            if showsHues {
-                HueStrip(hue: Binding(get: { group.hue ?? 210 }, set: { h in edit { $0.hue = h } })) {}
-                    .transition(.opacity)
+            SplitPicture(hue: group.hue ?? SpacePalette.hue(of: browser.currentSpace), strength: strength, tabs: tabs)
+            VStack(spacing: 8) {
+                swatches
+                if showsHues {
+                    HueStrip(hue: Binding(get: { group.hue ?? 210 }, set: { h in edit { $0.hue = h } })) {}
+                        .padding(.horizontal, 6)
+                        .transition(.opacity)
+                }
             }
-            if showsDial, let hue = group.hue {
-                StrengthDial(hue: hue, value: Binding(get: { group.shownStrength }, set: { v in edit { $0.strength = v } }))
-                    .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+            .padding(.vertical, 9).padding(.horizontal, 4)
+            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 14, style: .continuous))
+            if showsStrength {
+                TickSlider(title: "Strength", least: "Subtle", most: "Strong", value: Binding(
+                    get: { strength },
+                    set: { new in edit { $0.strength = 1 + Int((new * 9).rounded()) } }),
+                    tint: (group.tint ?? .primary).mix(with: .primary, by: 0.35), step: 1.0 / 9)
+                    .transition(.opacity)
             }
             if showsIcons { icons.transition(.opacity) }
             Divider()
@@ -129,7 +141,7 @@ struct SplitStyleEditor: View {
         .background { Rectangle().fill(.background.opacity(0.62)).padding(-30) }
         .onAppear {
             name = group.name ?? ""
-            showsDial = group.hue != nil
+            showsStrength = group.hue != nil
         }
     }
 
@@ -171,7 +183,7 @@ struct SplitStyleEditor: View {
     private func pick(_ hue: Double?) {
         withAnimation(Motion.snappy) {
             edit { $0.hue = hue }
-            showsDial = hue != nil
+            showsStrength = hue != nil
             if hue == nil { showsHues = false }
         }
     }
@@ -273,79 +285,34 @@ private struct SplitPageRow: View {
     }
 }
 
-/// How strong the colour is: a knob to turn, with a light for each of its ten steps and the number underneath.
-struct StrengthDial: View {
+/// The split itself, small, in its own living colour: its pages side by side on what the window will look like.
+private struct SplitPicture: View {
     let hue: Double
-    @Binding var value: Int
-    /// The knob turns through 270 degrees, the gap at the bottom.
-    private static let sweep = 270.0
-    private var steps: ClosedRange<Int> { SplitStore.Group.strengths }
-
-    private func angle(_ step: Int) -> Double {
-        -Self.sweep / 2 + Self.sweep * Double(step - steps.lowerBound) / Double(steps.count - 1)
-    }
+    /// 0 for a hint of the colour, 1 for nearly solid.
+    let strength: Double
+    let tabs: [BrowserTab]
 
     var body: some View {
-        let deep = Color(nsColor: SpacePalette.hsl(hue, 0.62, 0.50))
-        VStack(spacing: 4) {
-            ZStack {
-                ForEach(Array(steps), id: \.self) { step in
-                    Capsule().fill(.white.opacity(step <= value ? 1 : 0.35))
-                        .frame(width: 3, height: 9)
-                        .shadow(color: .white.opacity(step <= value ? 0.8 : 0), radius: 3)
-                        .offset(y: -55)
-                        .rotationEffect(.degrees(angle(step)))
-                }
-                Circle().fill(deep).frame(width: 86, height: 86)
-                Circle()
-                    .fill(LinearGradient(colors: [.white, Color(white: 0.88)], startPoint: .top, endPoint: .bottom))
-                    .overlay(Circle().strokeBorder(.white, lineWidth: 1))
-                    .frame(width: 76, height: 76)
-                    .shadow(color: .black.opacity(0.28), radius: 6, y: 4)
-                Circle().fill(deep).frame(width: 8, height: 8)
-                    .offset(y: -28)
-                    .rotationEffect(.degrees(angle(value)))
+        let glow = [0.74, 0.6, 0.46, 0.26].map { Color(nsColor: SpacePalette.hsl(hue, 0.12 + 0.56 * strength, $0 + 0.1 * (1 - strength))) }
+        HStack(spacing: 6) {
+            ForEach(tabs) { tab in
+                TabIcon(tab: tab, size: 20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.white.opacity(0.2), in: .rect(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 0.75))
             }
-            .frame(width: 130, height: 124)
-            .padding(.bottom, -16)
-            .contentShape(.circle)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { turn(to: $0.location) })
-            Text("\(value)")
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .contentTransition(.numericText(value: Double(value)))
-                .foregroundStyle(.black.opacity(0.75))
-                .frame(width: 34, height: 18)
-                .background(.white.opacity(0.6), in: .rect(cornerRadius: 5, style: .continuous))
         }
-        .padding(.top, 10).padding(.bottom, 12)
-        .frame(maxWidth: .infinity)
+        .padding(16)
+        .frame(height: 118)
         .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(LinearGradient(colors: [Color(nsColor: SpacePalette.hsl(hue, 0.6, 0.74)), Color(nsColor: SpacePalette.hsl(hue, 0.58, 0.64))],
-                                     startPoint: .top, endPoint: .bottom))
+            ZStack {
+                LivingGradient(colours: glow)
+                // Its shadows go to black; here they keep the colour.
+                LinearGradient(colors: [glow[1], glow[2]], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.6).blendMode(.lighten)
+            }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Colour Strength")
-        .accessibilityValue("\(value) of \(steps.upperBound)")
-        .accessibilityAdjustableAction { set(value + ($0 == .increment ? 1 : -1)) }
-    }
-
-    private func turn(to p: CGPoint) {
-        let dx = p.x - 65, dy = p.y - 62
-        guard hypot(dx, dy) > 8 else { return }
-        // From straight up, clockwise.
-        let degrees = atan2(dx, -dy) * 180 / .pi
-        let part = (min(max(degrees, -Self.sweep / 2), Self.sweep / 2) + Self.sweep / 2) / Self.sweep
-        let next = steps.lowerBound + Int((part * Double(steps.count - 1)).rounded())
-        // Across the gap at the bottom it would jump from one end to the other.
-        guard abs(next - value) < 6 else { return }
-        set(next)
-    }
-
-    private func set(_ new: Int) {
-        let new = min(max(new, steps.lowerBound), steps.upperBound)
-        guard new != value else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        withAnimation(Motion.snappy) { value = new }
+        .clipShape(.rect(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
+        .accessibilityHidden(true)
     }
 }
