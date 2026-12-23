@@ -29,6 +29,8 @@ is, or fork it as a starting point for your own browser. See it at [browsa.app](
 - **Private browsing:** a Private space at the end of your Spaces. Its cookies and storage go when
   its last tab closes. Settings can hide it while it's empty.
 - **Zoom:** smaller and bigger in a page's ⋯ menu (or ⌘− and ⌘+), remembered for each site.
+- **Layout for one site (iPhone Duo):** a page's ⋯ menu switches that site between full width and side
+  controls, whichever you normally use. Website settings lists the sites you've changed.
 - **Light, Dark or Automatic:** Settings sets it for Browsa and for websites with a dark mode of their own.
 - **Home devices:** a router or Home Assistant with its own certificate opens with Visit Anyway, which
   trusts that one certificate. Settings can allow every device on your own network.

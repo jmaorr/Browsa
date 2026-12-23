@@ -63,14 +63,9 @@ struct UnfoldedWideLayout: View {
                 // Clears the status bar or an iPad window's controls.
                 SidebarView(showsAddress: verticalBarEdge != nil).padding(.top, verticalBarEdge == nil ? topInset : 0)
             } content: {
-                if verticalBarEdge == nil {
-                    // Docked, the page already starts below the ring round it.
-                    let top = space.isSidebarOpen ? max(0, statusInset - SidebarContainer<EmptyView, EmptyView>.gap) : topInset
-                    WebContentView(topObscuredInset: DuoLayout.shared.pageTop(top),
-                                   bottomObscuredInset: BarMetrics.underCapsuleInset)
-                } else {
-                    WebContentView(bottomObscuredInset: space.isSidebarOpen ? BarMetrics.dockedPageInset : BarMetrics.underCapsuleInset)
-                }
+                // One view for both layouts. In an `if` for each, the page was taken out and put back when a site
+                // changed the layout, and went blank for a moment.
+                WebContentView(topObscuredInset: pageTop, bottomObscuredInset: pageBottom)
             }
             .overlay(alignment: sidebarEdge == .leading ? .leading : .trailing) {
                 if space.isSidebarOpen {
@@ -119,6 +114,17 @@ struct UnfoldedWideLayout: View {
             // Hardware keyboard: Cmd-S toggles the sidebar, like Arc.
             Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: .command).hidden()
         }
+    }
+
+    private var pageTop: CGFloat {
+        guard verticalBarEdge == nil else { return 0 }
+        // Docked, the page already starts below the ring round it.
+        let isDocked = browser.currentSpace.isSidebarOpen
+        return DuoLayout.shared.pageTop(isDocked ? max(0, statusInset - SidebarContainer<EmptyView, EmptyView>.gap) : topInset)
+    }
+
+    private var pageBottom: CGFloat {
+        verticalBarEdge != nil && browser.currentSpace.isSidebarOpen ? BarMetrics.dockedPageInset : BarMetrics.underCapsuleInset
     }
 
     /// At most half the window, so the page always has the other half.

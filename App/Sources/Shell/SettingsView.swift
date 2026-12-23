@@ -313,7 +313,8 @@ struct WebsiteSettingsView: View {
 
     private var hosts: [String] {
         Set(browser.settings.sitePermissions.keys).union(browser.settings.siteDesktopOverrides.keys)
-            .union(browser.settings.blockingDisabledHosts).union(browser.settings.siteZoom.keys).sorted()
+            .union(browser.settings.blockingDisabledHosts).union(browser.settings.siteZoom.keys)
+            .union(browser.settings.siteFullWidth.keys).sorted()
     }
 
     private var certificateSites: [String] { browser.settings.certificateExceptions.keys.sorted() }
@@ -323,7 +324,7 @@ struct WebsiteSettingsView: View {
         List {
             if hosts.isEmpty {
                 ContentUnavailableView("No website settings", systemImage: "globe",
-                                       description: Text("Permissions you grant, sites you switch to desktop or mobile, sites you zoom, and sites with blockers off show up here."))
+                                       description: Text("Permissions you grant, sites you switch to desktop or mobile, sites you zoom or give their own layout, and sites with blockers off show up here."))
             }
             ForEach(hosts, id: \.self) { host in
                 VStack(alignment: .leading, spacing: 4) {
@@ -338,6 +339,7 @@ struct WebsiteSettingsView: View {
                     browser.settings.siteDesktopOverrides[host] = nil
                     browser.settings.blockingDisabledHosts.remove(host)
                     browser.setZoom(1, for: host)
+                    browser.settings.siteFullWidth[host] = nil
                 }
             }
             Section {
@@ -366,6 +368,7 @@ struct WebsiteSettingsView: View {
         var parts: [String] = []
         if let d = browser.settings.siteDesktopOverrides[host] { parts.append(d ? "Desktop site" : "Mobile site") }
         if let zoom = browser.settings.siteZoom[host] { parts.append("Zoom \(PageZoom.percent(zoom))") }
+        if let full = browser.settings.siteFullWidth[host] { parts.append(full ? "Full width" : "Side controls") }
         if browser.settings.blockingDisabledHosts.contains(host) { parts.append("Blockers off") }
         for (perm, allowed) in (browser.settings.sitePermissions[host] ?? [:]).sorted(by: { $0.key < $1.key }) {
             let name = SitePermission(rawValue: perm).map { p in
