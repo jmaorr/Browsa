@@ -115,6 +115,7 @@ extension Library: SyncWiringHost {
     private func repointSpaces(_ remap: [UUID: UUID]) {
         if let agent = Preferences.agentSpaceID, let new = remap[agent] { Preferences.agentSpaceID = new }
         SpaceRouter.shared.repoint(remap)
+        AirTrafficControl.shared.repoint(remap)
         var owners = gitHubOwners
         for (old, new) in remap {
             if let value = owners.removeValue(forKey: old), owners[new] == nil { owners[new] = value }

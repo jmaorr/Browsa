@@ -956,9 +956,15 @@ final class Browser {
     func openExternal(_ url: URL) {
         commandBar = nil
         let here = currentSpace.isPrivate ? regularSpaces[0] : currentSpace
-        let target = SpaceRouter.shared.space(for: url, in: library)
-            ?? regularSpaces.first { $0.id == settings.externalLinksSpaceID }
-            ?? here
+        let target: Space = switch AirTrafficControl.shared.destination(for: url, spaces: regularSpaces) {
+        case .space(let id): regularSpaces.first { $0.id == id } ?? here
+        case .currentSpace: here
+        // A little window has been opened by now (`Library.openExternalInLittleWindow`).
+        case .littleWindow, nil:
+            SpaceRouter.shared.space(for: url, in: library)
+                ?? regularSpaces.first { $0.id == settings.externalLinksSpaceID }
+                ?? here
+        }
         newTab(url: url, in: target, source: .link)
     }
 
