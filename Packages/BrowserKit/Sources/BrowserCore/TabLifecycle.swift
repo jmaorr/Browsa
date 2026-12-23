@@ -267,6 +267,14 @@ public enum UnloadRules {
         UnloadPeriod(minutes: never, title: "Never"),
     ]
 
+    /// A name for an unload-after value the picker's list doesn't offer (a later build's), or nil
+    /// if the list has it.
+    public static func unlistedTitle(_ minutes: Double) -> String? {
+        guard !periods.contains(where: { $0.minutes == minutes }) else { return nil }
+        let whole = Int(minutes)
+        return whole % 60 == 0 && whole >= 120 ? "\(whole / 60) hours" : (whole == 1 ? "1 minute" : "\(whole) minutes")
+    }
+
     /// Whether a tab last looked at at `lastActive` has been left alone too long. "Never" leaves
     /// every tab alone, however long it's been.
     public static func isIdle(lastActive: Date, now: Date, afterMinutes: Double) -> Bool {

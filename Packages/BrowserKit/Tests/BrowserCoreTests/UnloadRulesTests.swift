@@ -67,4 +67,10 @@ import Testing
         #expect(UnloadRules.periods.contains { $0.minutes == UnloadRules.defaultMinutes })
         #expect(UnloadRules.periods.contains { $0.minutes == UnloadRules.never })
     }
+
+    @Test func onlyAValueTheListDoesntHaveGetsItsOwnName() {
+        for period in UnloadRules.periods { #expect(UnloadRules.unlistedTitle(period.minutes) == nil) }
+        #expect(UnloadRules.unlistedTitle(45) == "45 minutes")
+        #expect(UnloadRules.unlistedTitle(180) == "3 hours")
+    }
 }

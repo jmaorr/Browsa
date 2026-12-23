@@ -181,7 +181,7 @@ private struct TabsSettings: View {
                 Picker("Unload inactive tabs after", selection: $browser.unloadAfterMinutes) {
                     ForEach(UnloadRules.periods) { Text(LocalizedStringKey($0.title)).tag($0.minutes) }
                     // A value the list doesn't have (a later build's) is shown as it is, and left alone.
-                    if let other = GeneralSettings.unlistedUnloadPeriod(browser.unloadAfterMinutes) {
+                    if let other = UnloadRules.unlistedTitle(browser.unloadAfterMinutes) {
                         Text(other).tag(browser.unloadAfterMinutes)
                     }
                 }
@@ -1242,13 +1242,5 @@ extension GeneralSettings {
         if let period = ArchiveRules.periods.first(where: { $0.hours == hours }) { return period.title }
         guard let whole = ArchiveRules.wholeHours(hours) else { return "Never" }
         return whole % 24 == 0 && whole >= 48 ? "\(whole / 24) days" : (whole == 1 ? "1 hour" : "\(whole) hours")
-    }
-
-    /// A name for an unload-after value the picker's list doesn't offer (a later build's), or nil
-    /// if the list has it.
-    static func unlistedUnloadPeriod(_ minutes: Double) -> String? {
-        guard !UnloadRules.periods.contains(where: { $0.minutes == minutes }) else { return nil }
-        let whole = Int(minutes)
-        return whole % 60 == 0 && whole >= 120 ? "\(whole / 60) hours" : (whole == 1 ? "1 minute" : "\(whole) minutes")
     }
 }
