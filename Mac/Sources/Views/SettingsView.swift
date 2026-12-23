@@ -164,6 +164,15 @@ private struct GeneralSettings: View {
                 }
                 .onChange(of: listsSystemScreenshots) { SystemScreenshots.shared.apply() }
             }
+            Section("Websites as apps") {
+                LabeledContent {
+                    Button("Apps…") { showsWebApps = true }
+                } label: {
+                    Text("Installed apps")
+                    Text("File › Install Page as App… gives a site its own window and Dock icon.")
+                }
+                .sheet(isPresented: $showsWebApps) { WebAppList() }
+            }
             Section("Tools and extensions") {
                 LabeledContent {
                     Button("Open Library") { openLibrary() }

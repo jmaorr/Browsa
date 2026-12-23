@@ -48,6 +48,8 @@ struct BrowserCommands: Commands {
                 .disabled(tab == nil)
             Divider()
             Button("Save Page as PDF") { browser?.saveCurrentPDF() }.disabled(!hasPage)
+            Button("Install Page as App…") { browser?.installCurrentPageAsApp() }
+                .disabled(tab.map { $0.isPrivate || !WebApps.canInstall($0.url) } ?? true)
         }
 
         CommandGroup(after: .pasteboard) {

@@ -111,6 +111,10 @@ extension Browser {
                 out.append(BrowserCommand(id: "move:" + s.id.uuidString, title: String(localized: "Move Tab to \(s.name)"), subtitle: String(localized: "Space"), keywords: ["space"]))
             }
         }
+        if let tab = currentTab, !tab.isPrivate, WebApps.canInstall(tab.url) {
+            out.append(BrowserCommand(id: "install-app", title: String(localized: "Install Page as App…"), subtitle: String(localized: "Its own window and Dock icon"),
+                                      keywords: ["install", "app", "web app", "pwa", "dock", "shortcut"]))
+        }
         if let tab = currentTab, !Welcome.isWelcome(tab.url), shownTabs.count < SplitStore.maxPanes {
             out.append(BrowserCommand(id: "split-view", title: isSplit ? String(localized: "Add Tab to Split View") : String(localized: "New Split View"),
                                       keywords: ["split", "side by side", "two pages", "tile"]))
@@ -263,6 +267,7 @@ extension Browser {
         case "tab-window": if let t = currentTab { openInNewWindow(t) }
         case "new-window": library.openWindow()
         case "little-window": library.openLittleWindow()
+        case "install-app": installCurrentPageAsApp()
         case "tab-little-window": if let url = currentTab?.url { library.openLittleWindow(url) }
         case "zoom-in": zoom(1)
         case "zoom-out": zoom(-1)

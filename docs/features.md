@@ -50,6 +50,7 @@ from the repository root.
 | AppleScript, and Raycast script commands | No | #169 | `Mac/Resources/Browsa.sdef`, `Mac/Sources/State/Scripting.swift`, [`tools/raycast`](../tools/raycast/README.md). Private tabs are never listed. |
 | Address bar in the page, in the page's own colour (Integrated) | No | #169 | `Mac/Sources/Views/PageSurface.swift`, Settings › Appearance › Address bar |
 | Grain in a Space's theme | No | #169 | `themeGrain` in `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `SurfaceGrain` in `Mac/Sources/Support/Style.swift`; synced |
+| Websites as apps in the Dock | No | #169 | File › Install Page as App…. `Mac/Sources/WebApps/`, `Mac/WebApp/main.swift`. Each has its own sign-ins, runs no extensions or Boosts, and is signed for this Mac only |
 | Arc, Dia, Zen and Firefox shortcut presets | No | #169 | `Mac/Sources/State/Shortcuts.swift` |
 | Turn features on and off during onboarding, AI included | No | #169 | `Mac/Sources/Welcome/WelcomeLibrary.swift` |
 | Command bar (⌘T, ⌘K) with sums and !bangs | Yes | 1.0, bangs 1.1 | `Mac/Sources/Views/CommandBar.swift`, `Packages/BrowserKit/Sources/Suggest/Bangs.swift`; tests `BangsAndCalculatorTests.swift` |
