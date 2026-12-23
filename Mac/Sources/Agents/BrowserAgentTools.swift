@@ -150,7 +150,10 @@ enum BrowserAgentTools {
 
         toolbox.register(AgentTool(
             name: "page_type", title: "Type",
-            description: "Types into a field (a number from page_read, or a CSS selector), replacing what's there. Set submit to press Return.",
+            description: """
+            Types into a field (a number from page_read, or a CSS selector), replacing what's there. For a \
+            dropdown (select), give the option to choose, by its label or value. Set submit to press Return.
+            """,
             inputSchema: ["type": "object", "required": ["text"], "properties": [
                 "tab": tabArg,
                 "ref": ["type": "number"],
@@ -162,30 +165,13 @@ enum BrowserAgentTools {
         ) { args, _ in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
             let target = try targetExpression(args)
-            let text = jsString(args["text"]?.string ?? "")
             let submit = args["submit"]?.bool == true
-            let raw = try await bridge.controller(for: tab).page.evaluate("""
-                const el = \(target);
-                if (!el) return 'missing';
-                el.scrollIntoView({block: 'center'});
-                el.focus();
-                if (el.isContentEditable) { el.textContent = \(text); }
-                else {
-                  // Through the prototype's setter, so React and friends notice.
-                  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-                  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, \(text));
-                }
-                el.dispatchEvent(new Event('input', {bubbles: true}));
-                el.dispatchEvent(new Event('change', {bubbles: true}));
-                if (\(submit)) {
-                  el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-                  if (el.form) el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit();
-                }
-                return 'ok';
-                """, inWorld: world)
-            if raw as? String == "missing" { return .error("Couldn't find that field.") }
+            let raw = try await bridge.controller(for: tab).page.evaluate(
+                AgentFieldScript.fill(target: target, text: args["text"]?.string ?? "", submit: submit), inWorld: world)
+            let result = JSONValue(any: raw)
+            if let error = result["error"]?.string { return .error(error) }
             if submit { try? await Task.sleep(for: .milliseconds(300)); await waitForLoad(tab) }
-            return .text("Typed.")
+            return .text(result["chose"]?.string.map { "Chose \"\($0)\"." } ?? "Typed.")
         })
 
         toolbox.register(AgentTool(
@@ -383,6 +369,7 @@ enum BrowserAgentTools {
           const o = { ref: i + 1, kind: el.getAttribute('role') || el.tagName.toLowerCase(), label: label(el) };
           if (el.type && el.tagName === 'INPUT') o.type = el.type;
           if (el.href) o.href = el.href;
+          if (el.tagName === 'SELECT') o.chosen = [...el.selectedOptions].map(e => e.label.trim()).join(', ').slice(0, 80);
           if (el.disabled) o.disabled = true;
           return o;
         });
