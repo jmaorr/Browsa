@@ -15,7 +15,8 @@ A native WebKit browser for iPhone Duo, iPhone and iPad, open source under the [
 is, or fork it as a starting point for your own browser. See it at [browsa.app](https://browsa.app). It brings Arc's navigation model to iOS:
 
 - **Unfolded (inner display):** a collapsible sidebar with spaces, pinned tabs and today tabs. The
-  sidebar toggle and a one-tap **New Tab** sit in the Duo's system vertical bar.
+  sidebar toggle and a one-tap **New Tab** sit in the Duo's system vertical bar. Drag the sidebar's
+  edge to resize it.
 - **Folded (outer display):** a phone layout with an address pill and an Arc-style **plus** button
   at the bottom. Swipe the pill sideways to switch tabs, or up to see all tabs.
 - **iPhone:** one bottom bar with back, the address capsule, tabs and plus. **iPad** and the Duo's
@@ -174,7 +175,6 @@ leaves the list and then closes the sheet.
 
 Good places to start if you'd like to extend it:
 
-- Resizing the sidebar by dragging its edge
 - Drag and drop of links and favourites between the sidebar and other apps
 - CloudKit sync (the Mac app already has a profile for each space; the iOS app doesn't yet)
 - Storing history in SQLite with full-text search (GRDB + FTS5) instead of JSON, once history gets big

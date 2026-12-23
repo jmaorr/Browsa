@@ -44,6 +44,10 @@ struct UnfoldedWideLayout: View {
 
     /// Put the sidebar on the edge opposite the system vertical bar so they never stack.
     private var sidebarEdge: HorizontalEdge { verticalBarEdge == .leading ? .trailing : .leading }
+    @AppStorage(SidebarWidth.key) private var chosenWidth = Double(SidebarWidth.standard)
+    /// The width under your finger, while you drag the sidebar's edge.
+    @State private var draggedWidth: CGFloat?
+    @State private var layoutWidth: CGFloat = 0
     /// The status bar alone, for the page when the docked sidebar sits under the window's controls.
     @State private var statusInset: CGFloat = 0
     @State private var topInset: CGFloat = 0
@@ -51,8 +55,9 @@ struct UnfoldedWideLayout: View {
 
     var body: some View {
         let space = browser.currentSpace
+        let sidebarWidth = draggedWidth ?? fit(chosenWidth)
         NavigationStack {
-            SidebarContainer(isDocked: space.isSidebarOpen, edge: sidebarEdge,
+            SidebarContainer(isDocked: space.isSidebarOpen, edge: sidebarEdge, width: sidebarWidth,
                              tint: SpacePalette.color(for: space),
                              pageFill: browser.currentTab?.pageBackground.map { Color(cgColor: $0) } ?? Color(.systemBackground)) {
                 // Clears the status bar or an iPad window's controls.
@@ -67,13 +72,24 @@ struct UnfoldedWideLayout: View {
                     WebContentView(bottomObscuredInset: space.isSidebarOpen ? BarMetrics.dockedPageInset : BarMetrics.underCapsuleInset)
                 }
             }
+            .overlay(alignment: sidebarEdge == .leading ? .leading : .trailing) {
+                if space.isSidebarOpen {
+                    SidebarResizeHandle(isSidebarOpen: true, width: sidebarWidth, edge: sidebarEdge, fit: fit) { draggedWidth = $0 } onEnd: {
+                        chosenWidth = $0
+                        draggedWidth = nil
+                    }
+                    // Centred on the sidebar's margin, just short of the page.
+                    .padding(sidebarEdge == .leading ? .leading : .trailing, sidebarWidth - SidebarResizeHandle.thickness / 2 - 6)
+                    .transition(.opacity)
+                }
+            }
             // The keyboard goes over the page without resizing it. WebKit scrolls the field into view.
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .overlay(alignment: .bottom) {
                 if verticalBarEdge == nil {
                     // Across the page, beside the sidebar when it's docked.
                     NoGutterBar(bottomInset: bottomInset) { toggleSidebar() }
-                        .padding(.leading, space.isSidebarOpen ? SidebarContainer<EmptyView, EmptyView>.defaultWidth : 0)
+                        .padding(.leading, space.isSidebarOpen ? sidebarWidth : 0)
                 } else if !space.isSidebarOpen {
                     // The sidebar holds the address; with it hidden, the same capsule as the outer display.
                     BottomBar().frame(maxWidth: 480).hiddenWhileKeyboardIsUp().transition(.opacity)
@@ -94,6 +110,7 @@ struct UnfoldedWideLayout: View {
                 toggleSidebar()
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { layoutWidth = $0 }
         // Measured outside the stack, whose bar counts as safe area until it has finished hiding.
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusInset = $0 }
         .onGeometryChange(for: CGFloat.self) { BarMetrics.topCornerInset($0) } action: { topInset = $0 }
@@ -103,6 +120,9 @@ struct UnfoldedWideLayout: View {
             Button("") { toggleSidebar() }.keyboardShortcut("s", modifiers: .command).hidden()
         }
     }
+
+    /// At most half the window, so the page always has the other half.
+    private func fit(_ width: CGFloat) -> CGFloat { SidebarWidth.fitted(width, in: layoutWidth, share: 0.5) }
 
     private func toggleSidebar() {
         let space = browser.currentSpace
