@@ -18,7 +18,13 @@ struct UnfoldedLayout: View {
         Group {
             if isWide { UnfoldedWideLayout() } else { UnfoldedPortraitLayout() }
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscape = $0 }
+        // The whole screen, keyboard included: without it, typing in portrait would look like landscape and swap
+        // the layout under you.
+        .background {
+            Color.clear
+                .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscape = $0 }
+                .ignoresSafeArea()
+        }
         // Rotating swaps layouts outright, for the same reason PostureReader does.
         .transaction(value: isWide) { t in
             t.animation = nil

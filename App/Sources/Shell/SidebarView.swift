@@ -75,33 +75,38 @@ struct SidebarView: View {
     /// Everything that changes with the space: pinned, New Tab and Today, scrolling together.
     private func spaceTabs(_ space: Space) -> some View {
         let pinnedCount = browser.pinnedRows(in: space).count
-        return List {
-            // Favourites scroll with the rest, so many of them never squeeze the tabs out.
-            FavoriteTiles()
-                .padding(.bottom, 6)
-                .sidebarRow()
-            PinnedList(space: space, mode: .inList)
-                .sidebarRow()
-            if pinnedCount > 0 {
-                Divider()
-                    .padding(.vertical, 6)
-                    .sidebarRow()
-            }
-            newTabRow(space)
-                .sidebarRow()
-            // Today as listed: tabs a favourite tile owns show on the tile instead.
-            ForEach(space.listedToday) { tab in
-                TabRow(tab: tab, selected: tab.id == space.selectedTabID)
-                    .spaceCascade(index: (space.listedToday.firstIndex { $0.id == tab.id } ?? 0) + pinnedCount,
-                                  distance: Self.cascadeDistance, spaceSwitch: browser.lastSpaceSwitch)
-                    .sidebarRow()
-            }
-            .onMove { from, to in browser.moveListedToday(in: space, fromOffsets: from, toOffset: to) }
+        let today = space.listedToday
+        let reorder: ReorderAction = { ids, before in
+            // Looked up again: tabs can come and go during a drag.
+            let tabs = space.listedToday
+            let from = IndexSet(ids.compactMap { id in tabs.firstIndex { $0.id == id } })
+            guard !from.isEmpty else { return }
+            let to = before.flatMap { id in tabs.firstIndex { $0.id == id } } ?? tabs.count
+            withAnimation(Motion.snappy) { browser.moveListedToday(in: space, fromOffsets: from, toOffset: to) }
         }
-        .listStyle(.plain)
-        // Pinned, so the selected tab's taller background never changes the spacing between tabs.
-        .environment(\.defaultMinListRowHeight, TabRow.pitch)
-        .scrollContentBackground(.hidden)
+        // A stack, not a `List`: a list takes the favourites for one row, so a long press on any tile showed the
+        // first tile's menu, and none of them could be dragged.
+        return ScrollView {
+            LazyVStack(spacing: 2) {
+                // Favourites scroll with the rest, so many of them never squeeze the tabs out.
+                FavoriteTiles()
+                    .padding(.bottom, 6)
+                if pinnedCount > 0 {
+                    PinnedList(space: space, mode: .sidebar)
+                    Divider()
+                        .frame(height: TabRow.pitch - 2)
+                }
+                newTabRow(space)
+                // Today as listed: tabs a favourite tile owns show on the tile instead.
+                ReorderableItems(items: today, move: reorder) { tab in
+                    TabRow(tab: tab, selected: tab.id == space.selectedTabID)
+                        .spaceCascade(index: (today.firstIndex { $0.id == tab.id } ?? 0) + pinnedCount,
+                                      distance: Self.cascadeDistance, spaceSwitch: browser.lastSpaceSwitch)
+                }
+            }
+            .reorders(BrowserTab.self, move: reorder)
+            .padding(.vertical, 1)
+        }
         // The swipe moves this space's list, not whichever list is showing: on release the old one leaves
         // from where the finger left it, and the new one starts in place.
         .offset(x: swipeOffset)
@@ -117,10 +122,14 @@ struct SidebarView: View {
 
     private func newTabRow(_ space: Space) -> some View {
         Button { browser.presentNewTab() } label: {
-            Label(space.isPrivate ? "New Private Tab" : "New Tab", systemImage: "plus")
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: TabRow.pitch - 2, alignment: .leading)
-                .contentShape(.rect)
+            // Spaced as a tab's icon and title are, so the two line up.
+            HStack(spacing: 10) {
+                Image(systemName: "plus").frame(width: 20).accessibilityHidden(true)
+                Text(space.isPrivate ? "New Private Tab" : "New Tab")
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: TabRow.pitch - 2, alignment: .leading)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
@@ -180,15 +189,6 @@ struct SidebarView: View {
             .glassEffect(.regular, in: .capsule)
         }
         .buttonStyle(.plain)
-    }
-}
-
-private extension View {
-    /// A sidebar list row: no separators, no background of its own, a point above and below.
-    func sidebarRow() -> some View {
-        listRowInsets(.init(top: 1, leading: 0, bottom: 1, trailing: 0))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
     }
 }
 
@@ -298,8 +298,11 @@ private struct SpaceSwipeGesture: UIGestureRecognizerRepresentable {
             return abs(v.x) > abs(v.y) * 1.5
         }
 
-        /// Alongside the list's own scrolling, which can't move sideways anyway.
+        /// Alongside the list's own scrolling, which can't move sideways anyway. Not alongside a row's press:
+        /// a swipe that starts on a tab has to cancel it, or letting go would open that tab as well.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer
+        }
     }
 }

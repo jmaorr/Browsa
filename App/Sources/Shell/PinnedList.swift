@@ -9,14 +9,13 @@ import Suggest
 ///   step per level. A closed folder shows how many tabs it holds.
 /// - Long press a tab: Unpin, Move to (a folder, out of its folder, a new folder), Rename, Duplicate,
 ///   Move to Space, Unload. Long press a folder: Rename, Delete (its tabs stay pinned).
-/// - Drag to reorder within a level. In the sidebar's `List` that's the list's own move; elsewhere a
-///   reorderable stack. A drag that would change level does nothing: "Move to" does that.
+/// - Drag to reorder within a level. A drag that would change level does nothing: "Move to" does that.
 /// - Live Folders are the Mac's alone for now and aren't shown (`BrowserState.pinnedRows`).
 struct PinnedList: View {
     enum Mode {
-        /// Rows for a `List` the caller owns, reordered with the list's move.
-        case inList
-        /// Its own stack of rows, reorderable by dragging or not.
+        /// The sidebar's rows: a little shorter, reorderable, arriving one after another with their Space.
+        case sidebar
+        /// Rows of the full 44 points, reorderable by dragging or not.
         case stack(reorderable: Bool)
     }
 
@@ -32,41 +31,28 @@ struct PinnedList: View {
     var body: some View {
         let rows = browser.pinnedRows(in: space)
         let tree = space.pinnedTree
-        switch mode {
-        case .inList:
-            ForEach(rows) { row in
-                PinnedRowView(row: row, space: space, tree: tree, height: TabRow.pitch - 2, naming: $naming, onSelect: select)
-                    .spaceCascade(index: rows.firstIndex(of: row) ?? 0, distance: 140, spaceSwitch: browser.lastSpaceSwitch)
-            }
-            .onMove { source, destination in
-                guard let i = source.first else { return }
-                move(rows[i].id, place: PinnedOutline.listMove(rows[i].id, toOffset: destination, rows: rows, layout: tree))
-            }
-        case .stack(let reorderable):
-            if reorderable {
-                VStack(spacing: 2) {
-                    ForEach(rows) { row($0, tree: tree) }
-                        .reorderable()
+        let reorder: ReorderAction = { ids, before in
+            guard let id = ids.first else { return }
+            move(id, place: PinnedOutline.listMove(id, before: before, rows: rows, layout: tree))
+        }
+        VStack(spacing: 2) {
+            switch mode {
+            case .sidebar:
+                ReorderableItems(items: rows, move: reorder) { item in
+                    row(item, tree: tree, height: TabRow.pitch - 2)
+                        .spaceCascade(index: rows.firstIndex(of: item) ?? 0, distance: 140, spaceSwitch: browser.lastSpaceSwitch)
                 }
-                .reorderContainer(for: PinnedRow.self) { difference in
-                    guard let id = difference.sources.first else { return }
-                    let before: UUID? = switch difference.destination.position {
-                    case .before(let target): target
-                    case .end: nil
-                    }
-                    move(id, place: PinnedOutline.listMove(id, before: before, rows: rows, layout: tree))
-                }
-            } else {
-                VStack(spacing: 2) {
-                    ForEach(rows) { row($0, tree: tree) }
-                }
+            case .stack(reorderable: true):
+                ReorderableItems(items: rows, move: reorder) { row($0, tree: tree) }
+            case .stack(reorderable: false):
+                ForEach(rows) { row($0, tree: tree) }
             }
         }
+        .reorders(PinnedRow.self, move: reorder)
     }
 
-    /// Outside the sidebar's list there are no row insets, so rows take the full 44 points themselves.
-    private func row(_ row: PinnedRow, tree: [PinnedNode]) -> some View {
-        PinnedRowView(row: row, space: space, tree: tree, height: TabRow.pitch, naming: $naming, onSelect: select)
+    private func row(_ row: PinnedRow, tree: [PinnedNode], height: CGFloat = TabRow.pitch) -> some View {
+        PinnedRowView(row: row, space: space, tree: tree, height: height, naming: $naming, onSelect: select)
     }
 
     private func select(_ tab: BrowserTab) {
@@ -248,7 +234,7 @@ struct TabRowLabel: View {
     let tab: BrowserTab
     let selected: Bool
     var indent: CGFloat = 0
-    /// 42 in the sidebar's list, whose row insets add a point above and below; 44 elsewhere.
+    /// 42 in the sidebar, where the gaps between rows make it up to 44; 44 elsewhere.
     var height: CGFloat = TabRow.pitch - 2
     /// Room kept clear at the end of the row, for a button laid over it.
     var trailingRoom: CGFloat = 0

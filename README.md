@@ -89,7 +89,7 @@ xcodegen            # generates Browsa.xcodeproj from project.yml
 open Browsa.xcodeproj
 ```
 
-You need Xcode 27.2 or later and the iOS 27.2 SDK. The app runs on iOS 27.1 or later, on an iPhone
+You need Xcode 27.2 or later and the iOS 27.2 SDK. The app runs on iOS 26 or later, on an iPhone
 Duo, other iPhones and iPad, or their simulators.
 
 To build your own copy, change `DEVELOPMENT_TEAM` and `bundleIdPrefix` in `project.yml`, and the

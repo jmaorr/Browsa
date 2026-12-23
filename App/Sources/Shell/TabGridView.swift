@@ -323,6 +323,13 @@ struct TabGridOverlay: View {
         .onKeyPress(.escape) { close(into: browser.currentTab); return .handled }
     }
 
+    /// Leaves the grid where it is. The grid otherwise still follows the card it last scrolled to, and
+    /// scrolls after that card (sideways too) when the cards change order.
+    private func holdScroll() {
+        guard let numbers = cardFrames.scrollNumbers else { return }
+        instantly { position.scrollTo(y: numbers.offset + numbers.insetTop) }
+    }
+
     private func scroll(to target: GalleryTarget) {
         switch target {
         case .card(let id): position.scrollTo(id: id, anchor: .center)
@@ -387,6 +394,7 @@ struct TabGridOverlay: View {
             }
             .dropDestination(for: String.self) { items, _ in
                 guard let raw = items.first, let id = UUID(uuidString: raw), let moved = self.tab(id) else { return false }
+                holdScroll()
                 withAnimation(Motion.snappy) { browser.moveTab(moved, before: tab) }
                 return true
             }
