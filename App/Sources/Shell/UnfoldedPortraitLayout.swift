@@ -16,6 +16,7 @@ struct UnfoldedPortraitLayout: View {
             NavigationStack {
                 page
                     .toolbar(.hidden, for: .navigationBar)
+                    .duoVerticalBar(isOff: GutterlessTrial.shared.hidesGutter)
                     .pageColoredSurroundings(browser.currentTab)
             }
             if isSidebarShown {
@@ -49,11 +50,13 @@ struct UnfoldedPortraitLayout: View {
 
     private var page: some View {
         ZStack {
-            WebContentView(topObscuredInset: topInset, bottomObscuredInset: BarMetrics.underCapsuleInset)
+            WebContentView(topObscuredInset: GutterlessTrial.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             Color.clear
                 .allowsHitTesting(false)
-                .overlay(alignment: .bottom) { NoGutterBar(bottomInset: bottomInset) { setSidebar(!isSidebarShown) } }
+                .overlay(alignment: .bottom) {
+                    GutterlessTrialBar { NoGutterBar(bottomInset: bottomInset) { setSidebar(!isSidebarShown) } }
+                }
         }
     }
 
@@ -90,7 +93,7 @@ struct NoGutterBar: View {
     var bottomInset: CGFloat
     var onToggleSidebar: () -> Void
 
-    private var compact: Bool { browser.currentTab?.isChromeCompact ?? false }
+    private var compact: Bool { GutterlessTrial.shared.isCompact(browser.currentTab) }
 
     var body: some View {
         HStack(spacing: 8) {

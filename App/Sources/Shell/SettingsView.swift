@@ -81,6 +81,8 @@ struct SettingsView: View {
                     Text("Outside private tabs, search suggestions send what you type to \(SuggestEngine.defaultSources(for: browser.settings.searchEngine).map(\.displayName).formatted(.list(type: .and))). Favourites, history, open tabs and the built-in list of popular sites are always matched on the device.")
                 }
 
+                Section { LayoutSettingsRow() }
+
                 Section {
                     Toggle("Desktop sites when unfolded", isOn: $browser.settings.desktopSitesWhenUnfolded)
                     if browser.adaptiveDarkModeAvailable {

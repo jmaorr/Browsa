@@ -13,11 +13,11 @@ struct PhoneLayout: View {
     @State private var topInset: CGFloat = 0
     @State private var bottomInset: CGFloat = 0
 
-    private var compact: Bool { browser.currentTab?.isChromeCompact ?? false }
+    private var compact: Bool { GutterlessTrial.shared.isCompact(browser.currentTab) }
 
     var body: some View {
         ZStack {
-            WebContentView(topObscuredInset: topInset, bottomObscuredInset: BarMetrics.underCapsuleInset)
+            WebContentView(topObscuredInset: GutterlessTrial.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             TabGridOverlay()
             // The gallery has its own bar (Done, Spaces, new tab) while it's up. This one comes back
@@ -25,7 +25,7 @@ struct PhoneLayout: View {
             Color.clear
                 .allowsHitTesting(false)
                 .overlay(alignment: .bottom) {
-                    if !browser.isTabSwitcherPresented && !browser.tabGridIsOnScreen { bar.transition(.opacity) }
+                    if !browser.isTabSwitcherPresented && !browser.tabGridIsOnScreen { GutterlessTrialBar { bar }.transition(.opacity) }
                 }
         }
         .pageColoredSurroundings(browser.tabGridLandingTab ?? browser.currentTab, galleryIsUp: browser.tabGridCoversPage)
@@ -44,14 +44,8 @@ struct PhoneLayout: View {
                 if browser.downloads.isIndicatorVisible {
                     DownloadProgressButton().glassCircleButton().transition(.opacity)
                 }
-                HStack(spacing: 0) {
-                    TabsButton().frame(width: 42, height: BarMetrics.capsuleHeight).contentShape(.rect)
-                    NewTabButton().frame(width: 42, height: BarMetrics.capsuleHeight).contentShape(.rect)
-                }
-                .labelStyle(.iconOnly)
-                .fontWeight(.medium)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .transition(.opacity)
+                TabsButton().glassCircleButton().transition(.opacity)
+                NewTabButton().glassCircleButton().transition(.opacity)
             }
         }
         .frame(maxWidth: BarMetrics.floatingBarMaxWidth)

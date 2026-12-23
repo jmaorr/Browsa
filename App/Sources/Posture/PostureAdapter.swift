@@ -82,12 +82,12 @@ extension View {
         #endif
     }
 
-    /// Folded layout: we draw our own Arc-style bottom bar, so switch the system vertical bar off.
-    func duoDisableVerticalBar() -> some View {
+    /// Switches the system vertical bar off, which puts the status bar back along the top.
+    func duoVerticalBar(isOff: Bool) -> some View {
         #if NO_DUO_SDK
         self
         #else
-        toolbarVerticalBehavior(.disabled)
+        toolbarVerticalBehavior(isOff ? .disabled : .automatic)
         #endif
     }
 }
@@ -107,13 +107,21 @@ extension ToolbarContent {
 private struct VerticalEdgeStandIn: EnvironmentKey { static let defaultValue: HorizontalEdge? = nil }
 #endif
 
+private struct GutterIsOffKey: EnvironmentKey { static let defaultValue = false }
+
 extension EnvironmentValues {
+    /// We've switched the vertical bar off. The system goes on reporting the edge it would use.
+    var gutterIsOff: Bool {
+        get { self[GutterIsOffKey.self] }
+        set { self[GutterIsOffKey.self] = newValue }
+    }
+
     /// Which edge the system put its vertical bar on (nil when there isn't one).
     var duoToolbarVerticalEdge: HorizontalEdge? {
         #if NO_DUO_SDK
-        self[VerticalEdgeStandIn.self]
+        gutterIsOff ? nil : self[VerticalEdgeStandIn.self]
         #else
-        toolbarVerticalEdge
+        gutterIsOff ? nil : toolbarVerticalEdge
         #endif
     }
 }

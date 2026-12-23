@@ -47,6 +47,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only uses the system's HTTPS, which is exempt, so uploads skip the export compliance question.
         ITSAppUsesNonExemptEncryption: false
+        # Lets animations run at the screen's full 120 frames a second. iPhones hold them to 60 without it.
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
         # Downloads land in Documents/Downloads and show up in the Files app.
         # Audio and picture-in-picture keep going when you leave the app, like Safari.
