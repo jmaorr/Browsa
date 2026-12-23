@@ -737,9 +737,10 @@ struct ColorPickerSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button(ui.isPicking ? "Click the Page…" : "Pick a Colour", systemImage: "eyedropper") { startPicking() }
+                Button(ui.isPicking ? "Cancel" : "Pick a Colour", systemImage: ui.isPicking ? "xmark" : "eyedropper") {
+                    if ui.isPicking { stopPicking() } else { startPicking() }
+                }
                     .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.regular)
-                    .disabled(ui.isPicking)
                     .help("Click anywhere on the page to take its colour. Esc cancels.")
                 Spacer()
                 Picker("Copy As", selection: $ui.pickerFormat) {
@@ -760,6 +761,9 @@ struct ColorPickerSection: View {
                 }
             }
         }
+        // The lens belongs to this page and this button: without either, it goes.
+        .onChange(of: browser.currentTab?.id) { stopPicking() }
+        .onDisappear { stopPicking() }
     }
 
     @ViewBuilder private func currentSample(_ color: DevColor) -> some View {
@@ -801,6 +805,12 @@ struct ColorPickerSection: View {
 
     @State private var pickerOverlay: ColorPickerOverlay?
 
+    private func stopPicking() {
+        pickerOverlay?.cancel()
+        pickerOverlay = nil
+        ui.isPicking = false
+    }
+
     private func startPicking() {
         guard let page = browser.currentController?.page,
               let pageView = browser.currentController?.page?.view else {
@@ -815,6 +825,11 @@ struct ColorPickerSection: View {
             guard let snapshot = await page.snapshot(rect: nil) else {
                 ui.isPicking = false
                 browser.showToast(String(localized: "Couldn't capture the page"))
+                return
+            }
+            // Stopped, or on another tab, before the picture was there.
+            guard ui.isPicking, pageView.window != nil, browser.currentController?.page?.view === pageView else {
+                ui.isPicking = false
                 return
             }
 
@@ -1006,12 +1021,14 @@ struct PagePixels {
 
 /// A clear window over the page while you pick a colour: a lens takes the pointer's place.
 /// Click picks, ⇧-click picks and goes on, scrolling zooms, the arrow keys move one pixel (ten with ⇧).
+/// Esc stops it, and so does a click beside the page, another window or app, or a new size for the page's window.
 @MainActor
 final class ColorPickerOverlay {
     private var window: NSWindow?
     private var onPick: ((DevColor, Int, Int, Bool) -> Void)?
     private var onCancel: (() -> Void)?
     private var monitor: Any?
+    private var observers: [NSObjectProtocol] = []
     private var didFinish = false
     private let model = Model()
 
@@ -1061,31 +1078,89 @@ final class ColorPickerOverlay {
         model.pixels = PagePixels(snapshot)
         model.size = frame.size
 
-        let w = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let w = KeyPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.isOpaque = false
         w.backgroundColor = .clear
         w.hasShadow = false
-        w.level = .floating
-        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        w.contentView = NSHostingView(rootView: ColorPickerOverlayView(model: model) { [weak self] in self?.pick() })
+        w.hidesOnDeactivate = false
+        w.animationBehavior = .none
+        w.collectionBehavior = [.fullScreenAuxiliary]
+        let surface = Surface(rootView: ColorPickerOverlayView(model: model))
+        surface.onMove = { [weak self] in self?.model.move(to: $0) }
+        surface.onClick = { [weak self] in self?.pick() }
+        w.contentView = surface
         window = w
-        w.orderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        // On top of its own window only, and it moves along with it.
+        view.window?.addChildWindow(w, ordered: .above)
+        w.makeKeyAndOrderFront(nil)
+        observe(NSWindow.didResignKeyNotification, of: w)
+        if let parent = view.window {
+            observe(NSWindow.didResizeNotification, of: parent)
+            observe(NSWindow.willCloseNotification, of: parent)
+        }
+        observe(NSApplication.didResignActiveNotification, of: NSApp)
         // The lens is there at once if the pointer already is.
         let mouse = NSEvent.mouseLocation
         if let start { model.move(to: start) } else if frame.contains(mouse) { model.move(to: CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)) }
 
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self else { return event }
             return self.take(event) ? nil : event
         }
     }
 
+    private func observe(_ name: Notification.Name, of object: AnyObject) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancel() }
+        })
+    }
+
+    /// A borderless window doesn't take the keyboard by itself, and without it Esc and the pointer's comings and goings can be missed.
+    private final class KeyPanel: NSPanel {
+        override var canBecomeKey: Bool { true }
+    }
+
+    /// Follows the pointer whatever window is in front, and takes the very first click.
+    private final class Surface: NSHostingView<ColorPickerOverlayView> {
+        var onMove: (CGPoint?) -> Void = { _ in }
+        var onClick: () -> Void = {}
+        private var area: NSTrackingArea?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let area { removeTrackingArea(area) }
+            let a = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+            addTrackingArea(a)
+            area = a
+        }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+        override func mouseEntered(with event: NSEvent) { follow(event) }
+        override func mouseMoved(with event: NSEvent) { follow(event) }
+        override func mouseDragged(with event: NSEvent) { follow(event) }
+        override func mouseExited(with event: NSEvent) { onMove(nil) }
+        override func mouseDown(with event: NSEvent) { follow(event); onClick() }
+
+        private func follow(_ event: NSEvent) {
+            let p = convert(event.locationInWindow, from: nil)
+            onMove(bounds.contains(p) ? CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y) : nil)
+        }
+    }
+
     var windowNumber: Int { window?.windowNumber ?? 0 }
+    var isLensShown: Bool { model.point != nil }
     private var scrolled: CGFloat = 0
 
     private func take(_ event: NSEvent) -> Bool {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown {
+            // Beside the page: that click only stops it.
+            guard event.window !== window || event.type == .rightMouseDown else { return false }
+            cancel()
+            return true
+        }
         if event.type == .scrollWheel {
             guard event.window === window else { return false }
             scrolled += event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 12)
@@ -1129,16 +1204,21 @@ final class ColorPickerOverlay {
         model.hidePointer(false)
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        window?.orderOut(nil)
-        window?.close()
+        for o in observers { NotificationCenter.default.removeObserver(o) }
+        observers = []
+        guard let w = window else { return }
         window = nil
+        let parent = w.parent, hadKeys = w.isKeyWindow
+        parent?.removeChildWindow(w)
+        w.orderOut(nil)
+        w.close()
+        if hadKeys { parent?.makeKey() }
     }
 }
 
 /// The lens: the pixels around the pointer, in a ring of the colour in the middle, with its code beside it.
 struct ColorPickerOverlayView: View {
     let model: ColorPickerOverlay.Model
-    let onClick: () -> Void
     @State private var showsHint = true
     private static let lens: CGFloat = 148, ring: CGFloat = 9
 
@@ -1147,11 +1227,6 @@ struct ColorPickerOverlayView: View {
             ZStack {
                 // Nearly clear rather than clear: a click on a clear window falls through it.
                 Color.black.opacity(0.001)
-                    .contentShape(.rect)
-                    .onContinuousHover { phase in
-                        if case .active(let p) = phase { model.move(to: p) } else { model.move(to: nil) }
-                    }
-                    .onTapGesture { onClick() }
                 if let point = model.point, let color = model.color {
                     let below = point.y + Self.lens / 2 + 52 < geo.size.height
                     lens(color)

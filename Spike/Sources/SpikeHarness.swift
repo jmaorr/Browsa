@@ -429,7 +429,36 @@ enum SpikeHarness {
         case "pickColour":
             // The colour picker over the page, its lens at x, y.
             guard let page = browser.currentController?.page, let picture = await page.snapshot(rect: nil) else { return .json(["ok": false]) }
+            // {"end":"click"}, "leave", "esc", "beside", "resize" or "away" ends it with the app's own events, and says what happened.
             let picker = ColorPickerOverlay()
+            if let end = j["end"] as? String, let w = browser.nsWindow {
+                var picked = "", cancelled = false
+                picker.present(over: page.view, snapshot: picture, at: CGPoint(x: 300, y: 300), onPick: { c, _, _, _ in picked = c.hex }, onCancel: { cancelled = true })
+                let number = picker.windowNumber, over = NSApp.window(withWindowNumber: number)
+                try? await Task.sleep(for: .milliseconds(300))
+                let hadKeys = over?.isKeyWindow ?? false
+                func mouse(_ t: NSEvent.EventType, _ p: NSPoint, in n: Int) {
+                    if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: n, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) }
+                }
+                switch end {
+                case "click": mouse(.leftMouseDown, NSPoint(x: 200, y: 200), in: number); mouse(.leftMouseUp, NSPoint(x: 200, y: 200), in: number)
+                case "leave":
+                    if let e = NSEvent.enterExitEvent(with: .mouseExited, location: NSPoint(x: -5, y: 100), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: number, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { over?.contentView?.mouseExited(with: e) }
+                case "esc":
+                    if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                                                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) }
+                case "beside": mouse(.leftMouseDown, NSPoint(x: 120, y: 300), in: w.windowNumber); mouse(.leftMouseUp, NSPoint(x: 120, y: 300), in: w.windowNumber)
+                case "resize": var f = w.frame; f.size.width -= 20; w.setFrame(f, display: true)
+                default: NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+                let lens = picker.isLensShown, open = picker.windowNumber != 0
+                picker.cancel()
+                return .json(["end": end, "hadKeys": hadKeys, "picked": picked, "cancelled": cancelled, "stillOpen": open, "lensShown": lens,
+                              "windowLeft": over?.isVisible ?? false, "keysBack": w.isKeyWindow])
+            }
             picker.present(over: page.view, snapshot: picture, at: CGPoint(x: j["x"] as? Double ?? 300, y: j["y"] as? Double ?? 300), onPick: { _, _, _, _ in }, onCancel: {})
             Task { try? await Task.sleep(for: .seconds(j["seconds"] as? Double ?? 5)); picker.cancel() }
             return .json(["window": picker.windowNumber])
