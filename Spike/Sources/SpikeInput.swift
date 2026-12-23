@@ -106,6 +106,28 @@ enum SpikeInput {
         (target ?? content).scrollWheel(with: event)
     }
 
+    /// Two fingers pulling down on a trackpad, held for a moment and let go.
+    static func pull(x: Double, y: Double, by distance: Double) async {
+        guard let window, let content = window.contentView else { return }
+        let p = point(x, y, in: window)
+        let target = content.superview?.hitTest(content.convert(p, from: nil)) ?? content
+        let screen = window.convertPoint(toScreen: p)
+        let steps = 16
+        for step in 0...(steps + 1) {
+            let moves = step > 0 && step <= steps
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                   wheel1: moves ? Int32(distance / Double(steps)) : 0, wheel2: 0, wheel3: 0) else { return }
+            cg.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - screen.y)
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            // Began, changed, ended.
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: step == 0 ? 1 : moves ? 2 : 4)
+            if step > steps { try? await Task.sleep(for: .milliseconds(400)) }
+            // Straight to the page, past the app's own watchers, so tell the one that cares.
+            if let event = NSEvent(cgEvent: cg) { TrackpadFingers.note(event); target.scrollWheel(with: event) }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
     // MARK: Keys
 
     static let keyCodes: [String: UInt16] = [

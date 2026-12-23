@@ -165,7 +165,7 @@ struct SpaceTabs: View {
             }
             // Right-click the sidebar's empty space to add to it; rows have their own menus.
             .contextMenu {
-                Button("New Tab", systemImage: "plus") { browser.showCommandBar(.newTab) }
+                NewTabMenuItems()
                 if !space.isPrivate {
                     Button("New Folder", systemImage: "folder.badge.plus") {
                         withAnimation(Motion.snappy) { browser.newFolder() }
@@ -735,7 +735,7 @@ private struct NewTabRow: View {
         .onTapGesture { browser.showCommandBar(.newTab) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu {
-            Button("New Tab", systemImage: "plus") { browser.showCommandBar(.newTab) }
+            NewTabMenuItems()
             if browser.canTidyTabs(in: browser.currentSpace) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
             if canClear {
                 Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
@@ -1254,6 +1254,29 @@ struct TabMenu: View {
                 withAnimation(Motion.snappy) { browser.close(tab) }
             }
         }
+    }
+}
+
+/// The ways to open a new tab, in the menus of the New Tab row and the sidebar's empty space: here, private, or in
+/// another space, which it goes to first.
+private struct NewTabMenuItems: View {
+    @Environment(Browser.self) private var browser
+
+    var body: some View {
+        Button("New Tab", systemImage: "plus") { browser.showCommandBar(.newTab) }
+        Button("New Private Tab", systemImage: "eyeglasses") { browser.run(command: "private") }
+        let others = browser.regularSpaces.filter { $0.id != browser.currentSpace.id }
+        if !others.isEmpty {
+            Menu("New Tab in", systemImage: "square.on.square") {
+                ForEach(others) { space in
+                    Button(space.name, systemImage: space.symbol) {
+                        withAnimation(Motion.snappy) { browser.selectSpace(space) }
+                        browser.showCommandBar(.newTab)
+                    }
+                }
+            }
+        }
+        Divider()
     }
 }
 
