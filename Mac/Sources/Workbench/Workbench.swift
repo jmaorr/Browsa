@@ -64,6 +64,14 @@ final class Workbench {
     init() {
         // Radar shows by default while it is being designed.
         sidebarToolIDs = UserDefaults.standard.stringArray(forKey: "sidebarTools") ?? ["radar"]
+        // Came later than the saved list of what's off: off too, until it's switched on.
+        if !UserDefaults.standard.bool(forKey: "knowsMeetings") {
+            UserDefaults.standard.set(true, forKey: "knowsMeetings")
+            disabledIDs.insert("meetings")
+            UserDefaults.standard.set(Array(disabledIDs), forKey: "disabledTools")
+            sidebarToolIDs.append("meetings")
+            UserDefaults.standard.set(sidebarToolIDs, forKey: "sidebarTools")
+        }
         // Chat
     }
 
@@ -82,6 +90,7 @@ final class Workbench {
     /// New installs start with the Agent Pack's plugins off: Browsa is a calm browser until you add
     /// the pack (onboarding offers it; so does the Library). Everything that uses AI starts off too.
     static let offByDefault = [
+        "meetings",
         "notes", "agents", "radar",
     ]
     private(set) var disabledIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "disabledTools") ?? Workbench.offByDefault) {

@@ -229,6 +229,7 @@ struct TabPreviewCard: View {
                     Spacer(minLength: 0)
                 }
             }
+            if tab.isPinned, AppPreview.isCalendar(tab.url) { NextMeetingLine() }
             if let path = PullRequestStatus.path(tab.url) { PullRequestLine(path: path, isPrivate: tab.isPrivate) }
         }
         .frame(width: size.width)

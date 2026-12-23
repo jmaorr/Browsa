@@ -141,6 +141,8 @@ targets:
         # and these are its keys for what sites can ask for.
         com.apple.security.device.camera: true
         com.apple.security.device.audio-input: true
+        # Meetings: today's calls from the Calendar app, once you allow it.
+        com.apple.security.personal-information.calendars: true
         com.apple.security.personal-information.location: true
     info:
       path: Mac/Info.plist
@@ -157,6 +159,7 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
         NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
+        NSCalendarsFullAccessUsageDescription: Meetings shows today's calls and reminds you just before one. Your calendar stays on this Mac.
         ITSAppUsesNonExemptEncryption: false
         # Sparkle. Only builds from tools/release-mac.sh switch updates on (BROWSA_UPDATES=YES), so
         # Xcode and install-mac.sh builds never replace themselves with a release.
@@ -271,6 +274,8 @@ targets:
         # Its files still live apart, under its own bundle ID.
         com.apple.security.device.camera: true
         com.apple.security.device.audio-input: true
+        # Meetings: today's calls from the Calendar app, once you allow it.
+        com.apple.security.personal-information.calendars: true
     info:
       path: Spike/Info.plist
       properties:
@@ -280,6 +285,7 @@ targets:
           NSAllowsArbitraryLoadsInWebContent: true
         NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
         NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
+        NSCalendarsFullAccessUsageDescription: Meetings shows today's calls and reminds you just before one. Your calendar stays on this Mac.
         CFBundleDisplayName: SpikeBrowsa
         # AppleScript, Shortcuts and Raycast (Mac/Resources/Browsa.sdef).
         NSAppleScriptEnabled: true
