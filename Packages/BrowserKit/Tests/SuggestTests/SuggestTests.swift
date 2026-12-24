@@ -43,6 +43,29 @@ private func engine(history: [HistoryEntry] = [],
         #expect(URLNormalizer.urlIfNavigable("http://example.com/a")?.absoluteString == "http://example.com/a")
     }
 
+    /// A device's one-word name with a port, as Home Assistant's own guide gives it.
+    @Test func aNameWithAPortIsAnAddress() {
+        #expect(URLNormalizer.urlIfNavigable("homeassistant:8123")?.absoluteString == "https://homeassistant:8123")
+        #expect(URLNormalizer.urlIfNavigable("my-nas:5001/photos")?.absoluteString == "https://my-nas:5001/photos")
+    }
+
+    /// Too short for a port anyone types, or not a port at all.
+    @Test func otherColonsAreSearches() {
+        for text in ["postgres:16", "john:3", "re:zero", "nas:99999", "nas:", ":8080", "12:3000", "mailto:joe"] {
+            #expect(URLNormalizer.urlIfNavigable(text) == nil, "\(text)")
+        }
+    }
+
+    /// Only an address typed without a scheme leaves the choice of http or https to Browsa.
+    @Test func aTypedSchemeIsKept() throws {
+        func url(_ s: String) throws -> URL { try #require(URL(string: s)) }
+        #expect(URLNormalizer.openAction(for: "localhost:3000") == .openAddress(try url("https://localhost:3000")))
+        #expect(URLNormalizer.openAction(for: "github.com") == .openAddress(try url("https://github.com")))
+        #expect(URLNormalizer.openAction(for: "https://localhost:3000") == .open(try url("https://localhost:3000")))
+        #expect(URLNormalizer.openAction(for: "http://localhost:3000") == .open(try url("http://localhost:3000")))
+        #expect(URLNormalizer.openAction(for: "best pizza near me") == nil)
+    }
+
     @Test func searchInputs() {
         #expect(URLNormalizer.urlIfNavigable("best pizza near me") == nil)
         #expect(URLNormalizer.urlIfNavigable("swiftui") == nil)
@@ -88,7 +111,9 @@ private func engine(history: [HistoryEntry] = [],
         let search = await e.localResults(for: "swift testing", lastEditWasInsertion: true)
         #expect(search.primary?.action == .search("swift testing"))
         let open = await e.localResults(for: "example.com", lastEditWasInsertion: true)
-        #expect(open.primary?.action == .open(url("https://example.com")))
+        #expect(open.primary?.action == .openAddress(url("https://example.com")))
+        let withScheme = await e.localResults(for: "https://example.com", lastEditWasInsertion: true)
+        #expect(withScheme.primary?.action == .open(url("https://example.com")))
     }
 }
 
@@ -106,6 +131,18 @@ private func engine(history: [HistoryEntry] = [],
         let c = InlineAutocomplete.completion(for: "github.com/a", lastEditWasInsertion: true, top: top)
         #expect(c?.completion == "pple")
         #expect(c?.url.absoluteString == "https://github.com/apple")
+    }
+
+    /// A dev server or a device: without its port, or over https, the completed address leads nowhere.
+    @Test func completionKeepsThePortAndScheme() {
+        func complete(_ typed: String, to address: String) -> InlineCompletion? {
+            let visited = Suggestion(kind: .history, title: "Dev", action: .open(URL(string: address)!), score: 1)
+            return InlineAutocomplete.completion(for: typed, lastEditWasInsertion: true, top: [visited])
+        }
+        let dev = complete("loc", to: "http://localhost:3000/")
+        #expect(dev?.fullText == "localhost:3000")
+        #expect(dev?.url.absoluteString == "http://localhost:3000")
+        #expect(complete("192.", to: "http://192.168.1.1/")?.url.absoluteString == "http://192.168.1.1")
     }
 
     @Test func noCompletionAfterBackspaceOrSpace() {

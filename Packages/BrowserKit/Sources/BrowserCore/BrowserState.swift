@@ -335,6 +335,8 @@ public final class BrowserState {
             if let tab = spaces.flatMap(\.allTabs).first(where: { $0.id == id }) { select(tab) }
         case .open(let url):
             navigate(to: url, reuseCurrent: reuseCurrent, source: source)
+        case .openAddress(let url):
+            navigate(to: url, reuseCurrent: reuseCurrent, source: .address)
         case .search(let q):
             navigate(to: searchEngine.searchURL(for: q), reuseCurrent: reuseCurrent, source: source)
         case .command(let id):

@@ -24,6 +24,8 @@ extension Browser {
             else if let tab = archive.first(where: { $0.id == id }) { restoreFromArchive(tab) }
         case .open(let url):
             navigate(to: url, replacing: mode == .editCurrent, source: source)
+        case .openAddress(let url):
+            navigate(to: url, replacing: mode == .editCurrent, source: .address)
         case .search(let q):
             // "!yt cats" goes straight to YouTube, even when it arrives as a plain search.
             let url = Bangs.resolve(q)?.url ?? settings.searchEngine.searchURL(for: q)
