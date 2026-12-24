@@ -24,6 +24,10 @@ struct FavoriteTiles: View {
     /// What tapping a tile does instead of opening it here. The gallery uses it to zoom into the
     /// tile's tab before it becomes current, as it does for cards.
     var onSelect: ((Favorite) -> Void)? = nil
+    /// Told where each tile is, in window coordinates, for the gallery's zoom.
+    var onTileFrame: ((Favorite, CGRect) -> Void)? = nil
+
+    static let tileCornerRadius: CGFloat = 14
 
     @State private var renaming: Favorite?
     @State private var renameText = ""
@@ -82,6 +86,7 @@ struct FavoriteTiles: View {
 
     private func tile(_ fav: Favorite) -> some View {
         let lit = browser.isLit(fav)
+        let isWatched = onTileFrame != nil
         return Button {
             if let onSelect {
                 onSelect(fav)
@@ -93,9 +98,12 @@ struct FavoriteTiles: View {
             FaviconView(url: fav.url, size: iconSize)
                 .frame(maxWidth: .infinity, minHeight: tileHeight)
                 .background(lit ? AnyShapeStyle(TabRow.selectedFill) : AnyShapeStyle(.primary.opacity(0.06)),
-                            in: .rect(cornerRadius: 14, style: .continuous))
+                            in: .rect(cornerRadius: Self.tileCornerRadius, style: .continuous))
                 .shadow(color: .black.opacity(lit ? TabRow.selectedShadow * 2 : 0), radius: 3, y: 1)
-                .contentShape(.rect(cornerRadius: 14, style: .continuous))
+                .contentShape(.rect(cornerRadius: Self.tileCornerRadius, style: .continuous))
+                .onGeometryChange(for: CGRect?.self) { isWatched ? $0.frame(in: .global) : nil } action: {
+                    if let frame = $0 { onTileFrame?(fav, frame) }
+                }
         }
         .buttonStyle(.plain)
         .contextMenu { menu(fav) }

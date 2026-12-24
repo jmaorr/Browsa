@@ -6,6 +6,7 @@ import BrowserCore
 /// touch your real tabs or the network. The arguments do nothing in release builds.
 ///
 /// - `--ui-testing <tabs>`: start fresh with that many tabs.
+/// - `--with-library`: also three favourites and two pinned tabs, so the gallery has rows above its cards.
 /// - `--posture folded|unfolded`: pick the layout without a real fold.
 enum UITestSupport {
     static var forcedUnfolded: Bool? {
@@ -25,6 +26,12 @@ enum UITestSupport {
         for n in 1...max(count, 1) {
             let html = "<title>Tab \(n)</title><meta name=viewport content='width=device-width'><h1>Tab \(n)</h1>"
             _ = browser.newTab(url: URL(string: "data:text/html," + (html.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")))
+        }
+        if CommandLine.arguments.contains("--with-library") {
+            for name in ["One", "Two", "Three"] {
+                if let url = URL(string: "https://\(name.lowercased()).example") { browser.addFavorite(url: url, title: name) }
+            }
+            for tab in browser.currentSpace.today.suffix(2) { browser.togglePinned(tab) }
         }
         return browser
     }

@@ -9,17 +9,19 @@ import Suggest
 ///
 /// - It lives in the page's area. The Duo's vertical bar stays put and keeps working around it.
 /// - Opening it shrinks the current page into its card; picking a card grows that page back, like
-///   Safari. The flying picture is a UIKit view on top of the window (`ZoomFlight`), in window
-///   coordinates, so safe areas and the bars can't nudge it, and the page underneath only changes
-///   once it has landed.
+///   Safari. A favourite's or pinned tab has a tile or a row instead, which the picture fades into and
+///   out of, as an app does its icon. The flying picture is a UIKit view over the grid (`ZoomFlight`),
+///   placed in window coordinates, so safe areas and the bars can't nudge it, and the page underneath only changes
+///   once it has landed. The bars are above it, so their buttons don't move or blink.
 /// - Top to bottom: the Space's name, favourites, pinned tabs and folders, a divider, then Today's
-///   tabs as cards: two columns folded, as many as fit unfolded. Only Today tabs get cards.
+///   tabs as cards: in two columns. Only Today tabs get cards.
 /// - It opens already scrolled to where it should be (`GalleryRules`): the current tab's card
 ///   centred, so the shrinking page lands on a card that is already in place; or the top, with the
 ///   tile or row lit, when the current tab is a favourite's or pinned. Switching Space inside it
 ///   does the same for that Space.
-/// - The bar at the bottom: Done, the Space switcher, new tab. Beside the Duo's vertical bar, whose
-///   tabs button becomes a tick and which has its own plus, it's just the Space switcher.
+/// - The tabs button that opened it becomes a tick that closes it, in the same place, with plus beside
+///   it as ever: in the Duo's vertical bar, or in `PhoneLayout`'s bar, where the Space switcher takes the
+///   address's place. Beside the vertical bar the switcher floats at the bottom of the grid.
 /// - Swipe a card left or tap its ✕ to close it. Long-press for the tab menu, or drag it to
 ///   reorder. A scroll always wins: a swipe has to start clearly sideways, and taps are ignored
 ///   until the grid has come to rest.
@@ -59,6 +61,10 @@ struct TabGridOverlay: View {
                 grid
                     .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .vertical)
             }
+            FlightDeck(flight: flight)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { overlaySize = $0 }
         // Unfolding with the grid up: the sidebar takes over, so just get out of the way.
@@ -95,28 +101,27 @@ struct TabGridOverlay: View {
             }
         }
         guard !shown else { return }
-        let target = GalleryRules.target(for: browser.currentSpace)
-        guard case .card(let cardID) = target, let tab = browser.currentTab, tab.id == cardID,
-              let wv = liveWebView, let window = wv.window, let picture = ZoomFlight.snapshot(of: wv) else {
-            // No card to shrink into (no tab yet, or a pinned or favourite tab, lit at the top):
-            // just fade the gallery in.
+        let space = browser.currentSpace
+        let target = GalleryRules.target(for: space)
+        guard let tab = browser.currentTab, let wv = liveWebView, let picture = ZoomFlight.snapshot(of: wv) else {
+            // No page to shrink (the start page, say): just fade the gallery in.
             if let tab = browser.currentTab { browser.captureThumbnail(of: tab) }
             instantly {
-                scroll(to: target)
                 shown = true
                 browser.tabGridIsOnScreen = true
             }
+            show(target, of: space)
             withAnimation(Motion.snappy) { cardsVisible = true; browser.tabGridCoversPage = true }
             return
         }
         browser.captureThumbnail(of: tab)
         let page = wv.convert(wv.bounds, to: nil)
         // The picture covers the page straight away, so the gallery can come up behind it.
-        flight.start(picture, in: window, at: page, cornerRadius: 0)
+        flight.start(picture, at: page, cornerRadius: flight.pageCornerRadius(for: page))
+        withAnimation(Motion.zoom) { browser.tabGridHidesAddressBar = true }
         instantly {
             // Before the grid exists, so its first layout is already scrolled to the card.
             scroll(to: target)
-            browser.tabGridHidesAddressBar = true
             pageRect = page
             heroID = tab.id
             shown = true
@@ -124,47 +129,107 @@ struct TabGridOverlay: View {
             cardsVisible = false
         }
         Task { @MainActor in
-            // The grid lays out under the picture, unseen. Once the card has a frame the gallery scrolls
-            // it into place itself, and flies when it has settled there (`GalleryLanding`), checked
-            // once per display frame.
-            let start = ContinuousClock.now
-            var previous: CGRect?
-            var rescrolled = false
-            var placed = false
-            var card: CGRect?
-            while card == nil {
-                await DisplayFrame.next()
-                guard heroID == tab.id, shown else { return }
-                let frame = cardFrames.byTab[tab.id]
-                let elapsed = (ContinuousClock.now - start) / .seconds(1)
-                switch GalleryLanding.next(frame: frame, previous: previous, scroll: cardFrames.scroll,
-                                           elapsed: elapsed, rescrolled: rescrolled, placed: placed) {
-                case .fly(let r): card = r
-                case .wait: break
-                case .rescroll:
-                    rescrolled = true
-                    instantly { position.scrollTo(id: tab.id, anchor: .center) }
-                case .scroll(let offset):
-                    placed = true
-                    // `scrollTo(y:)` counts from the grid's resting top, the content offset from above
-                    // the top inset.
-                    let inset = cardFrames.scrollNumbers?.insetTop ?? 0
-                    instantly { position.scrollTo(y: offset + inset) }
-                case .giveUp:
-                    // Last resort: no zoom, the gallery fades in.
-                    flight.land()
-                    instantly { heroID = nil }
-                    withAnimation(Motion.snappy) { cardsVisible = true; browser.tabGridCoversPage = true }
-                    return
-                }
-                previous = frame
+            // The grid lays out under the picture, unseen.
+            let frame = await place(target, frame: { target == .top ? spot(of: tab)?.frame : cardFrames.current(tab.id) }) {
+                heroID == tab.id && shown
             }
-            guard let card else { return }
-            flight.fly(to: card, cornerRadius: TabGridCard.cornerRadius) {
+            guard heroID == tab.id, shown else { return }
+            guard let frame, let spot = spot(of: tab) else {
+                // Nothing to land on, as when the tab's row is in a closed folder: the gallery fades in.
+                flight.land()
+                instantly { heroID = nil }
+                withAnimation(Motion.snappy) { cardsVisible = true; browser.tabGridCoversPage = true }
+                return
+            }
+            flight.fly(to: frame, cornerRadius: spot.cornerRadius, fade: spot.isCard ? .none : .away) {
                 withAnimation(Motion.zoom) { cardsVisible = true; browser.tabGridCoversPage = true }
             } landed: {
-                instantly { heroID = nil }
-                flight.land()
+                // The card's own picture is there at once, under this one; its outline fades in.
+                withAnimation(Motion.snappy) { heroID = nil }
+                flight.fadeOut(generation: flight.generation)
+            }
+        }
+    }
+
+    /// Where a tab is in the gallery: its card, or the favourite's tile or pinned row it has instead.
+    private struct Spot {
+        var frame: CGRect
+        var cornerRadius: CGFloat
+        var isCard: Bool
+    }
+
+    private func spot(of tab: BrowserTab) -> Spot? {
+        if let favorite = tab.favoriteID, !tab.isPinned {
+            return cardFrames.tiles[favorite].map {
+                Spot(frame: $0, cornerRadius: FavoriteTiles.tileCornerRadius, isCard: false)
+            }
+        }
+        return cardFrames.byTab[tab.id].map {
+            Spot(frame: $0, cornerRadius: tab.isPinned ? TabRowLabel.cornerRadius : TabGridCard.cornerRadius, isCard: !tab.isPinned)
+        }
+    }
+
+    /// Scrolls the grid so the target's card is in the middle, or as near as it can be, and says where that is.
+    /// A tile or a row (the target is the top) is only scrolled to if it's out of sight.
+    ///
+    /// SwiftUI is asked first, but its answer can be late, a row out or scrolled sideways, so once the card
+    /// has a frame the gallery scrolls to it itself (`GalleryLanding`), checked once per display frame. Nil
+    /// if the card never settled. `slidingIn` is for cards still arriving from the side.
+    private func place(_ target: GalleryTarget, slidingIn: Bool = false, frame look: () -> CGRect?,
+                       while wanted: () -> Bool) async -> CGRect? {
+        var last = ContinuousClock.now
+        var elapsed: TimeInterval = 0
+        var previous: CGRect?
+        var asked: TimeInterval = 0
+        var placed = false
+        while true {
+            await DisplayFrame.next()
+            guard wanted() else { return nil }
+            var frame = look()
+            if slidingIn { frame?.origin.x = 0 }
+            let now = ContinuousClock.now
+            elapsed += GalleryLanding.counted((now - last) / .seconds(1))
+            last = now
+            // In sight, and clear of the bar at the bottom.
+            var inSight = target == .top ? cardFrames.scroll?.viewport : nil
+            inSight?.size.height -= Self.barRoom
+            switch GalleryLanding.next(frame: frame, previous: previous, scroll: cardFrames.scroll, elapsed: elapsed,
+                                       asked: asked, placed: placed, leftAloneIn: inSight) {
+            case .fly(let settled): return settled
+            case .wait: break
+            case .rescroll:
+                // Everything above the cards is laid out at once, so a tile or row that isn't there won't come.
+                if target == .top { return nil }
+                asked = elapsed
+                instantly { scroll(to: target) }
+            case .scroll(let offset):
+                placed = true
+                // The scroll position counts from the grid's resting top, the content offset from above
+                // the top inset.
+                let inset = cardFrames.scrollNumbers?.insetTop ?? 0
+                instantly { position.scrollTo(point: CGPoint(x: 0, y: offset + inset)) }
+            case .giveUp:
+                holdScroll()
+                return nil
+            }
+            previous = frame
+        }
+    }
+
+    /// Another Space picked inside the gallery: its own current tab is centred, or its top shown, as its
+    /// cards arrive.
+    private func showSpace() {
+        let space = browser.currentSpace
+        show(GalleryRules.target(for: space), of: space)
+    }
+
+    /// Scrolls to `target` with no picture flying to it.
+    private func show(_ target: GalleryTarget, of space: Space) {
+        instantly { scroll(to: target) }
+        guard shown, closingInto == nil, case .card(let id) = target else { return }
+        Task { @MainActor in
+            _ = await place(target, slidingIn: true, frame: { cardFrames.current(id) }) {
+                shown && !isScrolling && closingInto == nil && browser.selectedSpaceID == space.id
             }
         }
     }
@@ -176,8 +241,7 @@ struct TabGridOverlay: View {
         // ready to open the gallery again straight away.
         if let tab { closingInto = tab }
         if browser.isTabSwitcherPresented { browser.isTabSwitcherPresented = false }
-        guard let tab, let card = cardFrames.byTab[tab.id], pageRect != .zero,
-              let window = liveWebView?.window ?? flight.window,
+        guard let tab, let spot = spot(of: tab), pageRect != .zero,
               let picture = tab.id == browser.currentTab?.id
                 ? (liveWebView.flatMap(ZoomFlight.snapshot(of:)) ?? browser.thumbnails[tab.id])
                 : browser.thumbnails[tab.id] else {
@@ -192,10 +256,11 @@ struct TabGridOverlay: View {
         // A tab that hasn't been open since launch doesn't know its page colour yet. Its picture
         // does, so the colour beside the page can blend to it during the zoom.
         if tab.pageBackground == nil { tab.pageBackground = ZoomFlight.edgeColor(of: picture) }
-        flight.start(picture, in: window, at: card, cornerRadius: TabGridCard.cornerRadius)
+        let fade: ZoomFlight.Fade = spot.isCard ? .none : .intoView
+        flight.start(picture, at: spot.frame, cornerRadius: spot.cornerRadius, fade: fade)
         let picked = flight.generation
         instantly { heroID = tab.id }
-        flight.fly(to: pageRect, cornerRadius: 0) {
+        flight.fly(to: pageRect, cornerRadius: flight.pageCornerRadius(for: pageRect), fade: fade) {
             withAnimation(Motion.zoom) {
                 cardsVisible = false
                 browser.tabGridLandingTab = tab
@@ -243,9 +308,7 @@ struct TabGridOverlay: View {
             heroID = nil
             // Cards report their frames again when the grid next appears. Old ones could send a
             // picture to where a tab that has since been pinned used to be.
-            cardFrames.byTab = [:]
-            cardFrames.scrollNumbers = nil
-            cardFrames.scrollFrame = .zero
+            cardFrames.forget()
             browser.tabGridCoversPage = false
             browser.tabGridLandingTab = nil
             if !keepingAddressBarHidden { browser.tabGridHidesAddressBar = false }
@@ -263,30 +326,31 @@ struct TabGridOverlay: View {
         return max(0.4, min(2, size.width / max(size.height, 1)))
     }
 
-    private var columns: [GridItem] {
-        browser.isUnfolded
-            ? [GridItem(.adaptive(minimum: 170, maximum: 240), spacing: 16)]
-            : [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-    }
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 2)
+
+    /// Kept clear at the end of the grid for the bar over it.
+    private static let barRoom: CGFloat = 100
 
     private var grid: some View {
         let space = browser.currentSpace
         let listed = space.listedToday
+        let _ = cardFrames.show(space.id)
         let hasPinned = !browser.pinnedRows(in: space).isEmpty
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(space)
                 // Three rows at most until asked, so many favourites don't push the cards off screen.
-                FavoriteTiles(maxRows: 3, onOpened: { close(into: browser.currentTab) }, onSelect: openFavorite)
+                FavoriteTiles(maxRows: 3, onOpened: { close(into: browser.currentTab) }, onSelect: openFavorite,
+                              onTileFrame: { cardFrames.tiles[$0.id] = $1 })
                 // Changes with the space, and leaves with the cards when it does.
                 VStack(alignment: .leading, spacing: 14) {
-                    PinnedList(space: space, mode: .stack(reorderable: true)) { tab in
-                        if isAtRest { close(into: tab) }
-                    }
+                    PinnedList(space: space, mode: .stack(reorderable: true),
+                               onSelect: { if isAtRest { close(into: $0) } },
+                               onRowFrame: { cardFrames.report($1, of: $0.id, in: space.id) })
                     if hasPinned && !listed.isEmpty { Divider() }
                     LazyVGrid(columns: columns, spacing: 18) {
                         ForEach(Array(listed.enumerated()), id: \.element.id) { i, tab in
-                            card(tab)
+                            card(tab, in: space)
                                 .spaceCascade(index: i, distance: 360, spaceSwitch: browser.lastSpaceSwitch)
                                 .id(tab.id)
                         }
@@ -303,7 +367,7 @@ struct TabGridOverlay: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
-            .padding(.bottom, 100)
+            .padding(.bottom, Self.barRoom)
         }
         .scrollPosition($position)
         // Read on take-off only, so kept off the view's state: scrolling doesn't redraw the gallery.
@@ -315,9 +379,9 @@ struct TabGridOverlay: View {
             if isScrolling && !phase.isScrolling { scrollStoppedAt = .now }
             isScrolling = phase.isScrolling
         }
-        // A Space picked some other way (a keyboard shortcut, a menu) lands where it should too.
-        .onChange(of: browser.selectedSpaceID) { instantly { scroll(to: GalleryRules.target(for: browser.currentSpace)) } }
-        .overlay(alignment: .bottom) { bottomBar }
+        // However it was picked: the bar, a menu, a keyboard shortcut.
+        .onChange(of: browser.selectedSpaceID) { showSpace() }
+        .overlay(alignment: .bottom) { if verticalBarEdge != nil { floatingSpaces } }
         .opacity(cardsVisible ? 1 : 0)   // stays laid out so the picture has a card to fly to
         .animation(Motion.snappy, value: listed.map(\.id))
         .onKeyPress(.escape) { close(into: browser.currentTab); return .handled }
@@ -327,13 +391,14 @@ struct TabGridOverlay: View {
     /// scrolls after that card (sideways too) when the cards change order.
     private func holdScroll() {
         guard let numbers = cardFrames.scrollNumbers else { return }
-        instantly { position.scrollTo(y: numbers.offset + numbers.insetTop) }
+        instantly { position.scrollTo(point: CGPoint(x: 0, y: numbers.offset + numbers.insetTop)) }
     }
 
     private func scroll(to target: GalleryTarget) {
         switch target {
         case .card(let id): position.scrollTo(id: id, anchor: .center)
-        case .top: position.scrollTo(edge: .top)
+        // Not the top edge: that's the top of the cards, past the favourites and the grid's side margin.
+        case .top: position.scrollTo(point: .zero)
         }
     }
 
@@ -368,8 +433,7 @@ struct TabGridOverlay: View {
                 }
                 .disabled(space.listedToday.allSatisfy { $0.id == space.selectedTabID })
                 Button("New Space", systemImage: "plus.rectangle.on.rectangle") {
-                    let made = withAnimation(Motion.spring) { browser.addSpace() }
-                    instantly { scroll(to: GalleryRules.target(for: made)) }
+                    withAnimation(Motion.spring) { _ = browser.addSpace() }
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -382,8 +446,8 @@ struct TabGridOverlay: View {
         }
     }
 
-    private func card(_ tab: BrowserTab) -> some View {
-        TabGridCard(tab: tab, selected: tab.id == browser.currentSpace.selectedTabID, aspect: aspect,
+    private func card(_ tab: BrowserTab, in space: Space) -> some View {
+        TabGridCard(tab: tab, space: space.id, selected: tab.id == space.selectedTabID, aspect: aspect,
                     hidden: heroID == tab.id, frames: cardFrames,
                     onOpen: { if isAtRest { close(into: tab) } },
                     onCloseTapped: { if isAtRest { withAnimation(Motion.snappy) { browser.close(tab) } } },
@@ -400,47 +464,12 @@ struct TabGridOverlay: View {
             }
     }
 
-    /// Done, the Space switcher, new tab. Beside the Duo's vertical bar, which has its own tick and
-    /// plus, only the Space switcher. The glass isn't interactive, so a long press on a Space reaches
-    /// its menu rather than the glass's own press effect.
-    private var bottomBar: some View {
-        let ownButtons = verticalBarEdge == nil
-        return HStack(spacing: 4) {
-            if ownButtons {
-                Button("Done") { browser.isTabSwitcherPresented = false }
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                    .buttonStyle(.plain)
-                Spacer(minLength: 0)
-            }
-            SpaceSwitcher { s in switchSpace(to: s) }
-            if ownButtons {
-                Spacer(minLength: 0)
-                Button { browser.presentNewTab() } label: {
-                    Image(systemName: "plus")
-                        .fontWeight(.semibold)
-                        // Fixed colours, not `Color.primary`: inside the bar's glass a hierarchical style is
-                        // drawn as vibrancy, which turned the circle mid-grey and made the button look disabled.
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .frame(width: 44, height: 44)
-                        .background(Color(uiColor: .label), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("New Tab")
-            }
-        }
-        .padding(.horizontal, 6)
-        .frame(minHeight: 56)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, ownButtons ? 16 : 0)
-        .frame(maxWidth: ownButtons ? BarMetrics.floatingBarMaxWidth : nil)
-    }
-
-    /// The new Space's own selected tab is centred (or the top shown) as its cards arrive.
-    private func switchSpace(to space: Space) {
-        withAnimation(Motion.snappy) { browser.selectSpace(space) }
-        instantly { scroll(to: GalleryRules.target(for: space)) }
+    /// The Space switcher beside the Duo's vertical bar, which has the tick and the plus. The glass isn't
+    /// interactive, so a long press on a Space reaches its menu rather than the glass's own press effect.
+    private var floatingSpaces: some View {
+        SpaceSwitcher { space in withAnimation(Motion.snappy) { browser.selectSpace(space) } }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 56)
+            .glassEffect(.regular, in: .capsule)
     }
 }

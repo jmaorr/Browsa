@@ -125,9 +125,9 @@ import Suggest
     let centred = CGRect(x: 16, y: 272, width: 170, height: 300)
 
     private func step(_ frame: CGRect?, _ previous: CGRect?, _ scroll: GalleryLanding.Scroll?,
-                      at elapsed: TimeInterval = 0.02, rescrolled: Bool = false, placed: Bool = false) -> GalleryLanding.Step {
+                      at elapsed: TimeInterval = 0.02, asked: TimeInterval = 0, placed: Bool = false) -> GalleryLanding.Step {
         GalleryLanding.next(frame: frame, previous: previous, scroll: scroll, elapsed: elapsed,
-                            rescrolled: rescrolled, placed: placed)
+                            asked: asked, placed: placed)
     }
 
     @Test func placesASettledCardThenFlies() {
@@ -168,16 +168,18 @@ import Suggest
         #expect(step(last, last, middle, placed: true) == .scroll(to: 1178))
     }
 
-    @Test func asksAgainOnceForACardNotLaidOut() {
+    @Test func keepsAskingForACardNotLaidOut() {
         #expect(step(nil, nil, middle, at: 0.07) == .rescroll)
-        #expect(step(nil, nil, middle, at: 0.09, rescrolled: true) == .wait)
+        #expect(step(nil, nil, middle, at: 0.09, asked: 0.07) == .wait)
+        // The first answer stopped short of the card.
+        #expect(step(nil, nil, middle, at: 0.14, asked: 0.07) == .rescroll)
         // Laid out off screen: placed like any other.
         let below = centred.offsetBy(dx: 0, dy: 1200)
-        #expect(step(below, below, middle, at: 0.1, rescrolled: true) == .scroll(to: 2100))
+        #expect(step(below, below, middle, at: 0.1, asked: 0.07) == .scroll(to: 2100))
     }
 
     @Test func outOfTime() {
-        #expect(step(nil, nil, middle, at: 0.3, rescrolled: true) == .giveUp)
+        #expect(step(nil, nil, middle, at: 0.3) == .giveUp)
         // Still and on screen, though not where it was sent: land there.
         let low = centred.offsetBy(dx: 0, dy: 100)
         #expect(step(low, low, middle, at: 0.3, placed: true) == .fly(low))
@@ -186,6 +188,35 @@ import Suggest
         #expect(step(below, below, middle, at: 0.3, placed: true) == .giveUp)
         // Where it belongs at the last moment still flies.
         #expect(step(centred, centred, middle, at: 0.4, placed: true) == .fly(centred))
+    }
+
+    @Test func neverFliesToAGridScrolledSideways() {
+        var shifted = middle
+        shifted.sideways = 16
+        #expect(step(centred, centred, shifted, placed: true) == .scroll(to: 900))
+        #expect(step(centred, centred, middle, placed: true) == .fly(centred))
+    }
+
+    @Test func aSlowFrameDoesntUseUpTheTime() {
+        #expect(GalleryLanding.counted(0.008) == 0.008)
+        // Over a third of a second drawing the first frame, and there's still time to place the card.
+        let elapsed = GalleryLanding.counted(0.35)
+        let below = centred.offsetBy(dx: 0, dy: 1200)
+        #expect(step(below, below, middle, at: elapsed) == .scroll(to: 2100))
+    }
+
+    @Test func aTileInSightIsLeftWhereItIs() {
+        func next(_ tile: CGRect, placed: Bool) -> GalleryLanding.Step {
+            GalleryLanding.next(frame: tile, previous: tile, scroll: atTop, elapsed: 0.02, asked: 0, placed: placed,
+                                leftAloneIn: CGRect(x: 0, y: 0, width: 390, height: 744))
+        }
+        // Below the middle, but in sight: the gallery stays at its top.
+        let tile = CGRect(x: 16, y: 600, width: 358, height: 44)
+        #expect(next(tile, placed: false) == .scroll(to: 0))
+        #expect(next(tile, placed: true) == .fly(tile))
+        // Behind the bar: brought to the middle, like a card.
+        let hidden = tile.offsetBy(dx: 0, dy: 120)
+        #expect(next(hidden, placed: false) == .scroll(to: 320))
     }
 
     @Test func aShortGridStaysPut() {

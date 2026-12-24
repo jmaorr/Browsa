@@ -26,7 +26,8 @@ public enum GalleryRules {
 /// The gallery asks SwiftUI to open scrolled to the card, but that request can arrive late, land a row
 /// out, or be applied again on the next redraw, which moved the grid after the picture had landed (and
 /// before that, left the picture waiting until it gave up and the gallery snapped in). So once the card
-/// has a frame, the gallery places it itself: this works out the offset that centres the card, or gets
+/// has a frame, the gallery places it itself, sideways too (centring a card also moves the grid past its
+/// side margin, against the edge of the screen): this works out the offset that centres the card, or gets
 /// as near as the ends of the scroll view allow, the gallery scrolls there, and the picture flies when
 /// the card has settled at that offset.
 public enum GalleryLanding {
@@ -35,7 +36,7 @@ public enum GalleryLanding {
         case fly(CGRect)
         /// Look again next frame.
         case wait
-        /// The card hasn't been laid out: ask the scroll view to bring it in, once.
+        /// The card isn't laid out: ask the scroll view to bring it in.
         case rescroll
         /// Scroll the grid to this vertical offset, which puts the card where it belongs.
         case scroll(to: CGFloat)
@@ -51,8 +52,11 @@ public enum GalleryLanding {
         public var offset: CGFloat
         public var minOffset: CGFloat
         public var maxOffset: CGFloat
+        /// How far the grid is scrolled sideways, which should be not at all.
+        public var sideways: CGFloat
 
-        public init(viewport: CGRect, offset: CGFloat, minOffset: CGFloat, maxOffset: CGFloat) {
+        public init(viewport: CGRect, offset: CGFloat, minOffset: CGFloat, maxOffset: CGFloat, sideways: CGFloat = 0) {
+            self.sideways = sideways
             self.viewport = viewport
             self.offset = offset
             self.minOffset = minOffset
@@ -60,9 +64,18 @@ public enum GalleryLanding {
         }
     }
 
-    /// How long to wait for the card before giving up on placing it, in seconds.
+    /// How long to wait for the card before giving up on placing it, in seconds of `counted` time.
     public static let timeLimit: TimeInterval = 0.3
-    /// A card that hasn't been laid out by this long is asked for again.
+    /// The most one display frame counts towards the limit.
+    static let longestFrame: TimeInterval = 1.0 / 30
+
+    /// How much of the time since the last display frame counts towards the limit. A phone busy drawing the
+    /// page pictures can take most of the limit over one frame. Counted in full, that used up the time before
+    /// the grid had been placed, so the zoom was dropped, or landed on a grid still scrolled sideways.
+    public static func counted(_ sinceLastFrame: TimeInterval) -> TimeInterval { min(sinceLastFrame, longestFrame) }
+
+    /// A card still not laid out this long after it was asked for is asked for again. The grid only guesses
+    /// the height of rows it hasn't laid out, so the first answer can stop well short of the card.
     public static let rescrollAfter: TimeInterval = 0.06
     /// Frames this close (in points) count as the same.
     static let tolerance: CGFloat = 0.5
@@ -76,21 +89,24 @@ public enum GalleryLanding {
     }
 
     /// `frame` is the card's frame this display frame (nil: not laid out), `previous` the last one's;
-    /// `scroll` is the scroll view now (nil: not measured yet); `elapsed` is the time since the gallery
-    /// was shown; `rescrolled` says the card was already asked for again, and `placed` that the gallery
-    /// has scrolled to an offset this gave.
+    /// `scroll` is the scroll view now (nil: not measured yet); `elapsed` is the `counted` time since the gallery
+    /// was shown; `asked` is what it was when the card was last asked for, and `placed` says the gallery
+    /// has scrolled to an offset this gave. A card found inside `area` is left where it is, not centred: a
+    /// favourite's tile or a pinned row, in a gallery that opens at the top.
     public static func next(frame: CGRect?, previous: CGRect?, scroll: Scroll?, elapsed: TimeInterval,
-                            rescrolled: Bool, placed: Bool) -> Step {
+                            asked: TimeInterval, placed: Bool, leftAloneIn area: CGRect? = nil) -> Step {
         let settled = frame.flatMap { f in previous.map { same(f, $0) } } ?? false
         if let frame, let scroll, settled, !frame.isEmpty {
-            let wanted = offset(centring: frame, in: scroll)
-            if placed, abs(wanted - scroll.offset) <= offsetTolerance { return .fly(frame) }
+            let wanted = area?.contains(frame) == true ? scroll.offset : offset(centring: frame, in: scroll)
+            if placed, abs(wanted - scroll.offset) <= offsetTolerance, abs(scroll.sideways) <= offsetTolerance {
+                return .fly(frame)
+            }
             if elapsed < timeLimit { return .scroll(to: wanted) }
             // Out of time and not quite where it was sent. A still card on screen is a fine place to land.
             return scroll.viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) ? .fly(frame) : .giveUp
         }
         if elapsed >= timeLimit { return .giveUp }
-        if frame == nil, !rescrolled, elapsed >= rescrollAfter { return .rescroll }
+        if frame == nil, elapsed - asked >= rescrollAfter { return .rescroll }
         return .wait
     }
 

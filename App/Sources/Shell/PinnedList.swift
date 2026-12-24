@@ -24,6 +24,8 @@ struct PinnedList: View {
     var mode: Mode = .stack(reorderable: false)
     /// What tapping a tab does. The gallery grows the tab back to the page; elsewhere it's selected.
     var onSelect: ((BrowserTab) -> Void)? = nil
+    /// Told where each tab's row is, in window coordinates, for the gallery's zoom (nil: the row has gone).
+    var onRowFrame: ((BrowserTab, CGRect?) -> Void)? = nil
     /// A folder this list just made with "New Folder", waiting for its name. Kept here, not on the
     /// browser, so only this list's row asks (the sidebar and a sheet can show the same folder).
     @State private var naming: UUID?
@@ -52,7 +54,8 @@ struct PinnedList: View {
     }
 
     private func row(_ row: PinnedRow, tree: [PinnedNode], height: CGFloat = TabRow.pitch) -> some View {
-        PinnedRowView(row: row, space: space, tree: tree, height: height, naming: $naming, onSelect: select)
+        PinnedRowView(row: row, space: space, tree: tree, height: height, naming: $naming, onSelect: select,
+                      onRowFrame: onRowFrame)
     }
 
     private func select(_ tab: BrowserTab) {
@@ -77,6 +80,7 @@ private struct PinnedRowView: View {
     let height: CGFloat
     @Binding var naming: UUID?
     let onSelect: (BrowserTab) -> Void
+    let onRowFrame: ((BrowserTab, CGRect?) -> Void)?
 
     var body: some View {
         if row.isFolder {
@@ -87,7 +91,7 @@ private struct PinnedRowView: View {
             }
         } else if let tab = space.pinned.first(where: { $0.id == row.id }) {
             PinnedTabRow(tab: tab, depth: row.depth, space: space, tree: tree, height: height,
-                         naming: $naming, onSelect: onSelect)
+                         naming: $naming, onSelect: onSelect, onRowFrame: onRowFrame)
         }
     }
 }
@@ -101,14 +105,20 @@ private struct PinnedTabRow: View {
     let height: CGFloat
     @Binding var naming: UUID?
     let onSelect: (BrowserTab) -> Void
+    let onRowFrame: ((BrowserTab, CGRect?) -> Void)?
     @State private var renaming: BrowserTab?
 
     var body: some View {
         let selected = tab.id == space.selectedTabID
+        let isWatched = onRowFrame != nil
         Button { onSelect(tab) } label: {
             TabRowLabel(tab: tab, selected: selected, indent: CGFloat(depth) * indentStep, height: height)
         }
         .buttonStyle(.plain)
+        .onGeometryChange(for: CGRect?.self) { isWatched ? $0.frame(in: .global) : nil } action: {
+            if let frame = $0 { onRowFrame?(tab, frame) }
+        }
+        .onDisappear { onRowFrame?(tab, nil) }
         .contextMenu { menu }
         .renameTabAlert($renaming)
         .accessibilityLabel("\(tab.displayTitle), pinned")
@@ -239,6 +249,8 @@ struct TabRowLabel: View {
     /// Room kept clear at the end of the row, for a button laid over it.
     var trailingRoom: CGFloat = 0
 
+    static let cornerRadius: CGFloat = 12
+
     var body: some View {
         HStack(spacing: 10) {
             if let url = tab.url { FaviconView(url: url, size: 20) }
@@ -250,7 +262,7 @@ struct TabRowLabel: View {
         .padding(.trailing, 10 + trailingRoom)
         .frame(minHeight: height)
         .background(selected ? AnyShapeStyle(TabRow.selectedFill) : AnyShapeStyle(.clear),
-                    in: .rect(cornerRadius: 12, style: .continuous))
+                    in: .rect(cornerRadius: Self.cornerRadius, style: .continuous))
         .shadow(color: .black.opacity(selected ? TabRow.selectedShadow : 0), radius: 3, y: 1)
         .contentShape(.rect)
     }
