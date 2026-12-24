@@ -29,10 +29,14 @@ public enum InlineAutocomplete {
         // field disagree with the first suggestion, e.g. "gh" showing GitHub but filling ghanaweb.com.
         guard let s = top.first, s.kind != .searchSuggestion, s.kind != .searchQuery, let url = s.url else { return nil }
         // Only complete host + first path segment, never a full URL with a query.
-        let key = URLNormalizer.key(for: url)
+        // With its port, if it has one: a dev server or a device isn't there without it.
+        var key = URLNormalizer.key(for: url)
+        if let port = url.port {
+            key.insert(contentsOf: ":\(port)", at: key.firstIndex { $0 == "/" || $0 == "?" } ?? key.endIndex)
+        }
         for target in completionTargets(for: key) where target.hasPrefix(needle.lowercased()) && target.count > needle.count {
             let tail = String(target.dropFirst(needle.count))
-            let dest = URL(string: "https://" + target) ?? url
+            let dest = URL(string: (url.scheme ?? "https") + "://" + target) ?? url
             // `typed` keeps the user's own casing and any scheme/www they typed.
             return InlineCompletion(typed: typed, completion: tail, url: dest)
         }

@@ -18,6 +18,8 @@ final class TabController: EnginePageDelegate {
     private var window: Browser? { library?.window(showing: tab) }
     /// How the next finished load should count in history.
     private var pendingSource: Frecency.VisitSource?
+    /// The address on its way, if its https was only a guess (`LocalAddress`).
+    private var guessedAddress: URL?
     /// The page's process died while it was out of sight. Reload when it's shown again.
     private var needsRecovery = false
     private var lastTermination: Date?
@@ -78,6 +80,7 @@ final class TabController: EnginePageDelegate {
             return
         }
         pendingSource = source
+        guessedAddress = source == .address ? url : nil
         tab.loadError = nil
         library?.syncCoordinator?.userStartedNavigation(tabID: tab.id)
         if library?.pendingRemoteLoads.isEmpty == false { library?.pendingRemoteLoads[tab.id] = nil }
@@ -92,6 +95,7 @@ final class TabController: EnginePageDelegate {
             return
         }
         tab.loadError = nil
+        guessedAddress = nil
         page.load(url)
     }
 
@@ -288,6 +292,7 @@ final class TabController: EnginePageDelegate {
     func page(_ page: any EnginePage, didCommit url: URL?) {
         library?.remoteLoads.ended(tab.id)
         tab.loadError = nil
+        guessedAddress = nil
         if library?.pageFeeds[tab.id] != nil { library?.pageFeeds[tab.id] = nil }
         library?.windows.forEach { $0.cancelPrompts(for: tab.id) }
         if let host = url?.host() {
@@ -311,6 +316,13 @@ final class TabController: EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, didFailWith error: NSError) {
+        // A typed local address with no https there: it's still on its way, over http.
+        if let library, let url = LocalAddress.httpURL(after: error, guessed: guessedAddress, in: library.settings,
+                                                       privateExceptions: tab.isPrivate ? library.privateCertificateExceptions : [:]) {
+            guessedAddress = nil
+            page.load(url)
+            return
+        }
         let failed = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? page.state.url
         tab.loadError = LoadError(url: failed, error: error)
     }

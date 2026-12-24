@@ -28,6 +28,8 @@ public final class TabSession: NSObject {
     private var siteModeTask: Task<Void, Never>?
     /// The certificate each site ("host:port") last showed this tab, so a failure can offer "Visit Anyway".
     private var seenCertificates: [String: String] = [:]
+    /// The address on its way, if its https was only a guess (`LocalAddress`).
+    private var guessedAddress: URL?
     /// What each frame last said about its video and sound.
     private var frameActivity = PageActivity.Frames()
     /// The site the zoom was last set for.
@@ -154,6 +156,7 @@ public final class TabSession: NSObject {
 
     public func load(_ url: URL, source: Frecency.VisitSource = .typed) {
         pendingVisitSource = source
+        guessedAddress = source == .address ? url : nil
         browser?.pageObserver?.userStartedNavigation(tabID: tab.id)
         if browser?.pendingRemoteLoads.isEmpty == false { browser?.pendingRemoteLoads[tab.id] = nil }
         webView.load(URLRequest(url: url))
@@ -163,6 +166,7 @@ public final class TabSession: NSObject {
     /// it (and any redirect it causes) isn't sent back.
     func loadRemotePage(_ url: URL) {
         tab.loadError = nil
+        guessedAddress = nil
         webView.load(URLRequest(url: url))
     }
 
@@ -357,6 +361,7 @@ extension TabSession: WKNavigationDelegate {
         browser?.remoteLoads.ended(tab.id)
         expandChrome()   // new page: show the full bar
         tab.loadError = nil
+        guessedAddress = nil
         browser?.cancelPrompts(for: tab.id)   // dialogs from the previous page are moot
         useSavedZoom()
         frameActivity = PageActivity.Frames()
@@ -385,10 +390,17 @@ extension TabSession: WKNavigationDelegate {
 
     /// The page never arrived: show our error page instead of a blank screen.
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        let ns = ServerCertificate.adding(seenCertificates, to: error as NSError, url: webView.url)
+        // A typed local address with no https there: it's still on its way, over http.
+        if let browser, let url = LocalAddress.httpURL(after: ns, guessed: guessedAddress, in: browser.settings,
+                                                       privateExceptions: tab.isPrivate ? browser.privateCertificateExceptions : [:]) {
+            guessedAddress = nil
+            webView.load(URLRequest(url: url))
+            return
+        }
         endRefreshing()
         tab.isAwaitingFirstPaint = false
         newPageArrived(false)
-        let ns = ServerCertificate.adding(seenCertificates, to: error as NSError, url: webView.url)
         guard !LoadError.isIgnorable(ns) else { return }
         let failed = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? webView.url
         tab.loadError = LoadError(url: failed, error: ns)

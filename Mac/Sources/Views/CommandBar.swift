@@ -172,8 +172,7 @@ final class CommandBarModel {
         if let d = results?.defaultAction, fieldText == typed { return d }
         let t = fieldText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        if let url = URLNormalizer.urlIfNavigable(t) { return .open(url) }
-        return .search(t)
+        return URLNormalizer.openAction(for: t) ?? .search(t)
     }
 }
 
