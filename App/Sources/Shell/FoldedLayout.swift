@@ -116,8 +116,10 @@ struct BottomBar: View {
     var compactDrop = BarMetrics.compactCapsuleDrop
     @State private var dragX: CGFloat = 0
 
+    /// The current tab, or the one the gallery's zoom is growing into, so the address is right from take-off.
+    private var tab: BrowserTab? { browser.tabGridLandingTab ?? browser.currentTab }
     /// Collapsed to a small centred pill while the page scrolls down (Safari-style).
-    private var compact: Bool { browser.currentTab?.isChromeCompact ?? false }
+    private var compact: Bool { tab?.isChromeCompact ?? false }
 
     @State private var copies = 0
 
@@ -137,7 +139,7 @@ struct BottomBar: View {
 
     /// Tap: edit address. Swipe left/right: previous/next tab. Swipe up: tab switcher.
     private var addressPill: some View {
-        let tab = browser.currentTab
+        let tab = tab
         // The reload button's own frame gives it room, and the address needs every point on a phone.
         return HStack(spacing: 2) {
             HStack(spacing: 8) {

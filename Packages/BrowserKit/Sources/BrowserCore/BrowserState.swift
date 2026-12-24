@@ -99,7 +99,7 @@ public final class BrowserState {
     public var tabGridLandingTab: BrowserTab?
     /// The gallery's zoom picture is over the page, so the address bar waits to come in with the page.
     public var tabGridHidesAddressBar = false
-    /// The gallery is on screen, its own bar included, until it has fully gone. The phone's bar waits for it.
+    /// The gallery is on screen, until it has fully gone. A site's own layout waits for it.
     public var tabGridIsOnScreen = false
 
     public let history: HistoryStore

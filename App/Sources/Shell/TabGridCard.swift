@@ -4,7 +4,46 @@ import BrowserCore
 /// Where each card's picture is, in window coordinates (the flying picture's). A plain reference,
 /// because it changes on every frame of a scroll and only a take-off reads it.
 @MainActor final class CardFrames {
-    var byTab: [UUID: CGRect] = [:]
+    private(set) var byTab: [UUID: CGRect] = [:]
+    /// The cards in the grid now. One scrolled well away is taken out, and keeps the last frame it had: good
+    /// enough to grow a page out of, but not a place to scroll by.
+    private var inGrid: Set<UUID> = []
+    private var space: UUID?
+
+    /// Favourites' tiles, by favourite. Every Space shows the same ones.
+    var tiles: [UUID: CGRect] = [:]
+
+    func current(_ tab: UUID) -> CGRect? { inGrid.contains(tab) ? byTab[tab] : nil }
+
+    func set(_ tab: UUID, inGrid isIn: Bool, of space: UUID) {
+        guard self.space == space else { return }
+        if isIn { inGrid.insert(tab) } else { inGrid.remove(tab) }
+    }
+
+    /// The Space whose cards are showing. Another one starts with none, so a card is never looked for where
+    /// it was the last time its Space was up.
+    func show(_ space: UUID) {
+        guard self.space != space else { return }
+        self.space = space
+        byTab = [:]
+        inGrid = []
+    }
+
+    /// A card, or a pinned tab's row (nil: the row has gone, into a folder that was closed). Those still
+    /// sliding away with the last Space aren't counted.
+    func report(_ frame: CGRect?, of tab: UUID, in space: UUID) {
+        if self.space == space { byTab[tab] = frame }
+    }
+
+    func forget() {
+        space = nil
+        byTab = [:]
+        inGrid = []
+        tiles = [:]
+        scrollNumbers = nil
+        scrollFrame = .zero
+    }
+
     /// The grid's scroll view, in the same coordinates, for deciding when a zoom may land.
     var scrollFrame: CGRect = .zero
     var scrollNumbers: ScrollNumbers?
@@ -20,6 +59,8 @@ import BrowserCore
         var offset: CGFloat
         var minOffset: CGFloat
         var maxOffset: CGFloat
+        /// Sideways, where the grid should never be scrolled.
+        var sideways: CGFloat
         var insetTop: CGFloat
         var insetBottom: CGFloat
         /// The measured frame is already the area inside the insets.
@@ -27,6 +68,7 @@ import BrowserCore
 
         init(_ g: ScrollGeometry) {
             offset = g.contentOffset.y
+            sideways = g.contentOffset.x + g.contentInsets.leading
             minOffset = -g.contentInsets.top
             maxOffset = g.contentSize.height + g.contentInsets.bottom - g.visibleRect.height
             insetTop = g.contentInsets.top
@@ -43,7 +85,8 @@ import BrowserCore
             viewport.origin.y += n.insetTop
             viewport.size.height = max(0, viewport.height - n.insetTop - n.insetBottom)
         }
-        return GalleryLanding.Scroll(viewport: viewport, offset: n.offset, minOffset: n.minOffset, maxOffset: n.maxOffset)
+        return GalleryLanding.Scroll(viewport: viewport, offset: n.offset, minOffset: n.minOffset, maxOffset: n.maxOffset,
+                                     sideways: n.sideways)
     }
 }
 
@@ -51,6 +94,7 @@ import BrowserCore
 struct TabGridCard: View {
     @Environment(BrowserState.self) private var browser
     let tab: BrowserTab
+    let space: UUID
     let selected: Bool
     let aspect: CGFloat
     /// The hero is standing in for this card's picture.
@@ -75,10 +119,14 @@ struct TabGridCard: View {
                 Color.clear
                 .aspectRatio(aspect, contentMode: .fit)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                    frames.byTab[tab.id] = $0
+                    frames.report($0, of: tab.id, in: space)
                 }
                 .overlay {
-                    if !hidden { TabThumbnail(tab: tab, image: browser.thumbnails[tab.id], cornerRadius: Self.cornerRadius) }
+                    // There at once, under the flying picture, while the outline and the close button fade in.
+                    if !hidden {
+                        TabThumbnail(tab: tab, image: browser.thumbnails[tab.id], cornerRadius: Self.cornerRadius)
+                            .transition(.identity)
+                    }
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
@@ -106,6 +154,8 @@ struct TabGridCard: View {
             }
             .padding(.horizontal, 4)
         }
+        .onAppear { frames.set(tab.id, inGrid: true, of: space) }
+        .onDisappear { frames.set(tab.id, inGrid: false, of: space) }
         .offset(x: dragX)
         .opacity(1 - min(0.6, abs(dragX) / 300))
         .gesture(HorizontalSwipeGesture(onChanged: dragged, onEnded: released))

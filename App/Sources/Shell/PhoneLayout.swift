@@ -6,6 +6,8 @@ import Suggest
 /// thumb reach, and the page has the rest of the screen.
 ///
 /// - Bar: back, the address capsule, tabs, then plus on the outside.
+/// - In the tab gallery it's the same bar. Tabs (now a tick) and plus stay exactly where they were, and the
+///   Spaces take the place of back and the address.
 /// - Scrolling down shrinks the capsule and hides the buttons, as on the outer display.
 /// - The rest of the page's controls are in the address sheet, behind the capsule.
 struct PhoneLayout: View {
@@ -20,13 +22,10 @@ struct PhoneLayout: View {
             WebContentView(topObscuredInset: DuoLayout.shared.pageTop(topInset), bottomObscuredInset: BarMetrics.underCapsuleInset)
                 .ignoresSafeArea(.all, edges: .vertical)
             TabGridOverlay()
-            // The gallery has its own bar (Done, Spaces, new tab) while it's up. This one comes back
-            // only once the gallery, its bar included, has gone, so the two never show together.
+            // Above the gallery and its flying picture, so the buttons stay in sight through the zoom.
             Color.clear
                 .allowsHitTesting(false)
-                .overlay(alignment: .bottom) {
-                    if !browser.isTabSwitcherPresented && !browser.tabGridIsOnScreen { bar.transition(.opacity) }
-                }
+                .overlay(alignment: .bottom) { bar }
         }
         .pageColoredSurroundings(browser.tabGridLandingTab ?? browser.currentTab, galleryIsUp: browser.tabGridCoversPage)
         .onGeometryChange(for: CGFloat.self) { BarMetrics.topCornerInset($0) } action: { topInset = $0 }
@@ -35,26 +34,43 @@ struct PhoneLayout: View {
 
     private var bar: some View {
         let galleryIsUp = browser.isTabSwitcherPresented
+        let compact = compact && !galleryIsUp
         return HStack(spacing: 8) {
-            if !compact, !galleryIsUp {
-                HistoryButton(forward: false).glassCircleButton().transition(.opacity)
+            // One slot, so what's in it can cross-fade without moving the buttons after it.
+            ZStack(alignment: .leading) {
+                if galleryIsUp { spaces.transition(.opacity) } else { pageControls.transition(.opacity) }
             }
-            BottomBar(sideMargin: 0, compactDrop: BarMetrics.compactDrop(bottomInset: bottomInset))
             if !compact {
-                if browser.downloads.isIndicatorVisible {
-                    DownloadProgressButton().glassCircleButton().transition(.opacity)
-                }
                 TabsButton().glassCircleButton().transition(.opacity)
                 NewTabButton().glassCircleButton().transition(.opacity)
             }
         }
         .frame(maxWidth: BarMetrics.floatingBarMaxWidth)
         .padding(.horizontal, 16)
-        // Comes in with the page as the gallery's zoom lands (the gallery's own controls stay).
-        .opacity(browser.tabGridHidesAddressBar && !galleryIsUp ? 0 : 1)
-        .scaleEffect(browser.tabGridHidesAddressBar && !galleryIsUp ? 0.9 : 1, anchor: .bottom)
         .animation(Motion.collapse, value: compact)
+        .animation(Motion.zoom, value: galleryIsUp)
         .hiddenWhileKeyboardIsUp()
+    }
+
+    private var pageControls: some View {
+        HStack(spacing: 8) {
+            if !compact { HistoryButton(forward: false).glassCircleButton().transition(.opacity) }
+            BottomBar(sideMargin: 0, compactDrop: BarMetrics.compactDrop(bottomInset: bottomInset))
+            if !compact, browser.downloads.isIndicatorVisible {
+                DownloadProgressButton().glassCircleButton().transition(.opacity)
+            }
+        }
+    }
+
+    /// In a capsule of their own, no wider than they need. The glass isn't interactive, so a long press on a
+    /// Space reaches its menu. The gallery scrolls to the new Space's tab by itself.
+    private var spaces: some View {
+        SpaceSwitcher { space in withAnimation(Motion.snappy) { browser.selectSpace(space) } }
+            .padding(.horizontal, 2)
+            .frame(height: BarMetrics.capsuleHeight)
+            .clipShape(.capsule)
+            .glassEffect(.regular, in: .capsule)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
