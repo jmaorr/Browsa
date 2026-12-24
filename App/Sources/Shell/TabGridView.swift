@@ -355,7 +355,8 @@ struct TabGridOverlay: View {
                                 .id(tab.id)
                         }
                     }
-                    .scrollTargetLayout()
+                    // Not a scroll target layout: the grid would follow a card from then on, and jump up and
+                    // sideways when cards close. Scrolling to a card needs only its id.
                     if listed.isEmpty && !hasPinned {
                         ContentUnavailableView(space.isPrivate ? "No private tabs" : "No tabs",
                                                systemImage: space.isPrivate ? "eye.slash" : "square.on.square",

@@ -138,15 +138,15 @@ struct TabGridCard: View {
             }
             .buttonStyle(CardPressStyle())
             .overlay(alignment: .topTrailing) {
-                Button("Close", systemImage: "xmark", action: onCloseTapped)
-                    .labelStyle(.iconOnly)
-                    .font(.caption.weight(.bold))
-                    .frame(width: 26, height: 26)
-                    .background(.ultraThinMaterial, in: .circle)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-                    .buttonStyle(.plain)
-                    .opacity(hidden ? 0 : 1)
+                Button(action: onCloseTapped) {
+                    Label("Close", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                        .font(.caption.weight(.bold))
+                        .frame(width: 26, height: 26)
+                        .background(.ultraThinMaterial, in: .circle)
+                }
+                .tapArea(width: 44, height: 44)
+                .opacity(hidden ? 0 : 1)
             }
             HStack(spacing: 6) {
                 if let url = tab.url { FaviconView(url: url, size: 14) }

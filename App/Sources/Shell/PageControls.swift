@@ -245,10 +245,8 @@ struct ReloadButton: View {
             tab.isLoading ? browser.stopLoading() : browser.reload()
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .frame(width: 32, height: 32)
-        .contentShape(.rect)
+        .tapArea(width: 32, height: 32)
     }
 }
 
@@ -273,13 +271,32 @@ extension View {
     func glassCircleButton() -> some View {
         labelStyle(.iconOnly)
             .fontWeight(.medium)
-            .frame(width: BarMetrics.capsuleHeight, height: BarMetrics.capsuleHeight)
-            .contentShape(.circle)
+            .tapArea(width: BarMetrics.capsuleHeight, height: BarMetrics.capsuleHeight, in: .circle)
             .glassEffect(.regular.interactive(), in: .circle)
+    }
+
+    /// Makes a button or a menu this size, and all of it answers a tap. A `frame` put round a button only
+    /// adds empty space: the glass behind it still bounced when touched, but only a tap on the icon did anything.
+    func tapArea(width: CGFloat, height: CGFloat, in shape: some Shape = .rect) -> some View {
+        menuStyle(.button).buttonStyle(TapAreaStyle(width: width, height: height, shape: shape))
     }
 
     /// Like Safari, a web form's keyboard takes the bar's place rather than pushing it up the page.
     func hiddenWhileKeyboardIsUp() -> some View { modifier(HiddenWhileKeyboardIsUp()) }
+}
+
+private struct TapAreaStyle<S: Shape>: ButtonStyle {
+    let width: CGFloat
+    let height: CGFloat
+    let shape: S
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: width, height: height)
+            .contentShape(shape)
+            .opacity(isEnabled ? 1 : 0.3)
+    }
 }
 
 private struct HiddenWhileKeyboardIsUp: ViewModifier {
