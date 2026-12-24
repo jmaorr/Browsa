@@ -63,12 +63,12 @@ struct FavoriteTiles: View {
                         }
                         .reorders(Favorite.self, move: reorder)
                         if cut || (showsAll && limit.map { all.count > $0 } == true) {
-                            Button(showsAll ? "Show Fewer" : "Show All \(all.count)") {
-                                withAnimation(Motion.snappy) { showsAll.toggle() }
+                            Button { withAnimation(Motion.snappy) { showsAll.toggle() } } label: {
+                                Text(showsAll ? "Show Fewer" : "Show All \(all.count)")
+                                    .font(.footnote.weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(.rect)
                             }
-                            .font(.footnote.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(.rect)
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
                         }
