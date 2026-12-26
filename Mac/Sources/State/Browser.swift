@@ -65,8 +65,8 @@ final class Browser {
     var floatingBarOpen = false
     /// Its handle shows: the pointer is near the top of the page.
     var floatingHandleShown = false
-    /// Downward scroll accumulated while the bar is out, so a trackpad's jitter doesn't close it.
-    private var floatingScrollAccum: CGFloat = 0
+    /// How far the page has gone up or down, so a trackpad's jitter doesn't bring the bar out or send it away.
+    @ObservationIgnored private var floatingScroll = ScrollReveal()
     /// The window is in macOS full screen, where the traffic lights also drop down with the menu bar
     /// and minimise is greyed out.
     var isFullScreen = false
@@ -305,7 +305,7 @@ final class Browser {
     // MARK: Floating address bar
 
     func setFloatingBar(open: Bool) {
-        floatingScrollAccum = 0
+        floatingScroll.reset()
         guard floatingBarOpen != open else { return }
         withAnimation(open ? Motion.bouncy : Motion.snappy) { floatingBarOpen = open }
     }
@@ -319,23 +319,31 @@ final class Browser {
     func resetFloatingBar() {
         floatingBarOpen = false
         floatingHandleShown = false
-        floatingScrollAccum = 0
+        floatingScroll.reset()
     }
 
-    /// The front page scrolled. Positive is down: past a small threshold you're reading, and the bar and its handle
-    /// both leave. The handle is back as soon as the pointer moves near the top again.
+    /// The front page scrolled. Positive is down: a little way and you're reading, and the bar and its handle both
+    /// leave. Scrolling back up brings the bar out, wherever on the page you are.
     func notePageScrolled(_ delta: CGFloat) {
-        guard floatingBarOpen || floatingHandleShown, delta.isFinite else { return }
-        floatingScrollAccum = max(0, floatingScrollAccum + delta)
-        guard floatingScrollAccum >= 30 else { return }
-        setFloatingBar(open: false)
-        showFloatingHandle(false)
+        guard displayedUsesFloatingAddressBar else { return }
+        switch floatingScroll.scrolled(by: Double(delta)) {
+        case .show: openFloatingBarFromScroll()
+        case .hide:
+            setFloatingBar(open: false)
+            showFloatingHandle(false)
+        case nil: break
+        }
     }
 
-    /// The front page was pulled past its top: the bar comes out in one go. Not when a flick only runs out there,
-    /// or going back to the top would cover the site's own menu every time.
-    func notePagePulled() {
-        guard displayedUsesFloatingAddressBar, shownTabs.count < 2, commandBar == nil, TrackpadFingers.areScrolling else { return }
+    /// The front page was scrolled to its top, or on past it: the bar comes out however short the way there was.
+    func notePageReachedTop() {
+        guard displayedUsesFloatingAddressBar else { return }
+        openFloatingBarFromScroll()
+    }
+
+    /// Only for the person's own scrolling: a page that moves itself (a link to a heading, a chat) doesn't count.
+    private func openFloatingBarFromScroll() {
+        guard shownTabs.count < 2, commandBar == nil, UserScroll.isRecent else { return }
         setFloatingBar(open: true)
     }
 

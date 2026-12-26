@@ -518,9 +518,8 @@ public protocol EnginePageDelegate: AnyObject {
     /// The page's main frame scrolled. `delta` is in CSS pixels, positive scrolling down; a jump
     /// far past a flick (scroll restoration on back/forward, say) arrives as one large delta.
     func page(_ page: any EnginePage, didScroll delta: Double)
-    /// The page was pulled past its top, as you would to refresh on a phone, or a flick ran on there.
-    /// Again and again for as long as it lasts.
-    func pageWasPulledPastTop(_ page: any EnginePage)
+    /// The page was scrolled to its top, or on past it. Again and again for as long as that lasts.
+    func pageReachedTop(_ page: any EnginePage)
     /// The video window's "back to tab" button was pressed for this page's video. The video only goes back
     /// once the page is on screen, so show its tab.
     func pageWantsVideoBack(_ page: any EnginePage)
@@ -641,7 +640,7 @@ public extension EnginePageDelegate {
     func pageDidDeclineCookieBanner(_ page: any EnginePage) {}
     func page(_ page: any EnginePage, wasSharedWithExtension name: String) {}
     func page(_ page: any EnginePage, didScroll delta: Double) {}
-    func pageWasPulledPastTop(_ page: any EnginePage) {}
+    func pageReachedTop(_ page: any EnginePage) {}
     func pageWantsVideoBack(_ page: any EnginePage) {}
     func page(_ page: any EnginePage, showNotification notification: WebNotification) async -> Bool { false }
     func page(_ page: any EnginePage, closeNotification id: String, tag: String?) {}

@@ -123,7 +123,7 @@ enum SpikeInput {
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: step == 0 ? 1 : moves ? 2 : 4)
             if step > steps { try? await Task.sleep(for: .milliseconds(400)) }
             // Straight to the page, past the app's own watchers, so tell the one that cares.
-            if let event = NSEvent(cgEvent: cg) { TrackpadFingers.note(event); target.scrollWheel(with: event) }
+            if let event = NSEvent(cgEvent: cg) { UserScroll.note(event); target.scrollWheel(with: event) }
             try? await Task.sleep(for: .milliseconds(16))
         }
     }

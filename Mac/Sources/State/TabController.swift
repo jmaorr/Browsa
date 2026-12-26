@@ -159,7 +159,7 @@ final class TabController: EnginePageDelegate {
         window?.notePageScrolled(CGFloat(delta))
     }
 
-    func pageWasPulledPastTop(_ page: any EnginePage) { window?.notePagePulled() }
+    func pageReachedTop(_ page: any EnginePage) { window?.notePageReachedTop() }
 
     func page(_ page: any EnginePage, decide request: NavigationRequest) async -> NavigationDecision {
         guard let library else { return .allow }
