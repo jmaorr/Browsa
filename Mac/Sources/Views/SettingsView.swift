@@ -1311,10 +1311,12 @@ private struct AISettings: View {
                         ForEach(AIFeature.allCases) { feature in
                             ConfigureToggle(title: feature.title, detail: feature.detail, symbol: feature.symbol,
                                             isOn: Binding(get: { feature.isOn(in: library) }, set: { feature.set($0, in: library) }))
+                                .disabled(feature == .services && !AIFeature.chat.isOn(in: library))
                         }
                     }
                 }
             }
+            if AIFeature.chat.isOn(in: library) { ChatSettingsSections() }
             if AIFeature.agents.isOn(in: library) { AgentSettingsSections() }
         }
         .formStyle(.grouped)

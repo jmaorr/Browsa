@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/library.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../shared/library.js"></script>
+<style>
+  .wall { background-image:url(../shared/wallpaper.jpg); background-position:center 35%; }
+  /* Chat: ask about the page you're on, and the answer writes itself beside it. */
+  .win { --tint:#af52de; }
+  .empty { position:absolute; left:2px; right:0; bottom:104px; } .empty b { font-size:17px; } .empty small { display:block; margin:3px 0 10px; font-size:11.5px; line-height:1.35; color:rgb(255 255 255 / .55); } .empty p { display:flex; align-items:center; gap:10px; margin:0; height:29px; font-size:13px; } .empty p svg { width:14px; height:14px; opacity:.6; }
+  .q { position:absolute; right:0; top:4px; padding:7px 13px; border-radius:15px; background:rgb(255 255 255 / .16); font-size:13px; transform-origin:100% 100%; }
+  .think { position:absolute; left:2px; top:48px; width:26px; height:26px; border-radius:50%; background:url(../../../../public/media/orb.webp) center/112%; box-shadow:0 2px 10px rgb(255 120 30 / .45); }
+  .a { position:absolute; left:2px; right:0; top:46px; font-size:13px; line-height:1.45; } .a div { display:flex; gap:9px; margin-top:7px; } .a div::before { content:"•"; color:#d9a5f5; } .a div.off::before { opacity:0; }
+  .comp { position:absolute; left:-4px; right:-4px; bottom:0; height:92px; box-sizing:border-box; padding:9px 10px; border-radius:15px; background:rgb(255 255 255 / .09); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .28); font-size:13px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; height:21px; padding:0 8px 0 5px; border-radius:11px; background:rgb(255 255 255 / .1); font-size:11.5px; } .chip img { width:14px; height:14px; border-radius:4px; }
+  .line { height:19px; margin:6px 3px 0; display:flex; align-items:center; } .line .caret { width:1.5px; height:15px; background:#fff; margin-left:1px; } .line .hint { color:rgb(255 255 255 / .5); }
+  .by2 { position:absolute; left:12px; right:9px; bottom:7px; display:flex; align-items:center; gap:6px; font-size:11.5px; color:rgb(255 255 255 / .6); } .by2 svg { width:13px; height:13px; }
+  .send { margin-left:auto; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; }
+</style></head>
+<body><div class="stage" id="stage">
+  <div class="wall"></div>
+  <div class="win"><div class="side" id="side"></div><div class="page split" id="page"></div></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+$("side").innerHTML = sidebar({
+  addr: address("notion.so/essay-draft"), space: 0,
+  body: `<div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear")}${R(img("github.com"), "Pull requests · GitHub")}
+    <div class="sect">Today</div>${R(img("notion.so"), "Essay draft · Notion", "sel")}${R(img("are.na"), "Slow cities")}`,
+});
+const Q = "What are the key points?";
+const A = ["Walking lifts creative thinking, and the effect lasts after you sit down.", "A slow, familiar route works best.", "Fifteen minutes is enough."];
+const LIST = L(`<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>`), LINES = L(`<path d="M4 6h16M4 10h10M4 14h16M4 18h8"/>`), BULB = L(`<path d="M9 17a6 6 0 116 0zM10 20h4"/>`);
+$("page").innerHTML = `<div class="site-wrap"><div class="art"><small>Drafts / Essay draft</small><h1>Why we walk when we need to think</h1>
+    <p>Writers have always gone out when a sentence wouldn't come. People come up with more ideas on foot, and keep doing so for a while after they sit down.</p>
+    <p>It isn't the view. A slow lap of a street you know well does more than a new trail, which asks you to look where you're going.</p>
+    <p>Nor does it take a whole afternoon. A quarter of an hour is plenty.</p></div></div>
+  ${panel("chat", "Chat", `
+    <div class="empty" id="empty"><b>Ask about this page</b><small>Answered on this Mac. Nothing you ask leaves it.</small><p>${LINES}Summarize this page</p><p>${LIST}What are the key points?</p><p>${BULB}Explain this simply</p></div>
+    <div class="q" id="q">${Q}</div><div class="think" id="think"></div>
+    <div class="a">${A.map((_, i) => `<div id="a${i}"><span></span></div>`).join("")}</div>
+    <div class="comp"><span class="chip">${img("notion.so")}Essay draft</span><div class="line"><span id="typed"></span><span class="caret" id="caret"></span><span class="hint" id="hint">Ask anything…</span></div>
+      <div class="by2">Apple Intelligence<span class="send" id="send">${L(`<path d="M12 19V5M6 11l6-6 6 6"/>`)}</span></div></div>`)}`;
+window.TOTAL = 9;
+const SENT = 2.5, WORDS = 3.6;
+window.render = (t) => {
+  // The question is typed (0.6 s) and sent (2.5 s); the answer writes itself (3.6 s).
+  const n = t < SENT ? Math.floor(clamp((t - 0.6) / 1.5) * Q.length) : 0;
+  $("typed").textContent = Q.slice(0, n); $("hint").style.display = n ? "none" : "inline";
+  $("caret").style.opacity = t < SENT && (n > 0 && n < Q.length || t % 1 < 0.55) ? 1 : 0;
+  $("send").style.background = n ? "#fff" : "rgb(255 255 255 / .14)"; $("send").style.color = n ? "#161513" : "#fff"; $("send").style.transform = `scale(${t > 2.3 && t < SENT ? 0.85 : 1})`;
+  const s = eio(ph(t, SENT, 0.5));
+  $("empty").style.opacity = 1 - ph(t, SENT, 0.25);
+  $("q").style.opacity = s; $("q").style.transform = `translateY(${mix(220, 0, s)}px)`;
+  $("think").style.opacity = Math.min(ph(t, 2.95, 0.2), 1 - ph(t, WORDS - 0.1, 0.15));
+  $("think").style.transform = `rotate(${t * 140}deg)`;
+  let left = Math.max(0, (t - WORDS) * 9);
+  A.forEach((line, i) => {
+    const words = line.split(" "), mine = Math.min(words.length, Math.max(0, left));
+    $("a" + i).className = mine > 0 ? "" : "off";
+    // Every word is there from the start, so lines never rewrap; it fades in when it's written.
+    $("a" + i).firstChild.innerHTML = words.map((w, k) => `<span style="opacity:${clamp(mine - k)}">${w}</span>`).join(" ");
+    left -= words.length;
+  });
+  const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
+};
+camera("#af52de", [6.8, 860, 110, 440], [[0, 860, 370, 430], [2.4, 860, 370, 430], [3.3, 860, 110, 440]]);
+render(0);
+</script></body></html>

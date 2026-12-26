@@ -35,7 +35,7 @@ struct AddOnsPanel: View {
 
     private var groups: [(title: String?, plugins: [PluginInfo])] {
         let few = ["notes", "radar"]
-        let ai = ["agents"]
+        let ai = ["chat", "agents"]
         let first: [PluginInfo] = [
             // Meetings
         ] + few.compactMap(LibraryCatalog.plugin)
