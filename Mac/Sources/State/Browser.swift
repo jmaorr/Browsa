@@ -196,6 +196,10 @@ final class Browser {
     private(set) var lastSpaceSwitch: SpaceSwitch?
     /// The right-hand panel each space last showed. It pushes the page over, never covers it.
     private var panels: [UUID: String] = [:]
+    /// Counts changes of `panel`, after each one. SwiftUI hears of a change just before it's stored. When
+    /// that comes from outside its own events (an agent's task, say) it can redraw the window right then, with
+    /// the old value, and leave the panel shut. This tells it again.
+    private var panelChanges = 0
     var panelWidth: CGFloat { didSet { Preferences.panelWidth = panelWidth } }
     /// The first-launch intro's current phase, while it plays.
     var intro: IntroPhase?
@@ -1375,9 +1379,13 @@ enum Preferences {
 extension Browser {
     /// The tool showing in the right-hand panel, by `Tool.id`, for this space.
     var panel: String? {
-        get { panels[selectedSpaceID] }
+        get {
+            _ = panelChanges
+            return panels[selectedSpaceID]
+        }
         set {
             panels[selectedSpaceID] = newValue
+            panelChanges &+= 1
             if let newValue { Preferences.lastPanelTool = newValue }
         }
     }
