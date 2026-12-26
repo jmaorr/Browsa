@@ -112,6 +112,8 @@ targets:
     platform: macOS
     sources:
       - Mac/Sources
+      # The art in the picture of a window in Settings, shared with the iPhone app's.
+      - App/Sources/Shell/PageArt.metal
       - Mac/Resources
       - App/Browsa.icon
     dependencies:
@@ -242,6 +244,7 @@ targets:
     platform: macOS
     sources:
       - path: Mac/Sources
+      - App/Sources/Shell/PageArt.metal
       - Mac/Resources
       - Spike/SpikeBrowsa.icon
       - Spike/Sources

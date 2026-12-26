@@ -297,6 +297,36 @@ private struct AppearanceSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
+            Section {
+                LayoutPictureRow()
+                TabPlacementPicker(selection: $browser.tabLayout)
+                    .padding(.vertical, 4)
+                if browser.tabLayout == .sidebar {
+                    LabeledContent("Sidebar") {
+                        GlassTabs(selection: $browser.tabDensity, options: [.comfortable, .compact], size: .small) {
+                            $0 == .compact ? String(localized: "Collapsed") : String(localized: "Expanded")
+                        }
+                    }
+                }
+                LabeledContent {
+                    if addressPlacements.count > 1 {
+                        GlassTabs(selection: $browser.addressBarPlacement, options: addressPlacements, size: .small) { $0.title }
+                    } else {
+                        Text(addressPlacements[0].title)
+                    }
+                } label: {
+                    Text("Address Bar")
+                    Text(addressPlacementDetail)
+                }
+                if browser.addressBarPlacement == .floating {
+                    Toggle(isOn: $browser.addressBarAutoHide) {
+                        Text("Auto-Hide the Handle")
+                        Text("It shows when you point at the top of the page, and leaves as you scroll down.")
+                    }
+                }
+            } header: {
+                Text("Layout")
+            }
             Section("Look") {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -314,42 +344,7 @@ private struct AppearanceSettings: View {
                 }
                 LiquidGlassSettingsRow()
             }
-            Section("Layout") {
-                TabPlacementPicker(selection: $browser.tabLayout)
-                if browser.tabLayout == .sidebar {
-                    Picker("Sidebar", selection: $browser.tabDensity) {
-                        Text("Expanded").tag(TabDensity.comfortable)
-                        Text("Collapsed").tag(TabDensity.compact)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                if addressPlacements.count == 1 {
-                    LabeledContent("Address bar") {
-                        Text(addressPlacements[0].title).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Picker("Address bar", selection: $browser.addressBarPlacement) {
-                        ForEach(addressPlacements, id: \.self) { placement in
-                            Text(placement.title).tag(placement)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
-                Text(addressPlacementDetail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if browser.addressBarPlacement == .floating {
-                    Toggle(isOn: $browser.addressBarAutoHide) {
-                        VStack(alignment: .leading) {
-                            Text("Auto-hide the handle")
-                            Text("It shows when you point at the top of the page, and leaves as you scroll down.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            if browser.tabLayout == .sidebar {
+            if browser.tabLayout == .sidebar, browser.tabDensity == .compact {
                 CollapsedSidebarSettings()
             }
         }
@@ -358,25 +353,38 @@ private struct AppearanceSettings: View {
 
     private var addressPlacements: [AddressBarPlacement] { browser.addressBarPlacements }
 
-    private var addressPlacementDetail: String {
+    private var addressPlacementDetail: LocalizedStringKey {
         switch (browser.tabLayout, browser.addressBarPlacement) {
-        case (.sidebar, .sidebar):
-            String(localized: "Navigation and the address pill stay in the expanded sidebar.")
-        case (.sidebar, .top):
-            browser.tabDensity == .compact
-                ? String(localized: "The collapsed rail keeps navigation and the address pill in the top bar. Choose Expanded above to restore the sidebar, or use its button to hide it.")
-                : String(localized: "Navigation and the address pill sit in a top bar above the sidebar and page.")
-        case (.top, .top):
-            String(localized: "A navigation and address row sits below the tab chips, inside the same top bar.")
-        case (.top, .tabBar):
-            String(localized: "Press the current tab to edit or copy its address; there is no separate address pill.")
-        case (_, .integrated):
-            String(localized: "A plain bar across the top of the page, in the page's own colour, with the address and the page's title.")
-        case (_, .floating):
-            String(localized: "A small handle at the top of the page opens a glass address bar. Pulling the page down past its top does too.")
-        default:
-            String(localized: "Choose where navigation and the address pill live.")
+        case (_, .integrated): "A plain bar on the page, in the page's own colour."
+        case (_, .floating): "Glass over the page, from a handle at the top."
+        case (.top, .tabBar): "Press the tab you're on to edit its address."
+        case (.top, _): "In a row of its own under the tabs."
+        case (_, .sidebar): "At the top of the sidebar, above your tabs."
+        case (_, _): browser.tabDensity == .compact ? "The collapsed sidebar keeps it above the page." : "In a bar above the page."
         }
+    }
+}
+
+/// The picture of a window over the layout choices, in the colour of the Space you're in.
+private struct LayoutPictureRow: View {
+    @Environment(Library.self) private var library
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let space = library.activeWindow?.currentSpace
+        let surface = space.map { SpacePalette.surface(for: $0, dark: colorScheme == .dark) }
+        let color = space.map { SpacePalette.color(for: $0) } ?? .accentColor
+        WindowPicture(plan: WindowPlan(layout: library.tabLayout, density: library.tabDensity, address: library.addressBarPlacement),
+                      tint: surface.map { Color(nsColor: $0.color) } ?? .clear, tintOpacity: surface?.opacity ?? 0)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
+            .frame(height: 316)
+            .background {
+                LinearGradient(colors: [color.opacity(colorScheme == .dark ? 0.34 : 0.22), color.opacity(colorScheme == .dark ? 0.14 : 0.08)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            .clipShape(.rect(cornerRadius: 14, style: .continuous))
+            .padding(.vertical, 2)
     }
 }
 

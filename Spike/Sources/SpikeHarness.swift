@@ -709,6 +709,11 @@ enum SpikeHarness {
         case "hoverArt":
             // {"id":"chat"} plays that Library card as if the pointer were on it; {} rests them all.
             NotificationCenter.default.post(name: .init("SpikeHoverArt"), object: j["id"] as? String ?? "")
+        case "layout":
+            // {"tabs":"top","density":"compact","address":"floating"}: any of the three, as Settings changes them.
+            if let v = (j["tabs"] as? String).flatMap(TabLayout.init(rawValue:)) { library.tabLayout = v }
+            if let v = (j["density"] as? String).flatMap(TabDensity.init(rawValue:)) { library.tabDensity = v }
+            if let v = (j["address"] as? String).flatMap(AddressBarPlacement.init(rawValue:)) { library.addressBarPlacement = v }
         case "settingsTab":
             // Which Settings pane shows (general, spaces, privacy, extensions, agents, engine).
             defaults.set(j["tab"] as? String ?? "general", forKey: "settingsTab")
