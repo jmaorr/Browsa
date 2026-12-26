@@ -637,8 +637,8 @@ final class ColumnsController: NSSplitViewController {
     }
 }
 
-/// Shows that a column's edge can be dragged: the resize cursor, and a small handle in the gap at the pointer's height,
-/// like the one that opens the closed panel. It never takes a click, so the split view still does the dragging.
+/// Shows that a column's edge can be dragged: the resize cursor, and a small handle halfway down the gap.
+/// It never takes a click, so the split view still does the dragging.
 private final class DividerGrip: NSView {
     private static let size = CGSize(width: 4, height: 36)
     private let handle = CALayer()
@@ -676,7 +676,6 @@ private final class DividerGrip: NSView {
         let p = convert(event.locationInWindow, from: nil)
         guard bounds.contains(p) else { return show(false) }
         NSCursor.resizeLeftRight.set()
-        place(at: p.y)
         show(true)
     }
 
@@ -686,11 +685,11 @@ private final class DividerGrip: NSView {
         show(bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
     }
 
-    private func place(at y: CGFloat) {
+    override func layout() {
+        super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let half = Self.size.height / 2
-        handle.frame = CGRect(x: bounds.midX - Self.size.width / 2, y: min(max(y, half + 12), bounds.height - half - 12) - half,
+        handle.frame = CGRect(x: bounds.midX - Self.size.width / 2, y: bounds.midY - Self.size.height / 2,
                               width: Self.size.width, height: Self.size.height)
         CATransaction.commit()
     }
