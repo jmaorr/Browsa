@@ -50,6 +50,7 @@ from the repository root.
 | AppleScript, and Raycast script commands | No | #169 | `Mac/Resources/Browsa.sdef`, `Mac/Sources/State/Scripting.swift`, [`tools/raycast`](../tools/raycast/README.md). Private tabs are never listed. |
 | Address bar in the page, in the page's own colour (Integrated) | No | #169 | `Mac/Sources/Views/PageSurface.swift`, Settings › Appearance › Address bar |
 | Grain in a Space's theme | No | #169 | `themeGrain` in `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `SurfaceGrain` in `Mac/Sources/Support/Style.swift`; synced |
+| Websites as apps in the Dock | No | #169 | File › Install Page as App…. `Mac/Sources/WebApps/`, `Mac/WebApp/main.swift`. Each has its own sign-ins, runs no extensions or Boosts, and is signed for this Mac only |
 | Arc, Dia, Zen and Firefox shortcut presets | No | #169 | `Mac/Sources/State/Shortcuts.swift` |
 | Turn features on and off during onboarding, AI included and never needed; an add-on asks one question at most | No | #169 | `Mac/Sources/Welcome/WelcomeLibrary.swift`, `WelcomeQuestions.swift` |
 | Pick a look during onboarding: tab layout, colour, light or dark, Liquid Glass on or off | No | #169 | `Mac/Sources/Welcome/WelcomeLook.swift` |

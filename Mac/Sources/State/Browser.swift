@@ -181,6 +181,8 @@ final class Browser {
     /// Reader, when it's showing over the current tab.
     var reader: ReaderSession?
     var isArchivePresented = false
+    /// The page being made into an app, while its sheet is open.
+    var installingApp: InstallAppRequest?
     /// The pinned folder being named in this window's sidebar, after New Folder.
     var renamingFolderID: UUID?
     /// The split whose popover is open.

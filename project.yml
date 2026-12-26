@@ -132,6 +132,13 @@ targets:
       - package: BrowserKit
         product: SyncWiring
       - package: Sparkle
+      - target: BrowsaWebApp
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     entitlements:
       path: Mac/Browsa.entitlements
       properties:
@@ -235,6 +242,18 @@ targets:
             /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$plist" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$plist" 2>/dev/null || true
           fi
+  # The program inside every app made with File > Install Page as App (Mac/Sources/WebApps). It ships inside
+  # Browsa, in Contents/Helpers, and is copied from there: not an app of its own, so it has no bundle ID.
+  BrowsaWebApp:
+    type: tool
+    platform: macOS
+    sources:
+      - Mac/WebApp
+    settings:
+      base:
+        PRODUCT_NAME: BrowsaWebApp
+        ENABLE_HARDENED_RUNTIME: true
+        SKIP_INSTALL: true
   # SpikeBrowsa: the Mac UI over mock data, with a control channel Claude drives (see Spike/README.md).
   # Its own bundle ID keeps its data apart from the daily driver; it never registers as a browser.
   SpikeBrowsa:
@@ -264,6 +283,13 @@ targets:
       - package: BrowserKit
         product: SyncWiring
       - package: Sparkle
+      - target: BrowsaWebApp
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     entitlements:
       path: Spike/SpikeBrowsa.entitlements
       properties:
