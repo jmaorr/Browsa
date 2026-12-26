@@ -15,6 +15,7 @@ struct AddOnQuestion: View {
         // Chat
         // Easels
         // Meetings
+        case "meetings": true
         default: false
         }
     }
@@ -26,6 +27,7 @@ struct AddOnQuestion: View {
             // Chat
             // Easels
             // Meetings
+            case "meetings": MeetingsQuestion()
             default: EmptyView()
             }
         }

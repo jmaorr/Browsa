@@ -461,6 +461,7 @@ final class Library {
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
         SystemScreenshots.shared.start(library: self)
+        Meetings.shared.start(library: self)
         Compatibility.shared.start(library: self)
         sharePinnedTabs()
         #if !SPIKE
