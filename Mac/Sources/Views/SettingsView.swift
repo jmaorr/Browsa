@@ -107,6 +107,7 @@ private struct GeneralSettings: View {
                     Button("Import from Another Browser…") { importing = true }
                         .sheet(isPresented: $importing) { ImportSheet().environment(browser) }
                 }
+                LanguageRow()
             }
             Section("Links") {
                 Picker("Open links from other apps in", selection: $browser.settings.externalLinksSpaceID) {
