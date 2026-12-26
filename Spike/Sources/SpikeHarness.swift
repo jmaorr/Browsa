@@ -468,6 +468,28 @@ enum SpikeHarness {
                let page = all(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
                 page.contentView.scroll(to: NSPoint(x: 0, y: j["y"] as? Double ?? 0)); page.reflectScrolledClipView(page.contentView)
             }
+        case "scrollTrace":
+            // {"dy":40,"steps":60}: scrolls the native page a step a frame (up when negative). Says where it didn't land where it
+            // should, where the page changed height on the way, and how long the main thread took over each step.
+            func scrollers(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(scrollers) }
+            guard let root = browser.nsWindow?.contentView,
+                  let page = scrollers(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return .error("No page") }
+            let dy = j["dy"] as? Double ?? 40, middle = root.convert(NSPoint(x: page.bounds.midX, y: page.bounds.midY), from: page)
+            var jumps: [String] = [], heights: [String] = [], times: [Double] = []
+            var height = page.documentView?.frame.height ?? 0
+            for _ in 0..<(j["steps"] as? Int ?? 60) {
+                let before = page.contentView.bounds.minY, limit = max(0, height - page.contentView.bounds.height)
+                let start = CACurrentMediaTime()
+                SpikeInput.scroll(x: middle.x, y: root.isFlipped ? middle.y : root.bounds.height - middle.y, dx: 0, dy: dy)
+                root.layoutSubtreeIfNeeded(); CATransaction.flush()
+                times.append((CACurrentMediaTime() - start) * 1000)
+                try? await Task.sleep(for: .milliseconds(16))
+                let after = page.contentView.bounds.minY, now = page.documentView?.frame.height ?? 0
+                if abs(after - min(limit, max(0, before + dy))) > 1 { jumps.append("\(Int(before)) to \(Int(after))") }
+                if abs(now - height) > 0.5 { heights.append("at \(Int(after)): \(Int(height)) to \(Int(now))"); height = now }
+            }
+            return .json(["y": page.contentView.bounds.minY, "height": height, "jumps": jumps, "heights": heights,
+                          "slow": times.filter { $0 > 8 }.count, "worst": times.max() ?? 0, "average": times.reduce(0, +) / Double(max(1, times.count))])
         case "aiSettings":
             // {"split":3}: a split pane's open menu, as one of that many panes.
             // {"pane":"appearance"}: Settings, on that page.

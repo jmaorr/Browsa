@@ -162,13 +162,7 @@ enum LibraryCatalog {
         plugins: ["radar", "notes", "agents"],
         about: String(localized: "Radar finds your dev servers, Notes holds your feedback on pages, and Agents lets Claude Code, Codex or Cursor work through Browsa while you watch."))
 
-    static let privacyPack = PluginPack(
-        id: "privacy-pack", title: String(localized: "Privacy Pack"),
-        blurb: String(localized: "Fewer ads, trackers and cookie banners."),
-        plugins: ["privacy-blocking", "privacy-cookies", "privacy-links"],
-        about: String(localized: "On from the start. Ads and trackers are blocked, cookie banners are declined for you, and tracking is stripped from links before pages load."))
-
-    static let packs = [agentPack, privacyPack]
+    static let packs = [agentPack]
 
     /// Bundled today; the same file can come from browsa.app later, so the list grows without an update.
     static let verified: [VerifiedExtension] = {
@@ -425,7 +419,7 @@ struct LibraryView: View {
                         LibraryHero(pack: heroPack, dismiss: { withAnimation(Motion.snappy) { heroDismissed = true } }) { detail = heroPack.id }
                             .transition(.opacity)
                     }
-                    GlassTabs(selection: $filter.animation(Motion.snappy), options: LibraryFilter.allCases,
+                    GlassTabs(selection: $filter.animation(Motion.snappy), options: LibraryFilter.shown,
                               title: \.title, count: { count($0) })
                     pluginArtGrid(shownTools)
                     ForEach(shownPacks) { pack in
@@ -586,7 +580,7 @@ struct LibraryView: View {
     /// Browsa's plugins as art cards.
     @ViewBuilder private func pluginArtGrid(_ plugins: [PluginInfo]) -> some View {
         if !plugins.isEmpty {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 18)], spacing: 18) {
+            CardGrid(minimum: 280, spacing: 18) {
                 ForEach(plugins) { p in
                     PluginArtCard(plugin: p, isFocused: focused == .plugin(p.id)) { detail = p.id }
                         .id(LibraryItem.plugin(p.id))
@@ -599,7 +593,7 @@ struct LibraryView: View {
         if !plugins.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(title: title, detail: detail)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) {
+                CardGrid(minimum: 240, spacing: 14) {
                     ForEach(plugins) { p in
                         PluginCard(plugin: p, isFocused: focused == .plugin(p.id)) {
                             self.detail = p.id
@@ -618,7 +612,7 @@ struct LibraryView: View {
             if !shownInstalled.isEmpty || !safari.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Added").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
+                    CardGrid(minimum: 300, spacing: 14) {
                         ForEach(shownInstalled) { item in
                             AddedExtensionCard(item: item, isFocused: focused == .installed(item.id)) { detail = "ext:" + item.id }
                                 .id(LibraryItem.installed(item.id))
@@ -632,7 +626,7 @@ struct LibraryView: View {
             if filter != .on, !isSearching || !shownVerified.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Verified to work in Browsa").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
+                    CardGrid(minimum: 300, spacing: 14) {
                         ForEach(shownVerified) { v in
                             VerifiedCard(ext: v, isFocused: focused == .verified(v.id)) { fetch(v.storeURL.absoluteString) }
                                 .id(LibraryItem.verified(v.id))
@@ -806,6 +800,51 @@ struct FocusRing: ViewModifier {
 }
 
 // MARK: - Cards
+
+/// Cards in as many equal columns as fit, each row as tall as its tallest card. Not a `LazyVGrid`: that guesses
+/// the height of cards you haven't reached, and moved the page under you when it found out. There are few enough
+/// cards here to lay out at once.
+struct CardGrid: Layout {
+    let minimum: CGFloat
+    let spacing: CGFloat
+
+    private func columns(_ width: CGFloat) -> (count: Int, width: CGFloat) {
+        let count = max(1, Int((width + spacing) / (minimum + spacing)))
+        return (count, max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count)))
+    }
+
+    /// The rows measured last, kept until a card changes: scrolling asks for them again and again.
+    struct Measured { var width: CGFloat = -1; var rows: [CGFloat] = [] }
+    func makeCache(subviews: Subviews) -> Measured { Measured() }
+
+    private func rowHeights(_ subviews: Subviews, count: Int, width: CGFloat, cache: inout Measured) -> [CGFloat] {
+        if cache.width == width { return cache.rows }
+        let rows = stride(from: 0, to: subviews.count, by: count).map { start in
+            subviews[start..<min(start + count, subviews.count)].map { $0.sizeThatFits(.init(width: width, height: nil)).height }.max() ?? 0
+        }
+        cache = Measured(width: width, rows: rows)
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: minimum, height: 0)).width
+        guard width.isFinite else { return CGSize(width: minimum, height: 0) }
+        let column = columns(width), rows = rowHeights(subviews, count: column.count, width: column.width, cache: &cache)
+        return CGSize(width: width, height: rows.reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) {
+        let column = columns(bounds.width)
+        var y = bounds.minY
+        for (row, height) in rowHeights(subviews, count: column.count, width: column.width, cache: &cache).enumerated() {
+            for i in row * column.count..<min((row + 1) * column.count, subviews.count) {
+                let x = bounds.minX + CGFloat(i % column.count) * (column.width + spacing)
+                subviews[i].place(at: CGPoint(x: x, y: y), proposal: .init(width: column.width, height: height))
+            }
+            y += height + spacing
+        }
+    }
+}
 
 private struct PackCard: View {
     @Environment(Browser.self) private var browser
@@ -1183,8 +1222,7 @@ private struct PluginDetail: View {
             VStack(alignment: .leading, spacing: 24) {
                 BackButton(title: backTitle, action: back)
                 header
-                // Once Agents is on, its setup is what you came for: no clip to scroll past.
-                if !(plugin.id == "agents" && on) { DetailArt(id: plugin.id) }
+                DetailArt(id: plugin.id)
                 if !on { offNote }
                 Text(plugin.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                 if plugin.id == "live-folders" {

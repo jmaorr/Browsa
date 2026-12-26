@@ -11,6 +11,9 @@ import AVFoundation
 enum LibraryFilter: String, CaseIterable, Hashable {
     case all, plugins, packs, privacy, extensions, on
 
+    /// Packs only gets a tab when there's more than the one at the top of the page.
+    @MainActor static var shown: [LibraryFilter] { allCases.filter { $0 != .packs || LibraryCatalog.packs.count > 1 } }
+
     var title: String {
         switch self {
         case .all: String(localized: "All")

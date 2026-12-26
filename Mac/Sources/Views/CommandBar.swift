@@ -839,7 +839,7 @@ struct CommandLibraryItem: Identifiable {
     @MainActor static func all(matching query: String) -> [CommandLibraryItem] {
         let packs = LibraryCatalog.packs.map {
             CommandLibraryItem(id: $0.id, kind: .pack, title: $0.title, blurb: $0.blurb, about: $0.about,
-                               symbol: $0.id == LibraryCatalog.agentPack.id ? AgentIdentity.symbol : $0.id == "developer-pack" ? "hammer.fill" : "hand.raised.fill",
+                               symbol: $0.id == LibraryCatalog.agentPack.id ? AgentIdentity.symbol : "hammer.fill",
                                tint: $0.id == LibraryCatalog.agentPack.id ? .orange : .blue)
         }
         let tools = LibraryCatalog.toolPlugins.map {
