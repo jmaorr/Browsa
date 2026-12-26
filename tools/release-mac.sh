@@ -167,7 +167,8 @@ command -v create-dmg >/dev/null || { echo "create-dmg is missing: brew install 
 mkdir -p "$releases/dmg"
 dmg="$releases/dmg/Browsa-$version.dmg"
 dmg_stage="$work/dmg" && rm -rf "$dmg_stage" && mkdir -p "$dmg_stage" && ditto "$app" "$dmg_stage/Browsa.app"
-create-dmg --volname "Browsa" --background "$src/Mac/Distribution/dmg-background.tiff" \
+# ULMO (LZMA) makes it about a third smaller than the default, and every macOS that runs Browsa opens it.
+create-dmg --format ULMO --volname "Browsa" --background "$src/Mac/Distribution/dmg-background.tiff" \
   --window-pos 200 120 --window-size 600 400 --icon-size 100 \
   --icon "Browsa.app" 175 190 --hide-extension "Browsa.app" --app-drop-link 425 190 \
   --no-internet-enable "$dmg" "$dmg_stage" >/dev/null
