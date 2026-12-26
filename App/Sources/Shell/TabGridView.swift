@@ -436,6 +436,10 @@ struct TabGridOverlay: View {
                 Button("New Space", systemImage: "plus.rectangle.on.rectangle") {
                     withAnimation(Motion.spring) { _ = browser.addSpace() }
                 }
+                Divider()
+                Button("Settings", systemImage: "gearshape") {
+                    browser.isSettingsPresented = true
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .frame(width: 44, height: 44)
@@ -443,7 +447,8 @@ struct TabGridOverlay: View {
                     .contentShape(.circle)
             }
             .accessibilityLabel("More")
-            .accessibilityHint("Clear Tabs and New Space.")
+            .accessibilityIdentifier("tabGridMore")
+            .accessibilityHint("Clear Tabs, New Space, and Settings.")
         }
     }
 
