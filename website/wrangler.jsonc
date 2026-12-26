@@ -2,8 +2,8 @@
   "name": "browsa-website",
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
-  // Builds public/whats-new/ from whats-new/*.md before every dev and deploy.
-  "build": { "command": "node scripts/build-whats-new.mjs" },
+  // Builds public/whats-new/ from whats-new/*.md, and public/guides/ and the sitemap from guides/*.md, before every dev and deploy.
+  "build": { "command": "node scripts/build-whats-new.mjs && node scripts/build-guides.mjs" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
