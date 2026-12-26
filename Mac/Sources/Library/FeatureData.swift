@@ -14,6 +14,7 @@ struct FeatureData {
         case "notes": FeatureData(files: [at("Browser/margin.json")])
         case "boosts": FeatureData(files: [at("Browser/boosts.json")])
         // Easels
+        case "easels": FeatureData(files: [at("Easels")])
         default: nil
         }
     }
@@ -24,6 +25,7 @@ struct FeatureData {
         case "notes": for n in library.margin.notes { library.margin.delete(n.id) }
         case "boosts": for b in BoostStore.shared.boosts { BoostStore.shared.remove(b.id) }
         // Easels
+        case "easels": Easel.deleteAll()
         default: break
         }
     }
@@ -34,6 +36,7 @@ struct FeatureData {
         case "notes": library.margin.notes.isEmpty
         case "boosts": BoostStore.shared.boosts.isEmpty
         // Easels
+        case "easels": Easel.list().isEmpty
         default: true
         }
     }

@@ -156,6 +156,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
         NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
+        NSLocalNetworkUsageDescription: Working together on an easel goes straight to the other people's Macs on your network.
+        NSBonjourServices: [_browsa-easel._tcp]
         NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
         ITSAppUsesNonExemptEncryption: false
         # Sparkle. Only builds from tools/release-mac.sh switch updates on (BROWSA_UPDATES=YES), so
@@ -279,6 +281,8 @@ targets:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoadsInWebContent: true
         NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
+        NSLocalNetworkUsageDescription: Working together on an easel goes straight to the other people's Macs on your network.
+        NSBonjourServices: [_browsa-easel._tcp]
         NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
         CFBundleDisplayName: SpikeBrowsa
         # AppleScript, Shortcuts and Raycast (Mac/Resources/Browsa.sdef).

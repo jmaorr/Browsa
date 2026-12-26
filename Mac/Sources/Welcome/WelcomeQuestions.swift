@@ -14,6 +14,7 @@ struct AddOnQuestion: View {
         case "agents": true
         // Chat
         // Easels
+        case "easels": true
         // Meetings
         default: false
         }
@@ -25,6 +26,7 @@ struct AddOnQuestion: View {
             case "agents": AgentQuestion(agents: browser.library.agents)
             // Chat
             // Easels
+            case "easels": EaselsQuestion(browser: browser)
             // Meetings
             default: EmptyView()
             }
