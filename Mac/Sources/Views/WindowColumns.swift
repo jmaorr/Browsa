@@ -198,6 +198,8 @@ final class ColumnsController: NSSplitViewController {
         let split = ColumnsSplitView()
         split.isVertical = true
         split.dividerStyle = .thin
+        // The grips over the dividers aren't columns.
+        split.arrangesAllSubviews = false
         split.pageView = { [weak self] in self?.pageItem.viewController.view }
         split.onDragBegan = { [weak self] in
             guard let self else { return }
@@ -213,6 +215,8 @@ final class ColumnsController: NSSplitViewController {
             draggingDivider = false
             if moved { saveWidths() }
             finishSidebarDrag()
+            sidebarGrip.dragEnded()
+            panelGrip.dragEnded()
         }
         splitView = split
         super.loadView()
@@ -223,7 +227,28 @@ final class ColumnsController: NSSplitViewController {
         addSplitViewItem(sidebarItem)
         addSplitViewItem(pageItem)
         addSplitViewItem(panelItem)
+        splitView.addSubview(sidebarGrip)
+        splitView.addSubview(panelGrip)
     }
+
+    private let sidebarGrip = DividerGrip()
+    private let panelGrip = DividerGrip()
+
+    /// Over the gap between the page and each open column.
+    private func placeGrips() {
+        let page = pageItem.viewController.view.convert(pageItem.viewController.view.bounds, to: splitView)
+        for (grip, item) in [(sidebarGrip, sidebarItem), (panelGrip, panelItem)] {
+            grip.isHidden = item.isCollapsed || item.viewController.view.isHidden
+            guard !grip.isHidden else { continue }
+            let column = item.viewController.view.convert(item.viewController.view.bounds, to: splitView)
+            let gap = column.midX < page.midX ? column.maxX : page.maxX
+            grip.frame = CGRect(x: gap - Self.gripOverhang, y: 0,
+                                width: splitView.dividerThickness + 2 * Self.gripOverhang, height: splitView.bounds.height)
+        }
+    }
+
+    /// How far a divider can be caught past the gap on either side.
+    private static let gripOverhang: CGFloat = 3
 
     /// Sets the saved widths once there's a size to set them in, then collapses what starts closed.
     /// Collapsed columns come back at the width they had, so both are placed open first.
@@ -232,6 +257,7 @@ final class ColumnsController: NSSplitViewController {
         // Never let a transition or a stale dock flag show a side tab strip beside TopTabBar.
         sidebarItem.viewController.view.isHidden = browser.displayedShowsTopTabBar
         updateSidebarClip()
+        placeGrips()
         guard !placed, splitView.bounds.width > 0 else {
             restoreSqueezedSidebar()
             return
@@ -593,6 +619,7 @@ final class ColumnsController: NSSplitViewController {
 
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
+        placeGrips()
         guard draggingDivider || animatingSidebarWidth else { return }
         updateLiveSidebarWidth()
     }
@@ -606,7 +633,75 @@ final class ColumnsController: NSSplitViewController {
         let neighbour = dividerIndex == 0 ? sidebarItem : panelItem
         if neighbour.isCollapsed { return .zero }
         // A little wider than drawn, so the edge is easy to catch.
-        return proposedEffectiveRect.insetBy(dx: -3, dy: 0)
+        return proposedEffectiveRect.insetBy(dx: -Self.gripOverhang, dy: 0)
+    }
+}
+
+/// Shows that a column's edge can be dragged: the resize cursor, and a small handle in the gap at the pointer's height,
+/// like the one that opens the closed panel. It never takes a click, so the split view still does the dragging.
+private final class DividerGrip: NSView {
+    private static let size = CGSize(width: 4, height: 36)
+    private let handle = CALayer()
+    private var isShown = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        handle.cornerRadius = Self.size.width / 2
+        handle.opacity = 0
+        layer?.addSublayer(handle)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { handle.backgroundColor = NSColor.secondaryLabelColor.cgColor }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    override func cursorUpdate(with event: NSEvent) { track(event) }
+    override func mouseEntered(with event: NSEvent) { track(event) }
+    override func mouseMoved(with event: NSEvent) { track(event) }
+    // While a button is down the split view is dragging, and the pointer can be ahead of the gap.
+    override func mouseExited(with event: NSEvent) { if NSEvent.pressedMouseButtons == 0 { show(false) } }
+    override func viewDidHide() { super.viewDidHide(); show(false) }
+
+    private func track(_ event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(p) else { return show(false) }
+        NSCursor.resizeLeftRight.set()
+        place(at: p.y)
+        show(true)
+    }
+
+    /// After a drag, which ends without telling this view where the pointer is.
+    func dragEnded() {
+        guard let window, isShown else { return }
+        show(bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
+    }
+
+    private func place(at y: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let half = Self.size.height / 2
+        handle.frame = CGRect(x: bounds.midX - Self.size.width / 2, y: min(max(y, half + 12), bounds.height - half - 12) - half,
+                              width: Self.size.width, height: Self.size.height)
+        CATransaction.commit()
+    }
+
+    private func show(_ shown: Bool) {
+        guard shown != isShown else { return }
+        isShown = shown
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(Motion.reduced ? 0 : 0.15)
+        handle.opacity = shown ? 0.7 : 0
+        CATransaction.commit()
     }
 }
 

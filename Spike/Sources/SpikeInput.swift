@@ -57,7 +57,7 @@ enum SpikeInput {
         NSApp.postEvent(e, atStart: false)
         // Tracking areas follow the real pointer, so the split's own watcher is told directly.
         func tell(_ view: NSView) {
-            if String(describing: Swift.type(of: view)) == "Tracker" { view.mouseMoved(with: e) }
+            if ["Tracker", "DividerGrip"].contains(String(describing: Swift.type(of: view))) { view.mouseMoved(with: e) }
             view.subviews.forEach(tell)
         }
         window.contentView.map(tell)
