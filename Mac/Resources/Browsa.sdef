@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Browsa Terminology">
+  <suite name="Standard Suite" code="????" description="Common to every app.">
+    <command name="count" code="corecnte" description="Counts tabs.">
+      <cocoa class="NSCountCommand"/>
+      <access-group identifier="*"/>
+      <direct-parameter type="specifier" requires-access="r" description="What to count."/>
+      <parameter name="each" code="kocl" type="type" optional="yes" hidden="yes" description="The kind of thing to count."><cocoa key="ObjectClass"/></parameter>
+      <result type="integer" description="How many there are."/>
+    </command>
+  </suite>
+  <suite name="Browsa" code="Brws" description="Tabs, Spaces and Chat in Browsa. Private tabs are never listed.">
+    <class name="application" code="capp" description="Browsa.">
+      <cocoa class="NSApplication"/>
+      <property name="name" code="pnam" type="text" access="r" description="The name of the app."/>
+      <property name="frontmost" code="pisf" type="boolean" access="r" description="Is Browsa in front?"><cocoa key="isActive"/></property>
+      <property name="version" code="vers" type="text" access="r" description="The version of the app."/>
+      <property name="active tab" code="BwAT" type="tab" access="r" description="The tab in front. Missing when it's private or there is none."><cocoa key="scriptActiveTab"/></property>
+      <property name="space names" code="BwSN" access="r" description="The names of your Spaces."><type type="text" list="yes"/><cocoa key="scriptSpaceNames"/></property>
+      <element type="tab" access="r"><cocoa key="scriptTabs"/></element>
+    </class>
+    <class name="tab" code="BwTb" plural="tabs" description="An open tab.">
+      <cocoa class="BrowsaScriptTab"/>
+      <property name="id" code="ID  " type="text" access="r" description="Stays the same as long as the tab is open."><cocoa key="uniqueID"/></property>
+      <property name="title" code="BwTi" type="text" access="r" description="The page's title."/>
+      <property name="URL" code="pURL" type="text" access="r" description="The page's address."><cocoa key="address"/></property>
+      <property name="space" code="BwSp" type="text" access="r" description="The name of the Space it's in."/>
+      <property name="pinned" code="BwPi" type="boolean" access="r" description="Is it pinned?"/>
+      <property name="playing" code="BwPl" type="boolean" access="r" description="Is it playing sound?"/>
+      <responds-to command="switch to"><cocoa method="scriptSwitchTo:"/></responds-to>
+      <responds-to command="close tab"><cocoa method="scriptClose:"/></responds-to>
+      <responds-to command="reload tab"><cocoa method="scriptReload:"/></responds-to>
+    </class>
+    <command name="open page" code="BrwsOpen" description="Opens an address in a new tab.">
+      <cocoa class="BrowsaOpenCommand"/>
+      <direct-parameter type="text" description="An http or https address."/>
+      <parameter name="in space" code="BwIS" type="text" optional="yes" description="The name of a Space. The one in front if you leave it out."><cocoa key="space"/></parameter>
+    </command>
+    <command name="switch to" code="BrwsSwit" description="Goes to a tab.">
+      <direct-parameter type="tab" description="The tab."/>
+    </command>
+    <command name="close tab" code="BrwsClos" description="Closes a tab. A pinned one stays in the sidebar, unloaded.">
+      <direct-parameter type="tab" description="The tab."/>
+    </command>
+    <command name="reload tab" code="BrwsRelo" description="Loads a tab's page again.">
+      <direct-parameter type="tab" description="The tab."/>
+    </command>
+  </suite>
+</dictionary>

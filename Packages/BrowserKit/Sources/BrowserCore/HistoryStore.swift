@@ -7,15 +7,27 @@ import Suggest
 /// being true, swap the storage for GRDB + FTS5 behind the same `HistoryIndex` API (see the plan).
 public actor HistoryStore: HistoryIndex {
     struct Record: Codable {
-        var url: URL
-        var title: String
+        var url: URL { didSet { searchText = nil } }
+        var title: String { didSet { searchText = nil } }
         var frecency: Double
         var lastUpdate: Date
         var visitCount: Int
         var isBookmark: Bool
+        /// Made the first time the page is searched, and again after it changes. Never saved.
+        var searchText: SearchText?
+
+        private enum CodingKeys: String, CodingKey { case url, title, frecency, lastUpdate, visitCount, isBookmark }
     }
 
-    private var records: [String: Record] = [:]
+    /// Read from the file the first time it's needed, on this actor: reading it while the app starts would hold
+    /// up the first window.
+    private var stored: [String: Record]?
+    private var records: [String: Record] {
+        get { loadIfNeeded(); return stored! }
+        _modify { loadIfNeeded(); yield &stored! }
+    }
+    /// Something changed since the file was written.
+    private var isDirty = false
     private let fileURL: URL?
     private let frecency = Frecency()
     private var saveTask: Task<Void, Never>?
@@ -23,10 +35,12 @@ public actor HistoryStore: HistoryIndex {
     /// - Parameter fileURL: nil keeps history in memory only (private mode, previews).
     public init(fileURL: URL?) {
         self.fileURL = fileURL
-        if let fileURL, let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode([String: Record].self, from: data) {
-            records = decoded
-        }
+    }
+
+    private func loadIfNeeded() {
+        guard stored == nil else { return }
+        stored = fileURL.flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONDecoder().decode([String: Record].self, from: $0) } ?? [:]
     }
 
     public static func defaultFileURL() -> URL {
@@ -189,15 +203,20 @@ public actor HistoryStore: HistoryIndex {
     // MARK: HistoryIndex
 
     public func candidates(matching query: String, limit: Int) async -> [HistoryEntry] {
+        guard let q = SearchText.Query(query) else { return [] }
         let now = Date.now
-        let f = frecency
+        for key in records.keys where records[key]?.searchText == nil {
+            if let r = records[key] { records[key]?.searchText = SearchText(url: r.url, title: r.title) }
+        }
+        // Only the rows that are kept become entries.
         return records.values
-            .filter { Matcher.quality(query: query, url: $0.url, title: $0.title) != .none }
-            .map { HistoryEntry(url: $0.url, title: $0.title,
-                                frecency: f.decayed($0.frecency, from: $0.lastUpdate, to: now),
-                                isBookmark: $0.isBookmark) }
-            .sorted { $0.frecency > $1.frecency }
-            .prefix(limit).map { $0 }
+            .compactMap { r in
+                r.searchText?.matches(q, url: r.url, title: r.title) == true
+                    ? (record: r, score: frecency.decayed(r.frecency, from: r.lastUpdate, to: now)) : nil
+            }
+            .sorted { $0.score > $1.score }
+            .prefix(limit)
+            .map { HistoryEntry(url: $0.record.url, title: $0.record.title, frecency: $0.score, isBookmark: $0.record.isBookmark) }
     }
 
     public func topSites(limit: Int) async -> [HistoryEntry] {
@@ -223,6 +242,7 @@ public actor HistoryStore: HistoryIndex {
 
     private func scheduleSave() {
         guard fileURL != nil else { return }
+        isDirty = true
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(for: .seconds(2))
@@ -231,8 +251,9 @@ public actor HistoryStore: HistoryIndex {
         }
     }
 
+    /// Writes the file if anything changed since the last time. The app calls this with every save of its own.
     public func saveNow() {
-        guard let fileURL, let data = try? JSONEncoder().encode(records) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        guard isDirty, let fileURL, let data = try? JSONEncoder().encode(records) else { return }
+        if (try? data.write(to: fileURL, options: .atomic)) != nil { isDirty = false }
     }
 }

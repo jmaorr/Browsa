@@ -29,12 +29,19 @@ public final class BrowserTab: Identifiable {
     /// Mac, while pinned tabs are shared across Spaces: the pin this tab stands for in its Space. Every
     /// Space's copy of the pin has the same key (`SharedPins`). Kept on this device only, never synced.
     public var pinKey: UUID?
+    /// The folder in Today it's in (`Space.todayFolders`), on this Mac only.
+    public var todayFolderID: UUID?
 
     // Live state mirrored from the web view (not persisted).
     public var estimatedProgress: Double = 0
     public var isLoading = false
     public var canGoBack = false
     public var canGoForward = false
+    /// Every resource in the current page arrived over an encrypted connection (Mac live state).
+    public var isSecure = false
+    /// Monotonic live load identity. Unlike a URL, this changes for a same-address reload, so
+    /// cached page images and other per-document state cannot survive into the next document.
+    public var loadGeneration = 0
     /// Bottom bar collapsed to a small pill because the page is being scrolled down.
     public var isChromeCompact = false
     /// Set when the last load failed; the page area shows an error page with Retry.
@@ -70,7 +77,7 @@ public final class BrowserTab: Identifiable {
         if let customTitle, !customTitle.isEmpty { return customTitle }
         if !title.isEmpty { return title }
         if let url { return URLNormalizer.displayHost(url) }
-        return "New Tab"
+        return String(localized: "New Tab")
     }
 }
 
@@ -134,6 +141,11 @@ public final class Space: Identifiable {
     public var themeHue: Double?
     /// How light or dark the colour sits, 0 (lighter) to 1 (darker), within the window's light or dark range.
     public var themeShade: Double?
+    /// How much film grain lies over the colour, 0 (none, as nil) to 1.
+    public var themeGrain: Double?
+    /// Two or three colours blended into each other, or one off the usual strength. The first is `themeHue`'s;
+    /// see `SpaceColors.mix(of:)`.
+    public var themeMix: [ThemePoint]?
     /// "light" or "dark" keeps the space's whole window in that appearance. Nil follows Browsa's setting.
     public var appearance: String?
     public var pinned: [BrowserTab]
@@ -141,6 +153,8 @@ public final class Space: Identifiable {
     /// fits it to `pinned`. iOS doesn't show folders and keeps it as it is.
     public var pinnedLayout: [PinnedNode] = []
     public var today: [BrowserTab]
+    /// Folders among Today's tabs (Mac, see `TodayOutline`). What's in one is each tab's `todayFolderID`.
+    public var todayFolders: [PinnedFolder] = []
     public var selectedTabID: UUID?
     public var isSidebarOpen: Bool
     /// The Private space, which is never saved. On iOS it's always in the list unless the user hides it
@@ -316,35 +330,40 @@ public enum FilterGroup: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .ads: "Ads"
-        case .privacy: "Trackers"
-        case .annoyances: "Annoyances"
+        case .ads: String(localized: "Ads")
+        case .privacy: String(localized: "Trackers")
+        case .annoyances: String(localized: "Annoyances")
         }
     }
 
     public var detail: String {
         switch self {
-        case .ads: "AdGuard Base and Mobile Ads filters"
-        case .privacy: "AdGuard Tracking Protection and Social Media filters"
-        case .annoyances: "Cookie notices, pop-ups, app banners and widgets"
+        case .ads: String(localized: "AdGuard Base and Mobile Ads filters")
+        case .privacy: String(localized: "AdGuard Tracking Protection and Social Media filters")
+        case .annoyances: String(localized: "Cookie notices, pop-ups, app banners and widgets")
         }
     }
 }
 
 /// Why a page couldn't load, shown in place of the page.
 public struct LoadError: Equatable, Sendable {
-    public enum Kind: Sendable { case offline, notFound, timedOut, insecure, other }
+    public enum Kind: Sendable {
+        case offline, notFound, timedOut, insecure, other
+        /// Only opens over plain HTTP, and Browsa asks before that (Mac only).
+        case unencrypted
+    }
     public let url: URL?
     public let kind: Kind
     public let detail: String
 
     public var title: String {
         switch kind {
-        case .offline: "You're offline"
-        case .notFound: "Can't find this site"
-        case .timedOut: "The site took too long to respond"
-        case .insecure: "This connection isn't private"
-        case .other: "Couldn't open this page"
+        case .offline: String(localized: "You're offline")
+        case .notFound: String(localized: "Can't find this site")
+        case .timedOut: String(localized: "The site took too long to respond")
+        case .insecure: String(localized: "This connection isn't private")
+        case .unencrypted: String(localized: "This site isn't encrypted")
+        case .other: String(localized: "Couldn't open this page")
         }
     }
 
@@ -354,6 +373,7 @@ public struct LoadError: Equatable, Sendable {
         case .notFound: "questionmark.app.dashed"
         case .timedOut: "clock.badge.exclamationmark"
         case .insecure: "lock.slash"
+        case .unencrypted: "lock.open"
         case .other: "exclamationmark.triangle"
         }
     }
@@ -363,13 +383,19 @@ public struct LoadError: Equatable, Sendable {
     public let certificateFingerprint: String?
 
     /// Certificate problems get "Go Back" (and "Visit Anyway" when the certificate is known), never "Try Again".
-    public var canRetry: Bool { kind != .insecure }
-    public var canVisitAnyway: Bool { kind == .insecure && certificateFingerprint != nil }
+    public var canRetry: Bool { kind != .insecure && kind != .unencrypted }
+    public var canVisitAnyway: Bool { kind == .unencrypted || kind == .insecure && certificateFingerprint != nil }
 
     public init(url: URL?, error: NSError) {
         self.url = url
         // The key is BrowserEngine's `ServerCertificate.errorUserInfoKey`.
         certificateFingerprint = error.userInfo["BrowsaCertificateFingerprint"] as? String
+        // The key is BrowserEngine's `HTTPSPolicy.unencryptedErrorKey`.
+        if error.userInfo["BrowsaUnencrypted"] as? Bool == true {
+            kind = .unencrypted
+            detail = String(localized: "Browsa couldn't connect securely to \(url?.host() ?? String(localized: "this site")). If you continue, other people on your network could see or change what you read and type there.")
+            return
+        }
         switch (error.domain, error.code) {
         case (NSURLErrorDomain, NSURLErrorNotConnectedToInternet), (NSURLErrorDomain, NSURLErrorNetworkConnectionLost),
              (NSURLErrorDomain, NSURLErrorDataNotAllowed), (NSURLErrorDomain, NSURLErrorInternationalRoamingOff):
@@ -428,6 +454,8 @@ public struct TabRecord: Codable, Sendable {
     public var customTitle: String? = nil
     /// Missing unless pinned tabs are shared across Spaces (see `BrowserTab.pinKey`).
     public var pinKey: UUID? = nil
+    /// Missing unless it's in a folder in Today.
+    public var todayFolderID: UUID? = nil
 }
 
 public struct SpaceRecord: Codable, Sendable {
@@ -437,10 +465,16 @@ public struct SpaceRecord: Codable, Sendable {
     public var themeHue: Double? = nil
     public var themeShade: Double? = nil
     public var appearance: String? = nil
+    /// Missing in state saved before grain.
+    public var themeGrain: Double? = nil
+    /// Missing in state saved before mixes.
+    public var themeMix: [ThemePoint]? = nil
     /// Missing in state saved before Mac profiles.
     public var profileID: UUID? = nil
     /// Missing in state saved before pinned folders, and when the space has none.
     public var pinnedLayout: [PinnedNode]? = nil
+    /// Missing when Today has no folders.
+    public var todayFolders: [PinnedFolder]? = nil
 }
 
 public struct BrowserSnapshot: Codable, Sendable {
@@ -468,7 +502,7 @@ extension BrowserTab {
         TabRecord(id: id, url: url, title: title, isPinned: isPinned, lastActive: lastActive,
                   interactionState: interactionState, favoriteID: favoriteID,
                   windowKey: isPinned || favoriteID != nil ? nil : windowKey, customTitle: customTitle,
-                  pinKey: isPinned ? pinKey : nil)
+                  pinKey: isPinned ? pinKey : nil, todayFolderID: isPinned ? nil : todayFolderID)
     }
     public convenience init(_ r: TabRecord) {
         self.init(id: r.id, url: r.url, title: r.title, isPinned: r.isPinned,
@@ -477,6 +511,7 @@ extension BrowserTab {
         windowKey = r.windowKey
         customTitle = r.customTitle
         pinKey = r.pinKey
+        todayFolderID = r.todayFolderID
     }
 }
 
@@ -487,8 +522,9 @@ extension Space {
                     today: today.filter { !$0.isPrivate }.map(\.record),
                     selectedTabID: selectedTabID, isSidebarOpen: isSidebarOpen,
                     themeHue: themeHue, themeShade: themeShade,
-                    appearance: appearance, profileID: profileID,
-                    pinnedLayout: pinnedLayout.contains { $0.folder != nil } ? pinnedTree : nil)
+                    appearance: appearance, themeGrain: themeGrain, themeMix: themeMix, profileID: profileID,
+                    pinnedLayout: pinnedLayout.contains { $0.folder != nil } ? pinnedTree : nil,
+                    todayFolders: todayFolders.isEmpty ? nil : todayFolders)
     }
     public convenience init(_ r: SpaceRecord) {
         self.init(id: r.id, name: r.name, symbol: r.symbol, colorIndex: r.colorIndex,
@@ -497,7 +533,10 @@ extension Space {
         themeHue = r.themeHue
         themeShade = r.themeShade
         appearance = r.appearance
+        themeGrain = r.themeGrain
+        themeMix = r.themeMix
         profileID = r.profileID
         pinnedLayout = r.pinnedLayout ?? []
+        todayFolders = r.todayFolders ?? []
     }
 }

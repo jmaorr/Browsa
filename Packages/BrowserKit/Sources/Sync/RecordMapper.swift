@@ -5,10 +5,10 @@ import Suggest
 /// The fields each kind of record carries, as this version of Browsa writes them. Any other field in a record
 /// came from another (newer) version and is carried through untouched.
 public enum RecordFields {
-    public static let space = ["name", "symbol", "colorIndex", "themeHue", "themeShade", "appearance", "position"]
-    public static let folder = ["place", "name"]
+    public static let space = ["name", "symbol", "colorIndex", "themeHue", "themeShade", "appearance", "themeGrain", "themeMix", "position"]
+    public static let folder = ["place", "name", "color", "symbol"]
     public static let tab = ["place", "page", "lastActive", "favouriteId", "customTitle"]
-    public static let favourite = ["url", "title", "name", "position"]
+    public static let favourite = ["url", "title", "name", "position", "spaceId"]
     public static let saved = ["url", "title", "savedAt"]
     public static let setting = ["value"]
 }
@@ -83,6 +83,14 @@ public enum RecordMapper {
             b["themeHue"] = space.themeHue.map(JSONValue.number) ?? .null
             b["themeShade"] = space.themeShade.map(JSONValue.number) ?? .null
             b["appearance"] = space.appearance.map(JSONValue.string) ?? .null
+            // Only once there is some, or was: a Space without grain stays as earlier versions wrote it.
+            if space.themeGrain != nil || b["themeGrain"] != nil {
+                b["themeGrain"] = space.themeGrain.map(JSONValue.number) ?? .null
+            }
+            // The same for a mix of colours.
+            if space.themeMix != nil || b["themeMix"] != nil {
+                b["themeMix"] = space.themeMix.map { .string(ThemePoint.text($0)) } ?? .null
+            }
             b["position"] = .string(spacePositions[key]!)
             out[key] = b
 
@@ -110,6 +118,9 @@ public enum RecordMapper {
                         var fb = body(key)
                         fb["place"] = place.json
                         fb["name"] = .string(f.name)
+                        // Only once there is one, or was: an untouched folder stays as earlier versions wrote it.
+                        if f.color != nil || fb["color"] != nil { fb["color"] = f.color.map(JSONValue.string) ?? .null }
+                        if f.symbol != nil || fb["symbol"] != nil { fb["symbol"] = f.symbol.map(JSONValue.string) ?? .null }
                         out[key] = fb
                         walk(f.children, parent: f.id.uuidString)
                     }
@@ -135,7 +146,8 @@ public enum RecordMapper {
         }
 
         // Favourites, in their order.
-        let favourites = FavoriteRulesOrder.sorted(snapshot.favorites)
+        // One kept to a Space that isn't synced stays here with it.
+        let favourites = FavoriteRulesOrder.sorted(snapshot.favorites).filter { $0.spaceID.map { !local.spaces.contains($0) } ?? true }
         let favPositions = positions(favourites.map { RecordKey(.favourite, $0.id.uuidString) })
         for fav in favourites {
             let key = RecordKey(.favourite, fav.id.uuidString)
@@ -144,6 +156,7 @@ public enum RecordMapper {
             b["title"] = .string(fav.title)
             b["name"] = fav.customName.map(JSONValue.string) ?? .null
             b["position"] = .string(favPositions[key]!)
+            if fav.spaceID != nil || b["spaceId"] != nil { b["spaceId"] = fav.spaceID.map { .string($0.uuidString) } ?? .null }
             out[key] = b
         }
 

@@ -156,8 +156,8 @@ public final class BrowserState {
             saved = snap.saved ?? []
             if let s = snap.settings { settings = s }
         } else {
-            let personal = Space(name: "Personal", symbol: "house.fill", colorIndex: 0)
-            spaces = [personal, Space(name: "Work", symbol: "briefcase.fill", colorIndex: 1)]
+            let personal = Space(name: String(localized: "Personal"), symbol: "house.fill", colorIndex: 0)
+            spaces = [personal, Space(name: String(localized: "Work"), symbol: "briefcase.fill", colorIndex: 1)]
             selectedSpaceID = personal.id
             favorites = []
             // A file that's there but didn't load is not a new install: keep a copy of it before the next save

@@ -161,6 +161,37 @@ public struct RecentlyClosed {
     }
 }
 
+// MARK: - Offloading
+
+/// Whether a tab's live page can be let go without disrupting what the person is doing.
+public enum TabOffloadStatus: Equatable, Sendable {
+    case ready
+    case alreadyOffloaded
+    case onScreen
+    case pictureInPicture
+    case otherEngine
+    /// A call, playing audio, or unsaved input would be lost.
+    case busy
+}
+
+public enum TabOffloadRules {
+    /// The reason a manual offload is allowed or refused. `isLoaded` means a live page exists,
+    /// not merely that the tab has an address. The guards are ordered so the help names the most
+    /// immediate reason when more than one applies. `allowsOnScreen` is for pinned and favourite
+    /// tabs, whose offload moves their windows off the page before releasing it.
+    public static func status(isLoaded: Bool, isOnScreen: Bool, isPictureInPicture: Bool,
+                              usesDefaultEngine: Bool, isBusy: Bool,
+                              allowsOnScreen: Bool = false) -> TabOffloadStatus {
+        guard isLoaded else { return .alreadyOffloaded }
+        // An ordinary on-screen page is recreated by its view immediately, so unloading it saves nothing.
+        if !allowsOnScreen { guard !isOnScreen else { return .onScreen } }
+        guard !isPictureInPicture else { return .pictureInPicture }
+        guard usesDefaultEngine else { return .otherEngine }
+        guard !isBusy else { return .busy }
+        return .ready
+    }
+}
+
 // MARK: - Archive
 
 /// A choice for "Archive Today tabs after".
@@ -180,10 +211,10 @@ public enum ArchiveRules {
 
     /// The one list of choices for both apps.
     public nonisolated static let periods: [ArchivePeriod] = [
-        ArchivePeriod(hours: 6, title: "6 hours"), ArchivePeriod(hours: 12, title: "12 hours"),
-        ArchivePeriod(hours: 24, title: "24 hours"), ArchivePeriod(hours: 48, title: "48 hours"),
-        ArchivePeriod(hours: 168, title: "7 days"), ArchivePeriod(hours: 720, title: "30 days"),
-        ArchivePeriod(hours: never, title: "Never"),
+        ArchivePeriod(hours: 6, title: String(localized: "6 hours")), ArchivePeriod(hours: 12, title: String(localized: "12 hours")),
+        ArchivePeriod(hours: 24, title: String(localized: "24 hours")), ArchivePeriod(hours: 48, title: String(localized: "48 hours")),
+        ArchivePeriod(hours: 168, title: String(localized: "7 days")), ArchivePeriod(hours: 720, title: String(localized: "30 days")),
+        ArchivePeriod(hours: never, title: String(localized: "Never")),
     ]
 
     /// Hours as a whole number for text ("…for 12 hours"), or nil for Never and anything too big to

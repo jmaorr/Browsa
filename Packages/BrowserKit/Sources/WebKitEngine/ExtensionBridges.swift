@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import WebKit
+import AVFoundation
 import UserNotifications
 import BrowserEngine
 
@@ -11,13 +12,15 @@ import BrowserEngine
 /// - `browsa.sidepanel`: `chrome.sidePanel.open` and `setPanelBehavior` show the extension's page in
 ///   Browsa's right panel.
 /// - `browsa.downloads`: `chrome.downloads.download` saves through the app's Downloads list.
+/// - `browsa.tts`: `chrome.tts` reads aloud with the Mac's voices (ExtensionSpeech).
 @available(macOS 15.4, *)
 @MainActor
 enum ExtensionBridges {
     static let notifications = "browsa.notifications"
     static let sidePanel = "browsa.sidepanel"
     static let downloads = "browsa.downloads"
-    static let names: Set<String> = [notifications, sidePanel, downloads]
+    static let speech = "browsa.tts"
+    static let names: Set<String> = [notifications, sidePanel, downloads, speech]
 
     static func handle(_ name: String, message: Any, extensionID: String, displayName: String, baseURL: URL? = nil,
                        host: (any EngineExtensionHost)?, reply: @escaping (Any?, (any Error)?) -> Void) {
@@ -26,6 +29,7 @@ enum ExtensionBridges {
         case notifications: notify(body, extensionID: extensionID, from: displayName, reply: reply)
         case sidePanel: panel(body, extensionID: extensionID, baseURL: baseURL, host: host, reply: reply)
         case downloads: download(body, extensionID: extensionID, host: host, reply: reply)
+        case speech: ExtensionSpeech.shared.handle(body, extensionID: extensionID, reply: reply)
         default: reply(nil, error("Unknown bridge \(name)"))
         }
     }
@@ -125,8 +129,76 @@ enum ExtensionBridges {
         reply(downloadID, nil)
     }
 
-    private static func error(_ text: String) -> NSError {
+    static func error(_ text: String) -> NSError {
         NSError(domain: "Browsa.Extensions", code: 3, userInfo: [NSLocalizedDescriptionKey: text])
+    }
+}
+
+/// `chrome.tts`: one voice for all extensions, as in Chrome, where a new text replaces the one being read
+/// unless it asks to wait its turn. An extension can only stop or pause its own reading.
+@available(macOS 15.4, *)
+@MainActor
+final class ExtensionSpeech: NSObject, AVSpeechSynthesizerDelegate {
+    static let shared = ExtensionSpeech()
+
+    private lazy var synthesizer: AVSpeechSynthesizer = {
+        let s = AVSpeechSynthesizer()
+        s.delegate = self
+        return s
+    }()
+    private var waiting: [ObjectIdentifier: (extensionID: String, reply: (Any?, (any Error)?) -> Void)] = [:]
+
+    func handle(_ body: [String: Any], extensionID: String, reply: @escaping (Any?, (any Error)?) -> Void) {
+        let isMine = waiting.values.contains { $0.extensionID == extensionID }
+        switch body["action"] as? String {
+        case "voices":
+            reply(AVSpeechSynthesisVoice.speechVoices().map { ["name": $0.name, "lang": $0.language] }, nil)
+        case "speaking":
+            reply(synthesizer.isSpeaking, nil)
+        case "stop":
+            if isMine { synthesizer.stopSpeaking(at: .immediate) }
+            reply(true, nil)
+        case "pause":
+            if isMine { synthesizer.pauseSpeaking(at: .word) }
+            reply(true, nil)
+        case "resume":
+            if isMine { synthesizer.continueSpeaking() }
+            reply(true, nil)
+        case "speak":
+            // Chrome's own limit on one text.
+            guard let text = body["text"] as? String, text.utf16.count <= 32768 else {
+                reply(nil, ExtensionBridges.error("The text is too long to read aloud"))
+                return
+            }
+            guard !text.isEmpty else { reply("end", nil); return }
+            if body["enqueue"] as? Bool != true, synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+            let utterance = AVSpeechUtterance(string: text)
+            let name = body["voice"] as? String ?? "", lang = body["lang"] as? String ?? ""
+            utterance.voice = (name.isEmpty ? nil : AVSpeechSynthesisVoice.speechVoices().first { $0.name == name })
+                ?? (lang.isEmpty ? nil : AVSpeechSynthesisVoice(language: lang))
+            // Chrome's 1 is the normal speed; the Mac's normal is AVSpeechUtteranceDefaultSpeechRate.
+            if let rate = body["rate"] as? Double {
+                utterance.rate = min(max(Float(rate) * AVSpeechUtteranceDefaultSpeechRate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+            }
+            if let pitch = body["pitch"] as? Double { utterance.pitchMultiplier = min(max(Float(pitch), 0.5), 2) }
+            if let volume = body["volume"] as? Double { utterance.volume = min(max(Float(volume), 0), 1) }
+            waiting[ObjectIdentifier(utterance)] = (extensionID, reply)
+            synthesizer.speak(utterance)
+        default:
+            reply(nil, ExtensionBridges.error("Unknown tts action"))
+        }
+    }
+
+    private func finished(_ id: ObjectIdentifier, _ how: String) { waiting.removeValue(forKey: id)?.reply(how, nil) }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in self.finished(id, "end") }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in self.finished(id, "interrupted") }
     }
 }
 #endif

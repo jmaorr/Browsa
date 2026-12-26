@@ -45,19 +45,121 @@ final class Browser {
 
     /// The floating command bar, when it's open.
     var commandBar: CommandBarMode?
+    @ObservationIgnored private var applyingLayoutDockState = false
     /// Sidebar docked beside the page. Off, it slides over the page when the pointer reaches the edge.
-    var isSidebarDocked: Bool { didSet { Preferences.sidebarDocked = isSidebarDocked } }
+    /// Side-toolbar layouts share the saved docked choice; Only tab bar always keeps the column closed.
+    var isSidebarDocked: Bool {
+        didSet {
+            // Applying a layout changes this window, not the preference a user chose with the toggle.
+            guard !applyingLayoutDockState else { return }
+            if showsTopTabBar { Preferences.topBarSidebarDocked = isSidebarDocked }
+            else { Preferences.sidebarDocked = isSidebarDocked }
+        }
+    }
     /// The undocked sidebar is showing over the page.
     var isSidebarPeeking = false
     /// Browsa slid the sidebar out itself, to show something in it, and will slide it back. Until
     /// then it stays out wherever the pointer is.
     var isSidebarPeekHeld = false
+    /// The floating address bar is out. The rest of the time only its handle shows, near the top of the page.
+    var floatingBarOpen = false
+    /// Its handle shows: the pointer is near the top of the page.
+    var floatingHandleShown = false
+    /// Downward scroll accumulated while the bar is out, so a trackpad's jitter doesn't close it.
+    private var floatingScrollAccum: CGFloat = 0
     /// The window is in macOS full screen, where the traffic lights also drop down with the menu bar
     /// and minimise is greyed out.
     var isFullScreen = false
     /// True while the sidebar docks or hides. The page keeps one size meanwhile and resizes once.
     private(set) var isSidebarMoving = false
     var sidebarWidth: CGFloat { didSet { Preferences.sidebarWidth = sidebarWidth } }
+    /// The actual column width while a divider is tracked, so SwiftUI controls follow the drag live.
+    /// Kept through the drag-end commit and width animation so geometry never jumps to a stale
+    /// resting value; unlike `sidebarWidth`, this transient value is never persisted.
+    var liveSidebarWidth: CGFloat? = nil
+    /// A tab is being dragged from this window's sidebar: the sidebar lets it out over the page.
+    var isDraggingTab = false
+    /// Tabs picked together in the sidebar with ⌘ or ⇧ (`TabPicking`). Empty, or two and more.
+    var pickedTabs: Set<UUID> = []
+    /// Tidy Tabs is working.
+    var isTidyingTabs = false
+    @ObservationIgnored var pickAnchor: UUID?
+    /// The place among the panes a dragged tab would open in, from the left, while it's held over the page.
+    var splitDrop: Int?
+    /// Where windows show their tabs. The library validates the address/density combinations.
+    var tabLayout: TabLayout {
+        get { library.tabLayout }
+        set { library.tabLayout = newValue }
+    }
+    /// Comfortable rows or the compact icon rail.
+    var tabDensity: TabDensity {
+        get { library.tabDensity }
+        set { library.tabDensity = newValue }
+    }
+    /// Address and navigation placement, independent of the tab strip.
+    var addressBarPlacement: AddressBarPlacement {
+        get { library.addressBarPlacement }
+        set { library.addressBarPlacement = newValue }
+    }
+    /// Hovering a tab shows a preview of its page.
+    var tabHoverPreviews: Bool {
+        get { library.tabHoverPreviews }
+        set { library.tabHoverPreviews = newValue }
+    }
+    /// Liquid Glass master switch; individual renderers ask for their own element below.
+    var liquidGlass: Bool {
+        get { library.liquidGlass }
+        set { library.liquidGlass = newValue }
+    }
+    func liquidGlass(for element: LiquidGlassElement) -> Bool {
+        library.liquidGlassConfiguration.isEnabled(element)
+    }
+    /// A capsule floating over the page carries the address instead of the sidebar's own pill.
+    var floatingAddressBar: Bool {
+        get { library.floatingAddressBar }
+        set { library.floatingAddressBar = newValue }
+    }
+    /// The floating address bar's handle only shows while the pointer is near the top of the page.
+    var addressBarAutoHide: Bool {
+        get { library.addressBarAutoHide }
+        set { library.addressBarAutoHide = newValue }
+    }
+    /// Floating is valid for an expanded sidebar or top tabs; the library coerces other combinations.
+    var usesFloatingAddressBar: Bool { addressBarPlacement == .floating }
+    var showsTopTabBar: Bool { tabLayout == .top }
+    /// Sidebar layouts with a top address use CompactTopBar. Top tabs fold their optional address
+    /// row into TopTabBar instead, so the two window-level bars never stack.
+    var showsTopControlsBar: Bool { tabLayout == .sidebar && addressBarPlacement == .top }
+    /// The layout rendered while a divider drag crosses the density threshold. Logical
+    /// preferences remain untouched until release; all chrome and sidebar views read this same
+    /// preview so they cannot change ownership in different frames.
+    private var sidebarPreviewLayout: LayoutPreferences?
+    func setSidebarPreviewLayout(_ layout: LayoutPreferences?) { sidebarPreviewLayout = layout }
+    /// One equatable value drives every layout-owned view through the same SwiftUI transaction.
+    var displayedLayout: LayoutPreferences {
+        sidebarPreviewLayout ?? LayoutPreferences(
+            tabLayout: tabLayout,
+            tabDensity: tabDensity,
+            addressBarPlacement: addressBarPlacement
+        )
+    }
+    var displayedTabDensity: TabDensity { displayedLayout.tabDensity }
+    var displayedTabLayout: TabLayout { displayedLayout.tabLayout }
+    var displayedAddressBarPlacement: AddressBarPlacement { displayedLayout.addressBarPlacement }
+    var displayedShowsTopTabBar: Bool { displayedTabLayout == .top }
+    var displayedShowsTopControlsBar: Bool {
+        displayedTabLayout == .sidebar && displayedAddressBarPlacement == .top
+    }
+    var displayedUsesFloatingAddressBar: Bool { displayedAddressBarPlacement == .floating }
+    var displayedUsesIntegratedAddressBar: Bool { displayedAddressBarPlacement == .integrated }
+    /// The page carries the address and navigation, one way or the other, so the sidebar doesn't.
+    var displayedAddressIsOnPage: Bool { displayedUsesFloatingAddressBar || displayedUsesIntegratedAddressBar }
+    /// The sidebar column's width: the live drag/animation width when present, then the rail in
+    /// compact mode or the saved comfortable width at rest.
+    var effectiveSidebarWidth: CGFloat {
+        if let liveSidebarWidth { return liveSidebarWidth }
+        return displayedTabDensity == .compact ? TabDensity.compactRailWidth : sidebarWidth
+    }
     /// Find on page, when the find bar is open.
     var find: FindState?
     /// The page find last searched, so its marks can be cleared after a tab switch.
@@ -67,6 +169,8 @@ final class Browser {
     var toast: String?
     /// True while the page is dimmed for dragging out an area to capture (View › Capture › Capture Area).
     var isSelectingCaptureArea = false
+    /// What the capture overlay is choosing: a dragged rectangle or an element of the page.
+    var captureSelection: CaptureSelection = .area
     /// True while a capture is being taken, so a second one can't start scrolling the page under the first.
     @ObservationIgnored var isCapturing = false
     /// Buttons on the toast, e.g. "Keep in Personal" after Space Routing moved a tab.
@@ -79,6 +183,8 @@ final class Browser {
     var isArchivePresented = false
     /// The pinned folder being named in this window's sidebar, after New Folder.
     var renamingFolderID: UUID?
+    /// The split whose popover is open.
+    var stylingSplit: SplitStyling?
     /// A page to show in the Library (a plugin, pack or extension id), from a browsa://library/… link.
     var libraryTarget: String?
     /// Bumped with each request, so asking for the same page twice still opens it.
@@ -99,17 +205,17 @@ final class Browser {
     @ObservationIgnored var promptQueue: [(Prompt, CheckedContinuation<EngineDialogResponse, Never>)] = []
     @ObservationIgnored private var spaceBeforePrivate: UUID?
     @ObservationIgnored var lastCookieToastURL: URL?
-    /// The site icon in the address pill, so a Boost suggestion can fly into it. The sidebar and the page
+    /// The puzzle piece in the address bar, so a Boost suggestion can fly into it. The sidebar and the page
     /// are separate hosting views, so positions are compared in window coordinates, through AppKit.
     @ObservationIgnored weak var siteIconView: NSView?
-    /// Bumped to make the site icon pulse once, showing where something went.
+    /// Bumped to make the puzzle piece pulse once, showing where something went.
     var siteIconPulse = 0
 
     init(library: Library, windowKey: UUID = UUID(), isNewWindow: Bool = true) {
         self.library = library
         self.windowKey = windowKey
         self.isNewWindow = isNewWindow
-        isSidebarDocked = Preferences.sidebarDocked
+        isSidebarDocked = library.tabLayout == .top ? false : Preferences.sidebarDocked
         sidebarWidth = max(Preferences.sidebarWidth, Sidebar.minimumWidth)
         panelWidth = Preferences.panelWidth
         let request = library.takeWindowRequest()
@@ -126,8 +232,19 @@ final class Browser {
                 if !tab.isPinned, tab.favoriteID == nil { tab.windowKey = windowKey }
                 select(tab)
             }
+        case .externalLink(let url):
+            resolveSelection(in: currentSpace)
+            openExternal(url)
         case .url(let url):
             newTab(url: url)
+        case .reopened(let closed):
+            for id in closed.tabIDs.reversed() {
+                guard let tab = library.archive.first(where: { $0.id == id }) else { continue }
+                let home = library.regularSpaces.first { $0.id == closed.homes[id] } ?? library.regularSpaces[0]
+                library.takeFromArchive(tab, into: home, for: self)
+            }
+            if let space = library.regularSpaces.first(where: { $0.id == closed.spaceID }) { selectedSpaceID = space.id }
+            if let tab = currentSpace.today.first(where: { $0.id == closed.selected }) { select(tab) } else { resolveSelection(in: currentSpace) }
         case .privateTab:
             newTab(url: nil, isPrivate: true)
             commandBar = .editCurrent
@@ -150,8 +267,9 @@ final class Browser {
     var spaces: [Space] { library.spaces }
     var regularSpaces: [Space] { library.regularSpaces }
     var privateSpace: Space? { library.privateSpace }
-    var favorites: [Favorite] { library.favorites }
-    var sortedFavorites: [Favorite] { library.sortedFavorites }
+    /// The current Space's: the ones every Space shows, and its own.
+    var favorites: [Favorite] { FavoriteRules.shown(library.favorites, in: currentSpace.id) }
+    var sortedFavorites: [Favorite] { FavoriteRules.sorted(favorites) }
     var archive: [BrowserTab] { library.archive }
     var settings: BrowserSettings {
         get { library.settings }
@@ -166,10 +284,62 @@ final class Browser {
 
     func space(containing tab: BrowserTab) -> Space? { library.space(containing: tab) }
     func controller(for tab: BrowserTab) -> TabController { library.controller(for: tab) }
-    func isFavorite(_ url: URL) -> Bool { library.isFavorite(url) }
+
+    /// Lets a page go while keeping its tab and saved back/forward state. Opening the tab makes
+    /// `Library.controller(for:)` restore the page. `Library.offload` rechecks the safety rules and
+    /// moves pinned or favourite tabs off screen first, so another caller cannot unload a busy page.
+    func offload(_ tab: BrowserTab) {
+        guard library.offload(tab) else {
+            // The menu's enabled state can be stale; never fail silently after a recheck refuses.
+            let status = library.offloadStatus(for: tab)
+            showToast(status == .ready ? String(localized: "This tab couldn’t be offloaded.") : status.offloadHelp)
+            return
+        }
+        PerformanceMonitor.shared.resolved([tab.id])
+        showToast(String(localized: "Tab offloaded. It reloads when you open it."))
+    }
+
+    // MARK: Floating address bar
+
+    func setFloatingBar(open: Bool) {
+        floatingScrollAccum = 0
+        guard floatingBarOpen != open else { return }
+        withAnimation(open ? Motion.bouncy : Motion.snappy) { floatingBarOpen = open }
+    }
+
+    func showFloatingHandle(_ shown: Bool) {
+        guard floatingHandleShown != shown else { return }
+        withAnimation(shown ? Motion.bouncy : Motion.snappy) { floatingHandleShown = shown }
+    }
+
+    /// The layout changed: back to the handle, without a move.
+    func resetFloatingBar() {
+        floatingBarOpen = false
+        floatingHandleShown = false
+        floatingScrollAccum = 0
+    }
+
+    /// The front page scrolled. Positive is down: past a small threshold you're reading, and the bar and its handle
+    /// both leave. The handle is back as soon as the pointer moves near the top again.
+    func notePageScrolled(_ delta: CGFloat) {
+        guard floatingBarOpen || floatingHandleShown, delta.isFinite else { return }
+        floatingScrollAccum = max(0, floatingScrollAccum + delta)
+        guard floatingScrollAccum >= 30 else { return }
+        setFloatingBar(open: false)
+        showFloatingHandle(false)
+    }
+
+    /// The front page was pulled past its top: the bar comes out in one go. Not when a flick only runs out there,
+    /// or going back to the top would cover the site's own menu every time.
+    func notePagePulled() {
+        guard displayedUsesFloatingAddressBar, shownTabs.count < 2, commandBar == nil, TrackpadFingers.areScrolling else { return }
+        setFloatingBar(open: true)
+    }
+
+    func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: favorites) }
     func addFavorite(url: URL, title: String) {
-        if !library.isFavorite(url), FavoriteRules.isFull(library.favorites) { return showToast(FavoriteRules.fullMessage) }
-        library.addFavorite(url: url, title: title)
+        if !isFavorite(url), FavoriteRules.isFull(favorites) { return showToast(FavoriteRules.fullMessage) }
+        library.addFavorite(url: url, title: title, in: currentSpace)
     }
     func removeFavorite(_ fav: Favorite) { library.removeFavorite(fav) }
     func moveFavorite(_ fav: Favorite, before target: Favorite?) { library.moveFavorite(fav, before: target) }
@@ -257,10 +427,73 @@ final class Browser {
         }
     }
 
+    /// Today's lines in this window's sidebar: tabs, and folders with their tabs under them.
+    func todayLines(in space: Space, hiding: UUID? = nil) -> [TodayLine] {
+        let rows = collapsingSplits(listedToday(in: space))
+        let picked = selectedTabID(in: space)
+        let row = rows.first { rowTabs($0).contains { $0.id == picked } }
+        return TodayOutline.lines(rows, all: space.today, folders: space.todayFolders, selected: row?.id, hiding: hiding)
+    }
+
+    /// Puts a tab in one of Today's folders, last, with the rest of its split.
+    func put(_ tab: BrowserTab, inTodayFolder id: UUID, of space: Space) {
+        guard !tab.isPrivate, space.isTodayFolder(id) else { return }
+        let split = rowTabs(tab)
+        let after = space.today.lastIndex { $0.todayFolderID == id && !split.map(\.id).contains($0.id) }
+        move(tab, before: after.flatMap { i in space.today[(i + 1)...].first { !split.map(\.id).contains($0.id) } } , pinned: false)
+        for t in split { t.favoriteID = nil; t.todayFolderID = id }
+        scheduleSave()
+    }
+
+    /// A new folder where `tab` is, pinned or not, holding it; without a tab, an empty one in Today.
+    func newFolder(holding tab: BrowserTab? = nil) {
+        if let tab, tab.isPinned { return newPinnedFolder(holding: tab) }
+        let space = tab.flatMap(space(containing:)) ?? currentSpace
+        guard let id = space.newTodayFolder(name: String(localized: "New Folder"), holding: tab.map(rowTabs) ?? []) else { return }
+        renamingFolderID = id
+        scheduleSave()
+    }
+
+    /// Two tabs, one dropped onto the other, in a new folder: pinned if the one underneath is, otherwise in Today.
+    func newFolder(of first: BrowserTab, and second: BrowserTab, in space: Space) {
+        guard !first.isPinned else { return newPinnedFolder(of: first, and: second, in: space) }
+        guard !space.isPrivate, !first.isPrivate, !second.isPrivate, first.id != second.id,
+              let id = space.newTodayFolder(name: Self.folderName(first, second), holding: rowTabs(first)) else { return }
+        put(second, inTodayFolder: id, of: space)
+        // Named by the Mac when it can; otherwise you're asked.
+        if AIFeature.anyOn(in: library), AppleModel.problem == nil { nameFolder(id, in: space) } else { renamingFolderID = id }
+    }
+
+    /// Two pages of one site name the folder.
+    private static func folderName(_ a: BrowserTab, _ b: BrowserTab) -> String {
+        let hosts = [a, b].map { $0.url.map(URLNormalizer.displayHost) ?? "" }
+        return hosts[0] == hosts[1] && !hosts[0].isEmpty ? hosts[0] : String(localized: "New Folder")
+    }
+
+    /// Closes what's in a folder, and the folder.
+    func closeFolder(_ id: UUID, in space: Space) {
+        let tabs = space.folder(id).map { PinnedOutline.tabIDs($0.children) } ?? []
+        for tab in space.allTabs where tabs.contains(tab.id) { close(tab, removingPinned: true) }
+        library.removePinnedFolder(id, in: space)
+    }
+
     /// Starts a new pinned folder in the current space, holding `tab` if given, and names it.
     func newPinnedFolder(holding tab: BrowserTab? = nil) {
         let space = tab.flatMap(space(containing:)) ?? currentSpace
         guard !space.isPrivate, let id = library.newPinnedFolder(in: space, holding: tab) else { return }
+        renamingFolderID = id
+    }
+
+    /// A new pinned folder holding two tabs, one dropped onto the other. It takes `first`'s place
+    /// among the pinned, or the end of them if `first` was a Today tab (folders are pinned things).
+    /// Splits come along whole. Two pages of one site name the folder; either way it's up for naming.
+    func newPinnedFolder(of first: BrowserTab, and second: BrowserTab, in space: Space) {
+        guard !space.isPrivate, !first.isPrivate, !second.isPrivate, first.id != second.id else { return }
+        let name = Self.folderName(first, second)
+        let place = first.isPinned ? PinnedOutline.place(of: first.id, in: space.pinnedTree) : nil
+        guard let id = library.newPinnedFolder(in: space, at: place ?? PinnedPlace(parent: nil, index: .max), name: name) else { return }
+        pin(first, in: space, at: PinnedPlace(parent: id, index: 0))
+        pin(second, in: space, at: PinnedPlace(parent: id, index: .max))
         renamingFolderID = id
     }
 
@@ -283,11 +516,11 @@ final class Browser {
         library.liveFoldersOn = true
         if library.gitHubFolder(in: space) != nil {
             withAnimation(Motion.snappy) { library.setPullRequests(false, in: space) }
-            showToast("Pull Requests removed from the sidebar")
+            showToast(String(localized: "Pull Requests removed from the sidebar"))
         } else {
             withAnimation(Motion.snappy) { library.setPullRequests(true, in: space) }
-            showToast("Your pull requests are in the sidebar", actions: [
-                ToastAction(title: "Undo") { [weak self] in
+            showToast(String(localized: "Your pull requests are in the sidebar"), actions: [
+                ToastAction(title: String(localized: "Undo")) { [weak self] in
                     withAnimation(Motion.snappy) { self?.library.setPullRequests(false, in: space) }
                 },
             ])
@@ -301,11 +534,11 @@ final class Browser {
         library.liveFoldersOn = true
         if library.gitLabFolder(in: space) != nil {
             withAnimation(Motion.snappy) { library.setMergeRequests(false, in: space) }
-            showToast("Merge Requests removed from the sidebar")
+            showToast(String(localized: "Merge Requests removed from the sidebar"))
         } else {
             withAnimation(Motion.snappy) { library.setMergeRequests(true, in: space) }
-            showToast("Your merge requests are in the sidebar", actions: [
-                ToastAction(title: "Undo") { [weak self] in
+            showToast(String(localized: "Your merge requests are in the sidebar"), actions: [
+                ToastAction(title: String(localized: "Undo")) { [weak self] in
                     withAnimation(Motion.snappy) { self?.library.setMergeRequests(false, in: space) }
                 },
             ])
@@ -522,7 +755,7 @@ final class Browser {
 
     // MARK: ⌃Tab
 
-    /// Settings › Tabs & Windows: ⌃Tab goes to recently used tabs, as in Arc and other browsers. Off: down the sidebar.
+    /// Settings › Tabs: ⌃Tab goes to recently used tabs, as in Arc and other browsers. Off: down the sidebar.
     nonisolated static let recentTabsKey = "controlTabRecentOrder"
 
     private struct RecentCycle {
@@ -635,13 +868,36 @@ final class Browser {
         return tab
     }
 
+    /// Opens a fixed sidebar destination, reusing the most recently active tab on the same host
+    /// in this privacy context instead of making a duplicate. New tabs use the normal routing rules.
+    func openDestination(_ url: URL) {
+        guard let host = Self.destinationHost(url) else {
+            newTab(url: url, source: .bookmark)
+            return
+        }
+        let existing = library.allTabs
+            .filter { $0.isPrivate == currentSpace.isPrivate && Self.destinationHost($0.url) == host }
+            .max { $0.lastActive < $1.lastActive }
+        if let existing {
+            select(existing)
+        } else {
+            newTab(url: url, source: .bookmark)
+        }
+    }
+
+    private static func destinationHost(_ url: URL?) -> String? {
+        guard var host = url?.host()?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host
+    }
+
     /// Says where a routed tab went. The first time a site moves, with a way to keep it where you were.
     private func announceRoute(_ match: SpaceRouter.Match, tab: BrowserTab, from: Space, quiet: Bool) {
         let first = SpaceRouter.shared.shouldAnnounce(match.pattern)
         guard first || !quiet else { return }
-        guard first else { showToast("Opened in \(match.space.name)"); return }
-        showToast("Opened \(match.pattern) in \(match.space.name)", actions: [
-            ToastAction(title: "Keep in \(from.name)") { [weak self] in
+        guard first else { showToast(String(localized: "Opened in \(match.space.name)")); return }
+        showToast(String(localized: "Opened \(match.pattern) in \(match.space.name)"), actions: [
+            ToastAction(title: String(localized: "Keep in \(from.name)")) { [weak self] in
                 guard let self else { return }
                 SpaceRouter.shared.stop(match)
                 self.move(tab, to: from)
@@ -653,9 +909,10 @@ final class Browser {
     /// A link from another app (when Browsa is the default browser).
     func openExternal(_ url: URL) {
         commandBar = nil
+        let here = currentSpace.isPrivate ? regularSpaces[0] : currentSpace
         let target = SpaceRouter.shared.space(for: url, in: library)
             ?? regularSpaces.first { $0.id == settings.externalLinksSpaceID }
-            ?? (currentSpace.isPrivate ? regularSpaces[0] : currentSpace)
+            ?? here
         newTab(url: url, in: target, source: .link)
     }
 
@@ -672,6 +929,27 @@ final class Browser {
             tab.favoriteID = favorite.id
             scheduleSave()
         }
+    }
+
+    /// The tab a click on this tile would open, so its menu acts on the same page.
+    private func offloadTab(for favorite: Favorite) -> BrowserTab? {
+        switch FavoriteRules.opening(favorite, in: currentSpace, isListed: lists) {
+        case .select(let tab): return tab
+        case .openNew: return nil
+        }
+    }
+
+    func offloadStatus(for favorite: Favorite) -> TabOffloadStatus {
+        guard let tab = offloadTab(for: favorite) else { return .alreadyOffloaded }
+        return library.offloadStatus(for: tab)
+    }
+
+    func offload(_ favorite: Favorite) {
+        guard let tab = offloadTab(for: favorite) else {
+            showToast(TabOffloadStatus.alreadyOffloaded.offloadHelp)
+            return
+        }
+        offload(tab)
     }
 
     /// Moves a Today tab to another open window, page and all, and goes there with it.
@@ -696,12 +974,18 @@ final class Browser {
 
     // MARK: Closing
 
-    func close(_ tab: BrowserTab) { library.close(tab) }
+    func close(_ tab: BrowserTab, removingPinned: Bool = false) { library.close(tab, removingPinned: removingPinned) }
+
+    /// The close button on a tab's row: a pinned tab only unloads, unless ⌘ is held.
+    func closeFromRow(_ tab: BrowserTab) {
+        if tab.isPinned, !CommandKey.shared.isDown { offload(tab) } else { close(tab, removingPinned: tab.isPinned) }
+    }
 
     func closeOtherTabs(than keep: BrowserTab) {
         let kept = Set(rowTabs(keep).map(\.id))
         library.syncCoordinator?.userRemovesManyAtOnce()
         for t in listedToday(in: currentSpace) where !kept.contains(t.id) { close(t) }
+        currentSpace.removeEmptyTodayFolders()
     }
 
     /// Clears Today in the current space, like Arc's "Clear" button.
@@ -709,9 +993,11 @@ final class Browser {
         let kept = shownTabIDs
         library.syncCoordinator?.userRemovesManyAtOnce()
         for t in listedToday(in: currentSpace) where !kept.contains(t.id) { close(t) }
+        currentSpace.removeEmptyTodayFolders()
     }
 
     func reopenClosedTab() {
+        if library.lastClosedIsWindow { return library.reopenClosedWindow() }
         guard let closed = library.popRecentlyClosed() else { return }
         // The same tab, id and all, with the tab that opened it forgotten.
         let tab = RecentlyClosed.revived(closed.tab)
@@ -738,19 +1024,55 @@ final class Browser {
 
     // MARK: Sidebar
 
+    /// Hold the page at its widest layout while AppKit animates a sidebar column.
+    func beginSidebarMove() {
+        sidebarMoveTask?.cancel()
+        sidebarMoveTask = nil
+        isSidebarMoving = true
+    }
+
+    /// Release the held page width after the column animation (or after a toggle's duration).
+    func endSidebarMove(after delay: TimeInterval) {
+        sidebarMoveTask?.cancel()
+        sidebarMoveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(max(0, delay) * 1000)))
+            guard !Task.isCancelled else { return }
+            self?.isSidebarMoving = false
+            self?.sidebarMoveTask = nil
+        }
+    }
+
     /// Call it without `withAnimation`: the split view animates the column itself, and the window's
     /// `.animation(value:)` covers the rest. `withAnimation` first flushes any pending SwiftUI update,
     /// and a change made during that flush was sometimes dropped, so ⌘S (or the button) did nothing.
     func toggleSidebar() {
-        // The page holds its width while the sidebar moves, then resizes once (see PageHost).
-        sidebarMoveTask?.cancel()
-        isSidebarMoving = true
-        sidebarMoveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(Int(Motion.dockDuration * 1000) + 40))
-            guard !Task.isCancelled else { return }
-            self?.isSidebarMoving = false
+        // Never dock a second tab strip beside TopTabBar. Asking for the sidebar from top tabs
+        // switches to sidebar tabs; the library gives the address a valid sidebar placement.
+        if showsTopTabBar {
+            // This is an explicit Show Sidebar request, not a layout visit: honor it even when
+            // the saved preference was a floating sidebar, and remember the new choice.
+            Preferences.sidebarDocked = true
+            tabLayout = .sidebar
+            return
         }
+        // The page holds its width while the sidebar moves, then resizes once (see PageHost).
+        beginSidebarMove()
+        endSidebarMove(after: Motion.dockDuration + 0.04)
         isSidebarDocked.toggle()
+        isSidebarPeeking = false
+    }
+
+    /// Apply a layout's docked value without writing it back as a new user preference.
+    func setLayoutDockState(_ docked: Bool) {
+        applyingLayoutDockState = true
+        defer { applyingLayoutDockState = false }
+        isSidebarDocked = docked
+    }
+
+    /// The shared toolbar layout changed under this window: pick up its docked choice and close any
+    /// peek. Call it without `withAnimation`, as `toggleSidebar` asks.
+    func adoptLayoutDockState() {
+        setLayoutDockState(showsTopTabBar ? false : Preferences.sidebarDocked)
         isSidebarPeeking = false
     }
 
@@ -785,10 +1107,10 @@ final class Browser {
         let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         if settings.blockingDisabled(for: host) {
             settings.blockingDisabledHosts = settings.blockingDisabledHosts.filter { host != $0 && !host.hasSuffix("." + $0) }
-            showToast("Blockers on for \(site)")
+            showToast(String(localized: "Blockers on for \(site)"))
         } else {
             settings.blockingDisabledHosts.insert(site)
-            showToast("Blockers off for \(site)")
+            showToast(String(localized: "Blockers off for \(site)"))
         }
         Task { @MainActor in
             await library.blockingApplied()
@@ -798,7 +1120,7 @@ final class Browser {
 
     func clearWebsiteData() async {
         await library.clearWebsiteData()
-        showToast("Website data cleared")
+        showToast(String(localized: "Website data cleared"))
     }
 }
 
@@ -829,7 +1151,11 @@ struct FindState: Equatable {
 enum WindowRequest {
     case tab(BrowserTab)
     case url(URL)
+    /// A link from another app, when no window was open for it.
+    case externalLink(URL)
     case privateTab
+    /// A window that was closed, with its tabs.
+    case reopened(ClosedWindow)
 }
 
 /// Preferences that aren't part of the synced browser state.
@@ -882,15 +1208,50 @@ enum Preferences {
         set { d.set(newValue, forKey: "sidebarDocked") }
     }
 
+    /// Legacy top-bar dock flag, read when migrating older preferences. The unified Only tab bar
+    /// layout never docks a sidebar, so this is not an independent rendering choice anymore.
+    static var topBarSidebarDocked: Bool {
+        get { d.object(forKey: "topBarSidebarDocked") as? Bool ?? false }
+        set { d.set(newValue, forKey: "topBarSidebarDocked") }
+    }
+
     static var sidebarWidth: CGFloat {
         get { (d.object(forKey: "sidebarWidth") as? Double).map { CGFloat($0) } ?? 260 }
         set { d.set(Double(newValue), forKey: "sidebarWidth") }
+    }
+
+    /// Legacy master key, retained so older builds see the current on/off state.
+    static var liquidGlass: Bool {
+        get { d.object(forKey: LiquidGlassConfiguration.legacyPreferencesKey) as? Bool ?? false }
+        set { d.set(newValue, forKey: LiquidGlassConfiguration.legacyPreferencesKey) }
+    }
+    /// The master switch plus the independently selected elements and their last configuration.
+    static var liquidGlassConfiguration: LiquidGlassConfiguration {
+        get { LiquidGlassConfiguration.stored(d) }
+        set { newValue.store(in: d) }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.
     static var globalPrivacyControl: Bool {
         get { d.object(forKey: "globalPrivacyControl") as? Bool ?? true }
         set { d.set(newValue, forKey: "globalPrivacyControl") }
+    }
+
+    /// On by default. Sites on your own network are never asked about.
+    static var asksBeforeHTTP: Bool {
+        get { d.object(forKey: "asksBeforeHTTP") as? Bool ?? true }
+        set { d.set(newValue, forKey: "asksBeforeHTTP") }
+    }
+
+    /// Off by default: the service you pick sees which sites you look up.
+    static var lookupService: LookupService? {
+        get { d.string(forKey: "lookupService").flatMap(LookupService.init) }
+        set { d.set(newValue?.rawValue, forKey: "lookupService") }
+    }
+
+    static var protectsPrivateWindows: Bool {
+        get { d.object(forKey: "protectsPrivateWindows") as? Bool ?? true }
+        set { d.set(newValue, forKey: "protectsPrivateWindows") }
     }
 
     static var windowsShareTabs: Bool {
@@ -900,6 +1261,11 @@ enum Preferences {
     static var sharesPinnedTabs: Bool {
         get { d.bool(forKey: "sharesPinnedTabs") }
         set { d.set(newValue, forKey: "sharesPinnedTabs") }
+    }
+    /// A favourite you add shows only in the Space you added it in, rather than in all of them.
+    static var keepsFavouritesToSpace: Bool {
+        get { d.bool(forKey: "keepsFavouritesToSpace") }
+        set { d.set(newValue, forKey: "keepsFavouritesToSpace") }
     }
     static var clearDataOnQuit: Bool {
         get { d.bool(forKey: "clearDataOnQuit") }
@@ -921,7 +1287,7 @@ enum Preferences {
         set { d.set(newValue, forKey: "useSafariExtensions") }
     }
 
-    /// Settings › Audio: how Browsa processes the mic on calls.
+    /// Settings › Advanced: how Browsa processes the mic on calls.
     static var callAudio: CallAudioTuning {
         get {
             var t = (d.data(forKey: "callAudio")).flatMap { try? JSONDecoder().decode(CallAudioTuning.self, from: $0) } ?? CallAudioTuning()
@@ -955,14 +1321,40 @@ enum Preferences {
         set { d.set(newValue, forKey: "readerScale") }
     }
 
+    // MARK: Accessibility
+
+    /// The zoom of sites you haven't zoomed yourself.
+    static var defaultZoom: Double {
+        get { d.object(forKey: "defaultZoom") as? Double ?? 1 }
+        set { d.set(newValue, forKey: "defaultZoom") }
+    }
+
+    /// Less motion in Browsa, on top of what macOS asks for.
+    static var reducesMotion: Bool { d.bool(forKey: "reducesMotion") }
+
+    static var pageAccessibility: PageAccessibility {
+        get {
+            PageAccessibility(smallestText: d.integer(forKey: "smallestText"), underlinesLinks: d.bool(forKey: "underlinesLinks"),
+                              outlinesFocus: d.bool(forKey: "outlinesFocus"), tabReachesLinks: d.bool(forKey: "tabReachesLinks"),
+                              reducesMotion: reducesMotion)
+        }
+        set {
+            d.set(newValue.smallestText, forKey: "smallestText")
+            d.set(newValue.underlinesLinks, forKey: "underlinesLinks")
+            d.set(newValue.outlinesFocus, forKey: "outlinesFocus")
+            d.set(newValue.tabReachesLinks, forKey: "tabReachesLinks")
+            d.set(newValue.reducesMotion, forKey: "reducesMotion")
+        }
+    }
+
     /// Page zoom per site, like Safari remembers it.
     static func zoom(for host: String) -> Double {
-        (d.dictionary(forKey: "siteZoom")?[host] as? Double) ?? 1
+        (d.dictionary(forKey: "siteZoom")?[host] as? Double) ?? defaultZoom
     }
 
     static func setZoom(_ zoom: Double, for host: String) {
         var all = d.dictionary(forKey: "siteZoom") ?? [:]
-        all[host] = abs(zoom - 1) < 0.01 ? nil : zoom
+        all[host] = abs(zoom - defaultZoom) < 0.01 ? nil : zoom
         d.set(all, forKey: "siteZoom")
     }
 }
@@ -982,13 +1374,27 @@ extension Browser {
     /// ⌥⌘S: shows the tool this window last had (Notes the first time), or hides the panel.
     func togglePanel() {
         withAnimation(Motion.dock) {
-            panel = panel == nil ? (library.workbench.tool(Preferences.lastPanelTool)?.id ?? "notes") : nil
+            // The last tool may have been turned off since.
+            let tools = library.workbench.panelTools
+            panel = panel == nil ? (tools.first { $0.id == Preferences.lastPanelTool } ?? tools.first)?.id ?? "downloads" : nil
         }
     }
 
     /// Opens a tool in the panel, or hides the panel if that tool is already showing.
     func showPanel(_ id: String, toggles: Bool = false) {
         withAnimation(Motion.dock) { panel = toggles && panel == id ? nil : id }
+    }
+
+    /// Radar is off on new installs; asking for it here is also consent to turn it on.
+    func openRadar() {
+        if !library.workbench.isEnabled("radar") { library.workbench.setEnabled("radar", true) }
+        showPanel("radar")
+    }
+
+    /// A horizontal two-finger swipe in the panel moves through the visible tools in rail order.
+    func selectAdjacentPanelTool(_ delta: Int) {
+        guard let id = Workbench.adjacentPanelToolID(in: library.workbench.panelTools, currentID: panel, delta: delta) else { return }
+        showPanel(id)
     }
 
     /// Sets the panel a space opens with, without touching the space on screen.
@@ -1000,6 +1406,25 @@ extension Browser {
     /// An agent is waiting on you: bring up the Agents panel here, without taking the keyboard.
     func showAgentsPanel() {
         if panel != "agents" { showPanel("agents") }
+    }
+}
+
+extension TabOffloadStatus {
+    var offloadHelp: String {
+        switch self {
+        case .ready:
+            return String(localized: "Frees this tab’s CPU and memory. It stays in the sidebar and reloads when you open it.")
+        case .alreadyOffloaded:
+            return String(localized: "There’s no loaded page to offload.")
+        case .onScreen:
+            return "Switch to another tab first; an on-screen tab would load straight back."
+        case .pictureInPicture:
+            return String(localized: "Bring this tab’s video back before offloading it.")
+        case .otherEngine:
+            return String(localized: "This tab uses another engine and stays loaded.")
+        case .busy:
+            return String(localized: "This tab is in a call, playing audio, or has unsaved input.")
+        }
     }
 }
 

@@ -64,7 +64,7 @@ final class RadarStore {
 
     func restart(_ s: RadarServer, in browser: Browser) {
         guard let restartHandler, canRestart(s) else {
-            return browser.showToast("Start \(s.project) again in its terminal")
+            return browser.showToast(String(localized: "Start \(s.project) again in its terminal"))
         }
         restarting.insert(s.port)
         restartHandler(s)
@@ -91,7 +91,7 @@ final class RadarStore {
         restarting.remove(port)
         let wasUp = servers[i].isUp
         servers[i].isUp = up
-        servers[i].note = up ? nil : "Stopped just now"
+        servers[i].note = up ? nil : String(localized: "Stopped just now")
         guard up, !wasUp else { return }
         reloadTabs(on: port, in: library)
     }
@@ -116,7 +116,7 @@ final class RadarStore {
             guard let launch = s.launch else { return }
             if !RadarProcessControl.start(launch, port: s.port) {
                 RadarStore.shared.restarting.remove(s.port)
-                RadarStore.shared.library?.activeWindow?.showToast("Couldn't start \(s.project)")
+                RadarStore.shared.library?.activeWindow?.showToast(String(localized: "Couldn't start \(s.project)"))
             }
         }
         scanTask = Task { [weak self] in
@@ -171,7 +171,7 @@ final class RadarStore {
             var stopped = s
             stopped.isUp = false
             stopped.pid = nil
-            stopped.note = "Stopped at " + since.formatted(date: .omitted, time: .shortened)
+            stopped.note = String(localized: "Stopped at ") + since.formatted(date: .omitted, time: .shortened)
             next.append(stopped)
         }
         next.sort { $0.port < $1.port }
@@ -219,7 +219,7 @@ private struct StatusLight: View {
 
     var body: some View {
         Circle().fill(server.isUp ? Color.green : Color.orange).frame(width: size, height: size)
-            .help(server.isUp ? "Running" : (server.note ?? "Stopped"))
+            .help(server.isUp ? String(localized: "Running") : (server.note ?? String(localized: "Stopped")))
     }
 }
 
@@ -237,7 +237,7 @@ struct RadarSummary: View {
                 StatusLight(server: s, size: 6).transition(.scale.combined(with: .opacity))
             }
         }
-        .help(down > 0 ? "\(up) running, \(down) stopped" : "\(up) running")
+        .help(down > 0 ? String(localized: "\(up) running, \(down) stopped") : String(localized: "\(up) running"))
     }
 }
 
@@ -308,7 +308,7 @@ private struct ServerMenu: View {
         Button("Copy URL", systemImage: "link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(RadarOpen.url(server).absoluteString, forType: .string)
-            browser.showToast("Copied localhost:\(server.port)")
+            browser.showToast(String(localized: "Copied localhost:\(String(server.port))"))
         }
         if let root = server.root {
             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: root)]) }
@@ -334,35 +334,18 @@ struct RadarStoppedPage: View {
     var body: some View {
         let restarting = RadarStore.shared.restarting.contains(server.port)
         let canRestart = RadarStore.shared.canRestart(server)
-        VStack(spacing: 12) {
-            Image(systemName: "pause.circle")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(.secondary)
-                .symbolEffect(.pulse, isActive: restarting)
-            Text("\(server.shortName) stopped").font(.title2.weight(.semibold))
-            Text(verbatim: restarting ? "Starting the dev server…"
-                 : canRestart ? "Nothing is running on localhost:\(server.port). This tab reloads when it's back."
-                 : "Nothing is running on localhost:\(server.port). Start it again in its terminal, and this tab reloads when it's back.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-                .contentTransition(.opacity)
-            HStack(spacing: 10) {
-                if canRestart {
-                    Button("Restart") { RadarStore.shared.restart(server, in: browser) }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(restarting)
-                }
-                Button("Show in Radar") { browser.showPanel("radar") }
+        PageMessage(symbol: "pause.circle", title: String(localized: "\(server.shortName) stopped"),
+                    detail: restarting ? String(localized: "Starting the dev server…")
+                        : canRestart ? String(localized: "Nothing is running on localhost:\(String(server.port)). This tab reloads when it's back.")
+                        : String(localized: "Nothing is running on localhost:\(String(server.port)). Start it again in its terminal, and this tab reloads when it's back."),
+                    subject: server.details, isBusy: restarting) {
+            if canRestart {
+                Button("Restart") { RadarStore.shared.restart(server, in: browser) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(restarting)
             }
-            .controlSize(.large)
-            .padding(.top, 6)
-            Text(verbatim: server.details)
-                .font(.callout).foregroundStyle(.tertiary)
+            Button("Show in Radar") { browser.showPanel("radar") }
         }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .textBackgroundColor))
         .animation(Motion.snappy, value: restarting)
     }
 }
@@ -378,27 +361,27 @@ struct RadarPanel: View {
     }
 
     var body: some View {
+        if store.servers.isEmpty {
+            PanelEmptyState(title: String(localized: "No Dev Servers"), symbol: "dot.radiowaves.left.and.right",
+                            message: store.seesProcesses ? String(localized: "Start one in a terminal and it shows up here.")
+                                : String(localized: "Start one in a terminal and it shows up here, if it’s on one of the usual dev ports."))
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if store.servers.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 22, weight: .light))
-                        Text("No dev servers running").font(.callout.weight(.medium))
-                        Text("Start one in a terminal and it shows up here.").font(.caption)
-                    }
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
-                }
                 ForEach(projects, id: \.0) { project, servers in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(project).font(.callout.weight(.semibold))
+                        PanelSectionTitle(project)
                         ForEach(servers) { ServerRow(server: $0) }
                     }
                 }
                 if !store.seesProcesses {
                     Text("Browsa finds servers on the usual dev ports. Their branches and worktrees need Browsa outside the App Sandbox.")
-                        .font(.caption).foregroundStyle(.tertiary)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(12)
@@ -413,6 +396,9 @@ private struct ServerRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Circle().fill(server.isUp ? .green : .orange).frame(width: 8, height: 8).padding(.top, 5)
+                // Green and orange alone don't tell everyone.
+                .help(server.isUp ? String(localized: "Running") : String(localized: "Stopped"))
+                .accessibilityLabel(server.isUp ? String(localized: "Running") : String(localized: "Stopped"))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(server.branch.isEmpty ? server.framework : server.branch).font(.callout)
@@ -421,7 +407,7 @@ private struct ServerRow: View {
                             .background(.quaternary, in: .capsule)
                     }
                 }
-                Text(verbatim: server.branch.isEmpty ? "localhost:\(server.port)" : "\(server.framework) · localhost:\(server.port)")
+                Text(verbatim: server.branch.isEmpty ? "localhost:\(String(server.port))" : String(localized: "\(server.framework) · localhost:\(String(server.port))"))
                     .font(.caption).foregroundStyle(.secondary)
                 if let note = server.note { Text(note).font(.caption).foregroundStyle(.orange) }
             }
@@ -430,14 +416,16 @@ private struct ServerRow: View {
                 ProgressView().controlSize(.small)
             } else if server.isUp {
                 Button("Open") { RadarOpen.open(server, in: browser) }
-                    .controlSize(.small)
+                    .accessibilityLabel("Open localhost:\(String(server.port))")
             } else if RadarStore.shared.canRestart(server) {
                 Button("Restart") { RadarStore.shared.restart(server, in: browser) }
-                    .controlSize(.small)
             }
         }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
         .padding(10)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+        .panelCard()
         .contextMenu { ServerMenu(server: server) }
     }
 }

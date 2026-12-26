@@ -48,3 +48,71 @@
   .note .who i { width:20px; height:20px; border-radius:50%; }
   .note .rep { margin-top:12px; padding-top:12px; border-top:1px solid #eeede9; overflow:hidden; }
   .note .done { display:inline-flex; align-items:center; gap:6px; margin-top:8px; color:#1a7f4b; font-weight:600; font-size:14px; }
+
+  /* The window as it is today (December 2026), drawn after photos of the app: chrome in the Space's colour, the
+     page as a card in it, and tools docked beside the page. A clip shows the 1040 × 520 around the window
+     (x 280, y 240), so all of it is in view; the Agent Pack's hero shows the whole stage. */
+  .win { left:296px; top:256px; width:1008px; height:488px; border-radius:20px; color:#f4f1ef;
+    --chrome:color-mix(in oklab, var(--tint) 20%, #453f3d); background:var(--chrome); font-family:-apple-system, Inter, sans-serif; letter-spacing:0;
+    box-shadow:0 0 0 1px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(255 255 255 / .1), 0 34px 70px -26px rgb(0 0 0 / .7); }
+  .win .side { width:236px; padding:12px 10px 10px; display:flex; flex-direction:column; }
+  .win .page { left:240px; top:8px; right:8px; bottom:8px; border-radius:12px; color:#161513; }
+  .win .page.split { background:none; box-shadow:none; overflow:visible; }
+  .win .page.split .site-wrap { position:absolute; inset:0 280px 0 0; border-radius:12px; overflow:hidden; background:#fff; box-shadow:0 0 0 1px rgb(0 0 0 / .12); }
+  .top { display:flex; align-items:center; height:20px; color:rgb(255 255 255 / .62); }
+  .top .lights { padding:0 14px 0 4px; gap:8px; } .top .lights i { width:12px; height:12px; }
+  .top svg { width:17px; height:17px; } .top .nav2 { margin-left:auto; display:flex; gap:11px; } .top .off { opacity:.35; }
+  .glass { background:rgb(255 255 255 / .1); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1), inset 0 1px 0 rgb(255 255 255 / .16); }
+  .side .addr { height:30px; flex:none; margin:10px 0 0; padding:0 9px; gap:8px; border-radius:9px; font-size:13.5px; color:#fff; white-space:nowrap;
+    background:rgb(255 255 255 / .1); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1), inset 0 1px 0 rgb(255 255 255 / .16); }
+  .side .addr .u { flex:1; min-width:0; overflow:hidden; } .side .addr img { width:16px !important; height:16px !important; border-radius:4px; flex:none; }
+  .side .addr svg { width:15px; height:15px; flex:none; opacity:.6; }
+  .side .favs { gap:6px; margin-top:8px; flex:none; }
+  .side .favs span { height:40px; border-radius:10px; background:rgb(255 255 255 / .1); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1), inset 0 1px 0 rgb(255 255 255 / .16); }
+  .side .favs img { width:21px; height:21px; }
+  .side .row { flex:none; } .side .row .in { height:30px; margin:1px 0; padding:0 9px; gap:10px; border-radius:9px; font-size:14px; color:#f4f1ef; }
+  .side .row .in > img, .side .row .in > span[style*="22px"] { width:17px !important; height:17px !important; border-radius:4px; }
+  .side .row.sel .in { background:rgb(255 255 255 / .16); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1), inset 0 1px 0 rgb(255 255 255 / .16); }
+  .side .new .in { color:rgb(255 255 255 / .5); } .side .new svg { width:17px; height:17px; }
+  .side .gap { height:8px; flex:none; }
+  .foot { margin-top:auto; flex:none; }
+  .bottom { display:flex; align-items:center; justify-content:space-between; height:28px; margin-top:8px; padding:0 6px; flex:none; color:rgb(255 255 255 / .6); }
+  .bottom > svg { width:17px; height:17px; }
+  .bottom .cap2 { display:flex; gap:9px; padding:6px 9px; border-radius:14px; } .bottom .cap2 svg { width:15px; height:15px; opacity:.5; } .bottom .cap2 svg.on { opacity:1; color:#fff; }
+  .side .pill { margin:0 0 6px; padding:7px 7px 7px 10px; gap:10px; border-radius:12px; background:rgb(255 255 255 / .1); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1), inset 0 1px 0 rgb(255 255 255 / .16); }
+  .side .pill .av { width:20px; height:20px; border-radius:5px; } .side .pill .av::after { width:8px; height:8px; }
+  .side .pill b { font-size:13px; color:#fff; } .side .pill span { font-size:11.5px; color:rgb(255 255 255 / .62); }
+  .side .pill .eye, .side .pill .stop { width:26px; height:26px; } .side .pill .eye { background:rgb(255 255 255 / .14); } .side .pill .stop { background:#e8483f; }
+  .side .tool { margin:0; border-radius:12px; background:rgb(255 255 255 / .1); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1), inset 0 1px 0 rgb(255 255 255 / .16); }
+  .side .tool .h { height:32px; padding:0 11px; gap:8px; font-size:13px; } .side .tool .h svg { width:15px; height:15px; opacity:.7; } .side .tool .h .lt { margin-left:auto; display:flex; align-items:center; gap:4px; }
+  .side .tool .h .lt i { width:6px; height:6px; border-radius:50%; background:#5fe08a; } .side .tool .h .lt svg { width:11px; height:11px; margin-left:4px; }
+  .side .srv { height:25px; margin:0 4px 2px; padding:0 8px; gap:8px; border-radius:7px; font-size:12.5px; } .side .srv i { width:7px; height:7px; background:#5fe08a; }
+  .side .srv small { font:11px ui-monospace, Menlo, monospace; color:rgb(255 255 255 / .55); }
+
+  /* A tool, docked beside the page: its name and Close, and every tool at the foot. */
+  .pan { position:absolute; top:-8px; right:-8px; bottom:-8px; width:284px; box-sizing:border-box; padding:0 14px; display:flex; flex-direction:column; color:#f4f1ef; font-size:12.5px; }
+  .pan .ph { display:flex; align-items:center; gap:10px; height:42px; flex:none; font-size:15px; font-weight:600; } .pan .ph svg { width:14px; height:14px; opacity:.6; } .pan .ph svg:first-of-type { margin-left:auto; }
+  .pan .pb { position:relative; flex:1; min-height:0; overflow:hidden; }
+  .pan .pf { display:flex; align-items:center; height:28px; margin:8px -4px 12px; padding:3px; border-radius:17px; flex:none; color:rgb(255 255 255 / .62); }
+  .pan .pf span { flex:1; height:28px; border-radius:14px; display:grid; place-items:center; } .pan .pf span.on { background:rgb(255 255 255 / .2); color:#fff; } .pan .pf svg { width:15px; height:15px; }
+  .pan .lbl { margin:12px 0 7px; font-size:11.5px; font-weight:600; color:rgb(255 255 255 / .55); }
+  .pan .card { border-radius:10px; background:rgb(255 255 255 / .08); }
+  .pan .seg { display:flex; padding:2px; border-radius:14px; background:rgb(255 255 255 / .16); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .12); }
+  .pan .seg span { flex:1; height:23px; padding:0 4px; border-radius:12px; display:grid; place-items:center; font-size:11.5px; font-weight:500; color:rgb(255 255 255 / .7); background:none; }
+  .pan .seg span.on { background:#161413; color:#fff; box-shadow:none; }
+  .pan .gbtn { height:28px; border-radius:14px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:13px; font-weight:500; background:rgb(255 255 255 / .16); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .14); }
+  .pan .gbtn.def { background:#0a7aff; box-shadow:none; color:#fff; }
+  /* The pages have less room than the ones the drawings were made for. */
+  .win .lin .nav { width:132px; } .win .split .lin .nav { display:none; } .win .split .lin .head span:nth-of-type(n+2) { display:none; } .win .split .lin .lb { display:none; } .win .split .lin .av { margin-left:auto; }
+  .win .no { padding:0 60px; } .win .no .crumb { margin:0 -44px; } .win .no .emo { font-size:38px; margin:8px 0 4px; } .win .no h1 { font-size:28px; margin-bottom:10px; } .win .no h3 { margin:14px 0 4px; font-size:17px; } .win .no .todo, .win .no ul { font-size:14px; }
+  .win .split .no { padding:0 34px; } .win .split .no .crumb { margin:0 -20px; }
+  .win .gh .top { height:46px; color:inherit; } .win .gh .top svg { width:22px; height:22px; } .win .gh .tabs { height:38px; } .win .gh h1 { font-size:21px; }
+  /* .u-fade */ .side .addr .u { -webkit-mask-image:linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
+  .win .shop { padding:34px 46px; } .win .shop h1 { margin:22px 0 14px; }
+  .ptr { z-index:20; } .ring { z-index:19; }
+  /* Pages drawn for these scenes. */
+  .art { position:absolute; inset:0; padding:30px 34px; font-size:15px; line-height:1.55; color:#2b2a27; } .art small { color:#8a867e; font-size:12.5px; } .art h1 { margin:6px 0 14px; font-size:27px; line-height:1.15; letter-spacing:-.02em; color:#161513; } .art p { margin:0 0 12px; }
+
+  /* Behind a close-up: the feature's colour, flowing and grainy like the app's icon. */
+  .wall.tinted { background:radial-gradient(60% 70% at 78% 30%, color-mix(in oklab, var(--c) 75%, #fff), transparent 70%), radial-gradient(60% 80% at 20% 75%, color-mix(in oklab, var(--c) 80%, #ff7a1a), transparent 70%), color-mix(in oklab, var(--c) 72%, #000) !important; }
+  .wall.tinted::after { content:""; position:absolute; inset:0; opacity:.35; mix-blend-mode:overlay; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }

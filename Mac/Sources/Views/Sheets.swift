@@ -54,25 +54,25 @@ struct PromptSheet: View {
     private var title: String {
         switch prompt.kind {
         case .dialog(.alert(let host, _)), .dialog(.confirm(let host, _)), .dialog(.prompt(let host, _, _)):
-            "\(host) says"
+            String(localized: "\(host) says")
         case .dialog(.credentials(let host, _)):
-            "Sign in to \(host)"
+            String(localized: "Sign in to \(host)")
         case .permission(let p, let host):
-            "Allow \(host) to \(p.phrase)?"
+            String(localized: "Allow \(host) to \(p.phrase)?")
         case .openApp(let app, _, let host):
-            "Allow \(host) to open \(app)?"
+            String(localized: "Allow \(host) to open \(app)?")
         case .agent(let caller, _, let host):
-            "Let \(caller) act on \(host)?"
+            String(localized: "Let \(caller) act on \(host)?")
         }
     }
 
     private var message: String? {
         switch prompt.kind {
         case .dialog(.alert(_, let m)), .dialog(.confirm(_, let m)), .dialog(.prompt(_, let m, _)): m
-        case .dialog(.credentials(_, let realm)): realm.map { "The site says: “\($0)”" }
-        case .permission, .openApp: "You can change this later in Settings."
+        case .dialog(.credentials(_, let realm)): realm.map { String(localized: "The site says: “\($0)”") }
+        case .permission, .openApp: String(localized: "You can change this later in Settings.")
         case .agent(_, let action, _):
-            "It wants to \(action.lowercased()). It works as you, in the Agent space where you can watch. You can take this back in Settings > Agents, and Stop pauses every agent."
+            String(localized: "It wants to \(AgentAsk.phrase(action)). It works as you, in the Agent space where you can watch. You can take this back in Settings › AI, and Stop pauses every agent.")
         }
     }
 
@@ -94,19 +94,19 @@ struct PromptSheet: View {
     }
 
     private var cancelTitle: String {
-        if case .permission = prompt.kind { return "Don't Allow" }
-        if case .openApp = prompt.kind { return "Don't Allow" }
-        if case .agent = prompt.kind { return "Don't Allow" }
-        return "Cancel"
+        if case .permission = prompt.kind { return String(localized: "Don't Allow") }
+        if case .openApp = prompt.kind { return String(localized: "Don't Allow") }
+        if case .agent = prompt.kind { return String(localized: "Don't Allow") }
+        return String(localized: "Cancel")
     }
 
     private var okTitle: String {
         switch prompt.kind {
-        case .permission: "Allow"
-        case .openApp(let app, _, _): "Open \(app)"
-        case .agent: "Allow on This Site"
+        case .permission: String(localized: "Allow")
+        case .openApp(let app, _, _): String(localized: "Open \(app)")
+        case .agent: String(localized: "Allow on This Site")
         case .dialog(.credentials): "Sign In"
-        default: "OK"
+        default: String(localized: "OK")
         }
     }
 
@@ -128,6 +128,7 @@ struct OpenAppSheet: View {
     let appURL: URL
     let host: String
     let answer: (EngineDialogResponse) -> Void
+    private var hasSite: Bool { host != Prompt.Kind.noSite }
 
     var body: some View {
         VStack(spacing: 18) {
@@ -154,19 +155,23 @@ struct OpenAppSheet: View {
                         .buttonStyle(.glass)
                         .keyboardShortcut(.cancelAction)
                 }
-                GridRow {
-                    Button { answer(Prompt.alwaysOpen) } label: { Text("Always Open").frame(maxWidth: .infinity) }
-                        .buttonStyle(.glass)
-                    Button { answer(Prompt.neverOpen) } label: { Text("Don\u{2019}t Open").frame(maxWidth: .infinity) }
-                        .buttonStyle(.glass)
+                if hasSite {
+                    GridRow {
+                        Button { answer(Prompt.alwaysOpen) } label: { Text("Always Open").frame(maxWidth: .infinity) }
+                            .buttonStyle(.glass)
+                        Button { answer(Prompt.neverOpen) } label: { Text("Don\u{2019}t Open").frame(maxWidth: .infinity) }
+                            .buttonStyle(.glass)
+                    }
                 }
             }
             .controlSize(.large)
             .buttonBorderShape(.capsule)
-            Text("Always Open and Don\u{2019}t Open are remembered for \(host). Change them from the site menu or Settings › Privacy.")
-                .font(.caption).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            if hasSite {
+                Text("Always Open and Don\u{2019}t Open are remembered for \(host). Change them from the site menu or Settings › Privacy.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(24)
         .frame(width: 360)
@@ -192,8 +197,8 @@ struct ArchiveSheet: View {
             if browser.archive.isEmpty {
                 // Never (iOS's choice, which may arrive by sync) has no hours to count, and Int() of it would crash.
                 Text(ArchiveRules.wholeHours(browser.settings.archiveAfterHours).map {
-                    "Today tabs you haven't used for \($0) hours move here."
-                } ?? "Today tabs aren't archived on their own.")
+                    String(localized: "Today tabs you haven't used for \($0) hours move here.")
+                } ?? String(localized: "Today tabs aren't archived on their own."))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(30)

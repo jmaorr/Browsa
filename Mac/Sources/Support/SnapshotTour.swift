@@ -121,7 +121,7 @@ struct SnapshotTour {
         browser.toggleSidebar()
         await pause(1)
 
-        // Settings › Audio, light and dark, in a window of its own (SwiftUI's Settings scene can't be opened from here).
+        // Settings › Advanced, light and dark, in a window of its own (SwiftUI's Settings scene can't be opened from here).
         UserDefaults.standard.set("audio", forKey: "settingsTab")
         let settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 460), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         settings.title = "Audio"

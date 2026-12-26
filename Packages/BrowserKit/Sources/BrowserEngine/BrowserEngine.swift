@@ -35,6 +35,8 @@ public protocol BrowserEngine: AnyObject {
 
     /// Forgets cookies and site storage for a profile.
     func clearWebsiteData(for profile: BrowsingProfile) async
+    /// Only one site's cookies and stored data, its subdomains' too.
+    func clearWebsiteData(for profile: BrowsingProfile, host: String) async
 
     /// The profile's cookies a request to `url` would carry, so the app can fetch as the signed-in
     /// person (Live Folders read github.com this way, as Arc did).
@@ -65,6 +67,8 @@ public protocol BrowserEngine: AnyObject {
     func loadInstalledExtensions(folders: [ExtensionFolder], includeApps: Bool) async -> [String]
     /// Stops every extension.
     func unloadExtensions()
+    /// Unloads one extension and leaves the others running.
+    func unloadExtension(id: String)
     /// An extension was removed: forget what the engine kept about it (its address, its prepared copy).
     func forgetExtension(id: String)
     /// An extension installed before Browsa served Chrome's addresses, still on its old one. Apps on the
@@ -76,6 +80,9 @@ public protocol BrowserEngine: AnyObject {
     /// Whether an extension runs in private windows. Off until you allow it, as in Chrome.
     func extensionAllowedInPrivate(id: String) -> Bool
     func setExtension(id: String, allowedInPrivate: Bool)
+    /// Which sites an extension may see. Takes effect on pages loaded from then on.
+    func extensionSiteAccess(id: String) -> ExtensionSiteAccess
+    func setExtension(id: String, siteAccess: ExtensionSiteAccess)
     /// The extension's toolbar button was clicked. Its popup, if it has one, appears at `anchor`.
     func performAction(extensionID: String, for page: (any EnginePage)?, anchor: PlatformView?)
     /// An extension's toolbar action as it stands for `page`: its label, badge and icon there.
@@ -86,6 +93,7 @@ public protocol BrowserEngine: AnyObject {
 
 public extension BrowserEngine {
     func deleteProfile(_ id: UUID) async {}
+    func clearWebsiteData(for profile: BrowsingProfile, host: String) async {}
     func cookies(for profile: BrowsingProfile, url: URL) async -> [HTTPCookie] { [] }
     var extensions: [EngineExtension] { [] }
     var extensionHost: (any EngineExtensionHost)? { get { nil } set {} }
@@ -95,17 +103,28 @@ public extension BrowserEngine {
         return await loadInstalledExtensions()
     }
     func unloadExtensions() {}
+    func unloadExtension(id: String) { unloadExtensions() }
     func forgetExtension(id: String) {}
     func extensionUsesOldAddress(id: String) -> Bool { false }
     func moveExtensionToNewAddress(id: String) {}
     func extensionAllowedInPrivate(id: String) -> Bool { false }
     func setExtension(id: String, allowedInPrivate: Bool) {}
+    func extensionSiteAccess(id: String) -> ExtensionSiteAccess { .everySite }
+    func setExtension(id: String, siteAccess: ExtensionSiteAccess) {}
     func performAction(extensionID: String, for page: (any EnginePage)?, anchor: PlatformView?) {}
     func extensionActionState(extensionID: String, for page: (any EnginePage)?) -> EngineActionState? { nil }
     func pageDidBecomeActive(_ page: any EnginePage) {}
 }
 
 // MARK: - Extensions
+
+/// Which sites an extension may see and change.
+public enum ExtensionSiteAccess: String, Codable, CaseIterable, Sendable {
+    /// Every site its manifest asks for.
+    case everySite
+    /// Only a site where you clicked its button, until the next day.
+    case whenClicked
+}
 
 /// A browser extension, for the toolbar and Settings.
 public struct EngineExtension: Identifiable {
@@ -277,9 +296,12 @@ public struct PageOptions: Sendable {
     public var sessionState: Data?
     /// Off for pages the app renders itself, like Reader, so nothing on them can run.
     public var allowsJavaScript: Bool
+    /// Fetches `url` afresh rather than from the cache.
+    public var skipsCache: Bool
 
     public init(profile: BrowsingProfile = .standard, url: URL? = nil, sessionState: Data? = nil,
-                allowsJavaScript: Bool = true) {
+                allowsJavaScript: Bool = true, skipsCache: Bool = false) {
+        self.skipsCache = skipsCache
         self.profile = profile
         self.url = url
         self.sessionState = sessionState
@@ -297,9 +319,12 @@ public struct BlockingConfiguration: Sendable, Equatable {
     public var declineCookieBanners: Bool
     /// Tell sites not to sell or share data (Global Privacy Control, `navigator.globalPrivacyControl`).
     public var globalPrivacyControl: Bool
+    /// Private pages block known trackers whatever the rest says (but not on `allowlist` sites).
+    public var protectsPrivatePages: Bool
 
     public init(isEnabled: Bool, ruleGroups: Set<String>, allowlist: Set<String>, declineCookieBanners: Bool,
-                globalPrivacyControl: Bool = false) {
+                globalPrivacyControl: Bool = false, protectsPrivatePages: Bool = false) {
+        self.protectsPrivatePages = protectsPrivatePages
         self.isEnabled = isEnabled
         self.ruleGroups = ruleGroups
         self.allowlist = allowlist
@@ -351,11 +376,19 @@ public protocol EnginePage: AnyObject {
     /// A picture of the visible page, at the display's full resolution. `rect` picks out part of it,
     /// in the page view's own coordinates (points); nil is everything showing.
     func snapshot(rect: CGRect?) async -> CGImage?
+    /// A picture of everything showing, scaled to `snapshotWidth` points while preserving its aspect
+    /// ratio. Engines without capture-time scaling can use the default full-resolution implementation.
+    func snapshot(snapshotWidth: CGFloat) async -> CGImage?
 
     /// One long picture of the whole page, top to bottom, however far it scrolls. The page is scrolled a
     /// screenful at a time and put back where it was afterwards. `maxPixelHeight` is the tallest picture to
     /// make; a longer page is cut off there. Nil when the page can't be captured.
     func fullPageSnapshot(maxPixelHeight: Int) async -> FullPageSnapshot?
+
+    /// The whole page as a PDF. Nil when it can't be made.
+    func pdf() async -> Data?
+    /// No sound from this page, whatever it plays.
+    var isMuted: Bool { get set }
 
     /// Plays, pauses or pops out the page's main video or audio. `state.media` says what there is.
     func media(_ action: MediaAction)
@@ -375,6 +408,13 @@ public final class PageState {
     public var canGoForward = false
     /// Every resource arrived over an encrypted connection.
     public var isSecure = false
+    /// The main site's certificate chain, leaf first. Nil for plain HTTP, while a navigation is
+    /// starting, or when the engine could not capture a chain. Third-party subresource certificates
+    /// must not replace this value.
+    public var certificateChain: CertificateChain?
+    /// The main site's certificate failed system validation but the app explicitly allowed it.
+    /// This is distinct from a normally validated HTTPS connection, even though both encrypt traffic.
+    public var certificateExceptionGranted = false
     /// The colour the page wants around it (`<meta name="theme-color">`), if any.
     public var themeColor: CGColor?
     /// The page has the camera or microphone on right now (a call): closing it, or quitting, ends that.
@@ -426,6 +466,8 @@ public struct PageMedia: Equatable, Sendable {
 /// Something to do to a page's main video or audio.
 public enum MediaAction: Sendable {
     case playPause
+    /// The Mac's own list of AirPlay screens, for the page's video.
+    case chooseScreen
     case togglePictureInPicture, enterPictureInPicture, exitPictureInPicture
 }
 
@@ -461,6 +503,8 @@ public protocol EnginePageDelegate: AnyObject {
 
     func page(_ page: any EnginePage, show dialog: EngineDialog) async -> EngineDialogResponse
     func page(_ page: any EnginePage, requestPermission permission: EnginePermission, host: String) async -> Bool
+    /// How to treat a page's `http://` address. Asked for the main frame only.
+    func page(_ page: any EnginePage, httpsPolicyFor url: URL) -> HTTPSPolicy
     /// A site's certificate failed the system's checks. True loads the site anyway (the user
     /// trusted this certificate before, or allows local network sites); false shows the error.
     func page(_ page: any EnginePage, trusts certificate: ServerCertificate) -> Bool
@@ -469,6 +513,14 @@ public protocol EnginePageDelegate: AnyObject {
     func page(_ page: any EnginePage, didStartDownload download: EngineDownload)
     /// The cookie-banner script declined a banner on this page.
     func pageDidDeclineCookieBanner(_ page: any EnginePage)
+    /// An extension that only sees sites you click it on was just let into this one.
+    func page(_ page: any EnginePage, wasSharedWithExtension name: String)
+    /// The page's main frame scrolled. `delta` is in CSS pixels, positive scrolling down; a jump
+    /// far past a flick (scroll restoration on back/forward, say) arrives as one large delta.
+    func page(_ page: any EnginePage, didScroll delta: Double)
+    /// The page was pulled past its top, as you would to refresh on a phone, or a flick ran on there.
+    /// Again and again for as long as it lasts.
+    func pageWasPulledPastTop(_ page: any EnginePage)
     /// The video window's "back to tab" button was pressed for this page's video. The video only goes back
     /// once the page is on screen, so show its tab.
     func pageWantsVideoBack(_ page: any EnginePage)
@@ -526,7 +578,11 @@ public struct FullPageSnapshot {
 public extension EnginePage {
     /// A picture of the visible page.
     func snapshot() async -> CGImage? { await snapshot(rect: nil) }
+    /// The fallback keeps every engine source-compatible; WebKit scales at capture time.
+    func snapshot(snapshotWidth: CGFloat) async -> CGImage? { await snapshot(rect: nil) }
 
+    func pdf() async -> Data? { nil }
+    var isMuted: Bool { get { false } set {} }
     func findMatches(_ text: String) async -> FindMatches? { nil }
     func media(_ action: MediaAction) {}
 }
@@ -578,10 +634,14 @@ public extension EnginePageDelegate {
     func pageDidRequestClose(_ page: any EnginePage) {}
     func page(_ page: any EnginePage, show dialog: EngineDialog) async -> EngineDialogResponse { .cancel }
     func page(_ page: any EnginePage, requestPermission permission: EnginePermission, host: String) async -> Bool { false }
+    func page(_ page: any EnginePage, httpsPolicyFor url: URL) -> HTTPSPolicy { .prefer }
     func page(_ page: any EnginePage, trusts certificate: ServerCertificate) -> Bool { false }
     func page(_ page: any EnginePage, chooseFiles request: FileChooserRequest) async -> [URL]? { nil }
     func page(_ page: any EnginePage, didStartDownload download: EngineDownload) {}
     func pageDidDeclineCookieBanner(_ page: any EnginePage) {}
+    func page(_ page: any EnginePage, wasSharedWithExtension name: String) {}
+    func page(_ page: any EnginePage, didScroll delta: Double) {}
+    func pageWasPulledPastTop(_ page: any EnginePage) {}
     func pageWantsVideoBack(_ page: any EnginePage) {}
     func page(_ page: any EnginePage, showNotification notification: WebNotification) async -> Bool { false }
     func page(_ page: any EnginePage, closeNotification id: String, tag: String?) {}
@@ -612,6 +672,20 @@ public struct NavigationRequest: Sendable {
         self.wantsForeground = wantsForeground
         self.wantsGlance = wantsGlance
     }
+}
+
+/// What to do with an `http://` address, which anyone on the way can read and change.
+public enum HTTPSPolicy: Sendable, Equatable {
+    /// Try it encrypted, and load it as written if that fails.
+    case prefer
+    /// Try it encrypted, and fail if that doesn't work. The error carries `unencryptedErrorKey`, and the
+    /// address as it was written.
+    case require
+    /// Load it as written: the user said so.
+    case asWritten
+
+    /// `LoadError` in BrowserCore reads the same key.
+    public static let unencryptedErrorKey = "BrowsaUnencrypted"
 }
 
 public enum NavigationDecision: Sendable, Equatable {
@@ -647,12 +721,12 @@ public enum EnginePermission: String, Sendable, Codable, CaseIterable {
 
     public var phrase: String {
         switch self {
-        case .screen: "share your entire screen"
-        case .camera: "use your camera"
-        case .microphone: "use your microphone"
-        case .cameraAndMicrophone: "use your camera and microphone"
-        case .location: "know your location"
-        case .notifications: "send notifications"
+        case .screen: String(localized: "share your entire screen")
+        case .camera: String(localized: "use your camera")
+        case .microphone: String(localized: "use your microphone")
+        case .cameraAndMicrophone: String(localized: "use your camera and microphone")
+        case .location: String(localized: "know your location")
+        case .notifications: String(localized: "send notifications")
         }
     }
 }

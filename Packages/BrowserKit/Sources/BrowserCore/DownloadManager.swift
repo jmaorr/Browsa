@@ -45,7 +45,7 @@ public final class DownloadManager: NSObject {
     func adopt(_ download: WKDownload, from source: TabSession) {
         download.delegate = self
         sources[ObjectIdentifier(download)] = source
-        let item = Item(filename: download.originalRequest?.url?.lastPathComponent ?? "Download",
+        let item = Item(filename: download.originalRequest?.url?.lastPathComponent ?? String(localized: "Download"),
                         sourceURL: download.originalRequest?.url)
         items.insert(item, at: 0)
         hideIndicatorTask?.cancel()

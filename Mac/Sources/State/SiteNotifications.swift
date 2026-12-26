@@ -60,8 +60,8 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
     private func tellOff(in window: Browser?, force: Bool = false) {
         guard force || !toldOff, let window else { return }
         toldOff = true
-        window.showToast("Notifications are off for Browsa in System Settings", actions: [
-            ToastAction(title: "Open Settings") { Self.openSystemSettings() }
+        window.showToast(String(localized: "Notifications are off for Browsa in System Settings"), actions: [
+            ToastAction(title: String(localized: "Open Settings")) { Self.openSystemSettings() }
         ])
     }
 
@@ -111,9 +111,10 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let tabID = (info[Key.tab] as? String).flatMap(UUID.init(uuidString:)),
-              let id = info[Key.id] as? String else { return }
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let tab = (info[Key.tab] as? String).flatMap(UUID.init(uuidString:))
+        let id = info[Key.id] as? String
+        guard let tabID = tab, let id else { return }
         await clicked(tab: tabID, id: id)
     }
 

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import WebKit
+import BrowserCore
 
 /// The window's three columns, sidebar | page | panel, on AppKit's split view.
 ///
@@ -13,17 +14,23 @@ struct WindowColumns: NSViewControllerRepresentable {
     /// Passed in, rather than read inside, so a change reaches `updateNSViewController`.
     let sidebarDocked: Bool
     let panelOpen: Bool
+    /// Compact mode docks the narrow icon rail instead of the full-width sidebar.
+    let sidebarCompact: Bool
+    /// A tab dragged out of the sidebar is drawn by the sidebar, so its column stops clipping.
+    var tabLifted = false
 
     func makeNSViewController(context: Context) -> ColumnsController {
-        ColumnsController(browser: browser, sidebarDocked: sidebarDocked, panelOpen: panelOpen)
+        ColumnsController(browser: browser, sidebarDocked: sidebarDocked, panelOpen: panelOpen, compact: sidebarCompact)
     }
 
     func updateNSViewController(_ controller: ColumnsController, context: Context) {
-        controller.setSidebar(docked: sidebarDocked)
+        controller.setSidebar(docked: sidebarDocked, compact: sidebarCompact)
         controller.setPanel(open: panelOpen)
+        controller.setTabLifted(tabLifted)
     }
 }
 
+@MainActor
 final class ColumnsController: NSSplitViewController {
     private let browser: Browser
     private let sidebarItem: NSSplitViewItem
@@ -31,19 +38,55 @@ final class ColumnsController: NSSplitViewController {
     private let panelItem: NSSplitViewItem
     private var startsDocked: Bool
     private var startsOpen: Bool
+    private var compact: Bool
+    private var tabLifted = false
     private var placed = false
+    private var draggingDivider = false
+    private var pendingDensity: TabDensity?
+    private var layoutBeforeRail: LayoutPreferences?
+    /// The logical layout at mouse-down. Previews and reversal always derive from this, while
+    /// `layoutBeforeRail` remains the restorable layout from the last completed collapse.
+    private var dragSourceLayout: LayoutPreferences?
+    private var animatingSidebarWidth = false
+    private var sidebarWidthAnimationGeneration = 0
+    private var sidebarAnimationWebViews: [NSView] = []
+    private var sidebarWidthTimer: Timer?
 
-    init(browser: Browser, sidebarDocked: Bool, panelOpen: Bool) {
+    // MARK: Edge swipe detection
+
+    /// Monitors trackpad swipes near the window's right edge to toggle the panel.
+    /// Only fires when the cursor is *inside* the window, so it coexists with
+    /// macOS Notification Center (which claims swipes from the screen edge).
+    private let swipeMonitor = SwipeMonitorToken()
+    /// Monitors clicks in a narrow right-edge zone to open the panel. Kept much
+    /// narrower than the swipe zone so the web view's scrollbar thumb — which
+    /// sits a few points in from the edge — stays fully clickable and draggable.
+    private let clickMonitor = SwipeMonitorToken()
+    private var lastSwipeTrigger: Date = .distantPast
+    private let swipeEdgeWidth: CGFloat = 32
+    /// Click zone is intentionally narrow: the scrollbar thumb occupies roughly
+    /// the rightmost 15pt, so anything wider would swallow scrollbar drags.
+    private let clickEdgeWidth: CGFloat = 6
+    private let swipeMinDelta: CGFloat = 25
+    private let swipeCooldown: TimeInterval = 0.8
+
+    init(browser: Browser, sidebarDocked: Bool, panelOpen: Bool, compact: Bool) {
         self.browser = browser
         startsDocked = sidebarDocked
         startsOpen = panelOpen
+        self.compact = compact
         sidebarItem = NSSplitViewItem(viewController: Self.host(Sidebar().spaceContrast(), browser))
         pageItem = NSSplitViewItem(viewController: Self.host(PageColumn(), browser))
         panelItem = NSSplitViewItem(viewController: Self.host(PanelColumn(), browser))
         super.init(nibName: nil, bundle: nil)
 
-        sidebarItem.canCollapse = true
-        sidebarItem.minimumThickness = Sidebar.minimumWidth
+        // Hiding stays programmatic (the toolbar button and shortcut). A divider drag past the
+        // expanded minimum becomes the compact rail instead of collapsing the column to zero.
+        sidebarItem.canCollapse = false
+        // Keep AppKit's hard limits outside the density thresholds. The delegate below clamps
+        // ordinary resizing and detects a drag past either threshold; clamping here first would
+        // hide the very proposal that signals the snap.
+        sidebarItem.minimumThickness = TabDensity.compactRailWidth
         sidebarItem.maximumThickness = 420
         // The page takes up a window resize; the side columns keep their widths.
         sidebarItem.holdingPriority = .init(260)
@@ -56,12 +99,88 @@ final class ColumnsController: NSSplitViewController {
         // couldn't widen it (the panel slid over, leaving an empty strip at the window edge, then snapped
         // back). Still above the page's, so a window resize goes to the page.
         panelItem.holdingPriority = .init(250)
+
+        startSwipeMonitor()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    // MARK: Edge swipe monitor
+
+    /// Starts monitoring for horizontal trackpad swipes near the window's right edge.
+    /// A deliberate leftward swipe toggles the panel. The velocity threshold and
+    /// cooldown prevent accidental triggers; checking the cursor is inside the window
+    /// means macOS Notification Center (screen-edge swipes) still works independently.
+    private func startSwipeMonitor() {
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self else { return event }
+            guard let window = self.view.window,
+                  event.window === window else { return event }
+
+            // Cursor must be within the right edge zone of the window.
+            let location = window.mouseLocationOutsideOfEventStream
+            let distanceFromRight = window.frame.width - ReadingDirection.x(location.x, in: window.frame.width)
+            guard distanceFromRight >= 0 && distanceFromRight <= self.swipeEdgeWidth else {
+                return event
+            }
+
+            // Must be a deliberate horizontal swipe, not a scroll.
+            let deltaX = event.scrollingDeltaX * ReadingDirection.sign
+            guard abs(deltaX) >= self.swipeMinDelta else { return event }
+
+            // Determine swipe direction. With natural scrolling, swiping left
+            // (fingers move left) produces positive deltaX.
+            let isLeftward = event.isDirectionInvertedFromDevice ? deltaX > 0 : deltaX < 0
+            guard isLeftward else { return event }
+
+            // Cooldown to prevent rapid-fire toggling.
+            let now = Date()
+            guard now.timeIntervalSince(self.lastSwipeTrigger) > self.swipeCooldown else {
+                return event
+            }
+
+            self.lastSwipeTrigger = now
+            DispatchQueue.main.async {
+                self.browser.togglePanel()
+            }
+
+            // Consume the event so the page doesn't also scroll horizontally.
+            return nil
+        }
+        swipeMonitor.token = monitor
+
+        // Edge-click to open the panel. Only fires when the panel is closed and
+        // the click lands in the narrow edge zone — wide enough to be a useful
+        // target, narrow enough that the scrollbar thumb (which sits further in)
+        // remains fully interactive.
+        let clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self else { return event }
+            guard let window = self.view.window,
+                  event.window === window else { return event }
+            guard self.browser.panel == nil else { return event }
+
+            let location = window.mouseLocationOutsideOfEventStream
+            let distanceFromRight = window.frame.width - ReadingDirection.x(location.x, in: window.frame.width)
+            guard distanceFromRight >= 0 && distanceFromRight <= self.clickEdgeWidth else {
+                return event
+            }
+
+            DispatchQueue.main.async {
+                self.browser.togglePanel()
+            }
+            return nil
+        }
+        self.clickMonitor.token = clickMonitor
+    }
+
+    deinit {
+        swipeMonitor.cleanup()
+        clickMonitor.cleanup()
+    }
+
     private static func host<V: View>(_ view: V, _ browser: Browser) -> NSViewController {
         let host = NSHostingController(rootView: view.environment(browser).environment(browser.library)
+            .followsReduceMotion()
             .ignoresSafeArea())
         // The split view sets the frames; SwiftUI mustn't add size constraints of its own.
         host.sizingOptions = []
@@ -78,7 +197,21 @@ final class ColumnsController: NSSplitViewController {
         split.isVertical = true
         split.dividerStyle = .thin
         split.pageView = { [weak self] in self?.pageItem.viewController.view }
-        split.onDragEnded = { [weak self] moved in if moved { self?.saveWidths() } }
+        split.onDragBegan = { [weak self] in
+            guard let self else { return }
+            cancelSidebarWidthAnimation()
+            dragSourceLayout = logicalLayout
+            draggingDivider = true
+            pendingDensity = nil
+            browser.setSidebarPreviewLayout(dragSourceLayout)
+            updateLiveSidebarWidth()
+        }
+        split.onDragEnded = { [weak self] moved in
+            guard let self else { return }
+            draggingDivider = false
+            if moved { saveWidths() }
+            finishSidebarDrag()
+        }
         splitView = split
         super.loadView()
     }
@@ -94,24 +227,243 @@ final class ColumnsController: NSSplitViewController {
     /// Collapsed columns come back at the width they had, so both are placed open first.
     override func viewDidLayout() {
         super.viewDidLayout()
-        guard !placed, splitView.bounds.width > 0 else { return }
+        // Never let a transition or a stale dock flag show a side tab strip beside TopTabBar.
+        sidebarItem.viewController.view.isHidden = browser.displayedShowsTopTabBar
+        updateSidebarClip()
+        guard !placed, splitView.bounds.width > 0 else {
+            restoreSqueezedSidebar()
+            return
+        }
         placed = true
-        splitView.setPosition(browser.sidebarWidth, ofDividerAt: 0)
+        splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
         splitView.setPosition(splitView.bounds.width - browser.panelWidth - splitView.dividerThickness, ofDividerAt: 1)
         sidebarItem.isCollapsed = !startsDocked
         panelItem.isCollapsed = !startsOpen
     }
 
-    func setSidebar(docked: Bool) {
-        startsDocked = docked
+    func setTabLifted(_ lifted: Bool) {
+        guard lifted != tabLifted else { return }
+        tabLifted = lifted
+        updateSidebarClip()
+    }
+
+    private func updateSidebarClip() {
+        // The compact rail's hover close badge overhangs its tile's top-right corner, past the
+        // column's edge into the divider strip — and the split view clips each item's content to
+        // the column, which sliced the badge in half. Lift that clip up the item's view chain
+        // (compact, or while a tab is dragged, which may go anywhere in the window). The rail's own scroll and list clips still handle scrolling and
+        // space-switch animations.
+        if browser.displayedTabDensity == .compact || tabLifted {
+            let sidebarView = sidebarItem.viewController.view
+            // NSSplitViewItem's wrapper is not layer-backed by default. Create its layer before
+            // changing masks/zPosition; otherwise both are no-ops and the adjacent column paints
+            // over the badge at the column edge.
+            sidebarView.superview?.wantsLayer = true
+            var view: NSView? = sidebarView
+            while let v = view {
+                v.layer?.masksToBounds = false
+                if v == splitView { break }
+                view = v.superview
+            }
+            // The badge overhangs the wrapper's 52pt frame into the divider strip. Disabling
+            // masks alone doesn't change the wrapper's compositing order against the adjacent
+            // column, which can still paint over that overhang at x52. Keep the compact rail's
+            // wrapper above its neighbours so the whole badge stays visible; its frame and the
+            // split positions are unchanged.
+            sidebarView.superview?.layer?.zPosition = 1
+        } else {
+            let wrapper = sidebarItem.viewController.view.superview
+            // Restore the split view's normal column clip after compact mode made the wrapper
+            // layer-backed so its badge could overhang.
+            wrapper?.layer?.masksToBounds = true
+            wrapper?.layer?.zPosition = 0
+        }
+    }
+
+    func setSidebar(docked: Bool, compact: Bool) {
+        let topTabs = browser.showsTopTabBar
+        startsDocked = topTabs ? false : docked
+        sidebarItem.viewController.view.isHidden = topTabs
+        if compact != self.compact {
+            updateSidebarDensity(compact: compact)
+        }
+        if topTabs {
+            // No collapse animation here: even a transient second tab strip is unwanted.
+            if placed { sidebarItem.isCollapsed = true }
+            return
+        }
         guard placed else { return }
         animate(sidebarItem, collapsed: !docked)
+    }
+
+    private func updateSidebarDensity(compact: Bool, reopen: Bool = false) {
+        self.compact = compact
+        sidebarItem.minimumThickness = TabDensity.compactRailWidth
+        sidebarItem.maximumThickness = 420
+        if reopen { sidebarItem.isCollapsed = false }
+        // Re-place the column at the width the new density wants (rail or saved width). Keep the
+        // current live width until the animation replaces it: clearing it here would make the
+        // rendered density and the column geometry disagree for a frame.
+        if placed, !sidebarItem.isCollapsed {
+            let targetWidth = compact ? TabDensity.compactRailWidth : browser.sidebarWidth
+            animateSidebarWidth(to: targetWidth)
+        }
+    }
+
+    private func cancelSidebarWidthAnimation() {
+        sidebarWidthAnimationGeneration += 1
+        sidebarWidthTimer?.invalidate()
+        sidebarWidthTimer = nil
+        guard animatingSidebarWidth || !sidebarAnimationWebViews.isEmpty else { return }
+        animatingSidebarWidth = false
+        ColumnsSplitView.endLiveResize(sidebarAnimationWebViews)
+        sidebarAnimationWebViews = []
+        browser.endSidebarMove(after: 0)
+    }
+
+    private func animateSidebarWidth(to targetWidth: CGFloat) {
+        cancelSidebarWidthAnimation()
+        let generation = sidebarWidthAnimationGeneration
+        let startWidth = sidebarItem.viewController.view.frame.width
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.0 : Motion.dockDuration
+        animatingSidebarWidth = true
+        browser.liveSidebarWidth = startWidth
+        sidebarAnimationWebViews = (splitView as? ColumnsSplitView)?.beginLiveResize() ?? []
+        browser.beginSidebarMove()
+        guard duration > 0, abs(targetWidth - startWidth) > 0.5 else {
+            splitView.setPosition(targetWidth, ofDividerAt: 0)
+            finishSidebarWidthAnimation(generation: generation, targetWidth: targetWidth)
+            return
+        }
+        let startedAt = Date()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.sidebarWidthAnimationGeneration == generation else { return }
+                let progress = min(1, Date().timeIntervalSince(startedAt) / duration)
+                let eased = Self.easeInOut(CGFloat(progress))
+                self.splitView.setPosition(startWidth + (targetWidth - startWidth) * eased, ofDividerAt: 0)
+                if progress >= 1 {
+                    self.finishSidebarWidthAnimation(generation: generation, targetWidth: targetWidth)
+                }
+            }
+        }
+        sidebarWidthTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private static func easeInOut(_ value: CGFloat) -> CGFloat {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
+
+    private func finishSidebarWidthAnimation(generation: Int, targetWidth: CGFloat) {
+        guard sidebarWidthAnimationGeneration == generation else { return }
+        sidebarWidthTimer?.invalidate()
+        sidebarWidthTimer = nil
+        animatingSidebarWidth = false
+        splitView.setPosition(targetWidth, ofDividerAt: 0)
+        ColumnsSplitView.endLiveResize(sidebarAnimationWebViews)
+        sidebarAnimationWebViews = []
+        browser.liveSidebarWidth = nil
+        browser.setSidebarPreviewLayout(nil)
+        browser.endSidebarMove(after: 0.04)
+        settle()
+    }
+
+    private var logicalLayout: LayoutPreferences {
+        LayoutPreferences(tabLayout: browser.tabLayout,
+                          tabDensity: browser.tabDensity,
+                          addressBarPlacement: browser.addressBarPlacement)
+    }
+
+    /// The one target used by both the live preview and the release commit. In particular, an
+    /// expansion restores the same address ownership that was previewed, and reversing a drag
+    /// derives from the mouse-down layout rather than from an already-previewed density.
+    private func layout(for density: TabDensity, source: LayoutPreferences) -> LayoutPreferences {
+        if density == .compact {
+            return LayoutPreferences(tabLayout: .sidebar,
+                                     tabDensity: .compact,
+                                     addressBarPlacement: .top).validated()
+        }
+        if source.tabDensity == .compact, let previous = layoutBeforeRail {
+            return previous.validated()
+        }
+        return LayoutPreferences(tabLayout: .sidebar,
+                                 tabDensity: .comfortable,
+                                 addressBarPlacement: source.addressBarPlacement).validated()
+    }
+
+    private func updateSidebarPreview(for width: CGFloat) {
+        guard draggingDivider else { return }
+        let source = dragSourceLayout ?? logicalLayout
+        let boundedWidth = min(max(width, TabDensity.compactRailWidth), 420)
+        let density: TabDensity?
+        if source.tabDensity == .compact {
+            density = boundedWidth >= Self.railSwitchWidth ? .comfortable : nil
+        } else {
+            // The full sidebar stays full until the drag gets close to the rail, not at its own
+            // minimum width: narrowing it a little shouldn't flip it to icons.
+            density = boundedWidth < Self.railSwitchWidth ? .compact : nil
+        }
+        pendingDensity = density
+        browser.setSidebarPreviewLayout(density.map { layout(for: $0, source: source) } ?? source)
+    }
+
+    private func commitDensity(_ density: TabDensity) {
+        let source = dragSourceLayout ?? logicalLayout
+        // Compute this before touching layoutBeforeRail: it is the exact preview being replaced.
+        let target = layout(for: density, source: source)
+        pendingDensity = nil
+        // A shared layout update normally reapplies the global dock preference. This gesture
+        // must not hide a window whose own docked choice had diverged from that preference.
+        let dockStates = browser.library.windows.map { ($0, $0.isSidebarDocked) }
+        if density == .compact {
+            if source.tabDensity != .compact { layoutBeforeRail = source }
+        } else {
+            // A drag past the minimum has already given the column its new comfortable width; a
+            // shorter one keeps the saved width, so the sidebar opens as it was before the rail.
+            let dragged = sidebarItem.viewController.view.frame.width
+            if dragged >= Sidebar.minimumWidth { browser.sidebarWidth = dragged }
+        }
+        browser.setSidebarPreviewLayout(target)
+        browser.library.applyLayoutPreferences(target)
+        if density == .comfortable, source.tabDensity == .compact { layoutBeforeRail = nil }
+        updateSidebarDensity(compact: density == .compact, reopen: true)
+        for (window, docked) in dockStates { window.setLayoutDockState(docked) }
+    }
+
+    private func finishSidebarDrag() {
+        pendingDensity = nil
+        dragSourceLayout = nil
+        // The logical target now equals the preview, so clearing it does not change displayedLayout
+        // or restart its animation. A width animation, if any, still owns the live width.
+        browser.setSidebarPreviewLayout(nil)
+        if !animatingSidebarWidth { browser.liveSidebarWidth = nil }
     }
 
     func setPanel(open: Bool) {
         startsOpen = open
         guard placed else { return }
         animate(panelItem, collapsed: !open)
+    }
+
+    /// The column's hard minimum is the rail's width so a drag can reach it. That also lets AppKit
+    /// squeeze a resting full sidebar while the window is still being sized at launch, leaving the
+    /// full sidebar cut off in a column narrower than it can draw. When at rest and there's room
+    /// for the page beside it, put the column back at the width the layout wants.
+    private func restoreSqueezedSidebar() {
+        guard placed, !draggingDivider, !animatingSidebarWidth, !sidebarItem.isCollapsed else { return }
+        let wanted = browser.effectiveSidebarWidth
+        guard sidebarItem.viewController.view.frame.width < wanted - 1 else { return }
+        let panel = panelItem.isCollapsed ? 0 : panelItem.viewController.view.frame.width + splitView.dividerThickness
+        let room = splitView.bounds.width - panel - splitView.dividerThickness - pageItem.minimumThickness
+        guard room >= wanted else { return }
+        // Deferred: moving a divider from inside layout would re-enter it.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !draggingDivider, !animatingSidebarWidth, !sidebarItem.isCollapsed,
+                  sidebarItem.viewController.view.frame.width < browser.effectiveSidebarWidth - 1 else { return }
+            splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
+        }
     }
 
     /// An interrupted animation (another toggle, a layout pass) can leave a column where it was: put
@@ -121,8 +473,8 @@ final class ColumnsController: NSSplitViewController {
         for item in [sidebarItem, panelItem] where item.isCollapsed != wantsCollapsed(item) {
             item.isCollapsed = wantsCollapsed(item)
         }
-        if !sidebarItem.isCollapsed, abs(sidebarItem.viewController.view.frame.width - browser.sidebarWidth) > 1 {
-            splitView.setPosition(browser.sidebarWidth, ofDividerAt: 0)
+        if !sidebarItem.isCollapsed, abs(sidebarItem.viewController.view.frame.width - browser.effectiveSidebarWidth) > 1 {
+            splitView.setPosition(browser.effectiveSidebarWidth, ofDividerAt: 0)
         }
         if !panelItem.isCollapsed, abs(panelItem.viewController.view.frame.width - browser.panelWidth) > 1 {
             splitView.setPosition(splitView.bounds.width - browser.panelWidth - splitView.dividerThickness, ofDividerAt: 1)
@@ -151,16 +503,72 @@ final class ColumnsController: NSSplitViewController {
         }
     }
 
+    private func updateLiveSidebarWidth() {
+        guard !sidebarItem.isCollapsed else { return }
+        let width = sidebarItem.viewController.view.frame.width
+        browser.liveSidebarWidth = width
+        updateSidebarPreview(for: width)
+    }
+
+    /// How far past the rail a drag has to end for the release to open the full sidebar.
+    private static let railExpandSlop: CGFloat = 24
+    /// Where a live drag switches between the rail and the full sidebar, in both directions.
+    private static let railSwitchWidth: CGFloat = TabDensity.compactRailWidth + 60
+
     private func saveWidths() {
-        if !sidebarItem.isCollapsed { browser.sidebarWidth = sidebarItem.viewController.view.frame.width }
+        // Commit logical preferences only after AppKit finishes tracking, rather than changing
+        // them from inside its resize notification. A plain drag still saves the comfortable width.
+        if let density = pendingDensity {
+            commitDensity(density)
+        } else if compact {
+            // Dragging the rail outwards and letting go means "expand": short of the full
+            // sidebar's minimum width it still opens the full sidebar at its saved width. Only a
+            // nudge settles back to the rail.
+            if sidebarItem.viewController.view.frame.width >= TabDensity.compactRailWidth + Self.railExpandSlop {
+                commitDensity(.comfortable)
+            } else {
+                updateSidebarDensity(compact: true)
+            }
+        } else if !sidebarItem.isCollapsed {
+            // Let go between the switch point and the full sidebar's minimum: spring back to it.
+            let width = sidebarItem.viewController.view.frame.width
+            browser.sidebarWidth = max(width, Sidebar.minimumWidth)
+            if width < Sidebar.minimumWidth { animateSidebarWidth(to: Sidebar.minimumWidth) }
+        }
         if !panelItem.isCollapsed { browser.panelWidth = panelItem.viewController.view.frame.width }
-        // Dragged shut past the minimum: the app's state follows.
-        if sidebarItem.isCollapsed == browser.isSidebarDocked { browser.toggleSidebar() }
+        // The right panel keeps its drag-to-hide behavior; the sidebar's button owns hiding.
         if panelItem.isCollapsed, browser.panel != nil { browser.panel = nil }
     }
 
     // MARK: Split view delegate
 
+    override func splitView(_ splitView: NSSplitView, constrainSplitPosition proposedPosition: CGFloat,
+                            ofSubviewAt dividerIndex: Int) -> CGFloat {
+        // NSSplitViewController doesn't implement this optional delegate method, so calling super
+        // raises an unrecognized-selector exception. Returning the proposal is AppKit's default.
+        guard dividerIndex == 0, !sidebarItem.isCollapsed else { return proposedPosition }
+        let railWidth = TabDensity.compactRailWidth
+        let boundedPosition = min(max(proposedPosition, railWidth), 420)
+        if animatingSidebarWidth {
+            // Let the animation pass through intermediate widths; the resting clamp resumes at
+            // completion, when the logical density and target width already agree.
+            return boundedPosition
+        }
+        guard draggingDivider else {
+            // At rest the rail stays fixed and the comfortable column keeps its normal minimum.
+            return compact ? railWidth : min(max(proposedPosition, Sidebar.minimumWidth), 420)
+        }
+        // Follow the pointer through intermediate widths instead of snapping the frame at the
+        // threshold. Every view previews the same target; logical preferences commit on release.
+        updateSidebarPreview(for: boundedPosition)
+        return boundedPosition
+    }
+
+    override func splitViewDidResizeSubviews(_ notification: Notification) {
+        super.splitViewDidResizeSubviews(notification)
+        guard draggingDivider || animatingSidebarWidth else { return }
+        updateLiveSidebarWidth()
+    }
 
     /// Collapsed columns keep their divider: it's the gap between the page and the window edge.
     override func splitView(_ splitView: NSSplitView, shouldHideDividerAt dividerIndex: Int) -> Bool { false }
@@ -179,6 +587,8 @@ final class ColumnsController: NSSplitViewController {
 /// signalling to the web views while one drags.
 final class ColumnsSplitView: NSSplitView {
     var pageView: () -> NSView? = { nil }
+    /// Called before AppKit starts tracking the divider, including a plain click.
+    var onDragBegan: () -> Void = {}
     /// After a click on a divider: whether it actually moved anything.
     var onDragEnded: (_ moved: Bool) -> Void = { _ in }
 
@@ -188,6 +598,7 @@ final class ColumnsSplitView: NSSplitView {
 
     /// NSSplitView tracks a divider drag inside `mouseDown`, so this brackets the whole drag.
     override func mouseDown(with event: NSEvent) {
+        onDragBegan()
         let webViews = beginLiveResize()
         let before = subviews.map(\.frame)
         super.mouseDown(with: event)
@@ -216,7 +627,74 @@ final class ColumnsSplitView: NSSplitView {
 
 // MARK: - Columns
 
+/// Sidebar layouts with a top address put navigation across the whole window rather than
+/// duplicating it in the sidebar; the density choice independently selects full rows or the rail.
+/// The bar carries the traffic lights too: AppKit's window buttons need 60 pt plus their gap
+/// (WindowButtons.width is 74), which the 52 pt rail could never fit, so they live here at the
+/// window's top-left and the rail below starts with its New Tab button.
+struct CompactTopBar: View {
+    @Environment(Browser.self) private var browser
+
+    /// The bar's full height including its top padding, for overlays that must clear it.
+    static let outerHeight: CGFloat = 38
+    private static let leadingInset: CGFloat = 10
+    private static let itemSpacing: CGFloat = 2
+    private static let addressLeadingInset: CGFloat = 6
+
+    /// An expanded sidebar sits below this bar. Keep its controls in the sidebar's column and
+    /// start the address at the page column's leading edge; the compact rail is too narrow to split.
+    private var alignsAddressWithPage: Bool {
+        browser.displayedTabLayout == .sidebar && browser.displayedTabDensity == .comfortable
+            && browser.displayedShowsTopControlsBar && browser.isSidebarDocked
+    }
+
+    @ViewBuilder private var navigationControls: some View {
+        WindowButtons(isFullScreen: browser.isFullScreen)
+            .frame(width: WindowButtons.width, height: 28)
+        SidebarIconButton(symbol: "sidebar.leading", help: Shortcuts.shared.help(browser.isSidebarDocked ? String(localized: "Hide Sidebar") : String(localized: "Keep Sidebar Open"), .sidebar)) {
+            browser.toggleSidebar()
+        }
+        // The page-aligned region has a fixed width. Give its spare room to this spacer so the
+        // window/sidebar controls stay left while navigation sits immediately before the URL bar.
+        if alignsAddressWithPage {
+            Spacer(minLength: 0)
+        }
+        SidebarIconButton(symbol: "chevron.backward", help: Shortcuts.shared.help(String(localized: "Back"), .back), enabled: browser.currentTab?.canGoBack == true) { browser.goBack() }
+        SidebarIconButton(symbol: "chevron.forward", help: Shortcuts.shared.help(String(localized: "Forward"), .forward), enabled: browser.currentTab?.canGoForward == true) { browser.goForward() }
+        if browser.currentTab?.isLoading == true {
+            SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help(String(localized: "Stop"), .stop)) { browser.stopLoading() }
+        } else {
+            SidebarIconButton(symbol: "arrow.clockwise", help: Shortcuts.shared.help(String(localized: "Reload"), .reload), enabled: browser.currentTab?.url != nil) { browser.reload() }
+        }
+    }
+
+    var body: some View {
+        let pageAligned = alignsAddressWithPage
+        HStack(spacing: Self.itemSpacing) {
+            HStack(spacing: Self.itemSpacing) { navigationControls }
+                .frame(width: pageAligned ? max(0, browser.effectiveSidebarWidth + PageCard.inset - Self.leadingInset - Self.itemSpacing - Self.addressLeadingInset) : nil,
+                       alignment: .leading)
+            AddressPill(showsExtensionsMenu: false, trailingInset: 8, syncsWithPage: true)
+                .frame(maxWidth: .infinity)
+                .padding(.leading, Self.addressLeadingInset)
+            // The extensions menu belongs beside the URL pill, not inside its glass.
+            ExtensionsMenu()
+                .padding(.leading, 2)
+        }
+        .frame(height: Self.outerHeight - 6)
+        .padding(.top, 6)
+        .padding(.leading, Self.leadingInset)
+        .padding(.trailing, 12)
+        // No bar-owned background or glass: the window's shared surface continues behind the
+        // controls and into the page, leaving the URL pill as the only glass element here.
+        // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
+        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+    }
+}
+
 /// The page, with the gap above and below it. The dividers make the gaps at its sides.
+/// Both tab bars live at the window level (BrowserWindow), so they can span the sidebar column as
+/// well as the page; this column is the page alone.
 private struct PageColumn: View {
     @Environment(Browser.self) private var browser
 
@@ -240,5 +718,36 @@ private struct PanelColumn: View {
             .padding(.vertical, PageCard.inset)
             .padding(.trailing, PageCard.inset)
             .onChange(of: browser.panel) { _, new in if let new { lastTool = new } }
+    }
+}
+
+// MARK: - Swipe Monitor Token
+
+/// A Sendable wrapper around an NSEvent local monitor token, so it can be stored
+/// on a @MainActor class and cleaned up from a nonisolated deinit.
+///
+/// The token is transferred to the main actor for removal, since NSEvent
+/// monitors must be removed on the thread that created them.
+final class SwipeMonitorToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _token: Any?
+
+    var token: Any? {
+        get { lock.withLock { _token } }
+        set { lock.withLock { _token = newValue } }
+    }
+
+    /// Removes the monitor. Safe to call from any thread; the actual removal
+    /// is dispatched to the main actor.
+    func cleanup() {
+        let t = lock.withLock { () -> Any? in
+            let current = _token
+            _token = nil
+            return current
+        }
+        guard let t else { return }
+        Task { @MainActor in
+            NSEvent.removeMonitor(t)
+        }
     }
 }

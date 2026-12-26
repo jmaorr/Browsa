@@ -59,6 +59,9 @@ public enum PageActivity {
             case .playPause:
                 target = first { $0.audible } ?? first { $0.played } ?? first { $0.video } ?? first { $0.playing }
                 script = "playpause"
+            case .chooseScreen:
+                target = toPopOut()
+                script = "screens"
             case .enterPictureInPicture:
                 target = toPopOut()
                 script = "enter"
@@ -233,6 +236,8 @@ public enum PageActivity {
           var m = mainMedia();
           if (!m) return;
           if (running(m)) m.pause(); else { var p = m.play(); if (p) p.catch(function () {}); }
+        } else if (action === 'screens') {
+          if (v && v.webkitShowPlaybackTargetPicker) v.webkitShowPlaybackTargetPicker();
         } else if (action === 'enter') {
           if (v && !inPiP(v)) enterPiP(v);
         } else if (action === 'exit') {

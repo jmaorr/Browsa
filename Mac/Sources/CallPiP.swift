@@ -224,7 +224,7 @@ final class CallPiPPanel: NSPanel {
         contentView = content
 
         setAccessibilitySubrole(.floatingWindow)
-        setAccessibilityTitle("Call")
+        setAccessibilityTitle(String(localized: "Call"))
     }
 
     // Clicks reach the call's own buttons; typing (Meet's chat) needs the panel to take keys.
@@ -570,8 +570,8 @@ private struct CallPiPButtons: View {
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                button("pip.exit", label: "Back to the call's tab", action: back)
-                button("minus", label: "Minimise to an icon. The call keeps going.", action: minimise)
+                button("pip.exit", label: String(localized: "Back to the call's tab"), action: back)
+                button("minus", label: String(localized: "Minimise to an icon. The call keeps going."), action: minimise)
             }
         }
     }

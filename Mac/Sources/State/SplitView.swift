@@ -20,6 +20,18 @@ final class SplitStore {
         var tabIDs: [UUID]
         /// Each pane's share of the width, by tab. Missing ones count as equal shares.
         var widths: [UUID: Double] = [:]
+        /// The look you gave it (SplitStyle.swift). All missing in a split that was never styled.
+        var name: String?
+        var hue: Double?
+        var strength: Int?
+        var symbol: String?
+    }
+
+    func edit(_ id: UUID, _ change: (inout Group) -> Void) {
+        guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
+        var g = groups[i]
+        change(&g)
+        if g != groups[i] { groups[i] = g }
     }
 
     /// Arc allows more, but past three panes a laptop screen has no room left for any of them.
@@ -39,16 +51,17 @@ final class SplitStore {
     }
 
     /// Adds `tabID` to `anchorID`'s split, making one if there isn't one yet. It leaves any split it was in.
-    func join(_ tabID: UUID, to anchorID: UUID) {
+    /// `place` is where among the panes, from the left (a drag onto the page). Nil: on the right.
+    func join(_ tabID: UUID, to anchorID: UUID, at place: Int? = nil) {
         guard tabID != anchorID else { return }
         remove(tabID)
         if let i = groups.firstIndex(where: { $0.tabIDs.contains(anchorID) }) {
             guard groups[i].tabIDs.count < Self.maxPanes else { return }
-            groups[i].tabIDs.append(tabID)
+            groups[i].tabIDs.insert(tabID, at: min(place ?? .max, groups[i].tabIDs.count))
             // The new pane takes an equal share; the others give it up in proportion.
             groups[i].widths = [:]
         } else {
-            groups.append(Group(tabIDs: [anchorID, tabID]))
+            groups.append(Group(tabIDs: place == 0 ? [tabID, anchorID] : [anchorID, tabID]))
         }
     }
 
@@ -63,6 +76,19 @@ final class SplitStore {
     /// Ends the split a tab is in. Its tabs stay open.
     func dissolve(containing tabID: UUID) {
         groups.removeAll { $0.tabIDs.contains(tabID) }
+    }
+
+    /// Cuts a split in two after `tabID`. A side with one tab left is no split any more.
+    func cut(after tabID: UUID) {
+        guard let g = groups.firstIndex(where: { $0.tabIDs.contains(tabID) }),
+              let i = groups[g].tabIDs.firstIndex(of: tabID) else { return }
+        let ids = groups[g].tabIDs
+        var next = groups
+        var old = next.remove(at: g)
+        old.widths = [:]
+        // With three panes at most, one side at most is still a split: it stays the same one, look and all.
+        next.append(contentsOf: [Array(ids[...i]), Array(ids[(i + 1)...])].filter { $0.count > 1 }.map { old.tabIDs = $0; return old })
+        groups = next
     }
 
     /// Moves a pane one place left (-1) or right (+1).
@@ -160,9 +186,10 @@ extension Browser {
         return shown.count < SplitStore.maxPanes && !shown.contains { $0.id == tab.id }
     }
 
-    /// Puts `tab` beside what's on screen, as a new pane on the right, and moves to it. Its row joins
-    /// the split's in the sidebar: the tab moves next to the others, into their list and space.
-    func openInSplit(_ tab: BrowserTab) {
+    /// Puts `tab` beside what's on screen as a new pane — on the right by default, or in
+    /// `place` from the left (a drag onto the page) — and moves to it. Its row joins the split's in
+    /// the sidebar: the tab moves next to the others, into their list and space.
+    func openInSplit(_ tab: BrowserTab, at place: Int? = nil) {
         guard canSplit(with: tab), let current = currentTab, let space = space(containing: current) else { return }
         let panes = shownTabs
         // A favourite's own tab leaves its tile to join: a split lives in the tab list.
@@ -170,12 +197,18 @@ extension Browser {
         library.splits.remove(tab.id)
         // A split that only lived in this window's eyes (its other tabs elsewhere) starts again from what's shown.
         if panes.count == 1 { library.splits.remove(current.id) }
-        let last = panes.last ?? current
-        let list = last.isPinned ? space.pinned : today(in: space)
-        let after = list.firstIndex { $0.id == last.id }.flatMap { i in list[(i + 1)...].first { $0.id != tab.id } }
-        library.move(tab, before: after, pinned: last.isPinned, fallback: space)
+        // The pane it goes in front of, if there is one.
+        let next = place.flatMap { panes.indices.contains($0) ? panes[$0] : nil }
+        let anchor = next ?? panes.last ?? current
+        let list = anchor.isPinned ? space.pinned : today(in: space)
+        if next != nil {
+            library.move(tab, before: anchor, pinned: anchor.isPinned, fallback: space)
+        } else {
+            let after = list.firstIndex { $0.id == anchor.id }.flatMap { i in list[(i + 1)...].first { $0.id != tab.id } }
+            library.move(tab, before: after, pinned: anchor.isPinned, fallback: space)
+        }
         if !tab.isPinned { tab.windowKey = windowKey }
-        library.splits.join(tab.id, to: current.id)
+        library.splits.join(tab.id, to: current.id, at: place)
         // Every pane of a split is shown together, so they all count as used now.
         for t in shownTabs { t.lastActive = .now }
         select(tab)
@@ -186,12 +219,31 @@ extension Browser {
     func newSplitPane() {
         guard let current = currentTab, let space = space(containing: current), !Welcome.isWelcome(current.url) else { return }
         guard shownTabs.count < SplitStore.maxPanes else {
-            showToast("Split View holds up to \(SplitStore.maxPanes) tabs")
+            showToast(String(localized: "Split View holds up to \(SplitStore.maxPanes) tabs"))
             return
         }
         let tab = newTab(url: nil, in: space, isPrivate: current.isPrivate, select: false)
         openInSplit(tab)
         showCommandBar(.editCurrent)
+    }
+
+    /// The same, from one of a split's own menus: the split comes on screen first.
+    func addPane(toSplitOf tab: BrowserTab) {
+        if currentTab?.id != tab.id { select(tab) }
+        newSplitPane()
+    }
+
+    /// An open tab picked for the empty pane `newSplitPane` made goes in that pane, instead of being switched to.
+    /// False when there's no empty pane in front, or the tab can't go there.
+    func fillEmptyPane(with tab: BrowserTab) -> Bool {
+        guard let panes = splitTabs, let empty = currentTab, empty.url == nil,
+              let i = panes.firstIndex(where: { $0.id == empty.id }), let mate = panes.last(where: { $0.id != empty.id }),
+              !panes.contains(where: { $0.id == tab.id }), tab.isPrivate == empty.isPrivate, !Welcome.isWelcome(tab.url) else { return false }
+        library.splits.remove(empty.id)
+        select(mate)
+        close(empty)
+        openInSplit(tab, at: i)
+        return true
     }
 
     /// Opens what the Glance shows as a pane beside the page, instead of a tab of its own.
@@ -215,6 +267,13 @@ extension Browser {
     /// Ends the split a tab is in. Every tab stays open, the one in front still showing.
     func separateSplit(containing tab: BrowserTab) {
         library.splits.dissolve(containing: tab.id)
+        scheduleSave()
+    }
+
+    /// Unlinks the panes on either side of a gutter: the one right after `tab`. The side with the tab
+    /// in front stays on screen, and the rest are tabs of their own again, just beside it in the list.
+    func unlinkSplit(after tab: BrowserTab) {
+        library.splits.cut(after: tab.id)
         scheduleSave()
     }
 
@@ -252,8 +311,10 @@ extension Browser {
         }
     }
 
-    /// The Today rows the sidebar shows in a space.
-    func todayRows(in space: Space) -> [BrowserTab] { collapsingSplits(listedToday(in: space)) }
+    /// The Today tabs the sidebar shows in a space, a folder's together. `todayLines` has the folders too.
+    func todayRows(in space: Space) -> [BrowserTab] {
+        TodayOutline.grouped(collapsingSplits(listedToday(in: space)), folders: space.todayFolders)
+    }
 
     /// The tabs a sidebar row stands for: one tab, or a whole split as this window lists it.
     func rowTabs(_ tab: BrowserTab) -> [BrowserTab] {

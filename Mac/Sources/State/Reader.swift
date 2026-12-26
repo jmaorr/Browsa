@@ -99,7 +99,7 @@ extension Browser {
             let raw = try? await page.evaluate(script, inWorld: "browsa.reader")
             guard currentTab?.id == tab.id else { return }
             guard let article = ReaderArticle(extraction: raw, url: url, fallbackTitle: tab.displayTitle) else {
-                showToast("Reader isn't available for this page")
+                showToast(String(localized: "Reader isn't available for this page"))
                 return
             }
             find = nil

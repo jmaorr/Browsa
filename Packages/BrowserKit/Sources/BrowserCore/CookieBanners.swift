@@ -112,7 +112,7 @@ extension BrowserState {
         let key = webView.url?.absoluteString ?? ""
         guard lastCookieToastURL != key else { return }
         lastCookieToastURL = key
-        showToast("Cookie banner declined")
+        showToast(String(localized: "Cookie banner declined"))
     }
 }
 #endif

@@ -74,6 +74,11 @@ struct BrowsaApp: App {
         }
     }
 
+    private var handoffURL: URL? {
+        guard let tab = browser.currentTab, !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme) else { return nil }
+        return url
+    }
+
     var body: some Scene {
         WindowGroup {
             AppRoot()
@@ -98,6 +103,11 @@ struct BrowsaApp: App {
                 .onOpenURL { url in
                     DuoLayout.shared.reveal.openedLink()
                     browser.openExternal(url)
+                }
+                // Handoff: the page in front is offered to your other devices, never a private one, and theirs open here.
+                .userActivity(NSUserActivityTypeBrowsingWeb, element: handoffURL) { url, activity in activity.webpageURL = url }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL { browser.openExternal(url) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in

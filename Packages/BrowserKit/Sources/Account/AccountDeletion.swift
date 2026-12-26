@@ -54,12 +54,12 @@ public final class AccountDeletion {
     public func delete() async {
         guard phase == .enterCode else { return }
         guard !needsNewCode else {
-            errorMessage = "Send a new code to try again."
+            errorMessage = String(localized: "Send a new code to try again.")
             return
         }
         let typed = code.filter { !$0.isWhitespace }
         guard !typed.isEmpty else {
-            errorMessage = "Enter the code from the email."
+            errorMessage = String(localized: "Enter the code from the email.")
             return
         }
         errorMessage = nil
@@ -74,7 +74,7 @@ public final class AccountDeletion {
                 // The code may have been used before this failed, and Clerk won't take it twice.
                 needsNewCode = true
                 code = ""
-                errorMessage = "\(error.message) Send a new code to try again."
+                errorMessage = String(localized: "\(error.message) Send a new code to try again.")
             }
             phase = .enterCode
         }
@@ -85,9 +85,9 @@ public final class AccountDeletion {
         guard case .finished(let outcome) = phase else { return nil }
         return switch outcome {
         case .deleted:
-            "Your account has been deleted. Your current tabs remain on this \(ThisDevice.name)."
+            String(localized: "Your account has been deleted. Your current tabs remain on this \(ThisDevice.name).")
         case .dataDeletedAccountPending:
-            "Your synced data is deleted. We're still closing the account itself, which finishes on its own."
+            String(localized: "Your synced data is deleted. We're still closing the account itself, which finishes on its own.")
         }
     }
 }

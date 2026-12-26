@@ -23,3 +23,20 @@ State lives in UserDefaults (`spaceRoutingEnabled`, `spaceRoutingSetList`, `spac
 `Browser.newTab` and `Browser.openExternal`.
 
 Not yet: route by the app a link came from (Slack → Work), sets pushed by an organisation, sync.
+
+## Air Traffic Control: links from other apps
+
+Settings › Tabs & Windows › "Links from other apps" › Air Traffic Control. Each route says "the address contains" or "is
+equal to" some text, and where such a link opens: a Space, the Space you're in, or a little window. "Everything else"
+at the bottom is the same setting as "Open in" and "Use a little window" on the page behind it.
+
+- Only links clicked in other apps use these. Tabs you open yourself follow Space Routing.
+- A link is checked against the routes from the top, and the first that fits wins (drag to reorder). Then Space Routing,
+  then "Everything else".
+- "https://", "www.", capitals and a slash at the end don't matter. An empty route, or one to a deleted Space, is skipped.
+- Importing from Arc with its spaces brings its routes, from `StorableLinkRouting.json` beside its sidebar file. The
+  layout isn't documented: it was put together from other projects' descriptions, and anything unfamiliar is left out.
+  Arc's own "everything else" choice isn't imported.
+
+Kept in UserDefaults (`airTrafficRoutes`), on this Mac only. Code: `Mac/Sources/State/AirTrafficControl.swift` and
+`LinkRoutes.swift` in BrowserCore, used by `Library.openExternalInLittleWindow` and `Browser.openExternal`.

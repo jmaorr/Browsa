@@ -69,6 +69,12 @@ lists as declarativeNetRequest rules; `sessionState()` as JSON of the back/forwa
   iPhone app stays on WebKit.
 - **Licences.** Chromium and CEF are BSD-licensed, compatible with the app's MIT licence.
 
+## Opening a site on Chromium (#169, not finished)
+
+Browsa can choose an engine per site: `EngineRules` keeps the choices and `Compatibility` moves a tab over, by itself when
+a page says it needs another browser, or from the puzzle piece. No Chromium comes with Browsa yet, so none of it shows.
+What's missing is the engine: a separate add-on around CEF, starting from the code removed in 1954f68.
+
 ## Status
 
 - The Mac app uses `BrowserEngine` throughout.

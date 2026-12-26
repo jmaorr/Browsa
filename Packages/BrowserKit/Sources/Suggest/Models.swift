@@ -84,8 +84,11 @@ public struct Favorite: Identifiable, Hashable, Codable, Sendable {
     /// Short label shown under the icon in the grid; falls back to the host.
     public var customName: String?
     public var order: Int
+    /// The one Space it shows in. Nil, as for every favourite before this, is all of them.
+    public var spaceID: UUID?
 
-    public init(id: UUID = UUID(), url: URL, title: String, customName: String? = nil, order: Int) {
+    public init(id: UUID = UUID(), url: URL, title: String, customName: String? = nil, order: Int, spaceID: UUID? = nil) {
+        self.spaceID = spaceID
         self.id = id
         self.url = url
         self.title = title

@@ -178,6 +178,83 @@ private func engine(history: [HistoryEntry] = [],
         let data = #"{"type":"suggest","query":{"original":"swi"},"results":[{"query":"swift"},{"query":"swiftui"}]}"#.data(using: .utf8)!
         #expect(SearchEngine.brave(apiKey: "x").parseSuggestions(data) == ["swift", "swiftui"])
     }
+
+    @Test func additionalEnginesHaveStableIdentifiersAndSearchURLs() throws {
+        #expect(SearchEngine.allCases.map(\.identifier) == [
+            "google", "duckDuckGo", "ecosia", "bing", "brave", "kagi", "startpage", "qwant", "swisscows",
+        ])
+        let query = "swift & privacy"
+        let cases: [(SearchEngine, String, String, String)] = [
+            (.ecosia, "www.ecosia.org", "/search", "q"),
+            (.bing, "www.bing.com", "/search", "q"),
+            (.brave(apiKey: ""), "search.brave.com", "/search", "q"),
+            (.kagi, "kagi.com", "/search", "q"),
+            (.startpage, "www.startpage.com", "/do/dsearch", "query"),
+            (.qwant, "www.qwant.com", "/", "q"),
+            (.swisscows, "swisscows.com", "/web", "query"),
+        ]
+        for (engine, host, path, parameter) in cases {
+            let components = URLComponents(url: engine.searchURL(for: query), resolvingAgainstBaseURL: false)
+            #expect(components?.host == host)
+            #expect(components?.path == path)
+            #expect(components?.queryItems?.contains { $0.name == parameter && $0.value == query } == true)
+            let encoded = try JSONEncoder().encode(engine)
+            #expect(try JSONDecoder().decode(SearchEngine.self, from: encoded) == engine)
+        }
+        let qwant = URLComponents(url: SearchEngine.qwant.searchURL(for: query), resolvingAgainstBaseURL: false)
+        #expect(qwant?.queryItems?.contains { $0.name == "t" && $0.value == "web" } == true)
+    }
+
+    @Test func additionalSuggestionRequestsUseTheirOwnEndpoints() {
+        let cases: [(SearchEngine, String)] = [
+            (.ecosia, "ac.ecosia.org"),
+            (.bing, "www.bing.com"),
+            (.kagi, "kagi.com"),
+            (.startpage, "www.startpage.com"),
+            (.qwant, "api.qwant.com"),
+            (.swisscows, "api.swisscows.com"),
+        ]
+        for (engine, host) in cases {
+            let request = engine.suggestRequest(for: "swift")
+            #expect(request.url?.host == host)
+            #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+        }
+        let anonymous = SearchEngine.brave(apiKey: "").suggestRequest(for: "swift")
+        #expect(anonymous.url?.host == "search.brave.com")
+        #expect(anonymous.value(forHTTPHeaderField: "X-Subscription-Token") == nil)
+        let keyed = SearchEngine.brave(apiKey: "secret").suggestRequest(for: "swift")
+        #expect(keyed.url?.host == "api.search.brave.com")
+        #expect(keyed.value(forHTTPHeaderField: "X-Subscription-Token") == "secret")
+        #expect(SearchEngine.bing.suggestRequest(for: "swift").value(forHTTPHeaderField: "User-Agent")?.hasPrefix("Mozilla/5.0") == true)
+        #expect(SearchEngine.swisscows.suggestRequest(for: "swift").url?.query?.contains("itemsCount=8") == true)
+    }
+
+    @Test func openSearchSuggestionShapes() {
+        let data = #"["swift",["swift code","swiftui"]]"#.data(using: .utf8)!
+        let engines: [SearchEngine] = [.ecosia, .bing, .kagi, .startpage, .brave(apiKey: "")]
+        for engine in engines {
+            #expect(engine.parseSuggestions(data) == ["swift code", "swiftui"])
+        }
+        let startpageObject = #"{"suggestions":["swift code","swiftui"]}"#.data(using: .utf8)!
+        #expect(SearchEngine.startpage.parseSuggestions(startpageObject) == ["swift code", "swiftui"])
+    }
+
+    @Test func qwantSuggestionShape() {
+        let data = #"{"status":"success","data":{"items":[{"value":"swift code","suggestType":0},{"value":"swiftui","suggestType":0}]}}"#.data(using: .utf8)!
+        #expect(SearchEngine.qwant.parseSuggestions(data) == ["swift code", "swiftui"])
+    }
+
+    @Test func swisscowsSuggestionShape() {
+        let data = #"["swift code","swiftui"]"#.data(using: .utf8)!
+        #expect(SearchEngine.swisscows.parseSuggestions(data) == ["swift code", "swiftui"])
+    }
+
+    @Test func identifierResolutionPreservesBraveKey() {
+        let current = SearchEngine.brave(apiKey: "local")
+        #expect(SearchEngine.named("brave", preserving: current) == current)
+        #expect(SearchEngine.named("ecosia", preserving: current) == .ecosia)
+        #expect(SearchEngine.named("futureSearchEngine", preserving: current) == nil)
+    }
 }
 
 @Suite struct CommandTests {

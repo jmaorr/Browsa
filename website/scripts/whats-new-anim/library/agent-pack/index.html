@@ -1,33 +1,13 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><script src="../../kit/kit.js"></script>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/library.css"><script src="../../kit/kit.js"></script><script src="../shared/library.js"></script>
 <style>
   /* The Library's Agent Pack loop: Radar finds a dev server, Claude Code opens it and works,
      and a note you left gets answered and resolved. On a wallpaper, like a Mac desktop. */
   html,body { background:#222; }
   .wall { position:absolute; inset:0; background:url(../shared/wallpaper.jpg) center 35%/cover; }
-  .win { left:150px; top:96px; width:1300px; height:808px; --tint:#ff9500; }
-  .side { width:318px; display:flex; flex-direction:column; }
-  .page { left:330px; }
-  .addr { height:38px; margin:16px 4px 0; border-radius:12px; background:rgb(255 255 255 / .6); display:flex; align-items:center; gap:10px; padding:0 14px; font-size:16px; color:#5d5a55; }
-  .addr i { width:8px; height:8px; border-radius:50%; background:#30a46c; }
-  /* AgentDrivingPill: amber wash, who and what, Watch and Stop. */
-  .pill { display:flex; align-items:center; gap:12px; margin:12px 4px 0; padding:9px 9px 9px 13px; border-radius:15px;
-    background: rgb(245 182 11 / .12); box-shadow: inset 0 0 0 1.5px rgb(245 182 11 / .38); overflow:hidden; }
-  .pill .av { position:relative; width:24px; height:24px; border-radius:7px; background:#d97757; display:grid; place-items:center; flex:none; }
-  .pill .av::after { content:""; position:absolute; right:-3px; bottom:-3px; width:10px; height:10px; border-radius:50%; background:#f5b60b; box-shadow:0 0 0 1.5px #fff; }
-  .pill b { display:block; font-size:16px; font-weight:600; }
-  .pill span { display:block; font-size:14px; color:#5d5a55; white-space:nowrap; }
-  .pill .eye, .pill .stop { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; flex:none; }
-  .pill .eye { background: rgb(0 0 0 / .08); } .pill .stop { background:#ff3b30; }
-  /* Radar's sidebar card. */
-  .tool { margin:auto 4px 10px; border-radius:16px; background: rgb(0 0 0 / .045); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .05); overflow:hidden; }
-  .tool .h { display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; font-size:16px; font-weight:600; }
-  .tool .h em { margin-left:auto; font-style:normal; font-weight:500; font-size:14px; color:#5d5a55; }
-  .srv { display:flex; align-items:center; gap:10px; height:36px; margin:0 6px 4px; padding:0 10px; border-radius:10px; font-size:15px; }
-  .srv i { width:9px; height:9px; border-radius:50%; background:#30a46c; }
-  .srv small { margin-left:auto; color:#5d5a55; font-size:14px; font-variant-numeric:tabular-nums; }
-  .spaces { display:flex; justify-content:center; gap:14px; padding:4px 0 2px; }
-  .spaces i { width:10px; height:10px; border-radius:50%; background: rgb(0 0 0 / .18); }
+  .win { left:150px; top:96px; width:1300px; height:808px; border-radius:24px; --tint:#ff9500; }
+  /* The hero is seen larger than the cards, whole stage in view: the window is bigger, its sidebar 1.35 times. */
+  .win .side { zoom:1.35; width:236px; } .win .page { left:326px; top:10px; right:10px; bottom:10px; }
   /* The dev server's page: the real getjambora.com hero, served locally. */
   .shop { position:absolute; inset:0; background:#0a0a0b; color:#f5f5f7; overflow:hidden; }
   .shop::before { content:""; position:absolute; inset:0;
@@ -81,32 +61,18 @@
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
-const F = (n) => `../../../../public/media/fav/${n}.png`;
-const R = (icon, title, cls = "", id = "") => `<div class="row ${cls}" ${id ? `id="${id}"` : ""}><div class="in">${icon}<span>${title}</span></div></div>`;
-const img = (n) => `<img src="${F(n)}">`;
-const CLAUDE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M12 2l1.6 6.2L20 6l-4.4 4.8L22 12l-6.4 1.2L20 18l-6.4-2.2L12 22l-1.6-6.2L4 18l4.4-4.8L2 12l6.4-1.2L4 6l6.4 2.2z"/></svg>`;
 
-$("side").innerHTML = `
-  <div class="lights"><i></i><i></i><i></i></div>
-  <div class="addr" id="addr"></div>
-  <div id="pillwrap" style="overflow:hidden"><div class="pill" id="pill">
-    <span class="av">${CLAUDE}</span>
-    <div style="flex:1;min-width:0"><b>Claude Code</b><span id="step"></span></div>
-    <span class="eye"><svg width="14" height="14" viewBox="0 0 24 24" fill="#161513"><path d="M12 5C6 5 2 12 2 12s4 7 10 7 10-7 10-7-4-7-10-7zm0 11a4 4 0 110-8 4 4 0 010 8z"/></svg></span>
-    <span class="stop"><svg width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="#fff"/></svg></span>
-  </div></div>
-  <div class="favs">${["mail.google.com", "calendar.google.com", "figma.com", "notion.so"].map((f) => `<span>${img(f)}</span>`).join("")}</div>
-  <div class="sect">Pinned</div>
-  ${R(img("linear.app"), "My issues · Linear")}${R(img("github.com"), "Pull requests · GitHub")}${R(img("figma.com"), "Checkout · Figma")}
-  <div class="sect">Today</div>
-  ${R(img("stripe.com"), "Payments · Stripe")}
-  <div id="devrow" style="overflow:hidden">${R(`<img src="../shared/jambora/icon.png" style="border-radius:5px">`, "jambora-site", "", "devsel")}</div>
-  <div class="tool" id="tool">
-    <div class="h"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5d5a55" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 000 8.4M16.2 7.8a6 6 0 010 8.4M5 5a10 10 0 000 14M19 5a10 10 0 010 14"/></svg>Radar<em id="count"></em></div>
-    <div class="srv" style="color:#5d5a55"><i style="background:#30a46c"></i>browsa-site<small>:8787</small></div>
-    <div id="newsrv" style="overflow:hidden"><div class="srv" id="srvrow"><i id="srvdot"></i><b style="font-weight:600">jambora-site</b><small>:5173 · dev</small></div></div>
-  </div>
-  <div class="spaces"><i></i><i style="background:#ff9500"></i><i></i></div>`;
+$("side").innerHTML = sidebar({ addr: address("Search or enter address"),
+  body: `<div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear")}${R(img("github.com"), "Pull requests · GitHub")}${R(img("figma.com"), "Checkout · Figma")}
+    <div class="sect">Today</div>${R(img("stripe.com"), "Payments · Stripe")}
+    <div id="devrow" style="overflow:hidden">${R(`<img src="../shared/jambora/icon.png">`, "jambora-site", "", "devsel")}</div>`,
+  foot: { bottom: `<div id="pillwrap" style="overflow:hidden"><div class="pill" id="pill"><span class="av">${CLAUDE}</span>
+      <div style="flex:1;min-width:0"><b>Claude Code</b><span id="step"></span></div>
+      <span class="eye"><svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 5C6 5 2 12 2 12s4 7 10 7 10-7 10-7-4-7-10-7zm0 11a4 4 0 110-8 4 4 0 010 8z"/></svg></span>
+      <span class="stop"><svg width="9" height="9" viewBox="0 0 10 10"><rect width="10" height="10" rx="2" fill="#fff"/></svg></span></div></div>
+    <div class="tool"><div class="h">${I.radar}Radar<span class="lt"><i></i><i id="light"></i><span style="display:flex;transform:rotate(90deg)">${I.chev}</span></span></div>
+      <div class="srv"><i></i>browsa-site<small>:8787</small></div>
+      <div id="newsrv" style="overflow:hidden"><div class="srv" id="srvrow"><i id="srvdot"></i>jambora-site<small>:5173</small></div></div></div>` } });
 
 $("page").innerHTML = `
     <div class="shop" id="shop">
@@ -133,7 +99,7 @@ window.render = (t) => {
   // 1. Radar finds jambora-site (0.4 – 2.6 s).
   const found = eo(ph(t, 0.5, 0.5));
   $("newsrv").style.maxHeight = found * 44 + "px"; $("newsrv").style.opacity = found;
-  $("count").textContent = found > 0.5 ? "2 running" : "1 running";
+  $("light").style.opacity = found;
   const pulse = ph(t, 1.0, 1.2);
   $("srvdot").style.boxShadow = `0 0 0 ${pulse * 10}px rgb(48 164 108 / ${0.45 * (1 - pulse)})`;
   $("srvrow").style.background = t > 0.9 && t < 2.8 ? `rgb(48 164 108 / ${0.14 * (1 - ph(t, 2.4, 0.4))})` : "transparent";
@@ -146,7 +112,7 @@ window.render = (t) => {
   const opened = eo(ph(t, 3.0, 0.4));
   $("devrow").style.maxHeight = opened * 48 + "px"; $("devrow").style.opacity = opened;
   $("devsel").classList.toggle("sel", t > 3.1);
-  $("addr").innerHTML = t > 3.1 ? `<i></i>jambora-site <span style="color:#a19d96">· localhost:5173</span>` : `Search or enter address`;
+  $("addr").innerHTML = t > 3.1 ? address(`jambora-site <span style="opacity:.55">· localhost:5173</span>`, `<i style="flex:none"></i>`) : address(`<span style="opacity:.55">Search or enter address</span>`, I.search);
   $("shop").style.opacity = ph(t, 3.3, 0.35);
 
   const cap = t > 3.6 && t < 12.2;

@@ -63,8 +63,8 @@ public struct Boost: Identifiable, Sendable, Equatable {
     public static let linkedInTidy = Boost(
         id: "linkedin-tidy",
         site: "LinkedIn",
-        name: "Tidy Feed",
-        summary: "A wider feed without the side column, softer cards and no promoted posts.",
+        name: String(localized: "Tidy Feed"),
+        summary: String(localized: "A wider feed without the side column, softer cards and no promoted posts."),
         hosts: ["linkedin.com"],
         css: #"""
         main#workspace:has(aside[aria-label="Sidebar"]):has(section[aria-label="Primary content"]) aside[aria-label="Aside"] { display: none !important; }

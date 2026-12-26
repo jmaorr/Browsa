@@ -27,6 +27,13 @@ import Testing
         #expect(!offline.canVisitAnyway)
     }
 
+    @Test func aSiteWithoutHTTPSIsAQuestion() {
+        let e = LoadError(url: URL(string: "http://example.com/a"), error: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
+                                                                                   userInfo: ["BrowsaUnencrypted": true]))
+        #expect(e.kind == .unencrypted && e.canVisitAnyway && !e.canRetry)
+        #expect(e.detail.contains("example.com"))
+    }
+
     @Test func cancellationsAndDownloadsAreNotErrors() {
         #expect(LoadError.isIgnorable(err(NSURLErrorCancelled)))
         #expect(LoadError.isIgnorable(err(102, "WebKitErrorDomain")))

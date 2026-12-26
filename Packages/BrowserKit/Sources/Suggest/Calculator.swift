@@ -46,7 +46,7 @@ public enum Calculator {
         let parts = t.components(separatedBy: "% of ")
         guard parts.count == 2, let p = Double(parts[0].trimmingCharacters(in: .whitespaces)),
               let n = Double(parts[1].trimmingCharacters(in: .whitespaces)) else { return nil }
-        return Answer(text: format(p / 100 * n), expression: "\(format(p))% of \(format(n))")
+        return Answer(text: format(p / 100 * n), expression: String(localized: "\(format(p))% of \(format(n))"))
     }
 
     // MARK: Units
@@ -99,7 +99,7 @@ public enum Calculator {
         let base = from.toBase?(value) ?? value * from.factor
         let out = to.fromBase?(base) ?? base / to.factor
         let rounded = (out * 1000).rounded() / 1000
-        return Answer(text: "\(format(rounded)) \(to.symbol)", expression: "\(format(value)) \(from.symbol) in \(to.symbol)")
+        return Answer(text: "\(format(rounded)) \(to.symbol)", expression: String(localized: "\(format(value)) \(from.symbol) in \(to.symbol)"))
     }
 
     // MARK: Parser

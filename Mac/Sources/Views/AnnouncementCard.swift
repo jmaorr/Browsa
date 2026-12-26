@@ -263,8 +263,8 @@ struct AnnouncementCard: View {
             let plugins = (b.plugins ?? []).compactMap(LibraryCatalog.plugin)
             for p in plugins { LibraryActions.set(p.id, on: true, in: browser, announce: false) }
             let names = plugins.map(\.title)
-            let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names.last! : names.first ?? ""
-            if !list.isEmpty { browser.showToast("Turned on \(list)") }
+            let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + String(localized: " and ") + names.last! : names.first ?? ""
+            if !list.isEmpty { browser.showToast(String(localized: "Turned on \(list)")) }
             model.dismiss(a.id)
         case .library:
             browser.openLibrary(b.target)

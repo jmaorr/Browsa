@@ -52,7 +52,7 @@ final class NotesUI {
             guard let library,
                   let browser = library.windows.first(where: { $0.currentController?.page.view === view }),
                   let url = browser.currentTab?.url, url.scheme?.hasPrefix("http") == true else { return [] }
-            let item = ClosureMenuItem(title: "Add Note") {
+            let item = ClosureMenuItem(title: String(localized: "Add Note")) {
                 Task { @MainActor in
                     guard let page = browser.currentController?.page else { return }
                     let raw = try? await page.evaluate(NotePicker.script + "\nreturn window.__browsaDescribe(\(point.x), \(point.y));",
@@ -144,8 +144,8 @@ struct MarginPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             if url == nil {
-                PanelEmptyState(title: "No Page Open", symbol: "text.bubble",
-                                message: "Notes belong to pages. Open one to leave a note on it.")
+                PanelEmptyState(title: String(localized: "No Page Open"), symbol: "text.bubble",
+                                message: String(localized: "Notes belong to pages. Open one to leave a note on it."))
             } else {
                 toolbar
                 AgentWorkingLine()
@@ -153,6 +153,7 @@ struct MarginPanel: View {
                 NoteComposer()
             }
         }
+        .panelTitleButtons { if url != nil { moreMenu } }
         .task(id: markKey) { await drawMarks() }
         // A note resolved just now (by you or an agent) stays a moment, with Undo.
         .onChange(of: ResolvedSet(site: url?.host(), ids: Set(siteResolvedIDs))) { old, new in
@@ -170,28 +171,33 @@ struct MarginPanel: View {
         }
     }
 
+    private var moreMenu: some View {
+        Menu {
+            Toggle("Show Resolved", isOn: $showResolved)
+            Divider()
+            Button("Copy Page Notes as Markdown") { copyMarkdown() }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 22, height: 22)
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .foregroundStyle(.secondary)
+        .fixedSize()
+        .help("More")
+        .accessibilityLabel("More")
+    }
+
     private var toolbar: some View {
         HStack(spacing: 8) {
             // Next to the page, where your eye already is.
             CommentToolButton()
             Spacer(minLength: 0)
-            ScopeSwitch(scope: $scope)
-            Menu {
-                Toggle("Show Resolved", isOn: $showResolved)
-                Divider()
-                Button("Copy Page Notes as Markdown") { copyMarkdown() }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 22, height: 22)
-                    .contentShape(.rect)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .foregroundStyle(.secondary)
-            .fixedSize()
-            .help("More")
+            GlassTabs(selection: $scope, options: Scope.allCases, size: .small) { String(localized: String.LocalizationValue($0.rawValue)) }
+                .accessibilityLabel("Show notes on")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -200,8 +206,8 @@ struct MarginPanel: View {
     @ViewBuilder private var list: some View {
         let notes = scope == .page ? pageNotes : siteNotes
         if notes.isEmpty {
-            PanelEmptyState(title: scope == .page ? "No Notes Here" : "No Notes on This Site", symbol: "text.bubble",
-                            message: "Highlight text or pick something on the page with the comment tool, or right-click it and choose Add Note. Connected agents see your notes and reply here.")
+            PanelEmptyState(title: scope == .page ? String(localized: "No Notes Here") : String(localized: "No Notes on This Site"), symbol: "text.bubble",
+                            message: String(localized: "Highlight text or pick something on the page with the comment tool, or right-click it and choose Add Note. Connected agents see your notes and reply here."))
         } else {
             ScrollViewReader { proxy in
             ScrollView {
@@ -277,7 +283,7 @@ struct MarginPanel: View {
         guard let url else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(margin.markdown(for: url), forType: .string)
-        browser.showToast("Copied notes as Markdown")
+        browser.showToast(String(localized: "Copied notes as Markdown"))
     }
 
     // MARK: The page
@@ -370,39 +376,6 @@ struct MarginPanel: View {
     }
 }
 
-/// This Page / This Site, as a glass capsule with the choice riding in it.
-private struct ScopeSwitch: View {
-    @Binding var scope: MarginPanel.Scope
-    @Namespace private var ns
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(MarginPanel.Scope.allCases, id: \.self) { s in
-                Button { withAnimation(Motion.snappy) { scope = s } } label: {
-                    Text(s.rawValue)
-                        .font(.system(size: 11, weight: scope == s ? .semibold : .medium))
-                        .foregroundStyle(scope == s ? .primary : .secondary)
-                        .padding(.horizontal, 9)
-                        .frame(height: 22)
-                        .background {
-                            if scope == s {
-                                Capsule().fill(.background)
-                                    .shadow(color: .black.opacity(0.12), radius: 1.5, y: 0.5)
-                                    .matchedGeometryEffect(id: "scope", in: ns)
-                            }
-                        }
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(2)
-        .glassEffect(.regular, in: .capsule)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Show notes on")
-    }
-}
-
 /// The comment tool: pick an element or highlight text on the page to start a note.
 private struct CommentToolButton: View {
     @Environment(Browser.self) private var browser
@@ -414,7 +387,7 @@ private struct CommentToolButton: View {
                 if on { NotesUI.shared.picking.remove(browser.id) } else { NotesUI.shared.picking.insert(browser.id) }
             }
         } label: {
-            Label(on ? "Picking" : "Comment", systemImage: on ? "scope" : "plus.bubble")
+            Label(on ? String(localized: "Picking") : String(localized: "Comment"), systemImage: on ? "scope" : "plus.bubble")
                 .font(.system(size: 12, weight: .medium))
                 .padding(.horizontal, 9)
                 .frame(height: 24)
@@ -423,7 +396,7 @@ private struct CommentToolButton: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .help(on ? "Click something or highlight text on the page. Esc to stop." : Shortcuts.shared.help("Comment on something on the page", .comment))
+        .help(on ? String(localized: "Click something or highlight text on the page. Esc to stop.") : Shortcuts.shared.help(String(localized: "Comment on something on the page"), .comment))
     }
 }
 
@@ -464,16 +437,16 @@ private struct PageGroupHeader: View {
         } label: {
             HStack(spacing: 6) {
                 Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                Text(url?.path() ?? "").font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                Text(url?.path() ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
                 if isCurrent { Text("This page").font(.system(size: 10)).foregroundStyle(.secondary) }
-                else { Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary) }
+                else { Image(systemName: "arrow.forward").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary) }
             }
             .padding(.top, 8).padding(.horizontal, 2)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(isCurrent ? "" : "Go to this page")
+        .help(isCurrent ? "" : String(localized: "Go to this page"))
     }
 }
 
@@ -500,7 +473,7 @@ private struct NoteComposer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(alignment: .bottom, spacing: 6) {
-                TextField(draft == nil ? "Add a note…" : "What about it?", text: $text, axis: .vertical)
+                TextField(draft == nil ? String(localized: "Add a note…") : String(localized: "What about it?"), text: $text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...6)
                     .focused($focused)
@@ -524,15 +497,12 @@ private struct NoteComposer: View {
                     .scaleEffect(canAdd ? 1 : 0.8)
                     .accessibilityHidden(!canAdd)
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(.background.opacity(focused ? 1 : 0.6), in: .rect(cornerRadius: 9, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(focused ? AnyShapeStyle(Color.accentColor.opacity(0.7)) : AnyShapeStyle(.primary.opacity(0.1)),
-                                  lineWidth: focused ? 1.5 : 1)
-            }
+            .font(.system(size: 13))
+            .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 7)
+            .panelField(focused: focused)
+            .contentShape(.rect)
+            .onTapGesture { focused = true }
             .animation(Motion.snappy, value: canAdd)
-            .animation(Motion.snappy, value: focused)
         }
         .padding(10)
         .animation(Motion.snappy, value: picking)
@@ -565,7 +535,7 @@ private struct CommentModeRow: View {
     var body: some View {
         @Bindable var ui = NotesUI.shared
         HStack(spacing: 8) {
-            Text(picking ? "Click or highlight something. Esc to stop." : "Return adds it, then pick the next.")
+            Text(picking ? String(localized: "Click or highlight something. Esc to stop.") : String(localized: "Return adds it, then pick the next."))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 0)
             Toggle("Stay", isOn: $ui.staysInCommentMode)
@@ -591,10 +561,9 @@ private struct AnchorChip: View {
             Text(draft.quote.map { "“\($0)”" } ?? draft.anchor.targetLabel ?? draft.selector ?? "")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            Button(action: clear) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                .buttonStyle(.plain).foregroundStyle(.tertiary).help("Don't pin to this")
+            PanelIconButton(symbol: "xmark", help: String(localized: "Don’t Pin to This"), action: clear)
         }
-        .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 4)
+        .padding(.horizontal, 4).padding(.vertical, 2)
         .background(NoteColor.pin.opacity(0.14), in: .capsule)
     }
 }
@@ -698,14 +667,11 @@ private struct NoteCard: View {
         .background {
             Button(action: pick) { Color.clear.contentShape(.rect) }.buttonStyle(.plain)
         }
-        // White in light, black in dark, lifted off the panel by a hairline and a soft shadow.
-        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 12, style: .continuous))
+        .panelCard()
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isSelected ? AnyShapeStyle(NoteColor.pin.opacity(0.8)) : AnyShapeStyle(.primary.opacity(0.08)),
-                              lineWidth: isSelected ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(NoteColor.pin.opacity(isSelected ? 0.8 : 0), lineWidth: 1.5)
         }
-        .shadow(color: .black.opacity(isSelected ? 0.10 : 0.05), radius: isSelected ? 6 : 3, y: 1)
         .opacity(note.status == .resolved && ui.justResolved[note.id] == nil ? 0.7 : 1)
         // Picking a note opens its reply; picking another, or clicking away, closes it.
         .onChange(of: isSelected) { _, selected in
@@ -726,7 +692,7 @@ private struct NoteCard: View {
         HStack(spacing: 6) {
             if let number { PinBadge(number: number) }
             AuthorBadge(author: author)
-            Text(Self.short(date)).font(.caption2).foregroundStyle(.tertiary)
+            Text(Self.short(date)).font(.caption2).foregroundStyle(.secondary)
                 .help(date.formatted(date: .abbreviated, time: .shortened))
             Spacer(minLength: 0)
             if author == note.author, note.status == .resolved, ui.justResolved[note.id] == nil {
@@ -778,27 +744,13 @@ private struct ReplyBar: View {
                     .controlSize(.small)
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
             } else {
-                Button { withAnimation(Motion.snappy) { isOpen = false } } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .frame(width: 18, height: 18)
-                        .background(.primary.opacity(0.07), in: .circle)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Close (Esc)")
+                PanelIconButton(symbol: "xmark", help: String(localized: "Close (Esc)")) { withAnimation(Motion.snappy) { isOpen = false } }
                 .transition(.scale(scale: 0.85).combined(with: .opacity))
             }
         }
         .animation(Motion.snappy, value: canSend)
         .padding(.horizontal, 9).padding(.vertical, 6)
-        .background(.background, in: .rect(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(focused ? 0.7 : 0.3), lineWidth: focused ? 1.5 : 1)
-        }
-        .animation(Motion.snappy, value: focused)
+        .panelField(focused: focused, cornerRadius: 10)
         .onAppear { if autofocus { focused = true } }
         .onChange(of: focusRequest) { focused = true }
         .onChange(of: focused) { _, f in
@@ -824,7 +776,7 @@ private struct ResolvedLine: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            Text(by == .you ? "Resolved" : "Resolved by \(by.name)").foregroundStyle(.secondary)
+            Text(by == .you ? String(localized: "Resolved") : String(localized: "Resolved by \(by.name)")).foregroundStyle(.secondary)
             Spacer(minLength: 0)
             Button("Undo", action: undo).buttonStyle(.plain).foregroundStyle(Color.accentColor).fontWeight(.medium)
         }

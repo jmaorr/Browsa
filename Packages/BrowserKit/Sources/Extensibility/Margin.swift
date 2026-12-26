@@ -14,7 +14,7 @@ public struct MarginNote: Codable, Identifiable, Hashable, Sendable {
 
         public var name: String {
             switch self {
-            case .you: "You"
+            case .you: String(localized: "You")
             case .agent(let name): name
             }
         }

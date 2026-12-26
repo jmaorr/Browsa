@@ -43,6 +43,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Browsa
+        # Handoff: the page you're on, to and from your other devices.
+        NSUserActivityTypes: [NSUserActivityTypeBrowsingWeb]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only uses the system's HTTPS, which is exempt, so uploads skip the export compliance question.
@@ -144,10 +146,17 @@ targets:
       path: Mac/Info.plist
       properties:
         CFBundleDisplayName: $(BROWSA_APP_NAME)
+        # Handoff: the page you're on, to and from your other devices.
+        NSUserActivityTypes: [NSUserActivityTypeBrowsingWeb]
+        # AppleScript, Shortcuts and Raycast (Mac/Resources/Browsa.sdef).
+        NSAppleScriptEnabled: true
+        OSAScriptingDefinition: Browsa.sdef
         CFBundleName: $(BROWSA_APP_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
+        NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
+        NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
         ITSAppUsesNonExemptEncryption: false
         # Sparkle. Only builds from tools/release-mac.sh switch updates on (BROWSA_UPDATES=YES), so
         # Xcode and install-mac.sh builds never replace themselves with a release.
@@ -265,7 +274,16 @@ targets:
     info:
       path: Spike/Info.plist
       properties:
+        # As in Browsa, or pages without HTTPS never load here.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoadsInWebContent: true
+        NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
+        NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
         CFBundleDisplayName: SpikeBrowsa
+        # AppleScript, Shortcuts and Raycast (Mac/Resources/Browsa.sdef).
+        NSAppleScriptEnabled: true
+        OSAScriptingDefinition: Browsa.sdef
         CFBundleName: SpikeBrowsa
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

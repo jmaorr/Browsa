@@ -1,5 +1,28 @@
 import Foundation
 
+/// The certificate chain a site showed for its main HTTPS connection.
+///
+/// Certificates are DER-encoded and leaf-first, ready to be turned back into a `SecTrust` by the
+/// Mac app when the user asks for details. This is data only, so the engine-neutral API stays
+/// independent of SecurityInterface and of any one browser engine.
+public struct CertificateChain: Sendable, Equatable {
+    public let host: String
+    public let port: Int
+    /// DER-encoded certificates, with the site's own certificate first.
+    public let certificates: [Data]
+    /// SHA-256 of the leaf certificate, lowercase hex.
+    public let fingerprint: String
+
+    public init(host: String, port: Int, certificates: [Data], fingerprint: String) {
+        self.host = ServerCertificate.normalised(host)
+        self.port = port
+        self.certificates = certificates
+        self.fingerprint = fingerprint
+    }
+
+    public var site: String { ServerCertificate.site(host: host, port: port) }
+}
+
 /// The certificate a site showed, when the engine asks the app whether to trust it anyway.
 /// Asked only for certificates the system wouldn't trust on its own: self-signed, expired,
 /// the wrong name. A device on a home network (a router, Home Assistant) usually has one of these.

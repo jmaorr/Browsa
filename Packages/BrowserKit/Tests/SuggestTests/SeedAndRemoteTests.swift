@@ -11,6 +11,11 @@ import Testing
         SeedSite(d: "bbc.co.uk", w: 0.8),
     ]
 
+    @Test func bundledListIsThereWhenFirstAsked() async {
+        #expect(await !SeedProvider.bundled().suggestions(for: "you", limit: 3).isEmpty)
+        #expect(SeedProvider.bundled().entries.count > 1_000)
+    }
+
     @Test func regionalSiteWinsInItsRegion() async {
         let au = await SeedProvider(sites: sites, region: "au").suggestions(for: "ama", limit: 3)
         #expect(au.first?.subtitle == "amazon.com.au")
@@ -123,6 +128,17 @@ import Testing
     @Test func defaultSourcesRespectPrivacyChoice() {
         #expect(SuggestEngine.defaultSources(for: .duckDuckGo, language: "en") == [.engine(.duckDuckGo), .wikipedia(language: "en")])
         #expect(SuggestEngine.defaultSources(for: .google, language: "en").count == 3)
+    }
+
+    @Test func additionalEnginesKeepSuggestionsOnTheirOwnEngine() {
+        let engines: [SearchEngine] = [
+            .ecosia, .bing, .brave(apiKey: ""), .kagi, .startpage, .qwant, .swisscows,
+        ]
+        for engine in engines {
+            #expect(SuggestEngine.defaultSources(for: engine, language: "en") == [
+                .engine(engine), .wikipedia(language: "en"),
+            ])
+        }
     }
 }
 
