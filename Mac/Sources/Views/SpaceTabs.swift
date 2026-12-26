@@ -11,8 +11,7 @@ struct SpaceTabs: View {
     private var density: TabDensity { browser.displayedTabDensity }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
-    @State private var offset: CGFloat = 0
-    @State private var maxOffset: CGFloat = 0
+    @State private var place = ListScroll()
 
     /// A row in a section: a tab, a pinned folder, or the gap a dragged row would land in.
     private struct Slot: Identifiable {
@@ -194,7 +193,7 @@ struct SpaceTabs: View {
             .scrollPosition($scroll)
             .onScrollGeometryChange(for: [CGFloat].self) { g in
                 [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
-            } action: { _, v in offset = v[0]; maxOffset = v[1] }
+            } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }
             .id(space.id)
             .transition(.spaceListChange)
         }
@@ -207,9 +206,9 @@ struct SpaceTabs: View {
             guard dragging.lift != nil else { return }
             while !Task.isCancelled {
                 let speed = dragging.autoscrollSpeed(in: listFrame)
-                if speed != 0, maxOffset > 0 {
-                    let next = min(max(offset + speed, 0), maxOffset)
-                    if next != offset {
+                if speed != 0, place.maxOffset > 0 {
+                    let next = min(max(place.offset + speed, 0), place.maxOffset)
+                    if next != place.offset {
                         scroll.scrollTo(y: next)
                         dragging.retarget?()
                     }
@@ -220,12 +219,11 @@ struct SpaceTabs: View {
         .frame(maxHeight: .infinity)
         // Tabs sliding between spaces never spill out of the sidebar.
         .clipped()
-        .scrollFade(above: offset, below: maxOffset - offset)
+        .scrollFade(place)
     }
 
     private func row(_ slot: Slot, in space: Space) -> some View {
-        // In a coloured folder, room at the end and under the last one: a row grows a little under the pointer
-        // and would stick out of the box.
+        // In a coloured folder, room at the end and under the last one, so a row's own fill sits inside the box.
         let isInBox = slot.box != nil && slot.depth > 0 && !slot.collapsed
         return line(slot, in: space)
             .padding(.trailing, isInBox ? 5 : 0)
@@ -308,7 +306,7 @@ private struct DraggableTabRow: View {
             .modifier(FolderDropHint(shown: dragging.target == .tab(tab.id)))
             .frame(height: collapsed ? 0 : nil, alignment: .top)
             .opacity(collapsed ? 0 : 1)
-            // Cut to its size only when folded away; otherwise with room to grow under the pointer.
+            // Cut to its size only when folded away; otherwise with room for the badge of `FolderDropHint`.
             .clipShape(Rectangle().inset(by: collapsed ? 0 : -8))
             // Cancels the stack's spacing, so the folded row takes no room at all.
             .padding(.bottom, collapsed ? -2 : 0)
@@ -496,9 +494,7 @@ private struct DraggableFolderRow: View {
 /// Fades out a scrolling list where there's more of it past an edge, so rows melt away there instead of being cut
 /// straight through. At either end of the list that edge is left alone.
 private struct ScrollFade: ViewModifier {
-    /// How much of the list is hidden past each edge.
-    let above: CGFloat
-    let below: CGFloat
+    let place: ListScroll
     private static let depth: CGFloat = 28
     /// Slow at both ends: a plain ramp shows as a band where it starts.
     private static let curve: [Double] = (0...8).map { let t = Double($0) / 8; return t * t * (3 - 2 * t) }
@@ -506,9 +502,9 @@ private struct ScrollFade: ViewModifier {
     func body(content: Content) -> some View {
         content.mask {
             VStack(spacing: 0) {
-                edge(hidden: above, from: .top, to: .bottom)
+                edge(hidden: place.offset, from: .top, to: .bottom)
                 Rectangle()
-                edge(hidden: below, from: .bottom, to: .top)
+                edge(hidden: place.maxOffset - place.offset, from: .bottom, to: .top)
             }
         }
     }
@@ -522,7 +518,7 @@ private struct ScrollFade: ViewModifier {
 }
 
 extension View {
-    func scrollFade(above: CGFloat, below: CGFloat) -> some View { modifier(ScrollFade(above: above, below: below)) }
+    func scrollFade(_ place: ListScroll) -> some View { modifier(ScrollFade(place: place)) }
 }
 
 /// How a pinned folder's line looks: its icon, name, and when closed, how many tabs it holds.
@@ -715,12 +711,9 @@ private struct NewTabRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 16, height: 16)
-                // More than the text: at this size less wouldn't show.
                 .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             if !compact {
-                // Grows from its left edge, so it stays lined up with the tab titles below.
                 Text("New Tab")
-                    .scaleEffect(hovering && !Motion.reduced ? 1.06 : 1, anchor: .leading)
                 Spacer()
             }
         }
@@ -748,8 +741,8 @@ private struct NewTabRow: View {
     }
 }
 
-/// A tab under the pointer, as the pinned tiles do it (`FavoriteTile`): it grows a little, and the
-/// active one, which has a fill of its own already, gets a light wash over it.
+/// A tab under the pointer. Its fill says so (see the rows); the active one, which has a fill of its own
+/// already, gets a light wash over it. It never changes size: the rows are 2 pt apart, and scaled text blurs.
 private struct TabHover: ViewModifier {
     let hovering: Bool
     let selected: Bool
@@ -761,7 +754,6 @@ private struct TabHover: ViewModifier {
                     .fill(.white.opacity(hovering && selected ? 0.08 : 0))
                     .allowsHitTesting(false)
             }
-            .scaleEffect(hovering && !Motion.reduced ? 1.03 : 1)
     }
 }
 
@@ -949,9 +941,6 @@ struct CompactTabRow: View {
     /// Drawn under the pointer while dragged.
     var isLifted = false
     @State private var hovering = false
-    /// The tile's frame in the sidebar's coordinate space, to know when the rail's scroll clip
-    /// would reach the badge's upward overhang.
-    @State private var tileFrame: CGRect?
     /// An AppKit anchor on the tile, so the hover poller can reason in window points.
     @State private var anchor = PopupAnchor()
     /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
@@ -993,10 +982,9 @@ struct CompactTabRow: View {
     /// overhang whenever the rail is scrolled. A tile near that edge tucks the badge flush with
     /// its own top edge instead (the trailing overhang never clips), so the box is only ever cut
     /// together with the tile itself, the way any scrolled content is.
-    private var badgeTucked: Bool {
-        guard let tileFrame else { return false }
-        return tileFrame.minY < dragging.railListTop + Self.badgeOverhang
-    }
+    /// Only the answer is kept, not the tile's frame: the frame changes on every frame of a scroll, and
+    /// would re-render every tile with it.
+    @State private var badgeTucked = false
 
     /// Keep the preview arrow below the close badge. A tucked badge sits 6pt lower, so it needs
     /// the bottom attachment; the regular badge clears at three-quarters down the row.
@@ -1050,7 +1038,9 @@ struct CompactTabRow: View {
                 .allowsHitTesting(false)
         }
         .contentShape(.rect)
-        .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: { tileFrame = $0 }
+        .onGeometryChange(for: Bool.self) { [top = dragging.railListTop] in
+            $0.sidebarFrame.minY < top + Self.badgeOverhang
+        } action: { badgeTucked = $0 }
         .onTapGesture { browser.clickTab(tab) }
         .onHover { h in if h { claimHover() } }
 

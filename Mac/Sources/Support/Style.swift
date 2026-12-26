@@ -527,12 +527,41 @@ extension View {
     /// Liquid Glass (macOS 26) when `enabled`, otherwise the view unchanged. The glass draws in
     /// `shape`, fitted to the view's bounds, behind the view's own content — so callers skip
     /// their usual fill when this is on, or the fill would hide the glass.
-    @ViewBuilder func liquidGlass(_ enabled: Bool, in shape: some Shape = Capsule()) -> some View {
+    ///
+    /// The system gives glass the shadow of something floating over a page: on macOS 26 it reaches some
+    /// 40 pt. Glass that's part of the window (a tab, the address, a card) sits among neighbours a few
+    /// points away, in lists and columns that clip, so there it's cut to its shape and gets the small
+    /// shadow a selected tab has without glass. Only what really floats over the page keeps the system's.
+    @ViewBuilder func liquidGlass(_ enabled: Bool, in shape: some Shape = Capsule(), floats: Bool = false) -> some View {
         if enabled {
-            glassEffect(.regular, in: shape)
+            if floats {
+                glassEffect(.regular, in: shape)
+            } else {
+                background {
+                    Color.clear
+                        .glassEffect(.regular, in: shape)
+                        .clipShape(shape)
+                        .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
+                }
+            }
         } else {
             self
         }
+    }
+}
+
+// MARK: - Scrolling lists
+
+/// Where a list is scrolled to. An object of its own rather than state of the list, so scrolling
+/// re-renders only what reads it (the fade at the list's ends) and not every row on every frame.
+@MainActor @Observable
+final class ListScroll {
+    private(set) var offset: CGFloat = 0
+    private(set) var maxOffset: CGFloat = 0
+
+    func set(offset: CGFloat, maxOffset: CGFloat) {
+        if self.offset != offset { self.offset = offset }
+        if self.maxOffset != maxOffset { self.maxOffset = maxOffset }
     }
 }
 

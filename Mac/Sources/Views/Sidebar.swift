@@ -234,8 +234,7 @@ struct CompactSidebarRail: View {
     private var space: Space { browser.currentSpace }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
-    @State private var offset: CGFloat = 0
-    @State private var maxOffset: CGFloat = 0
+    @State private var place = ListScroll()
 
     /// One entry per row the rail shows, in the order the shared drag targeting counts them.
     /// The id is computed where the slot is built (on the main actor): BrowserTab is @MainActor,
@@ -329,7 +328,7 @@ struct CompactSidebarRail: View {
                 .scrollPosition($scroll)
                 .onScrollGeometryChange(for: [CGFloat].self) { g in
                     [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
-                } action: { _, v in offset = v[0]; maxOffset = v[1] }
+                } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }
                 .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                     listFrame = $0
                     // Rows compare their own tops against this to tuck the hover badge flush when
@@ -349,7 +348,7 @@ struct CompactSidebarRail: View {
             // A scroll-frame safety clip contains a mistimed switch; the compact branch adds the
             // column clip only while movement is under way.
             .clipped()
-            .scrollFade(above: offset, below: maxOffset - offset)
+            .scrollFade(place)
             // Net-zero vertical padding stays outside the clip so the first row's hover close
             // badge keeps the top overhang room this strip was added to protect.
             .padding(.top, -4).padding(.bottom, 4)
@@ -358,9 +357,9 @@ struct CompactSidebarRail: View {
                 guard dragging.lift != nil else { return }
                 while !Task.isCancelled {
                     let speed = dragging.autoscrollSpeed(in: listFrame)
-                    if speed != 0, maxOffset > 0 {
-                        let next = min(max(offset + speed, 0), maxOffset)
-                        if next != offset {
+                    if speed != 0, place.maxOffset > 0 {
+                        let next = min(max(place.offset + speed, 0), place.maxOffset)
+                        if next != place.offset {
                             scroll.scrollTo(y: next)
                             dragging.retarget?()
                         }
@@ -1517,9 +1516,8 @@ struct FavoriteTile: View {
                         .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(hovering && !isLifted ? 1.03 : 1)
             .animation(Motion.snappy, value: hovering)
-            .shadow(color: .black.opacity(isCurrent ? 0.08 : 0), radius: 2, y: 1)
+            .shadow(color: .black.opacity(isCurrent && !glass ? 0.08 : 0), radius: 2, y: 1)
             .opacity(isLifted ? 0 : 1)
             .background { if isLifted { SunkenSlot(cornerRadius: 12, active: dragging.target?.isFavourite == true) } }
             .contentShape(.rect)
