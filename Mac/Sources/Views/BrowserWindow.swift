@@ -114,6 +114,7 @@ struct BrowserWindow: View {
         .sheet(isPresented: $browser.isArchivePresented) {
             ArchiveSheet().environment(browser)
         }
+        .sheet(item: $browser.collectionSheet) { CollectionSheetView(sheet: $0).environment(browser) }
         // A space switch must not dismiss the peek itself: swiping in the sidebar keeps it open
         // until a fresh hover-out, which the pointer timer above already handles.
         // The layout is shared by every window; each picks up its new layout's own docked choice.

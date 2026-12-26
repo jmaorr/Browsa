@@ -37,6 +37,7 @@ extension Browser {
     }
 
     func navigate(to url: URL, replacing: Bool, source: Frecency.VisitSource) {
+        if openSharedCollection(url) { return }
         if LibraryPage.isLibrary(url) { openLibrary(LibraryPage.target(url)); return }
         if NotePage.isNote(url) { if let t = library.allTabs.first(where: { $0.url == url }) { select(t) } else { openNote() }; return }
         if replacing, let tab = currentTab {
@@ -133,6 +134,7 @@ extension Browser {
             out.append(BrowserCommand(id: "reopen", title: String(localized: "Reopen Closed Tab"), subtitle: last.displayTitle, keywords: ["undo", "restore"]))
         }
         out.append(BrowserCommand(id: "new-note", title: String(localized: "New Note"), keywords: ["write", "text", "document"]))
+        if !currentSpace.isPrivate { out.append(BrowserCommand(id: "share-space", title: String(localized: "Share This Space…"), subtitle: currentSpace.name, keywords: ["link", "collection", "send"])) }
         if currentTab != nil { out.append(BrowserCommand(id: "note-beside", title: String(localized: "Note Beside This Page"), subtitle: String(localized: "Split View"), keywords: ["write", "split"])) }
         if !library.closedWindows.isEmpty { out.append(BrowserCommand(id: "reopen-window", title: String(localized: "Reopen Closed Window"), keywords: ["undo", "restore"])) }
         out.append(BrowserCommand(id: "sidebar", title: isSidebarDocked ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar"), keywords: ["toggle"]))
@@ -201,6 +203,7 @@ extension Browser {
 
     private static let commandSymbols: [String: String] = [
         "pin": "pin", "favourite": "star", "close": "xmark", "copy-link": "link", "copy-text": "equal.circle", "reload": "arrow.clockwise",
+        "save-pdf": "doc.richtext", "mute-site": "speaker.slash", "clear-site": "trash", "cast": "airplay.video", "new-chat": "bubble.left.and.text.bubble.right", "chat-beside": "rectangle.split.2x1", "new-note": "note.text", "tidy-tabs": "wand.and.sparkles", "share-space": "square.and.arrow.up", "note-beside": "rectangle.split.2x1", "reopen-window": "macwindow",
         "find": "text.magnifyingglass", "reader": "doc.plaintext", "picture-in-picture": "pip.enter", "screenshot": "camera.viewfinder",
         "capture-area": "rectangle.dashed", "capture-visible": "camera.viewfinder", "capture-full-page": "arrow.up.and.down.square", "capture-element": "square.dashed.inset.filled", "tab-window": "macwindow.badge.plus", "install-app": "square.and.arrow.down", "little-window": "macwindow.on.rectangle", "tab-little-window": "macwindow.on.rectangle",
         "new-window": "macwindow", "zoom-in": "plus.magnifyingglass", "zoom-out": "minus.magnifyingglass",
@@ -244,6 +247,7 @@ extension Browser {
         case "copy-link": copyCurrentLink()
         case "copy-markdown": copyCurrentLinkAsMarkdown()
         case "tidy-tabs": tidyTabs()
+        case "share-space": share(space: currentSpace)
         case "clear-today": withAnimation(Motion.snappy) { clearToday() }
         case "inspector": showWebInspector()
         case "reload": reload()

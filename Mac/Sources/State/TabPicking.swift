@@ -263,6 +263,7 @@ struct PickedTabsMenu: View {
             NSPasteboard.general.setString(tabs.compactMap { $0.url?.absoluteString }.joined(separator: "\n"), forType: .string)
         }
         if space?.isPrivate == false {
+            Button("Share \(tabs.count) Tabs…", systemImage: "square.and.arrow.up") { browser.share(tabs, name: String(localized: "\(tabs.count) tabs")) }
         }
         Button("Offload Tabs", systemImage: "moon.zzz") {
             withAnimation(Motion.snappy) { for t in tabs where browser.library.offloadStatus(for: t) == .ready { browser.offload(t) }; browser.pickedTabs = [] }

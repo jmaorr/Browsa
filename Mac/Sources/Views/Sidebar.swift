@@ -1564,6 +1564,12 @@ struct FavoriteTile: View {
                         withAnimation(Motion.snappy) { browser.library.keepFavorite(favorite, to: nil) }
                     }
                 }
+                if browser.library.workbench.isEnabled("favorites") {
+                    Button("Move to More Favourites", systemImage: "star.square.on.square") {
+                        browser.keepForLater(favorite.url, title: favorite.displayName)
+                        withAnimation(Motion.snappy) { browser.removeFavorite(favorite) }
+                    }
+                }
                 Button("Remove from Favourites", systemImage: "star.slash", role: .destructive) {
                     withAnimation(Motion.snappy) { browser.removeFavorite(favorite) }
                 }

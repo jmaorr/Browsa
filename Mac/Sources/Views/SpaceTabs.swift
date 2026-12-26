@@ -181,6 +181,7 @@ struct SpaceTabs: View {
                 if !space.isPrivate {
                     Divider()
                     if browser.canTidyTabs(in: space) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
+                    Button("Share Space…", systemImage: "square.and.arrow.up") { browser.share(space: space) }
                 }
                 if canClearToday(in: space) {
                     Divider()
@@ -433,6 +434,7 @@ private struct DraggableFolderRow: View {
             Button("Rename Folder…", systemImage: "pencil") { startRename() }
             Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: folder.isOpen ? "folder" : "folder.fill") { toggle() }
             Button("Colour and Icon…", systemImage: "paintpalette") { customising = true }
+            if !folder.children.isEmpty { Button("Share Folder…", systemImage: "square.and.arrow.up") { browser.share(folder: folder, in: space) } }
             if AIFeature.anyOn(in: browser.library), !folder.children.isEmpty {
                 Button("Suggest Name and Icon", systemImage: "sparkles") { browser.nameFolder(folder.id, in: space, asked: true) }
             }
@@ -1215,6 +1217,9 @@ struct TabMenu: View {
                 withAnimation(Motion.snappy) { browser.addFavorite(url: url, title: tab.displayTitle) }
             }
             .disabled(browser.isFavorite(url))
+            if browser.library.workbench.isEnabled("favorites"), !tab.isPrivate, url.scheme?.hasPrefix("http") == true, !SavedFavorites.shared.contains(url) {
+                Button("Add to More Favourites", systemImage: "star.square.on.square") { browser.keepForLater(url, title: tab.displayTitle) }
+            }
         }
         Divider()
         MoveToMenu(tab: tab)
