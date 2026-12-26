@@ -1361,8 +1361,8 @@ private struct MoveToMenu: View {
 // MARK: - Downloads
 
 /// The sidebar's button for the right panel: opens it on the tool last used, and closes it again. While
-/// files download the toolbox turns into an arrow in a ring that fills up, and the button opens Downloads;
-/// when they're in, a tick shows for a moment before the toolbox comes back.
+/// files download the panel icon turns into an arrow in a ring that fills up, and the button opens Downloads;
+/// when they're in, a tick shows for a moment before the panel icon comes back.
 struct DownloadsButton: View {
     private enum Phase { case idle, running, finished }
 
@@ -1395,7 +1395,7 @@ struct DownloadsButton: View {
                     }
                     .transition(.scale(scale: 0.55).combined(with: .opacity))
                 }
-                Image(systemName: phase == .idle ? "latch.2.case" : phase == .running ? "arrow.down" : "checkmark")
+                Image(systemName: phase == .idle ? "sidebar.trailing" : phase == .running ? "arrow.down" : "checkmark")
                     .font(.system(size: 13, weight: downloading ? .bold : .medium))
                     .contentTransition(.symbolEffect(.replace))
                     .scaleEffect(downloading ? 0.76 : 1)
