@@ -459,6 +459,7 @@ final class Library {
         PerformanceMonitor.shared.start(library: self)
         SpaceRouter.register(in: workbench, library: self)
         NotesUI.installPageMenu(library: self)
+        PageWatcher.shared.start(library: self)
         startLiveFolders()
         SystemScreenshots.shared.start(library: self)
         Compatibility.shared.start(library: self)
