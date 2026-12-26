@@ -41,6 +41,8 @@ public final class BrowserTab: Identifiable {
     public var loadError: LoadError?
     /// Whether the current page was requested as the desktop site.
     public var isDesktopSite = false
+    /// The page is a file shown on its own (a PDF, a picture), which the page menu offers to download.
+    public var isFile = false
     /// The colour WebKit shows beyond the page's edges. Nil until the page says.
     public var pageBackground: CGColor?
     /// A new web view hasn't drawn its page yet, so show the tab's last picture over it.

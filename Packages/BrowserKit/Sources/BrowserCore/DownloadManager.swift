@@ -33,6 +33,8 @@ public final class DownloadManager: NSObject {
     }
 
     @ObservationIgnored private var byDownload: [ObjectIdentifier: UUID] = [:]
+    /// The tab each download came from, which answers for sites that need a sign-in or a trusted certificate.
+    @ObservationIgnored private var sources: [ObjectIdentifier: TabSession] = [:]
     @ObservationIgnored private var progressObservations: [UUID: NSKeyValueObservation] = [:]
     @ObservationIgnored private var hideIndicatorTask: Task<Void, Never>?
 
@@ -40,8 +42,9 @@ public final class DownloadManager: NSObject {
         URL.documentsDirectory.appending(path: "Downloads", directoryHint: .isDirectory)
     }
 
-    func adopt(_ download: WKDownload) {
+    func adopt(_ download: WKDownload, from source: TabSession) {
         download.delegate = self
+        sources[ObjectIdentifier(download)] = source
         let item = Item(filename: download.originalRequest?.url?.lastPathComponent ?? "Download",
                         sourceURL: download.originalRequest?.url)
         items.insert(item, at: 0)
@@ -101,6 +104,10 @@ public final class DownloadManager: NSObject {
 extension DownloadManager: WKDownloadDelegate {
     public func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                          suggestedFilename: String) async -> URL? {
+        if let status = (response as? HTTPURLResponse)?.statusCode, let problem = PageFile.problem(status: status) {
+            if let id = id(for: download) { update(id) { $0.state = .failed(problem) } }
+            return nil
+        }
         let dir = Self.directory
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dest = Self.uniqueDestination(for: suggestedFilename, in: dir)
@@ -110,7 +117,15 @@ extension DownloadManager: WKDownloadDelegate {
         return dest
     }
 
+    /// The same answers as for the page: a sign-in prompt, or a certificate the user chose to trust.
+    public func download(_ download: WKDownload, respondTo challenge: URLAuthenticationChallenge) async
+        -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard let source = sources[ObjectIdentifier(download)] else { return (.performDefaultHandling, nil) }
+        return await source.webView(source.webView, respondTo: challenge)
+    }
+
     public func downloadDidFinish(_ download: WKDownload) {
+        sources[ObjectIdentifier(download)] = nil
         guard let id = id(for: download) else { return }
         update(id) { $0.state = .finished; $0.progress = 1 }
         progressObservations[id] = nil
@@ -119,8 +134,10 @@ extension DownloadManager: WKDownloadDelegate {
     }
 
     public func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+        sources[ObjectIdentifier(download)] = nil
         guard let id = id(for: download) else { return }
-        update(id) { $0.state = .failed(error.localizedDescription) }
+        // A server's refusal already has its reason, and stopping the download then ends here too.
+        update(id) { if $0.state == .running { $0.state = .failed(error.localizedDescription) } }
         progressObservations[id] = nil
         scheduleIndicatorHide()
     }
