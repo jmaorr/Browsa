@@ -130,8 +130,13 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         self.downloadsDirectory = downloadsDirectory
         let os = ProcessInfo.processInfo.operatingSystemVersion
         var caps: EngineCapabilities = [.contentBlocking, .isolatedScripts, .sessionRestore, .pageZoom, .findInPage, .developerTools]
-        // WebKit only runs passkeys for apps Apple has granted the web browser entitlement.
-        if Bundle.main.object(forInfoDictionaryKey: "BrowsaHasBrowserEntitlement") as? Bool == true { caps.insert(.passkeys) }
+        // WebKit runs passkeys and security keys for any site only in apps carrying Apple's managed
+        // com.apple.developer.web-browser.public-key-credential entitlement. Only a release built with
+        // BROWSA_PASSKEYS=1 has it (tools/mac-passkeys.sh signs it in with Apple's provisioning profile),
+        // and the same switch sets this Info.plist key (a "YES" string, like BrowsaUpdates);
+        // docs/mac-releases.md, "Passkeys for websites".
+        let passkeyFlag: Any? = Bundle.main.object(forInfoDictionaryKey: "BrowsaHasBrowserEntitlement")
+        if passkeyFlag as? String == "YES" || passkeyFlag as? Bool == true { caps.insert(.passkeys) }
         standardConfiguration = Self.makeConfiguration(store: .default())
         ephemeralConfiguration = Self.makeConfiguration(store: .nonPersistent())
         // Extensions only reach web views made from a configuration that already has the controller.
