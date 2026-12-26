@@ -306,7 +306,8 @@ private struct LittleWindowView: View {
         }
         .background(Color(nsColor: surface.color ?? .textBackgroundColor))
         .ignoresSafeArea()
-        .task(id: little.page.state.url == nil) {
+        // Each page settles afresh.
+        .task(id: "\(little.page.state.url?.absoluteString ?? "")-\(little.page.state.isLoading)") {
             await surface.follow(little.page.state.url == nil ? nil : little.page.view as? WKWebView)
         }
     }

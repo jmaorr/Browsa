@@ -17,7 +17,7 @@ final class PageSurface {
 
     /// Follows the page for as long as the task runs: closely while it loads and settles, then after a
     /// scroll and with a rare look besides, so a header that changes colour takes the bar along. Each look
-    /// is a snapshot of the page, so a page at rest, or one in an app that isn't in front, is left alone.
+    /// is a snapshot of the page, so a page at rest gets few, and none while another app is in front.
     func follow(_ web: WKWebView?) async {
         guard let web else { color = nil; return }
         let start = ContinuousClock.now
@@ -25,7 +25,9 @@ final class PageSurface {
         var lastLook: ContinuousClock.Instant?
         while !Task.isCancelled {
             let settling = ContinuousClock.now - start < .seconds(4)
-            let due = lastLook.map { settling || (NSApp.isActive && (Self.lastScroll > $0 || ContinuousClock.now - $0 > .seconds(5))) } ?? true
+            // For a second after a scroll too: a header that fades in is still changing when the scroll ends.
+            let scrolled = ContinuousClock.now - Self.lastScroll < .seconds(1)
+            let due = lastLook.map { settling || scrolled || Self.lastScroll > $0 || (NSApp.isActive && ContinuousClock.now - $0 > .seconds(2)) } ?? true
             if due, let window = web.window, window.occlusionState.contains(.visible), web.bounds.width > 1 {
                 lastLook = .now
                 if let (found, share) = await Self.topEdge(of: web), !Task.isCancelled {

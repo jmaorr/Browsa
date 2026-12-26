@@ -333,14 +333,15 @@ final class ColumnsController: NSSplitViewController {
         browser.liveSidebarWidth = startWidth
         sidebarAnimationWebViews = (splitView as? ColumnsSplitView)?.beginLiveResize() ?? []
         browser.beginSidebarMove()
-        guard duration > 0, abs(targetWidth - startWidth) > 0.5 else {
+        // A display link doesn't tick for a window that isn't on screen, so there the width is just set.
+        guard duration > 0, abs(targetWidth - startWidth) > 0.5, view.window?.occlusionState.contains(.visible) == true else {
             splitView.setPosition(targetWidth, ofDividerAt: 0)
             finishSidebarWidthAnimation(generation: generation, targetWidth: targetWidth)
             return
         }
         sidebarWidthMove = (startWidth, targetWidth, CACurrentMediaTime())
         // In step with the screen, 120 Hz ones too.
-        let link = splitView.displayLink(target: self, selector: #selector(stepSidebarWidth))
+        let link = splitView.displayLink(target: WidthTicker(self), selector: #selector(WidthTicker.tick))
         sidebarWidthLink = link
         link.add(to: .main, forMode: .common)
     }
@@ -348,7 +349,19 @@ final class ColumnsController: NSSplitViewController {
     /// The same spring as `Motion.dock`, which moves the bars and the page's top at the same time.
     private static let dockSpring = Spring.smooth(duration: Motion.dockDuration)
 
-    @objc private func stepSidebarWidth(_ link: CADisplayLink) {
+    /// A display link keeps its target. Through this it doesn't keep the window's columns, should the window
+    /// close halfway.
+    private final class WidthTicker: NSObject {
+        weak var columns: ColumnsController?
+        init(_ columns: ColumnsController) { self.columns = columns }
+
+        @MainActor @objc func tick(_ link: CADisplayLink) {
+            guard let columns else { return link.invalidate() }
+            columns.stepSidebarWidth(link)
+        }
+    }
+
+    private func stepSidebarWidth(_ link: CADisplayLink) {
         guard let move = sidebarWidthMove else { return }
         let distance = move.to - move.from
         let moved = Self.dockSpring.value(target: distance, time: max(0, link.targetTimestamp - move.start))

@@ -2055,13 +2055,17 @@ private struct RailFavorites: View {
             VStack(spacing: 4) {
                 // The pile's own room, whether or not it's fanned out.
                 Color.clear
-                    .frame(width: Self.tile, height: Self.tile + Self.peek * CGFloat(min(favorites.count - 1, Self.shownBehind)) + 4)
+                    .frame(width: Self.tile, height: pileHeight(favorites.count))
                     .overlay(alignment: .top) { stack(favorites) }
                     .zIndex(1)
                 Divider().frame(width: 24).padding(.vertical, 4)
             }
             .zIndex(1)
         }
+    }
+
+    private func pileHeight(_ count: Int) -> CGFloat {
+        Self.tile + Self.peek * CGFloat(min(count - 1, Self.shownBehind)) + 4
     }
 
     private func stack(_ favorites: [Favorite]) -> some View {
@@ -2078,6 +2082,8 @@ private struct RailFavorites: View {
             }
         }
         .padding(.vertical, 2)
+        // Closed, the cards that don't show would still reach down over the tabs and take their pointer.
+        .frame(height: expanded ? nil : pileHeight(favorites.count), alignment: .top)
         .background {
             RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .fill(PanelFill())

@@ -502,6 +502,7 @@ private struct ScrollFade: ViewModifier {
 
     func body(content: Content) -> some View {
         content.mask {
+            // From the leading edge in right-to-left too: a scroll view's offset is mirrored with its content.
             let before = place.offset, after = place.maxOffset - place.offset
             if axis == .vertical {
                 VStack(spacing: 0) {
@@ -523,6 +524,8 @@ private struct ScrollFade: ViewModifier {
     private func edge(hidden: CGFloat, from: UnitPoint, to: UnitPoint) -> some View {
         let strength = Double(min(max(hidden / Self.depth, 0), 1))
         return LinearGradient(colors: Self.curve.map { .black.opacity(1 - strength * (1 - $0)) }, startPoint: from, endPoint: to)
+            // The stack mirrors in right-to-left, a gradient's own points don't.
+            .flipsForRightToLeftLayoutDirection(true)
     }
 }
 
