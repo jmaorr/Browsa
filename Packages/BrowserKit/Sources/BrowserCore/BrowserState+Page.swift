@@ -8,6 +8,16 @@ import Suggest
 extension BrowserState {
     // MARK: Links
 
+    /// Long-press > Open in New Tab. If the link turns out to be a download, the tab closes again.
+    func openLinkInNewTab(_ url: URL) {
+        let origin = currentTab
+        let tab = newTab(url: nil)
+        tab.openerID = origin?.id
+        let loading = session(for: tab)
+        loading.isOpenedByLink = true
+        loading.load(url, source: .link)
+    }
+
     /// Long-press > Open in Background: a new today tab right after the opener, loading quietly.
     public func openInBackground(_ url: URL, from opener: BrowserTab?) {
         let space = opener.flatMap { o in spaces.first { $0.allTabs.contains { $0.id == o.id } } } ?? currentSpace
@@ -15,7 +25,9 @@ extension BrowserState {
         // Just after the opener, or after the last link opened from it, as on the Mac.
         selection.placement.place(tab, in: space, at: opener.map { selection.placement.indexForChild(of: $0, in: space) } ?? 0,
                                   opener: opener)
-        session(for: tab).load(url, source: .link)
+        let loading = session(for: tab)
+        loading.isOpenedByLink = true
+        loading.load(url, source: .link)
         // Loading made it most-recently-used in the pool; the visible tab must stay ahead of it.
         if let current = currentTab { _ = session(for: current) }
         showToast("Opened in background")
@@ -54,6 +66,12 @@ extension BrowserState {
         settings.siteDesktopOverrides[host] = wantDesktop == natural ? nil : wantDesktop
         // reloadFromOrigin re-runs the navigation policy, so the new content mode applies.
         session(for: tab).webView.reloadFromOrigin()
+    }
+
+    /// The page menu's Download File, when the page is a file.
+    public func downloadFile(in tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        session(for: tab).download(url)
     }
 
     // MARK: Video

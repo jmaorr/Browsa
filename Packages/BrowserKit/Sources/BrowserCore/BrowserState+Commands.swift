@@ -126,6 +126,7 @@ extension BrowserState {
         // Right after its opener, as on the Mac.
         selection.placement.place(tab, in: space, at: selection.placement.indexForChild(of: opener, in: space), opener: opener)
         let s = TabSession(tab: tab, configuration: configuration, browser: self, loadInitial: false)
+        s.isOpenedByLink = true
         pool.adopt(s)
         select(tab)
         return s.webView

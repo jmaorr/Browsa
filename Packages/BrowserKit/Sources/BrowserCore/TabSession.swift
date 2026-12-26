@@ -34,6 +34,10 @@ public final class TabSession: NSObject {
     private var frameActivity = PageActivity.Frames()
     /// The site the zoom was last set for.
     private var zoomedHost: String?
+    /// Addresses this tab was sent a file for, not a web page. Kept because going back to one doesn't ask again.
+    private var fileAddresses: Set<URL> = []
+    /// Opened by a link. If the link turns out to be a download, no page ever comes, and the tab closes.
+    var isOpenedByLink = false
 
     private struct PageRequest {
         /// Nil until a page has asked.
@@ -362,6 +366,7 @@ extension TabSession: WKNavigationDelegate {
         expandChrome()   // new page: show the full bar
         tab.loadError = nil
         guessedAddress = nil
+        tab.isFile = webView.url.map(fileAddresses.contains) ?? false
         browser?.cancelPrompts(for: tab.id)   // dialogs from the previous page are moot
         useSavedZoom()
         frameActivity = PageActivity.Frames()
@@ -508,15 +513,46 @@ extension TabSession: WKNavigationDelegate {
            disposition.lowercased().hasPrefix("attachment") {
             return .download
         }
-        return navigationResponse.canShowMIMEType ? .allow : .download
+        guard navigationResponse.canShowMIMEType else { return .download }
+        if navigationResponse.isForMainFrame, let url = navigationResponse.response.url {
+            // A form's answer can't be fetched again by its address, so it doesn't count.
+            if PageFile.isFile(mimeType: navigationResponse.response.mimeType), !asked.isFormAnswer {
+                fileAddresses.insert(url)
+            } else {
+                fileAddresses.remove(url)
+            }
+        }
+        return .allow
     }
 
     public func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        browser?.downloads.adopt(download)
+        browser?.downloads.adopt(download, from: self)
+        closeIfNothingToShow()
     }
 
     public func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        browser?.downloads.adopt(download)
+        browser?.downloads.adopt(download, from: self)
+        closeIfNothingToShow()
+    }
+
+    /// Saves what's at `url` to Downloads, with this tab's sign-ins, and stays on the page.
+    func download(_ url: URL) {
+        webView.startDownload(using: URLRequest(url: url)) { [weak self] download in
+            guard let self, let browser else { return }
+            browser.downloads.adopt(download, from: self)
+            browser.showToast("Downloading")
+        }
+    }
+
+    /// A link opened this tab and turned out to be a download, so there's no page to show: back to where it came from.
+    private func closeIfNothingToShow() {
+        guard isOpenedByLink, webView.backForwardList.currentItem == nil else { return }
+        // After WebKit has finished handing the download over.
+        Task { [weak self] in
+            guard let self, let browser, webView.backForwardList.currentItem == nil else { return }
+            tab.url = nil   // Nothing to bring back with Reopen Closed Tab.
+            browser.close(tab)
+        }
     }
 }
 
@@ -586,7 +622,7 @@ extension TabSession: WKUIDelegate {
 
     // MARK: Long-press on links
 
-    public func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo) async
+    public func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo) async
         -> UIContextMenuConfiguration? {
         guard let url = elementInfo.linkURL else {
             // Images and other elements keep WebKit's own menu.
@@ -603,7 +639,7 @@ extension TabSession: WKUIDelegate {
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { suggested in
             let open = UIMenu(options: .displayInline, children: [
                 UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square.on.square"),
-                         handler: act { b, _ in b.newTab(url: url, source: .link) }),
+                         handler: act { b, _ in b.openLinkInNewTab(url) }),
                 UIAction(title: "Open in Background", image: UIImage(systemName: "square.stack"),
                          handler: act { b, _ in b.openInBackground(url, from: tab) }),
             ])
@@ -611,13 +647,17 @@ extension TabSession: WKUIDelegate {
                 UIAction(title: "Copy Link", image: UIImage(systemName: "link"), handler: act { b, _ in b.copyToPasteboard(url) }),
                 UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up"), handler: act { _, s in s?.share(url) }),
             ]
+            if PageFile.canDownload(url) {
+                more.insert(UIAction(title: "Download File", image: UIImage(systemName: "arrow.down.circle"),
+                                     handler: act { _, s in s?.download(url) }), at: 0)
+            }
             if !isFavorite {
                 more.append(UIAction(title: "Add to Favourites", image: UIImage(systemName: "star"), handler: act { b, _ in
                     b.addFavorite(url: url, title: URLNormalizer.displayHost(url))
                     b.showToast("Added to Favourites")
                 }))
             }
-            // Keep WebKit's extras (e.g. Download Linked File, image actions), minus duplicates.
+            // Keep WebKit's extras (image actions), minus duplicates.
             let ours: Set<String> = ["Open", "Open Link", "Open in New Tab", "Copy Link", "Share…", "Share", "Add to Reading List"]
             let extras = suggested.filter { !ours.contains(($0 as? UIAction)?.title ?? ($0 as? UIMenu)?.title ?? "") }
             return UIMenu(children: [open, UIMenu(options: .displayInline, children: more)]

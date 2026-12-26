@@ -155,6 +155,11 @@ struct PageMenu: View {
                         browser.copyToPasteboard(url); browser.showToast("Link copied")
                     }
                     ShareLink(item: url)
+                    if tab.isFile {
+                        Button("Download File", systemImage: "arrow.down.circle") {
+                            presenting { browser.downloadFile(in: tab) }
+                        }
+                    }
                 }
                 Section { ZoomControls(tab: tab) }
                 if AVPictureInPictureController.isPictureInPictureSupported(), tab.media.hasVideo || tab.media.isPictureInPicture {
