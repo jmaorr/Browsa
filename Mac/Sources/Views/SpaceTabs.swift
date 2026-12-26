@@ -495,16 +495,26 @@ private struct DraggableFolderRow: View {
 /// straight through. At either end of the list that edge is left alone.
 private struct ScrollFade: ViewModifier {
     let place: ListScroll
+    let axis: Axis
     private static let depth: CGFloat = 28
     /// Slow at both ends: a plain ramp shows as a band where it starts.
     private static let curve: [Double] = (0...8).map { let t = Double($0) / 8; return t * t * (3 - 2 * t) }
 
     func body(content: Content) -> some View {
         content.mask {
-            VStack(spacing: 0) {
-                edge(hidden: place.offset, from: .top, to: .bottom)
-                Rectangle()
-                edge(hidden: place.maxOffset - place.offset, from: .bottom, to: .top)
+            let before = place.offset, after = place.maxOffset - place.offset
+            if axis == .vertical {
+                VStack(spacing: 0) {
+                    edge(hidden: before, from: .top, to: .bottom).frame(height: Self.depth)
+                    Rectangle()
+                    edge(hidden: after, from: .bottom, to: .top).frame(height: Self.depth)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    edge(hidden: before, from: .leading, to: .trailing).frame(width: Self.depth)
+                    Rectangle()
+                    edge(hidden: after, from: .trailing, to: .leading).frame(width: Self.depth)
+                }
             }
         }
     }
@@ -513,12 +523,11 @@ private struct ScrollFade: ViewModifier {
     private func edge(hidden: CGFloat, from: UnitPoint, to: UnitPoint) -> some View {
         let strength = Double(min(max(hidden / Self.depth, 0), 1))
         return LinearGradient(colors: Self.curve.map { .black.opacity(1 - strength * (1 - $0)) }, startPoint: from, endPoint: to)
-            .frame(height: Self.depth)
     }
 }
 
 extension View {
-    func scrollFade(_ place: ListScroll) -> some View { modifier(ScrollFade(place: place)) }
+    func scrollFade(_ place: ListScroll, axis: Axis = .vertical) -> some View { modifier(ScrollFade(place: place, axis: axis)) }
 }
 
 /// How a pinned folder's line looks: its icon, name, and when closed, how many tabs it holds.
@@ -1013,7 +1022,7 @@ struct CompactTabRow: View {
                 .frame(width: tile, height: tile)
                 .liquidGlass(browser.liquidGlass(for: .activeTab) && selected,
                              in: .rect(cornerRadius: 9, style: .continuous))
-                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+                .shadow(color: .black.opacity(selected && !browser.liquidGlass(for: .activeTab) ? 0.08 : 0), radius: 1.5, y: 1)
             ZStack {
                 TabIcon(tab: tab, size: iconSize)
                     .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)

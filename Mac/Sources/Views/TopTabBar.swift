@@ -23,8 +23,9 @@ struct TopTabBar: View {
     /// The chip being dragged, and the one it would land before, for the insertion mark.
     @State private var draggingID: UUID?
     @State private var targetID: UUID?
-    /// The chip under the pointer, for its close button.
-    @State private var hovered: Set<UUID> = []
+    @State private var place = ListScroll()
+    /// The strip's width: how far tabs slide when the space changes.
+    @State private var stripWidth: CGFloat = 0
 
     private var space: Space { browser.currentSpace }
 
@@ -49,28 +50,50 @@ struct TopTabBar: View {
     }
 
     private var tabRow: some View {
-        HStack(spacing: 8) {
+        let pinned = pinnedTabs, today = browser.todayRows(in: space)
+        return HStack(spacing: 8) {
             // The window's traffic lights have exactly one owner: this topmost tab row.
             WindowButtons(isFullScreen: browser.isFullScreen)
                 .frame(width: WindowButtons.width, height: 28)
             SidebarToolsMenu(size: 26)
             SpaceMenu()
             Divider().frame(height: 18)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(pinnedTabs) { chip($0) }
-                    if !pinnedTabs.isEmpty, !browser.todayRows(in: space).isEmpty {
-                        Divider().frame(height: 18).padding(.horizontal, 2)
+            ZStack {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(pinned) { chip($0).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
+                        if !pinned.isEmpty, !today.isEmpty {
+                            Divider().frame(height: 18).padding(.horizontal, 2)
+                        }
+                        ForEach(today) { chip($0).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
+                        TopBarButton(symbol: "plus", help: Shortcuts.shared.help(String(localized: "New Tab"), .newTab)) {
+                            browser.showCommandBar(.newTab)
+                        }
+                        .spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch)
                     }
-                    ForEach(browser.todayRows(in: space)) { chip($0) }
-                    TopBarButton(symbol: "plus", help: Shortcuts.shared.help(String(localized: "New Tab"), .newTab)) {
-                        browser.showCommandBar(.newTab)
-                    }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 3)
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 3)
+                .onScrollGeometryChange(for: [CGFloat].self) { g in
+                    [g.contentOffset.x, max(0, g.contentSize.width - g.containerSize.width)]
+                } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }
+                .id(space.id)
+                .transition(.spaceListChange)
             }
+            // As in the sidebar: however the space changes, the old tabs slide out as the new ones slide in.
+            .animation(Motion.spring, value: space.id)
             .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
+            .clipped()
+            .scrollFade(place, axis: .horizontal)
+            // A drag that ends anywhere but on a chip doesn't say so, and would leave its chip dimmed.
+            .task(id: draggingID) {
+                while draggingID != nil, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard NSEvent.pressedMouseButtons & 1 == 0 else { continue }
+                    withAnimation(Motion.snappy) { draggingID = nil; targetID = nil }
+                }
+            }
             DownloadsButton()
             ExtensionsMenu()
         }
@@ -104,8 +127,7 @@ struct TopTabBar: View {
     /// the button that comes in on hover. Dragging it onto another chip moves it before that one.
     private func chip(_ tab: BrowserTab) -> some View {
         let selected = browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) }
-        return TabChip(tab: tab, selected: selected, lifted: draggingID == tab.id, dropTargeted: targetID == tab.id,
-                       hovered: hovering(tab))
+        return TabChip(tab: tab, selected: selected, lifted: draggingID == tab.id, dropTargeted: targetID == tab.id)
             .onTapGesture {
                 let wasCurrent = selected
                 browser.select(tab)
@@ -113,18 +135,11 @@ struct TopTabBar: View {
                 // address placement, including the original tab-bar-only arrangement.
                 if wasCurrent { browser.showCommandBar(.editCurrent) }
             }
-            .onHover { h in
-                // The same animated hover as the sidebar row, so the fill and the close button
-                // come and go with the row's motion rather than snapping.
-                withAnimation(Motion.snappy) {
-                    if h { hovered.insert(tab.id) } else { hovered.remove(tab.id) }
-                }
-            }
             .contextMenu { TabMenu(tab: tab) }
             // The tooltip carries the tab's name, with the address only when there is no name.
             .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? String(localized: "New Tab")) : tab.displayTitle)
             .onDrag {
-                draggingID = tab.id
+                withAnimation(Motion.snappy) { draggingID = tab.id }
                 return NSItemProvider(object: tab.id.uuidString as NSString)
             }
             .dropDestination(for: String.self, action: { items, _ in
@@ -136,12 +151,12 @@ struct TopTabBar: View {
                 withAnimation(Motion.snappy) { browser.move(dragged, before: tab, pinned: dragged.isPinned) }
                 return true
             }, isTargeted: { targeted in
-                if targeted { targetID = tab.id } else if targetID == tab.id { targetID = nil }
+                withAnimation(Motion.snappy) {
+                    if targeted { targetID = tab.id } else if targetID == tab.id { targetID = nil }
+                }
             })
             .tabHoverPreview(tab: tab, browser: browser)
     }
-
-    private func hovering(_ tab: BrowserTab) -> Bool { hovered.contains(tab.id) }
 }
 
 /// A chip's look and its close button: icon and title, the selected fill, the insertion mark while
@@ -154,8 +169,8 @@ private struct TabChip: View {
     let selected: Bool
     let lifted: Bool
     let dropTargeted: Bool
-    /// The chip under the pointer (set by the bar), for this chip's close button.
-    var hovered = false
+    /// The chip's own, so pointing at one tab doesn't re-render the whole bar.
+    @State private var hovered = false
     @State private var closeHovering = false
     /// Whether the close button shows: on hover, or forced for harness screenshots (DEBUG).
     private var showClose: Bool {
@@ -206,8 +221,12 @@ private struct TabChip: View {
             // pinned but inactive chips keep the ordinary fill. The insertion mark stays visible.
             if !(browser.liquidGlass(for: .activeTab) && selected) {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.06 : 0)))
+                    .fill(selected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovered ? 0.09 : 0)))
                     .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+            }
+            // The selected chip has its fill already; under the pointer it gets a light wash, as in the sidebar.
+            if selected {
+                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(hovered ? 0.08 : 0))
             }
             // The insertion mark while another chip is dragged over this one.
             if dropTargeted, !lifted {
@@ -219,6 +238,9 @@ private struct TabChip: View {
                      in: .rect(cornerRadius: 9, style: .continuous))
         .opacity(lifted ? 0.35 : 1)
         .contentShape(.rect)
+        // The same animated hover as the sidebar row, so the fill and the close button come and go with
+        // the row's motion rather than snapping.
+        .onHover { h in withAnimation(Motion.snappy) { hovered = h } }
     }
 }
 
@@ -287,7 +309,7 @@ private struct TopBarButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .onHover { hovering = $0 }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .help(help)
     }
 }

@@ -50,7 +50,9 @@ final class ColumnsController: NSSplitViewController {
     private var animatingSidebarWidth = false
     private var sidebarWidthAnimationGeneration = 0
     private var sidebarAnimationWebViews: [NSView] = []
-    private var sidebarWidthTimer: Timer?
+    private var sidebarWidthLink: CADisplayLink?
+    /// The width animation under way: where from, where to, and when it began.
+    private var sidebarWidthMove: (from: CGFloat, to: CGFloat, start: CFTimeInterval)?
 
     // MARK: Edge swipe detection
 
@@ -312,8 +314,9 @@ final class ColumnsController: NSSplitViewController {
 
     private func cancelSidebarWidthAnimation() {
         sidebarWidthAnimationGeneration += 1
-        sidebarWidthTimer?.invalidate()
-        sidebarWidthTimer = nil
+        sidebarWidthLink?.invalidate()
+        sidebarWidthLink = nil
+        sidebarWidthMove = nil
         guard animatingSidebarWidth || !sidebarAnimationWebViews.isEmpty else { return }
         animatingSidebarWidth = false
         ColumnsSplitView.endLiveResize(sidebarAnimationWebViews)
@@ -325,7 +328,7 @@ final class ColumnsController: NSSplitViewController {
         cancelSidebarWidthAnimation()
         let generation = sidebarWidthAnimationGeneration
         let startWidth = sidebarItem.viewController.view.frame.width
-        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.0 : Motion.dockDuration
+        let duration = Motion.reduced ? 0.0 : Motion.dockDuration
         animatingSidebarWidth = true
         browser.liveSidebarWidth = startWidth
         sidebarAnimationWebViews = (splitView as? ColumnsSplitView)?.beginLiveResize() ?? []
@@ -335,31 +338,32 @@ final class ColumnsController: NSSplitViewController {
             finishSidebarWidthAnimation(generation: generation, targetWidth: targetWidth)
             return
         }
-        let startedAt = Date()
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.sidebarWidthAnimationGeneration == generation else { return }
-                let progress = min(1, Date().timeIntervalSince(startedAt) / duration)
-                let eased = Self.easeInOut(CGFloat(progress))
-                self.splitView.setPosition(startWidth + (targetWidth - startWidth) * eased, ofDividerAt: 0)
-                if progress >= 1 {
-                    self.finishSidebarWidthAnimation(generation: generation, targetWidth: targetWidth)
-                }
-            }
-        }
-        sidebarWidthTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        sidebarWidthMove = (startWidth, targetWidth, CACurrentMediaTime())
+        // In step with the screen, 120 Hz ones too.
+        let link = splitView.displayLink(target: self, selector: #selector(stepSidebarWidth))
+        sidebarWidthLink = link
+        link.add(to: .main, forMode: .common)
     }
 
-    private static func easeInOut(_ value: CGFloat) -> CGFloat {
-        let t = min(1, max(0, value))
-        return t * t * (3 - 2 * t)
+    /// The same spring as `Motion.dock`, which moves the bars and the page's top at the same time.
+    private static let dockSpring = Spring.smooth(duration: Motion.dockDuration)
+
+    @objc private func stepSidebarWidth(_ link: CADisplayLink) {
+        guard let move = sidebarWidthMove else { return }
+        let distance = move.to - move.from
+        let moved = Self.dockSpring.value(target: distance, time: max(0, link.targetTimestamp - move.start))
+        if abs(distance - moved) < 0.5 {
+            finishSidebarWidthAnimation(generation: sidebarWidthAnimationGeneration, targetWidth: move.to)
+        } else {
+            splitView.setPosition(move.from + moved, ofDividerAt: 0)
+        }
     }
 
     private func finishSidebarWidthAnimation(generation: Int, targetWidth: CGFloat) {
         guard sidebarWidthAnimationGeneration == generation else { return }
-        sidebarWidthTimer?.invalidate()
-        sidebarWidthTimer = nil
+        sidebarWidthLink?.invalidate()
+        sidebarWidthLink = nil
+        sidebarWidthMove = nil
         animatingSidebarWidth = false
         splitView.setPosition(targetWidth, ofDividerAt: 0)
         ColumnsSplitView.endLiveResize(sidebarAnimationWebViews)
@@ -491,7 +495,7 @@ final class ColumnsController: NSSplitViewController {
         guard item.isCollapsed != collapsed else { return }
         let webViews = (splitView as? ColumnsSplitView)?.beginLiveResize() ?? []
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Motion.dockDuration
+            context.duration = Motion.reduced ? 0 : Motion.dockDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             context.allowsImplicitAnimation = true
             item.animator().isCollapsed = collapsed
@@ -672,8 +676,7 @@ struct CompactTopBar: View {
         let pageAligned = alignsAddressWithPage
         HStack(spacing: Self.itemSpacing) {
             HStack(spacing: Self.itemSpacing) { navigationControls }
-                .frame(width: pageAligned ? max(0, browser.effectiveSidebarWidth + PageCard.inset - Self.leadingInset - Self.itemSpacing - Self.addressLeadingInset) : nil,
-                       alignment: .leading)
+                .modifier(SidebarColumn(isOn: pageAligned, less: Self.leadingInset + Self.itemSpacing + Self.addressLeadingInset - PageCard.inset))
             AddressPill(showsExtensionsMenu: false, trailingInset: 8, syncsWithPage: true)
                 .frame(maxWidth: .infinity)
                 .padding(.leading, Self.addressLeadingInset)
@@ -689,6 +692,18 @@ struct CompactTopBar: View {
         // controls and into the page, leaving the URL pill as the only glass element here.
         // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+    }
+}
+
+/// As wide as the full sidebar below, less what's already used, and never narrower than its controls: the column
+/// passes through less as it opens from the rail. A modifier of its own, so only the width follows a drag.
+private struct SidebarColumn: ViewModifier {
+    @Environment(Browser.self) private var browser
+    let isOn: Bool
+    let less: CGFloat
+
+    func body(content: Content) -> some View {
+        content.frame(width: isOn ? max(browser.effectiveSidebarWidth, Sidebar.minimumWidth) - less : nil, alignment: .leading)
     }
 }
 

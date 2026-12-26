@@ -134,7 +134,10 @@ final class Browser {
     /// preferences remain untouched until release; all chrome and sidebar views read this same
     /// preview so they cannot change ownership in different frames.
     private var sidebarPreviewLayout: LayoutPreferences?
-    func setSidebarPreviewLayout(_ layout: LayoutPreferences?) { sidebarPreviewLayout = layout }
+    /// Called on every frame of a drag, mostly with what it already is.
+    func setSidebarPreviewLayout(_ layout: LayoutPreferences?) {
+        if sidebarPreviewLayout != layout { sidebarPreviewLayout = layout }
+    }
     /// One equatable value drives every layout-owned view through the same SwiftUI transaction.
     var displayedLayout: LayoutPreferences {
         sidebarPreviewLayout ?? LayoutPreferences(

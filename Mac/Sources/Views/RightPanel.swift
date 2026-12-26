@@ -34,10 +34,14 @@ struct RightPanel: View {
         // Horizontal two-finger swipes move through the visible tools. The screen's outer edge
         // keeps its existing open/close gesture in PanelEdgeSwipe.
         .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
-        // This panel is docked beside the page, not a floating card. Let the window's shared
-        // material and space tint through, with only a slight neutral lift for a secondary surface.
-        .background(Color.primary.opacity(0.03), in: PageCardShape(radii: radii))
         .clipShape(PageCardShape(radii: radii))
+        // The page's own container: the same corners, an opaque fill and the same shadow, so the two read as
+        // a pair of cards on the window rather than a card and a tinted patch.
+        .background {
+            PageCardShape(radii: radii)
+                .fill(PanelFill())
+                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+        }
     }
 
     /// The open tool's name and Close. The way to the other tools is at the foot, as Spaces are in the sidebar.

@@ -173,6 +173,8 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
     // MARK: EnginePageDelegate
 
     /// Links stay in the window; a link that asks for a new tab gets one, in the window's Space.
+    func page(_ page: any EnginePage, didScroll delta: Double) { PageSurface.pageScrolled() }
+
     func page(_ page: any EnginePage, decide request: NavigationRequest) async -> NavigationDecision {
         guard request.wantsNewTab else { return .allow }
         openTab(request.url, select: request.wantsForeground)

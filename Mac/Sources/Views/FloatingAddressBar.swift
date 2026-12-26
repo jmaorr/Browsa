@@ -75,6 +75,7 @@ struct FloatingAddressBar: View {
             .overlay(alignment: .bottom) {
                 ProgressLine(isLoading: tab?.isLoading == true, progress: tab?.estimatedProgress ?? 0,
                              beamHeight: Self.height, insideField: true)
+                    .id(tab?.id)
                     .allowsHitTesting(false)
             }
     }

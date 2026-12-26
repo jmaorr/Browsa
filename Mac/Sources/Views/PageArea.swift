@@ -136,6 +136,7 @@ struct PageCardView: View {
         let reading = isFront && browser.isReaderShowing
         let heldElsewhere = tab.map { browser.windowHolding($0) != nil } ?? false
         let failed = tab.map { $0.loadError != nil } ?? false
+        let isWeb = tab.map { !Welcome.isWelcome($0.url) && !LibraryPage.isLibrary($0.url) && !NotePage.isNote($0.url) } == true && !heldElsewhere
         // Every guard is part of the identity: when Reader closes, a tab returns to this window,
         // or a same-URL reload starts, the capture task must run again rather than stay retired.
         let captureID: String = "\(tab?.id.uuidString ?? "none"):\(tab?.url?.absoluteString ?? ""):\(tab?.loadGeneration ?? 0):\(tab?.isLoading ?? false):\(reading):\(heldElsewhere):\(failed)"
@@ -159,19 +160,23 @@ struct PageCardView: View {
                              takesKeys: inSplit && isFront, radii: radii)
                 }
                 if let server = RadarStore.shared.server(for: tab.url), !server.isUp, !reading {
-                    RadarStoppedPage(server: server)
+                    RadarStoppedPage(server: server).clipShape(PageCardShape(radii: radii))
                 } else if let error = tab.loadError, !reading {
-                    ErrorPage(error: error)
+                    ErrorPage(error: error).clipShape(PageCardShape(radii: radii))
                 }
             } else {
                 EmptyPage()
             }
         }
-        .clipShape(PageCardShape(radii: radii))
+        // A web page's layer rounds itself (`PageHost`). Uneven corners here would be a mask over it, and the
+        // page drawn off screen on every frame, so it only gets a plain rectangle.
+        .clipShape(PageCardShape(radii: isWeb ? .flat(0) : radii))
         .overlay(alignment: .top) {
             // Clipped to the card, so the line follows its rounded top corners.
             if let tab {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress)
+                    // Each tab's own: going from a loading tab to a loaded one isn't a page finishing.
+                    .id(tab.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .clipShape(PageCardShape(radii: radii))
                     .allowsHitTesting(false)

@@ -154,6 +154,7 @@ final class TabController: EnginePageDelegate {
     /// past a flick is scroll restoration (back/forward returning to where you were), not a gesture,
     /// so it leaves the bar alone.
     func page(_ page: any EnginePage, didScroll delta: Double) {
+        PageSurface.pageScrolled()
         guard abs(delta) < 8000 else { return }
         window?.notePageScrolled(CGFloat(delta))
     }

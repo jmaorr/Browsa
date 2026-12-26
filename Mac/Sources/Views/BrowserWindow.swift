@@ -62,7 +62,7 @@ struct BrowserWindow: View {
         .overlay(alignment: .topLeading) {
             let barHeight = topChromeHeight
             BoostHint()
-                .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
+                .modifier(BesideSidebar(docked: docked))
                 .padding(.top, barHeight + PageCard.inset + 12)
         }
         .overlay {
@@ -295,6 +295,17 @@ struct BrowserWindow: View {
     }
 }
 
+/// Keeps something at the page's leading edge. A modifier of its own: the sidebar's width changes on every frame
+/// of a drag, and read in the window's body it would re-render the whole window.
+private struct BesideSidebar: ViewModifier {
+    @Environment(Browser.self) private var browser
+    let docked: Bool
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
+    }
+}
+
 /// The part of the page beam's light above the page edge, drawn in the chrome. Its 40 pt region puts
 /// the page's top edge 28 pt down and the beam's centre line 1 pt below that, as on the page; the
 /// shader draws only what's above the edge, so the two layers meet without a seam.
@@ -308,6 +319,7 @@ private struct WindowProgressGlow: View {
             if !browser.displayedUsesIntegratedAddressBar, let tab = browser.currentTab, let span = browser.singlePageSpan(windowWidth: proxy.size.width) {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress,
                              beamHeight: 40, coreY: 29, upwardOnly: true)
+                    .id(tab.id)
                     .frame(width: span.upperBound - span.lowerBound, height: 40)
                     .offset(x: span.lowerBound, y: topChromeHeight + PageCard.inset - 28)
             }

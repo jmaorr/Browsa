@@ -249,7 +249,14 @@ private struct SplitPane: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .top)))
                 }
             }
-            .shadow(color: .black.opacity(isMoving ? 0.35 : 0), radius: 18, y: 6)
+            // On a plain shape behind the pane: on the pane itself the live page would be redrawn off screen
+            // for it on every frame of the drag.
+            .background {
+                PageCardShape(radii: radii)
+                    .fill(Color(nsColor: .textBackgroundColor))
+                    .shadow(color: .black.opacity(0.35), radius: 18, y: 6)
+                    .opacity(isMoving ? 1 : 0)
+            }
             .background(PaneClickWatcher { if !isFront { browser.select(tab) } })
             .animation(Motion.snappy, value: isFront)
     }
@@ -623,7 +630,7 @@ private struct SplitDivider: NSViewRepresentable {
             glass.tintColor = lit ? .controlAccentColor : nil
             icon.contentTintColor = lit ? .white : .labelColor
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.15
+                context.duration = Motion.reduced ? 0 : 0.15
                 glass.animator().alphaValue = shows ? 1 : 0
             }
         }
