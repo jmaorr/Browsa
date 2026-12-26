@@ -41,7 +41,11 @@ struct WebPromptAlert: ViewModifier {
             }
         } message: { p in
             switch p.kind {
-            case .permission: Text("You can change this later in Settings > Websites.")
+            case .permission:
+                // Only the tab showing can ask, so the current tab is the one asking.
+                Text(browser.currentTab?.isPrivate == true
+                     ? "Browsa forgets your answer when you close your private tabs."
+                     : "You can change this later in Settings › Website settings.")
             case .credentials(let realm): Text(realm.map { "The site says: “\($0)”" } ?? "Your login is sent to \(p.host).")
             default: Text(p.message)
             }
