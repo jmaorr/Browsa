@@ -258,9 +258,15 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
 }
 
 extension Library {
-    /// A link from another app that no Space Routing rule claims, when little windows are on.
+    /// A link from another app that a route sends here (`AirTrafficControl`), or any that no route or Space Routing
+    /// rule claims when little windows are on.
     /// Returns false when the link should open as a tab instead.
     func openExternalInLittleWindow(_ url: URL) -> Bool {
+        if let route = AirTrafficControl.shared.destination(for: url, spaces: regularSpaces) {
+            guard route == .littleWindow else { return false }
+            openLittleWindow(url)
+            return true
+        }
         let enabled = UserDefaults.standard.bool(forKey: LittleWindowRules.enabledKey)
         let routed = SpaceRouter.shared.space(for: url, in: self) != nil
         guard LittleWindowRules.opensLittleWindow(enabled: enabled, hasRoutingRule: routed, url: url) else { return false }
