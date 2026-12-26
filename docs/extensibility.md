@@ -50,7 +50,7 @@ elsewhere.
 
 ## Agents
 
-Turn on Settings > AI, then press Add next to Claude Code, Codex, Cursor or VS Code. Claude
+Turn on Library > Agents, then press Add next to Claude Code, Codex, Cursor or VS Code. Claude
 Code is added with its own `claude mcp add --scope user`; the others get Browsa's entry written
 into their settings file (`~/.codex/config.toml`, `~/.cursor/mcp.json`, VS Code's user `mcp.json`),
 leaving everything else in it as it was. Each row says whether the agent has Browsa, whether its

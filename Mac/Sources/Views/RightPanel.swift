@@ -355,7 +355,7 @@ struct AgentsPanel: View {
             PanelEmptyState(title: String(localized: "Let Agents Use Browsa"), symbol: AgentIdentity.symbol,
                             message: String(localized: "Claude Code, Codex, Cursor and other MCP agents can read pages, test your localhost in an Agent space you can watch, and work through your notes.")) {
                 VStack(spacing: 8) {
-                    Button("Turn On Agents") { withAnimation(Motion.snappy) { agents.isEnabled = true; connecting = true } }
+                    Button("Turn On Agents") { withAnimation(Motion.snappy) { LibraryActions.set("agents", on: true, in: browser, announce: false); connecting = true } }
                     Button("Watch a Demo") { agents.demo.start(bridge: agents, in: browser) }
                         .buttonStyle(.link)
                 }
@@ -447,7 +447,7 @@ struct AgentsPanel: View {
                 }
                 Button("Reset Token…") { confirmingReset = true }
                 Divider()
-                Button("Agent Settings…") { browser.library.openSettings(pane: "agents") }
+                Button("Agent Settings…") { browser.openLibrary("agents") }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).frame(width: 22, height: 22).contentShape(.rect)
             }

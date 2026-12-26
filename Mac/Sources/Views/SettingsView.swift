@@ -26,8 +26,6 @@ struct SettingsView: View {
         Pane(id: "privacy", title: String(localized: "Privacy"), symbol: "hand.raised"),
         Pane(id: "accessibility", title: String(localized: "Accessibility"), symbol: "accessibility"),
         Pane(id: "shortcuts", title: String(localized: "Shortcuts"), symbol: "keyboard"),
-        // Chat and coding agents. Still "agents": the id is saved, and other places open the pane by it.
-        Pane(id: "agents", title: String(localized: "AI"), symbol: "sparkles"),
         Pane(id: "sync", title: String(localized: "Sync"), symbol: "arrow.triangle.2.circlepath"),
         Pane(id: "engine", title: String(localized: "Advanced"), symbol: "gearshape.2"),
     ]
@@ -42,9 +40,8 @@ struct SettingsView: View {
             }
         }
         .frame(width: width)
-        // Routing moved to the Library (Space Routing).
+        // Routing and agents moved to the Library: a saved tab that's gone opens General.
         .onAppear {
-            if tab == "chat" { tab = "agents" }
             if tab == "audio" { tab = "engine" }   // Media & Calls: now in Tabs and Advanced.
             if !visiblePanes.contains(where: { $0.id == tab }) { tab = "general" }
         }
@@ -73,7 +70,6 @@ struct SettingsView: View {
         case "shortcuts": ShortcutSettings()
         case "privacy": PrivacySettings()
         case "accessibility": AccessibilitySettings()
-        case "agents": AISettings()
         case "sync": SyncSettings()
         case "engine": EngineSettings()
         default: GeneralSettings()
@@ -170,6 +166,12 @@ private struct GeneralSettings: View {
                 } label: {
                     Text("Library")
                     Text("Turn tools on or off, add extensions, and edit your Boosts and Live Folders.")
+                }
+                LabeledContent {
+                    Button("Open…") { openLibrary("agents") }
+                } label: {
+                    Text("Agents")
+                    Text("Connect Claude Code, Codex and other coding agents.")
                 }
             }
             if Updates.isEnabled {
@@ -1299,110 +1301,6 @@ struct VerifiedTag: View {
         .background(.quaternary, in: .capsule)
     }
 }
-
-// MARK: - Agents
-
-/// Coding agents over MCP: on or off, how to connect, which sites they may act on.
-/// Settings › AI: chat about the page you're on, then the coding agents that can use the browser.
-private struct AISettings: View {
-    @Environment(Library.self) private var library
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: Binding(get: { AIFeature.anyOn(in: library) }, set: { AIFeature.setAll($0, in: library) })) {
-                    Text("AI features")
-                    Text(AIFeature.anyOn(in: library) ? String(localized: "Turn this off and nothing in Browsa uses AI.") : String(localized: "Everything that uses AI is off.")).font(.caption)
-                }
-                if AIFeature.anyOn(in: library) {
-                    ConfigureGroup {
-                        ForEach(AIFeature.allCases) { feature in
-                            ConfigureToggle(title: feature.title, detail: feature.detail, symbol: feature.symbol,
-                                            isOn: Binding(get: { feature.isOn(in: library) }, set: { feature.set($0, in: library) }))
-                        }
-                    }
-                }
-            }
-            if AIFeature.agents.isOn(in: library) { AgentSettingsSections() }
-        }
-        .formStyle(.grouped)
-        .animation(Motion.snappy, value: AIFeature.allCases.map { $0.isOn(in: library) })
-        // What each agent has: added, with which token. Again when agents are turned on.
-        .task(id: library.agents.isEnabled) { if library.agents.isEnabled { await library.agents.refreshSetup() } }
-    }
-}
-
-private struct AgentSettingsSections: View {
-    @Environment(Library.self) private var library
-    @State private var revealToken = false
-    private var agents: AgentBridge { library.agents }
-
-    var body: some View {
-        Group {
-            Section {
-                LabeledContent("Status", value: agents.problemDescription ?? (agents.isRunning ? String(localized: "Ready on port \(String(AgentBridge.port))") : String(localized: "Starting…")))
-            } header: {
-                Text("Coding agents")
-            } footer: {
-                Text("Claude Code, Codex, Grok Build and others connect over MCP, from this Mac only. They work in their own Agent space and ask before touching your tabs.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if agents.isEnabled {
-                Section {
-                    if let at = agents.lastRejected { AgentRejectedNote(at: at) }
-                    ForEach(AgentClient.allCases) { AgentSettingsRow(client: $0, agents: agents) }
-                } header: {
-                    Text("Connect your agent")
-                } footer: {
-                    Text("Add sets up the agent, token included. Connected ticks on its first session.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    LabeledContent("URL") {
-                        HStack(spacing: 8) {
-                            Text(agents.endpoint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            CopyCapsule(title: String(localized: "Copy"), text: agents.endpoint, systemStyle: true).controlSize(.small)
-                        }
-                    }
-                    LabeledContent("Header") {
-                        HStack(spacing: 8) {
-                            // Shown, it takes as many lines as it needs: a token cut short is no use to read or select.
-                            Text("Authorization: Bearer " + (revealToken ? agents.token : String(repeating: "•", count: 8)))
-                                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                                .multilineTextAlignment(.trailing)
-                                .lineLimit(revealToken ? nil : 1)
-                                .fixedSize(horizontal: !revealToken, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                            Button(revealToken ? String(localized: "Hide") : String(localized: "Show")) { revealToken.toggle() }
-                                .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle).controlSize(.small)
-                                .fixedSize()
-                            CopyCapsule(title: String(localized: "Copy"), text: "Authorization: Bearer \(agents.token)", systemStyle: true).controlSize(.small)
-                        }
-                    }
-                } header: {
-                    Text("Any other agent")
-                } footer: {
-                    HStack(spacing: 4) {
-                        Text("Anything that speaks MCP over HTTP works, from this Mac only.")
-                        Link("Help connecting", destination: URL(string: "https://browsa.app/mac/developers/#connect")!)
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    Text(agents.allowedTabCount == 0 ? String(localized: "None of your tabs") : agents.allowedTabCount == 1 ? String(localized: "1 of your tabs") : String(localized: "\(agents.allowedTabCount) of your tabs"))
-                    if agents.grants.contains(.yourTabs) { Text("The list of your open tabs") }
-                    if !agents.grants.isEmpty { Button("Forget All") { agents.forgetGrants() }.buttonStyle(.glass).buttonBorderShape(.capsule) }
-                } header: {
-                    Text("Allowed until you quit")
-                } footer: {
-                    Text("The Agent space is the agent's own and never asks. Your own tabs ask first, in the Agents panel.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-}
-
 
 // MARK: - Shortcuts
 

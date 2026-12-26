@@ -431,7 +431,7 @@ private struct DraggableFolderRow: View {
             Button("Rename Folder…", systemImage: "pencil") { startRename() }
             Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: folder.isOpen ? "folder" : "folder.fill") { toggle() }
             Button("Colour and Icon…", systemImage: "paintpalette") { customising = true }
-            if AIFeature.anyOn(in: browser.library), !folder.children.isEmpty {
+            if browser.library.agents.isEnabled, !folder.children.isEmpty {
                 Button("Suggest Name and Icon", systemImage: "sparkles") { browser.nameFolder(folder.id, in: space, asked: true) }
             }
             if isInToday {

@@ -476,7 +476,7 @@ final class Browser {
               let id = space.newTodayFolder(name: Self.folderName(first, second), holding: rowTabs(first)) else { return }
         put(second, inTodayFolder: id, of: space)
         // Named by the Mac when it can; otherwise you're asked.
-        if AIFeature.anyOn(in: library), AppleModel.problem == nil { nameFolder(id, in: space) } else { renamingFolderID = id }
+        if library.agents.isEnabled, AppleModel.problem == nil { nameFolder(id, in: space) } else { renamingFolderID = id }
     }
 
     /// Two pages of one site name the folder.

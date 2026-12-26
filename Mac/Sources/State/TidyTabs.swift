@@ -51,7 +51,7 @@ extension Browser {
         guard !isTidyingTabs else { return }
         guard tabs.count >= 4 else { showToast(String(localized: "There are too few loose tabs to sort")); return }
         isTidyingTabs = true
-        let usesModel = AIFeature.anyOn(in: library) && AppleModel.problem == nil
+        let usesModel = library.agents.isEnabled && AppleModel.problem == nil
         if usesModel { showToast(String(localized: "Sorting \(tabs.count) tabs…")) }
         Task {
             defer { isTidyingTabs = false }

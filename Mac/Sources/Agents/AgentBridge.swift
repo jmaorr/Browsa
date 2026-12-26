@@ -83,7 +83,7 @@ final class AgentBridge {
     }
 
     func isConnected(_ client: AgentClient) -> Bool {
-        connectedAgents.contains { $0 != AgentDemo.agentName && client.matches($0) }
+        isEnabled && connectedAgents.contains { $0 != AgentDemo.agentName && client.matches($0) }
     }
 
     func add(_ client: AgentClient) async { await setup.add(client, name: Self.mcpName, url: endpoint, token: token) }

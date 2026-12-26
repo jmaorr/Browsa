@@ -35,13 +35,13 @@ struct AddOnsPanel: View {
 
     private var groups: [(title: String?, plugins: [PluginInfo])] {
         let few = ["notes", "radar"]
-        let ai = ["agents"]
+        let agents = ["agents"]
         let first: [PluginInfo] = [
             // Meetings
         ] + few.compactMap(LibraryCatalog.plugin)
-        let last = (title: String?.some(String(localized: "AI, if you want it")), plugins: ai.compactMap(LibraryCatalog.plugin))
+        let last = (title: String?.some(String(localized: "If you use coding agents")), plugins: agents.compactMap(LibraryCatalog.plugin))
         guard showsAll else { return [(nil, first), last] }
-        return [(nil, first + LibraryCatalog.toolPlugins.filter { !(few + ai).contains($0.id) }),
+        return [(nil, first + LibraryCatalog.toolPlugins.filter { !(few + agents).contains($0.id) }),
                 (String(localized: "Privacy and Performance"), LibraryCatalog.privacyPlugins), last]
     }
 

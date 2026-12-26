@@ -458,6 +458,8 @@ final class Library {
         BuiltInTools.register(in: workbench)
         PerformanceMonitor.shared.start(library: self)
         SpaceRouter.register(in: workbench, library: self)
+        // Agents turned on in Settings, before their switch was only in the Library: the panel comes with them.
+        if agents.isEnabled, !workbench.isEnabled("agents") { workbench.setEnabled("agents", true) }
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
         SystemScreenshots.shared.start(library: self)
@@ -657,7 +659,7 @@ final class Library {
     /// Opens (or brings forward) the Settings window. Set by the first browser window.
     @ObservationIgnored var openSettingsAction: (() -> Void)?
 
-    /// Opens Settings, on a given pane ("spaces", "agents"…) if asked.
+    /// Opens Settings, on a given pane ("spaces", "privacy"…) if asked.
     func openSettings(pane: String? = nil) {
         if let pane { UserDefaults.standard.set(pane, forKey: "settingsTab") }
         openSettingsAction?()

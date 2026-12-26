@@ -192,6 +192,7 @@ enum LibraryActions {
         case "site-optimisations": return SiteOptimisationsSwitch.shared.isOn
         case "live-folders": return library.liveFoldersOn
         case "space-routing": return SpaceRouter.shared.isEnabled
+        case "agents": return library.agents.isEnabled   // Whether agents can connect, not just whether the panel shows.
         default: return library.workbench.isEnabled(id)
         }
     }
@@ -1182,7 +1183,8 @@ private struct PluginDetail: View {
             VStack(alignment: .leading, spacing: 24) {
                 BackButton(title: backTitle, action: back)
                 header
-                DetailArt(id: plugin.id)
+                // Once Agents is on, its setup is what you came for: no clip to scroll past.
+                if !(plugin.id == "agents" && on) { DetailArt(id: plugin.id) }
                 if !on { offNote }
                 Text(plugin.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                 if plugin.id == "live-folders" {
@@ -1194,6 +1196,7 @@ private struct PluginDetail: View {
                         .disabled(!on)
                         .opacity(on ? 1 : 0.5)
                 } else {
+                if plugin.id == "agents" { AgentsSettings(isOn: on) }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Where it shows up").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                     VStack(spacing: 0) {
@@ -1234,7 +1237,7 @@ private struct PluginDetail: View {
         case "agents":
             return [
                 row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "What agents are doing, asks waiting for you, and Stop."), isOn: nil),
-                row("network", String(localized: "MCP server"), String(localized: "On this Mac only, at 127.0.0.1:\(String(AgentBridge.port))."), isOn: Bindable(browser.library.agents).isEnabled),
+                row("network", String(localized: "MCP server"), String(localized: "On this Mac only, at 127.0.0.1:\(String(AgentBridge.port))."), isOn: nil),
                 commandsRow,
             ]
         default:

@@ -58,7 +58,7 @@ extension Browser {
     func nameFolder(_ id: UUID, in space: Space, asked: Bool = false) {
         guard let folder = space.folder(id) else { return }
         let tabs = space.allTabs.filter { PinnedOutline.tabIDs(folder.children).contains($0.id) }
-        guard AIFeature.anyOn(in: library), !tabs.isEmpty else {
+        guard library.agents.isEnabled, !tabs.isEmpty else {
             if asked { showToast(String(localized: "Turn on Apple Intelligence to get names for folders")) }
             return
         }
