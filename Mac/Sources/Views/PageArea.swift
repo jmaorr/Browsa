@@ -104,6 +104,7 @@ struct PageCardView: View {
     /// One of several panes in Split View.
     var inSplit = false
     /// Split View uses the same radii for its front-pane outline.
+    var onRadiiChange: ((PageCardRadii) -> Void)? = nil
     @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     /// With the integrated address bar the page starts under it, so its top corners are square.
@@ -165,6 +166,13 @@ struct PageCardView: View {
                 }
             } else {
                 EmptyPage()
+            }
+        }
+        .background {
+            PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { newRadii in
+                guard self.radii != newRadii else { return }
+                self.radii = newRadii
+                onRadiiChange?(newRadii)
             }
         }
         .clipShape(PageCardShape(radii: radii))

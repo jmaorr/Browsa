@@ -220,7 +220,7 @@ private struct SplitPane: View {
     @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     var body: some View {
-        PageCardView(tab: tab, isFront: isFront, inSplit: true)
+        PageCardView(tab: tab, isFront: isFront, inSplit: true, onRadiiChange: { radii = $0 })
             // The pane in front gets a quiet outline, so it's clear which one the keys go to.
             .overlay {
                 PageCardShape(radii: radii)

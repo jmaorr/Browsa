@@ -313,6 +313,15 @@ private struct AppearanceSettings: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
                 }
                 LiquidGlassSettingsRow()
+                if PROLEDDisplay.hasPROLEDHardware {
+                    Toggle(isOn: $browser.proledBottomCorners) {
+                        VStack(alignment: .leading) {
+                            Text("PROLED bottom corners")
+                            Text("Keep the page card’s bottom corners concentric with the display near the bottom edge, like macOS 27.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             Section("Layout") {
                 TabPlacementPicker(selection: $browser.tabLayout)

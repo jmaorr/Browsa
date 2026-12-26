@@ -114,6 +114,11 @@ final class Browser {
     func liquidGlass(for element: LiquidGlassElement) -> Bool {
         library.liquidGlassConfiguration.isEnabled(element)
     }
+    /// PROLED bottom-corner expansion; hardware detection is a separate guard in the geometry reader.
+    var proledBottomCorners: Bool {
+        get { library.proledBottomCorners }
+        set { library.proledBottomCorners = newValue }
+    }
     /// A capsule floating over the page carries the address instead of the sidebar's own pill.
     var floatingAddressBar: Bool {
         get { library.floatingAddressBar }
@@ -1229,6 +1234,12 @@ enum Preferences {
     static var liquidGlassConfiguration: LiquidGlassConfiguration {
         get { LiquidGlassConfiguration.stored(d) }
         set { newValue.store(in: d) }
+    }
+
+    /// On by default on PROLED XDR hardware; the Settings switch is only shown there.
+    static var proledBottomCorners: Bool {
+        get { d.object(forKey: "proledBottomCorners") as? Bool ?? true }
+        set { d.set(newValue, forKey: "proledBottomCorners") }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.

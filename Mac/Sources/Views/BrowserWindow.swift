@@ -186,6 +186,10 @@ struct BrowserWindow: View {
                     // Twice the width, as the clip keeps only its inner half.
                     .overlay(PageCardShape(radii: peekRadii).stroke(.primary.opacity(0.08), lineWidth: 2)
                         .clipShape(PageCardShape(radii: peekRadii)).allowsHitTesting(false))
+                    // It lies exactly over the page card's edge, so its corners are the card's, on any display.
+                    .background {
+                        PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { peekRadii = $0 }
+                    }
                     .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
                     .padding(PageCard.inset)
                     .contentShape(.rect)
@@ -363,6 +367,8 @@ extension Browser {
 private struct PeekClip: Shape {
     let radii: PageCardRadii
     let open: Bool
+
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
 
     func path(in rect: CGRect) -> Path {
         open ? Path(rect.insetBy(dx: -10_000, dy: -10_000))

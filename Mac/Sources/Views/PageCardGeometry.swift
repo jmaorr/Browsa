@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Independent corner radii for one page card. Under the integrated address bar the top pair is square.
+/// Independent corner radii for one page card. Only the bottom pair changes on PROLED hardware.
 struct PageCardRadii: Equatable, Sendable {
     var topLeft: CGFloat
     var topRight: CGFloat
@@ -17,6 +17,29 @@ struct PageCardRadii: Equatable, Sendable {
 
     static func flat(_ radius: CGFloat) -> PageCardRadii {
         PageCardRadii(topLeft: radius, topRight: radius, bottomLeft: radius, bottomRight: radius)
+    }
+
+    /// macOS 27's PROLED behavior: each outer bottom corner eases from 16pt toward 30pt as that
+    /// corner approaches the corresponding physical display corner. The card is inset by 6pt, so
+    /// its inner radius eases from 10pt toward 24pt; inner = outer - inset keeps the curves
+    /// concentric instead of giving both curves the same radius. The normal inset counts as flush.
+    static func proLED(frame: CGRect, screenFrame: CGRect, baseRadius: CGFloat, enabled: Bool,
+                       maximumRadius: CGFloat = 30, transitionDistance: CGFloat = 120,
+                       inset: CGFloat = PageCard.inset) -> PageCardRadii {
+        guard enabled else { return .flat(baseRadius) }
+        let bottom = max(0, frame.minY - screenFrame.minY - inset)
+        let left = max(0, frame.minX - screenFrame.minX - inset)
+        let right = max(0, screenFrame.maxX - frame.maxX - inset)
+        // maximumRadius describes the outer window/display curve, not the inset card's curve.
+        let innerMaximum = max(baseRadius, maximumRadius - inset)
+        func radius(_ horizontal: CGFloat) -> CGFloat {
+            let distance = hypot(horizontal, bottom)
+            let t = min(1, max(0, 1 - distance / transitionDistance))
+            let eased = t * t * (3 - 2 * t)
+            return baseRadius + (innerMaximum - baseRadius) * eased
+        }
+        return PageCardRadii(topLeft: baseRadius, topRight: baseRadius,
+                             bottomLeft: radius(left), bottomRight: radius(right))
     }
 }
 
@@ -95,10 +118,13 @@ private enum PageCardContinuousGeometry {
     }
 }
 
-/// A rounded rectangle with independent corners. It reuses SwiftUI's continuous corner
+/// A rounded rectangle with independent corners. PROLED cards reuse SwiftUI's continuous corner
 /// segments so the inset card stays concentric with the window; all radii scale down in tiny panes.
 struct PageCardShape: Shape {
     let radii: PageCardRadii
+
+    /// The radii are measured on the screen, so left stays left in a right-to-left language too.
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
 
     func path(in rect: CGRect) -> Path {
         guard rect.width > 0, rect.height > 0 else { return Path() }
@@ -188,5 +214,79 @@ struct PageCardShape: Shape {
                       control2: CGPoint(x: minX + topLeft - k * topLeft, y: minY))
         path.closeSubpath()
         return path
+    }
+}
+
+/// Reports the card's AppKit screen frame, avoiding SwiftUI/AppKit coordinate-space ambiguity.
+/// Window moves and screen changes are observed because they need not trigger a SwiftUI layout.
+struct PageCardGeometryReader: NSViewRepresentable {
+    /// Read by the SwiftUI body that owns the reader, so toggling the preference updates open cards.
+    let proledBottomCorners: Bool
+    let onChange: (PageCardRadii) -> Void
+
+    func makeNSView(context: Context) -> GeometryView {
+        GeometryView(proledBottomCorners: proledBottomCorners, onChange: onChange)
+    }
+
+    func updateNSView(_ view: GeometryView, context: Context) {
+        view.proledBottomCorners = proledBottomCorners
+        view.onChange = onChange
+        view.report()
+    }
+
+    @MainActor final class GeometryView: NSView {
+        var proledBottomCorners: Bool
+        var onChange: (PageCardRadii) -> Void
+        private var lastRadii: PageCardRadii?
+
+        init(proledBottomCorners: Bool, onChange: @escaping (PageCardRadii) -> Void) {
+            self.proledBottomCorners = proledBottomCorners
+            self.onChange = onChange
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+        deinit { NotificationCenter.default.removeObserver(self) }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            if let window {
+                NotificationCenter.default.addObserver(self, selector: #selector(report),
+                                                       name: NSWindow.didMoveNotification, object: window)
+                NotificationCenter.default.addObserver(self, selector: #selector(report),
+                                                       name: NSWindow.didChangeScreenNotification, object: window)
+            }
+            report()
+        }
+
+        override func layout() {
+            super.layout()
+            report()
+        }
+
+        override func viewDidChangeBackingProperties() {
+            super.viewDidChangeBackingProperties()
+            report()
+        }
+
+        @objc func report() {
+            let radii: PageCardRadii
+            if let window, let screen = window.screen {
+                let frame = window.convertToScreen(convert(bounds, to: nil))
+                let enabled = proledBottomCorners && PROLEDDisplay.supportsBottomCorners(on: screen)
+                radii = PageCardRadii.proLED(frame: frame, screenFrame: screen.frame,
+                                             baseRadius: PageCard.radius, enabled: enabled)
+            } else {
+                radii = .flat(PageCard.radius)
+            }
+            guard radii != lastRadii else { return }
+            lastRadii = radii
+            // AppKit can report during layout; hop once before changing SwiftUI state.
+            Task { @MainActor [weak self] in
+                guard let self, self.lastRadii == radii else { return }
+                self.onChange(radii)
+            }
+        }
     }
 }

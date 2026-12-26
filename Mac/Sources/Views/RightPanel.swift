@@ -12,7 +12,7 @@ struct RightPanel: View {
     @Environment(Browser.self) private var browser
     let toolID: String
 
-    /// The same corners as the page beside it.
+    /// The same corners as the page beside it: only the one in a corner of a PROLED screen follows its curve.
     @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     private var workbench: Workbench { browser.library.workbench }
@@ -36,6 +36,7 @@ struct RightPanel: View {
         .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
         // This panel is docked beside the page, not a floating card. Let the window's shared
         // material and space tint through, with only a slight neutral lift for a secondary surface.
+        .background { PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { radii = $0 } }
         .background(Color.primary.opacity(0.03), in: PageCardShape(radii: radii))
         .clipShape(PageCardShape(radii: radii))
     }
