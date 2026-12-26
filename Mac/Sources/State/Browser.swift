@@ -386,6 +386,8 @@ final class Browser {
     /// Runs a change to what this window shows, then tells picture in picture which tab it left and which it
     /// came to, once, however many steps the change took.
     private func changingShownTab(_ change: () -> Void) {
+        // The tabs being left were on screen until now, so their idle time starts here.
+        if shownChangeDepth == 0 { library.wereOnScreen(shownTabIDs) }
         if shownChangeDepth == 0 { tabBeforeChange = currentTab; spaceBeforeChange = currentSpace.id }
         shownChangeDepth += 1
         change()
@@ -896,6 +898,12 @@ enum Preferences {
     static var windowsShareTabs: Bool {
         get { d.bool(forKey: "windowsShareTabs") }
         set { d.set(newValue, forKey: "windowsShareTabs") }
+    }
+    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
+    /// page is unloaded to free memory, in minutes (`UnloadRules`); 0 is never. An hour to start.
+    static var unloadAfterMinutes: Double {
+        get { UnloadRules.stored(d) }
+        set { UnloadRules.store(newValue, in: d) }
     }
     static var sharesPinnedTabs: Bool {
         get { d.bool(forKey: "sharesPinnedTabs") }

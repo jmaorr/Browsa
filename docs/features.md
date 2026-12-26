@@ -20,6 +20,7 @@ from the repository root.
 | **Pinned tabs in folders, and folders in folders** | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/PinnedFolders.swift`, `Mac/Sources/State/Library+PinnedFolders.swift`; tests `PinnedFoldersTests.swift`; `website/whats-new/2026-11-25-pinned-folders.md` |
 | **Live Folders** (GitHub pull requests and review requests; GitLab merge requests; a site's feed) | **Yes** | **1.3** | `Packages/BrowserKit/Sources/BrowserCore/LiveFolders.swift`, `Packages/BrowserKit/Sources/BrowserCore/GitLab.swift`, `Mac/Sources/State/Library+LiveFolders.swift`; tests `LiveFoldersTests.swift`; `website/whats-new/2026-11-25-live-folders.md`. Off until turned on in the Library. |
 | Tabs archive themselves and can be brought back | Yes | 1.0 | `Mac/Sources/State/Library.swift` |
+| **Automatic tab unloading** (a tab you haven't looked at for a while gives up its page's memory, and reloads as it was when you go back to it) | No | **1.5** | `UnloadRules` in `Packages/BrowserKit/Sources/BrowserCore/TabLifecycle.swift` (tests `UnloadRulesTests.swift`), `Library.unloadIdleTabs` in `Mac/Sources/State/Library.swift`; Settings › Tabs & Windows › "Unload inactive tabs after" — an hour to start, Never turns it off, and pinned tabs, busy ones (a call, playing audio, a half-written message) and a video floated out always stay |
 | A colour and shade for each Space | Yes | 1.2 | `Mac/Sources/Views/SpaceTheme.swift` |
 
 ## Browsing

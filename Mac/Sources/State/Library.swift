@@ -139,6 +139,12 @@ final class Library {
     /// Pinned tabs a live folder filled in that haven't been opened yet: they show a dot.
     var liveUnread: Set<UUID> = []
     @ObservationIgnored var liveTask: Task<Void, Never>?
+    /// The periodic check that unloads idle tabs' pages (`startTabUnloader`).
+    @ObservationIgnored private var unloadLoop: Task<Void, Never>?
+    /// When each tab was last on screen: set when you leave it, and by the check above while it shows.
+    /// `lastActive` is only set when a tab is picked, so without this a page read for two hours would count
+    /// as two hours idle the moment you left it.
+    @ObservationIgnored private var lastOnScreen: [UUID: Date] = [:]
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
     @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
@@ -247,6 +253,7 @@ final class Library {
         windowsShareTabs = Preferences.windowsShareTabs
         sharesPinnedTabs = Preferences.sharesPinnedTabs
         developerTools = Preferences.developerTools
+        unloadAfterMinutes = Preferences.unloadAfterMinutes
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
         boosts = Preferences.boosts
@@ -294,6 +301,7 @@ final class Library {
         BuiltInTools.register(in: workbench)
         PerformanceMonitor.shared.start(library: self)
         SpaceRouter.register(in: workbench, library: self)
+        startTabUnloader()
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
         sharePinnedTabs()
@@ -362,6 +370,7 @@ final class Library {
     func unregister(_ window: Browser) {
         // AppKit's close and SwiftUI's onDisappear both land here; the first one counts.
         guard windowsByAge.contains(where: { $0 === window }) else { return }
+        wereOnScreen(window.shownTabIDs)
         windows.removeAll { $0 === window }
         windowsByAge.removeAll { $0 === window }
         if let observer = window.closeObserver { NotificationCenter.default.removeObserver(observer) }
@@ -603,6 +612,57 @@ final class Library {
         controllers[id] = nil
         controllerProfiles[id] = nil
         lru.removeAll { $0 == id }
+    }
+
+    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
+    /// page is unloaded to free memory (`UnloadRules`, in minutes). Never (0) turns automatic
+    /// unloading off. An hour to start, like the archive's 12 hours: long enough that a tab you
+    /// left for lunch comes back as it was.
+    var unloadAfterMinutes: Double {
+        didSet {
+            guard unloadAfterMinutes != oldValue else { return }
+            Preferences.unloadAfterMinutes = unloadAfterMinutes
+        }
+    }
+
+    /// Unloads the pages of tabs left unlooked-at for longer than `unloadAfterMinutes`: the
+    /// back/forward list and scroll position stay on the tab, and the page reloads when you go
+    /// back to it. Never a page on screen, nor a pinned tab's (a pinned tab is kept
+    /// alive on purpose), nor one with a video floated out, nor one a call runs on (another
+    /// engine), nor a busy one (a call, playing audio, a half-written message) — the same
+    /// protection the page limit gives.
+    func unloadIdleTabs(now: Date = .now) {
+        let onScreen = Set(windows.flatMap { $0.shownTabIDs })
+        // Kept up while unloading is off too, so turning it on doesn't unload what you've just read.
+        lastOnScreen = lastOnScreen.filter { controllers[$0.key] != nil }
+        wereOnScreen(onScreen, at: now)
+        guard unloadAfterMinutes > UnloadRules.never else { return }
+        let idle = controllers.values.filter { c in
+            !onScreen.contains(c.tab.id) && !c.tab.isPinned && !c.tab.media.isPictureInPicture
+                && c.engineID == engine.info.id && !c.page.state.isBusy
+                && UnloadRules.isIdle(lastActive: max(c.tab.lastActive, lastOnScreen[c.tab.id] ?? .distantPast),
+                                       now: now, afterMinutes: unloadAfterMinutes)
+        }
+        guard !idle.isEmpty else { return }
+        for c in idle { unload(c.tab.id) }
+        scheduleSave()
+    }
+
+    func wereOnScreen(_ ids: Set<UUID>, at now: Date = .now) {
+        for id in ids { lastOnScreen[id] = now }
+    }
+
+    /// Looks for idle tabs once a minute. The first look comes a minute after launch, so pages
+    /// restored at launch are never unloaded the moment they open, and while Browsa sleeps so
+    /// does the check: the first look after waking catches up.
+    private func startTabUnloader() {
+        unloadLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10))
+                guard let self, !Task.isCancelled else { return }
+                self.unloadIdleTabs()
+            }
+        }
     }
 
     // MARK: Opening tabs
