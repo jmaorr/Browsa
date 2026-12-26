@@ -723,7 +723,6 @@ private struct NewTabRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 16, height: 16)
-                .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             if !compact {
                 Text("New Tab")
                 Spacer()
@@ -1402,7 +1401,6 @@ struct DownloadsButton: View {
                     .scaleEffect(downloading ? 0.76 : 1)
             }
             .frame(width: 20, height: 20)
-            .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             .frame(width: 28, height: 26)
             .background(showing || hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                         in: .rect(cornerRadius: 6, style: .continuous))

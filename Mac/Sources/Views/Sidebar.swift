@@ -465,8 +465,6 @@ struct CompactSidebarRail: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                // Grows as the plus in the full sidebar's New Tab row does.
-                .scaleEffect(plusHovering && !Motion.reduced ? 1.15 : 1)
                 .frame(width: 28, height: 26)
                 .background(plusHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                             in: .rect(cornerRadius: 6, style: .continuous))
@@ -544,26 +542,11 @@ struct SidebarIconButton: View {
     var enabled = true
     let action: () -> Void
     @State private var hovering = false
-    /// Turns made by the reload arrow: one full turn when the pointer arrives, and one per press.
-    @State private var turns = 0
-    /// When the button came on screen. Reload takes Stop's place when a page finishes, often right
-    /// under the pointer, and that shouldn't count as the pointer arriving.
-    @State private var appeared = Date.distantPast
-
-    private var spins: Bool { symbol == "arrow.clockwise" }
-    /// The middle of the reload arrow's circle, measured from the symbol. The arrowhead sticks out above
-    /// the circle, so the symbol's own middle is higher, and turning around that made it wobble.
-    private static let circleCentre = UnitPoint(x: 0.5, y: 0.576)
 
     var body: some View {
-        Button {
-            spin()
-            action()
-        } label: {
+        Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .rotationEffect(.degrees(Double(turns) * 360), anchor: Self.circleCentre)
-                .scaleEffect(hovering && enabled && !Motion.reduced ? 1.15 : 1)
                 .frame(width: 28, height: 26)
                 .background(hovering && enabled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                             in: .rect(cornerRadius: radius, style: .continuous))
@@ -572,17 +555,8 @@ struct SidebarIconButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(enabled ? .secondary : .quaternary)
         .disabled(!enabled)
-        .onAppear { appeared = .now }
-        .onHover { inside in
-            if inside, !hovering, enabled, Date.now.timeIntervalSince(appeared) > 0.3 { spin() }
-            withAnimation(Motion.snappy) { hovering = inside }
-        }
+        .onHover { inside in withAnimation(Motion.snappy) { hovering = inside } }
         .help(help)
-    }
-
-    private func spin() {
-        guard spins, !Motion.reduced else { return }
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { turns += 1 }
     }
 }
 
@@ -1751,12 +1725,10 @@ struct SidebarToolsMenu: View {
     }
 
     var body: some View {
-        // The icon is drawn here with the menu invisible on top: a menu is an AppKit control, which snaps
-        // to whole pixels as it's scaled, so growing the menu itself made the icon hop up and down.
+        // The icon is drawn here, with the menu invisible on top.
         Image(systemName: "slider.horizontal.3")
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.secondary)
-            .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             .frame(width: size, height: 26)
             .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                         in: .rect(cornerRadius: 6, style: .continuous))
