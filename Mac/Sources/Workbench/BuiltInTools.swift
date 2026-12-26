@@ -92,6 +92,15 @@ enum BuiltInTools {
             summary: String(localized: "How hard Browsa is working, and which tabs are busy"),
             panel: { AnyView(PerformancePanel()) }))
 
+        workbench.register(Tool(
+            id: "developer", title: String(localized: "Developer"), symbol: "hammer",
+            summary: String(localized: "Design and SEO tools for the page in this tab"),
+            panel: { AnyView(DeveloperPanel()) },
+            commands: [
+                ToolCommand(id: "seo", title: String(localized: "Inspect Page SEO"), symbol: "magnifyingglass.circle", keywords: ["developer", "meta", "tags", "headings", "links"]) { browser in
+                    browser.showPanel("developer")
+                },
+            ]))
     }
 
     /// An extension with a side panel becomes a panel tool, owned by that extension.

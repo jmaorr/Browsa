@@ -133,6 +133,10 @@ enum LibraryCatalog {
               about: String(localized: "Shows CPU and memory for every tab and the helpers they share over the last five minutes, and points out a tab that's stuck so you can reload or close it.")),
         // Easels
         // Developer
+        .init(id: "developer", title: String(localized: "Developer"), symbol: "hammer.fill", tint: .blue,
+              blurb: String(localized: "Inspect, tweak and understand any page."),
+              surfaces: [String(localized: "Panel"), "⌘K"],
+              about: String(localized: "SEO insights, design attributes, a color picker, CSS inspection with live tweaking, a media gallery and responsive previews, all for the page in this tab. Hover any element to inspect it, click to pin, and tweak styles live.")),
         .init(id: "privacy-blocking", title: String(localized: "Ad & Tracker Blocker"), symbol: "hand.raised.fill", tint: .blue,
               blurb: String(localized: "Blocks ads and trackers on every site."),
               surfaces: [String(localized: "Every page")], kind: .privacy,
@@ -168,7 +172,13 @@ enum LibraryCatalog {
         plugins: ["privacy-blocking", "privacy-cookies", "privacy-links"],
         about: String(localized: "On from the start. Ads and trackers are blocked, cookie banners are declined for you, and tracking is stripped from links before pages load."))
 
-    static let packs = [agentPack, privacyPack]
+    static let developerPack = PluginPack(
+        id: "developer-pack", title: String(localized: "Developer Pack"),
+        blurb: String(localized: "Inspect any page, and keep an eye on your servers."),
+        plugins: ["radar", "developer", "performance"],
+        about: String(localized: "Radar finds the dev servers on this Mac and reloads their tabs when they come back. Developer shows a page's colours, fonts, CSS, media and SEO, and Performance Monitor shows which tabs work the hardest."))
+
+    static let packs = [agentPack, developerPack, privacyPack]
 
     /// Bundled today; the same file can come from browsa.app later, so the list grows without an update.
     static let verified: [VerifiedExtension] = {
@@ -280,7 +290,8 @@ struct LibraryView: View {
     private var packs: [PluginPack] { LibraryCatalog.packs.filter { matches($0.title, $0.blurb, "pack") } }
     private var tools: [PluginInfo] {
         let extra = ["live-folders": "github gitlab pull requests merge requests rss feed follow", "boosts": "site styles css script zap font",
-                     "space-routing": "routing rules work personal air traffic"]
+                     "space-routing": "routing rules work personal air traffic",
+                     "developer": "inspect seo css design color picker media responsive devtools elements hover tweak localhost"]
         return LibraryCatalog.toolPlugins.filter { matches($0.title, $0.blurb, extra[$0.id] ?? "") }
     }
     private var privacy: [PluginInfo] { LibraryCatalog.privacyPlugins.filter { matches($0.title, $0.blurb, "privacy performance speed") } }
@@ -1235,6 +1246,12 @@ private struct PluginDetail: View {
             return [
                 row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "What agents are doing, asks waiting for you, and Stop."), isOn: nil),
                 row("network", String(localized: "MCP server"), String(localized: "On this Mac only, at 127.0.0.1:\(String(AgentBridge.port))."), isOn: Bindable(browser.library.agents).isEnabled),
+                commandsRow,
+            ]
+        case "developer":
+            return [
+                row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "SEO, Design, Inspect, Media and Responsive tools for this page."), isOn: nil),
+                row("cursorarrow.motionlines", String(localized: "Hover Inspector"), String(localized: "Hover any element to see its styles, click to pin and tweak live."), isOn: nil),
                 commandsRow,
             ]
         default:
