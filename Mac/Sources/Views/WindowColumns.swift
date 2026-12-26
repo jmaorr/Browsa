@@ -295,7 +295,7 @@ final class ColumnsController: NSSplitViewController {
             return
         }
         guard placed else { return }
-        animate(sidebarItem, collapsed: !docked)
+        moveToWanted(sidebarItem)
     }
 
     private func updateSidebarDensity(compact: Bool, reopen: Bool = false) {
@@ -461,7 +461,7 @@ final class ColumnsController: NSSplitViewController {
     func setPanel(open: Bool) {
         startsOpen = open
         guard placed else { return }
-        animate(panelItem, collapsed: !open)
+        moveToWanted(panelItem)
     }
 
     /// The column's hard minimum is the rail's width so a drag can reach it. That also lets AppKit
@@ -502,6 +502,16 @@ final class ColumnsController: NSSplitViewController {
     /// mid-animation).
     private func wantsCollapsed(_ item: NSSplitViewItem) -> Bool {
         item === sidebarItem ? !startsDocked : !startsOpen
+    }
+
+    /// Opens or closes a column, right after the SwiftUI update that asked for it. Moved within the update, the
+    /// split view lays out at once and asks SwiftUI for sizes it's still working out, a cycle it warns about.
+    private func moveToWanted(_ item: NSSplitViewItem) {
+        guard item.isCollapsed != wantsCollapsed(item) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            animate(item, collapsed: wantsCollapsed(item))
+        }
     }
 
     private func animate(_ item: NSSplitViewItem, collapsed: Bool) {
@@ -740,11 +750,12 @@ private struct PanelColumn: View {
 
     var body: some View {
         RightPanel(toolID: browser.panel ?? lastTool)
-            // Never wider than the column: content that wants more is clipped inside the card, so
-            // the card keeps its left edge and rounded corners at any width.
+            // Never wider than the column: content that wants more is clipped, so the panel keeps its
+            // left edge at any width.
             .frame(minWidth: 0, maxWidth: .infinity)
-            .padding(.vertical, PageCard.inset)
-            .padding(.trailing, PageCard.inset)
+            // The divider's width is part of the panel's margin, or it would be wider beside the page than at
+            // the window's edge.
+            .padding(.leading, -PageCard.inset)
             .onChange(of: browser.panel) { _, new in if let new { lastTool = new } }
     }
 }

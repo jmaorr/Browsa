@@ -537,16 +537,25 @@ extension View {
             if floats {
                 glassEffect(.regular, in: shape)
             } else {
-                background {
-                    Color.clear
-                        .glassEffect(.regular, in: shape)
-                        .clipShape(shape)
-                        .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
-                }
+                background { WindowGlass(shape: shape) }
             }
         } else {
             self
         }
+    }
+}
+
+private struct WindowGlass<S: Shape>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let shape: S
+
+    var body: some View {
+        Color.clear
+            .glassEffect(.regular, in: shape)
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
+            // Made anew for light and dark: macOS leaves wide glass in the old one for some seconds.
+            .id(colorScheme)
     }
 }
 

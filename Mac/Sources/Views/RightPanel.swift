@@ -5,15 +5,16 @@ import BrowserEngine
 import Extensibility
 
 /// The slim panel on the right. It shows one tool from the workbench at a time and sits beside the
-/// page, narrowing it, so nothing on the page is ever hidden behind it.
+/// page, narrowing it, so nothing on the page is ever hidden behind it. It has no container of its own: like the
+/// sidebar on the other side, it's laid straight on the window, and the page is the one card between them.
 ///
 /// The panel only knows tools by their `Tool` entry: a plugin's panel arrives here the same way Notes does.
 struct RightPanel: View {
     @Environment(Browser.self) private var browser
     let toolID: String
 
-    /// The same corners as the page beside it.
-    @State private var radii = PageCardRadii.flat(PageCard.radius)
+    /// From the window's edge and from the page, as in the sidebar.
+    static let edge: CGFloat = 10
 
     private var workbench: Workbench { browser.library.workbench }
     private var tool: Tool? { workbench.tool(toolID) }
@@ -34,37 +35,33 @@ struct RightPanel: View {
         // Horizontal two-finger swipes move through the visible tools. The screen's outer edge
         // keeps its existing open/close gesture in PanelEdgeSwipe.
         .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
-        .clipShape(PageCardShape(radii: radii))
-        // The page's own container: the same corners, an opaque fill and the same shadow, so the two read as
-        // a pair of cards on the window rather than a card and a tinted patch.
-        .background {
-            PageCardShape(radii: radii)
-                .fill(PanelFill())
-                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
-        }
+        .clipped()
+        .spaceContrast()
     }
 
     /// The open tool's name and Close. The way to the other tools is at the foot, as Spaces are in the sidebar.
     private var header: some View {
         HStack(spacing: 6) {
             Text(tool?.title ?? String(localized: "Tools")).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                .padding(.leading, 6)
+                .padding(.leading, 2)
                 .accessibilityAddTraits(.isHeader)
             if tool?.stage == .preview { PreviewBadge() }
             Spacer(minLength: 0)
             SidebarIconButton(symbol: "xmark", help: Shortcuts.shared.help(String(localized: "Close Panel"), .panel)) { browser.togglePanel() }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, Self.edge)
         .frame(minWidth: 0, maxWidth: .infinity)
         .frame(height: 40)
+        // In line with the row of buttons at the top of the sidebar.
+        .padding(.top, 1)
     }
 }
 
 /// Every tool, in a capsule across the panel's foot like the sidebar's Spaces. Its name shows above it as soon as
 /// you point at it. Only with more than fit (plugins add their own) is there a grid of all of them beside it.
 private struct PanelToolBar: View {
-    /// The capsule's height is twice its end radius, and it keeps the same gap to the panel's sides and bottom.
-    static let radius: CGFloat = 17, gap: CGFloat = 7
+    /// The capsule is as tall as the sidebar's Spaces and as far from the window's bottom, so the two line up.
+    static let height: CGFloat = 30, bottom: CGFloat = 8, gap = RightPanel.edge
 
     @Environment(Browser.self) private var browser
     let toolID: String
@@ -120,7 +117,7 @@ private struct PanelToolBar: View {
             }
         }
         .padding(.horizontal, Self.gap)
-        .frame(minWidth: 0, maxWidth: .infinity).frame(height: 2 * (Self.radius + Self.gap))
+        .frame(minWidth: 0, maxWidth: .infinity).frame(height: Self.height).padding(.top, 6).padding(.bottom, Self.bottom)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .zIndex(1)
         .accessibilityElement(children: .contain)
@@ -173,7 +170,7 @@ private struct PanelToolButton: View {
             Image(systemName: tool.symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isOpen || isHovered ? .primary : .secondary)
-                .frame(minWidth: 24, maxWidth: .infinity).frame(height: 28)
+                .frame(minWidth: 24, maxWidth: .infinity).frame(height: 24)
                 .background(Color.primary.opacity(isOpen ? 0.18 : isHovered ? 0.12 : 0), in: .capsule)
                 .overlay(alignment: .topTrailing) { if asks > 0 { Circle().fill(.orange).frame(width: 7, height: 7).offset(x: -4, y: 2) } }
                 .contentShape(.rect)
@@ -234,7 +231,7 @@ extension View {
     /// them, with their state, and the row is no taller for having them.
     func panelTitleButtons(@ViewBuilder _ buttons: () -> some View) -> some View {
         overlay(alignment: .topTrailing) {
-            HStack(spacing: 2, content: buttons).frame(height: 22).padding(.trailing, 36).offset(y: -31)
+            HStack(spacing: 2, content: buttons).frame(height: 22).padding(.trailing, RightPanel.edge + 30).offset(y: -31)
         }
     }
 
