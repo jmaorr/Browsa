@@ -110,8 +110,7 @@ struct SplitStyleEditor: View {
         }
         .padding(14)
         .frame(width: 320)
-        // Glass alone lets a busy page through behind the words. Wider than the content, to fill the arrow too.
-        .background { Rectangle().fill(.background.opacity(0.62)).padding(-30) }
+        .popoverBacking()
         .onAppear {
             name = group.name ?? ""
             showsStrength = group.hue != nil

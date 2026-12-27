@@ -344,6 +344,7 @@ struct CompactSidebarRail: View {
                     .padding(.horizontal, 8)
                 }
                 .scrollPosition($scroll)
+                .scrollsToNewFolder(browser.renamingFolderID) { "folder-\($0)" }
                 .onScrollGeometryChange(for: [CGFloat].self) { g in
                     [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
                 } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }

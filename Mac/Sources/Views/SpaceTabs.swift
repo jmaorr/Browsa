@@ -355,7 +355,7 @@ private struct DraggableFolderRow: View {
         .contextMenu {
             FolderMenu(folder: folder, space: space, rename: startRename, customise: { customising = true }).labelStyle(.titleAndIcon)
         }
-        .popover(isPresented: $customising, arrowEdge: .trailing) { FolderLookPicker(folder: folder, space: space) }
+        .popover(isPresented: $customising, arrowEdge: .trailing) { FolderLookPicker(folder: folder, space: space).popoverBacking() }
         .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
             if !collapsed { dragging.rowFrames[folder.id] = $0 }
         }

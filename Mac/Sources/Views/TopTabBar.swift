@@ -108,6 +108,7 @@ struct TopTabBar: View {
                     .padding(.horizontal, 4)
                     .padding(.vertical, 3)
                 }
+                .scrollsToNewFolder(browser.renamingFolderID) { $0 }
                 .onScrollGeometryChange(for: [CGFloat].self) { g in
                     [g.contentOffset.x, max(0, g.contentSize.width - g.containerSize.width)]
                 } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }

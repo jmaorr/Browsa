@@ -91,13 +91,20 @@ struct FolderLookPicker: View {
     let space: Space
 
     var body: some View {
-        LookPicker(name: folder.name, symbol: folder.symbol, color: folder.color, plain: "folder", strength: folder.strength ?? 0.5) { c in
+        LookPicker(symbol: folder.symbol, color: folder.color, plain: "folder", strength: folder.strength ?? 0.5) { c in
             withAnimation(Motion.snappy) { browser.library.editFolder(folder.id, in: space) { $0.color = c } }
         } setSymbol: { s in
             withAnimation(Motion.snappy) { browser.library.editFolder(folder.id, in: space) { $0.symbol = s } }
         } setStrength: { v in
             browser.library.editFolder(folder.id, in: space) { $0.strength = v }
         }
+    }
+}
+
+extension View {
+    /// Behind a popover's content: glass alone lets a busy page through. Wider than the content, to fill the arrow too.
+    func popoverBacking() -> some View {
+        background { Rectangle().fill(.background.opacity(0.62)).padding(-30) }
     }
 }
 
@@ -128,6 +135,7 @@ struct FolderEditor: View {
             if folder.live == nil { FolderLookPicker(folder: folder, space: space) }
         }
         .fixedSize(horizontal: true, vertical: false)
+        .popoverBacking()
         .onAppear {
             if browser.renamingFolderID == folder.id { browser.renamingFolderID = nil }
             focused = true
@@ -149,14 +157,30 @@ struct FolderEditing: ViewModifier {
         content
             .contextMenu { FolderMenu(folder: folder, space: space, rename: { isShown = true }, customise: nil).labelStyle(.titleAndIcon) }
             .popover(isPresented: $isShown, arrowEdge: edge) { FolderEditor(folder: folder, space: space) }
-            .onAppear { if browser.renamingFolderID == folder.id { isShown = true } }
-            .onChange(of: browser.renamingFolderID) { _, id in if id == folder.id { isShown = true } }
+            .task(id: browser.renamingFolderID == folder.id) {
+                guard browser.renamingFolderID == folder.id else { return }
+                // Its list scrolls to it first (`scrollsToNewFolder`): a popover on something out of sight points nowhere.
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { isShown = true }
+            }
+    }
+}
+
+extension View {
+    /// Brings a folder that's about to be named into view. `id` is what its row goes by in the list.
+    func scrollsToNewFolder<ID: Hashable>(_ folder: UUID?, id: @escaping (UUID) -> ID) -> some View {
+        ScrollViewReader { proxy in
+            onChange(of: folder) { _, new in
+                guard let new else { return }
+                // Once its row is there.
+                DispatchQueue.main.async { withAnimation(Motion.quick) { proxy.scrollTo(id(new), anchor: .center) } }
+            }
+        }
     }
 }
 
 /// A colour and an icon for something with a name: a folder in the sidebar, or a folder or a tag in More Favourites.
 struct LookPicker: View {
-    let name: String
     let symbol: String?
     let color: String?
     /// The icon it has when none was picked.
@@ -176,8 +200,16 @@ struct LookPicker: View {
             }
             .padding(.horizontal, 6).frame(height: 34)
             .background(.primary.opacity(0.06), in: .capsule)
-            FolderLookCard(name: name, symbol: symbol ?? plain, tint: tint, strength: strength, set: { setStrength?($0) })
-                .frame(height: strength == nil ? 104 : 148)
+            if let tint, let strength {
+                TickSlider(title: "Strength", least: "Subtle", most: "Strong", value: Binding(
+                    get: { strength },
+                    set: { new in
+                        // A mark at a time, so a drag doesn't redraw and save more than it shows.
+                        let new = (new * 40).rounded() / 40
+                        if new != strength { setStrength?(new) }
+                    }), tint: tint.mix(with: .primary, by: 0.35))
+                    .transition(.opacity)
+            }
             ScrollView {
                 // A column under every colour: both are 28 points apart.
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 0), count: FolderColor.allCases.count + 1), spacing: 4) {
@@ -253,89 +285,6 @@ private struct FolderIconButton: View {
         .onHover { hovering = $0 }
         .accessibilityLabel(symbol)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
-    }
-}
-
-/// The folder on the Performance card's gradient, in the folder's colour. Drag across it for more or less of that
-/// colour: the ticks swell under the pointer.
-private struct FolderLookCard: View {
-    let name: String
-    let symbol: String
-    let tint: Color?
-    /// Nil has no scale to drag along.
-    let strength: Double?
-    let set: (Double) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
-
-    private var hasScale: Bool { tint != nil && strength != nil }
-    private var amount: Double { strength ?? 0.5 }
-
-    private static let ticks = 41
-    private static let edge: CGFloat = 16
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        GeometryReader { proxy in
-            ZStack(alignment: .bottomLeading) {
-                gradient(proxy.size)
-                // Weaker is deeper, not greyer.
-                Color.black.opacity(tint == nil ? 0.25 : 0.5 * (1 - (strength ?? 0.8)))
-                HStack(spacing: 10) {
-                    Image(systemName: symbol)
-                        .font(.system(size: 26, weight: .medium))
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 34, alignment: .leading)
-                    Text(name).font(.system(size: 20, weight: .semibold)).lineLimit(1)
-                }
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.18), radius: 6, y: 1)
-                .padding(.horizontal, Self.edge).padding(.bottom, hasScale ? 48 : 14)
-                if hasScale { scale.transition(.opacity) }
-            }
-            .animation(Motion.snappy, value: symbol)
-            .animation(Motion.snappy, value: tint)
-            .contentShape(.rect)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                guard hasScale else { return }
-                turn(to: Double((v.location.x - Self.edge) / (proxy.size.width - Self.edge * 2)))
-            })
-        }
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(.white.opacity(0.12)) }
-        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .accessibilityElement()
-        .accessibilityLabel(Text("Colour Strength"))
-        .accessibilityValue(Text(amount, format: .percent.precision(.fractionLength(0))))
-        .accessibilityAdjustableAction { d in turn(to: amount + (d == .increment ? 0.1 : -0.1)) }
-    }
-
-    /// Lit up to where you are, and tallest there.
-    private var scale: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            ForEach(0..<Self.ticks, id: \.self) { i in
-                let at = Double(i) / Double(Self.ticks - 1)
-                let near = exp(-pow((at - amount) / 0.07, 2))
-                Capsule().fill(.white.opacity(at <= amount + 0.001 ? 0.95 : hovering ? 0.4 : 0.28))
-                    .frame(width: 2.5, height: 7 + 15 * near)
-                if i < Self.ticks - 1 { Spacer(minLength: 0) }
-            }
-        }
-        .frame(height: 22, alignment: .bottom)
-        .padding(.horizontal, Self.edge).padding(.bottom, 14)
-        .animation(reduceMotion ? nil : Motion.snappy, value: amount)
-    }
-
-    private func gradient(_ size: CGSize) -> some View {
-        let base = tint ?? Color(white: 0.55)
-        return StillGradient(colours: [base.mix(with: .white, by: 0.45), base.mix(with: .white, by: 0.12), base.mix(with: .black, by: 0.2), .black])
-    }
-
-    private func turn(to new: Double) {
-        let new = (min(max(new, 0), 1) * Double(Self.ticks - 1)).rounded() / Double(Self.ticks - 1)
-        guard abs(new - amount) > 0.001 else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        set(new)
     }
 }
 

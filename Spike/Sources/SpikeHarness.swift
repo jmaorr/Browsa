@@ -423,6 +423,12 @@ enum SpikeHarness {
             if let section = j["section"] as? String { UserDefaults.standard.set(section, forKey: "developerPanelSection") }
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
         case "toastAction": browser.toastActions.first?.run()
+        case "popoverDrag":
+            // {"from":[x,y],"to":[x,y]}: a drag inside the open popover, in its own points.
+            guard let a = j["from"] as? [Double], let b = j["to"] as? [Double], let w = browser.nsWindow?.childWindows?.last else { return .error("Give from and to, with a popover open") }
+            await SpikeInput.drag(from: (a[0], a[1]), to: (b[0], b[1]), in: w)
+            return .json(["size": [w.frame.width, w.frame.height], "open": w.isVisible,
+                          "strengths": browser.currentSpace.todayFolders.map { "\($0.name) \($0.strength ?? -1)" }])
         case "folderLook":
             // {"name":"Kitchen","out":path}: the colour and icon picker of that folder, drawn to a picture.
             guard let f = browser.currentSpace.todayFolders.first(where: { $0.name == j["name"] as? String }), let out = j["out"] as? String else { return .error("No such folder") }
