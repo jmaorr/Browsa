@@ -393,12 +393,9 @@ private struct LayoutPictureRow: View {
 /// How tabs open, age and switch, and what windows share.
 private struct TabsSettings: View {
     @Environment(Library.self) private var browser
-    @AppStorage(TidyPrompt.key) private var offersToTidy = true
     @AppStorage(Browser.recentTabsKey) private var controlTabRecentOrder = true
     @AppStorage(VideoPiP.autoKey) private var videoPiPOnTabSwitch = true
     @AppStorage(VideoPiP.spaceKey) private var videoPiPOnSpaceSwitch = true
-
-    @AppStorage(AppPreview.key) private var previewsPinnedApps = false
 
     var body: some View {
         @Bindable var browser = browser
@@ -418,13 +415,6 @@ private struct TabsSettings: View {
                         Text(other).tag(browser.settings.archiveAfterHours)
                     }
                 }
-                Toggle(isOn: $offersToTidy) {
-                    VStack(alignment: .leading) {
-                        Text("Offer to tidy old tabs")
-                        Text("Once a day at most, when \(TidyPrompt.enough) or more tabs haven’t been used for three days.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
                 Toggle(isOn: $controlTabRecentOrder) {
                     VStack(alignment: .leading) {
                         Text("⌃Tab by recent use")
@@ -436,13 +426,6 @@ private struct TabsSettings: View {
                     VStack(alignment: .leading) {
                         Text("Preview tabs on hover")
                         Text("Compact and top tabs start with this on. Rest the pointer briefly to see the page.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Toggle(isOn: $previewsPinnedApps) {
-                    VStack(alignment: .leading) {
-                        Text("Glance at pinned web apps")
-                        Text("Rest the pointer on a pinned or favourite mail, calendar or work app to see it as it is now. A calendar shows your next meeting.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

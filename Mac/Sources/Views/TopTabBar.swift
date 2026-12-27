@@ -3,8 +3,8 @@ import AppKit
 import BrowserCore
 import BrowserEngine
 
-/// Traditional tabs across the top of the page. Pinned tabs come first, then Today's chips, with
-/// hover previews and live drag regrouping. Address placement is independent: `.tabBar` keeps the
+/// Traditional tabs across the top of the page. Pinned tabs come first, then Today's chips, each
+/// with its folders, hover previews and drag regrouping. Address placement is independent: `.tabBar` keeps the
 /// original current-chip editor, `.top` adds a navigation/address row inside this same bar, and
 /// `.floating` leaves the chip row alone and floats the capsule over the page.
 ///
@@ -29,11 +29,43 @@ struct TopTabBar: View {
 
     private var space: Space { browser.currentSpace }
 
-    /// The pinned tabs of the space, flat: folders stay out of this chip list.
-    private var pinnedTabs: [BrowserTab] {
-        browser.pinnedRows(in: space).compactMap { row in
-            row.isFolder ? nil : space.pinned.first { $0.id == row.id }
+    /// A chip in the strip: a tab, or a folder with its tabs after it while it's open.
+    private struct Chip: Identifiable {
+        enum Kind {
+            case tab(BrowserTab)
+            case folder(PinnedFolder)
         }
+        let id: UUID
+        let kind: Kind
+        let depth: Int
+        var box: FolderBox?
+    }
+
+    private var pinnedChips: [Chip] {
+        let tree = space.pinnedTree
+        let tabs = Dictionary(space.pinned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return boxed(browser.pinnedRows(in: space).compactMap { row in
+            if !row.isFolder { return tabs[row.id].map { Chip(id: row.id, kind: .tab($0), depth: row.depth) } }
+            // An empty live folder has nothing to open, so it takes no room.
+            guard let folder = PinnedOutline.folder(row.id, in: tree), folder.live == nil || !folder.children.isEmpty else { return nil }
+            return Chip(id: row.id, kind: .folder(folder), depth: row.depth)
+        })
+    }
+
+    private var todayChips: [Chip] {
+        boxed(browser.todayLines(in: space).map { line in
+            switch line {
+            case .tab(let t, let f): Chip(id: t.id, kind: .tab(t), depth: f == nil ? 0 : 1)
+            case .folder(let f): Chip(id: f.id, kind: .folder(f), depth: 0)
+            }
+        })
+    }
+
+    private func boxed(_ chips: [Chip]) -> [Chip] {
+        let boxes = FolderBox.boxes(chips.map { c in
+            FolderBox.Line(folder: { if case .folder(let f) = c.kind { f } else { nil } }(), depth: c.depth)
+        }, groupsPlain: true)
+        return zip(chips, boxes).map { chip, box in var c = chip; c.box = box; return c }
     }
 
     var body: some View {
@@ -50,7 +82,7 @@ struct TopTabBar: View {
     }
 
     private var tabRow: some View {
-        let pinned = pinnedTabs, today = browser.todayRows(in: space)
+        let pinned = pinnedChips, today = todayChips
         return HStack(spacing: 8) {
             // The window's traffic lights have exactly one owner: this topmost tab row.
             WindowButtons(isFullScreen: browser.isFullScreen)
@@ -61,14 +93,16 @@ struct TopTabBar: View {
             ZStack {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
-                        ForEach(pinned) { chip($0).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
+                        ForEach(pinned) { chip($0, pinned: true).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
                         if !pinned.isEmpty, !today.isEmpty {
                             Divider().frame(height: 18).padding(.horizontal, 2)
                         }
-                        ForEach(today) { chip($0).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
+                        ForEach(today) { chip($0, pinned: false).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
                         TopBarButton(symbol: "plus", help: Shortcuts.shared.help(String(localized: "New Tab"), .newTab)) {
                             browser.showCommandBar(.newTab)
                         }
+                        // Past the last tab: to the end of Today, out of any folder.
+                        .dropDestination(for: String.self, action: { items, _ in drop(items, on: nil, pinned: false) }, isTargeted: { _ in })
                         .spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch)
                     }
                     .padding(.horizontal, 4)
@@ -123,9 +157,36 @@ struct TopTabBar: View {
         .padding(.horizontal, 10)
     }
 
-    /// One tab as a chip in the bar: icon and title, selected when its row is on screen, closed by
-    /// the button that comes in on hover. Dragging it onto another chip moves it before that one.
-    private func chip(_ tab: BrowserTab) -> some View {
+    /// A tab or a folder as a chip. Dragging one onto a tab's chip moves it before that one, into its folder if it's in
+    /// one; a tab dropped on a folder's chip goes inside.
+    private func chip(_ chip: Chip, pinned: Bool) -> some View {
+        Group {
+            switch chip.kind {
+            case .tab(let tab): tabChip(tab)
+            case .folder(let folder):
+                FolderChip(folder: folder, space: space, lifted: draggingID == chip.id, dropTargeted: targetID == chip.id)
+            }
+        }
+        .modifier(FolderBoxFill(box: chip.box, axis: .horizontal, gap: 4, radius: 9))
+        .onDrag {
+            withAnimation(Motion.snappy) { draggingID = chip.id }
+            return NSItemProvider(object: chip.id.uuidString as NSString)
+        }
+        .dropDestination(for: String.self, action: { items, _ in drop(items, on: chip.id, pinned: pinned) }, isTargeted: { targeted in
+            withAnimation(Motion.snappy) {
+                if targeted { targetID = chip.id } else if targetID == chip.id { targetID = nil }
+            }
+        })
+    }
+
+    private func drop(_ items: [String], on target: UUID?, pinned: Bool) -> Bool {
+        defer { draggingID = nil }
+        guard let id = items.first.flatMap(UUID.init(uuidString:)) else { return false }
+        return withAnimation(Motion.snappy) { browser.dropInTabBar(id, on: target, pinned: pinned, in: space) }
+    }
+
+    /// One tab's chip: icon and title, selected when its row is on screen, closed by the button that comes in on hover.
+    private func tabChip(_ tab: BrowserTab) -> some View {
         let selected = browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) }
         return TabChip(tab: tab, selected: selected, lifted: draggingID == tab.id, dropTargeted: targetID == tab.id)
             .onTapGesture {
@@ -138,24 +199,76 @@ struct TopTabBar: View {
             .contextMenu { TabMenu(tab: tab) }
             // The tooltip carries the tab's name, with the address only when there is no name.
             .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? String(localized: "New Tab")) : tab.displayTitle)
-            .onDrag {
-                withAnimation(Motion.snappy) { draggingID = tab.id }
-                return NSItemProvider(object: tab.id.uuidString as NSString)
-            }
-            .dropDestination(for: String.self, action: { items, _ in
-                defer { draggingID = nil }
-                guard let raw = items.first, let id = UUID(uuidString: raw),
-                      let dragged = browser.library.tab(id: id), dragged.id != tab.id,
-                      // Regrouping stays within a list: pinned chips among pinned, Today among Today.
-                      dragged.isPinned == tab.isPinned else { return false }
-                withAnimation(Motion.snappy) { browser.move(dragged, before: tab, pinned: dragged.isPinned) }
-                return true
-            }, isTargeted: { targeted in
-                withAnimation(Motion.snappy) {
-                    if targeted { targetID = tab.id } else if targetID == tab.id { targetID = nil }
-                }
-            })
             .tabHoverPreview(tab: tab, browser: browser)
+    }
+}
+
+extension Browser {
+    /// A tab or folder dropped on a chip in the top bar, or past the last one (`target` nil). Regrouping stays within a
+    /// list: pinned among pinned, Today among Today. False when there's nothing to do.
+    func dropInTabBar(_ id: UUID, on target: UUID?, pinned: Bool, in space: Space) -> Bool {
+        guard id != target else { return false }
+        let tab = library.tab(id: id)
+        if pinned {
+            guard let target, PinnedOutline.path(of: id, in: space.pinnedTree) != nil else { return false }
+            let rest = PinnedOutline.removing(id, from: space.pinnedTree).0
+            let isInto = tab != nil && PinnedOutline.folder(target, in: rest) != nil
+            // A folder dropped on something it holds has no place left to go.
+            guard let place = isInto ? PinnedPlace(parent: target, index: .max) : PinnedOutline.place(of: target, in: rest) else { return false }
+            if let tab { pin(tab, in: space, at: place) } else { library.movePinned(id, to: place, in: space) }
+            return true
+        }
+        let lines = todayLines(in: space, hiding: id)
+        var index = lines.count
+        if let target {
+            guard let i = lines.firstIndex(where: { $0.id == target }) else { return false }
+            index = i
+        }
+        if let tab {
+            guard !tab.isPinned, self.space(containing: tab)?.id == space.id else { return false }
+            if let target, space.isTodayFolder(target) { put(tab, inTodayFolder: target, of: space) }
+            else { place(tab, at: index, folder: target == nil ? nil : lines[index].folderID, lines: lines, in: space) }
+            return true
+        }
+        guard space.isTodayFolder(id) else { return false }
+        // Folders in Today don't hold folders: before the one it was dropped in.
+        while index < lines.count, lines[index].folderID != nil { index -= 1 }
+        space.placeTodayFolder(id, at: index, lines: lines, isListed: lists) { library.move($0, before: $1, pinned: false, fallback: space) }
+        scheduleSave()
+        return true
+    }
+}
+
+/// A folder in the bar: its icon, name and, while closed, how many tabs it holds. Clicking opens or closes it.
+private struct FolderChip: View {
+    @Environment(Browser.self) private var browser
+    let folder: PinnedFolder
+    let space: Space
+    let lifted: Bool
+    let dropTargeted: Bool
+    @State private var hovering = false
+    @State private var editing = false
+
+    var body: some View {
+        FolderRowLabel(folder: folder, hovering: hovering)
+            // As wide as its name, where the sidebar's row fills the column.
+            .fixedSize(horizontal: folder.name.count < 24, vertical: false)
+            .frame(maxWidth: 180)
+            .background {
+                if dropTargeted, !lifted {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 1.5)
+                }
+            }
+            .opacity(lifted ? 0.35 : 1)
+            .contentShape(.rect)
+            .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+            .onTapGesture { browser.toggleFolder(folder, in: space) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(folder.name)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { browser.toggleFolder(folder, in: space) }
+            .help(folder.name)
+            .modifier(FolderEditing(folder: folder, space: space, edge: .bottom, isShown: $editing))
     }
 }
 

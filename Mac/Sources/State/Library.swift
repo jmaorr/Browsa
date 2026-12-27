@@ -565,7 +565,12 @@ final class Library {
         let tabs = spaces.filter { !$0.isPrivate }.flatMap { $0.today.filter { $0.favoriteID == nil && $0.windowKey == window.windowKey && $0.url != nil } }
         guard !tabs.isEmpty, let space = tabs.first(where: { $0.id == window.currentTab?.id }).flatMap(space(containing:)) ?? space(containing: tabs[0]) else { return nil }
         let homes = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, self.space(containing: $0)?.id ?? space.id) })
-        return ClosedWindow(tabIDs: tabs.map(\.id), homes: homes, spaceID: space.id, selected: window.currentTab?.id)
+        let ids = Set(tabs.map(\.id))
+        return ClosedWindow(tabIDs: tabs.map(\.id), homes: homes,
+                            folders: Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, $0.todayFolders) }),
+                            folderOf: Dictionary(uniqueKeysWithValues: tabs.compactMap { t in t.todayFolderID.map { (t.id, $0) } }),
+                            splits: splits.groups.filter { $0.tabIDs.allSatisfy(ids.contains) },
+                            spaceID: space.id, selected: window.currentTab?.id)
     }
 
     /// Opens the last closed window again, with the tabs that are still in the archive.
@@ -613,9 +618,13 @@ final class Library {
             let kept = leaving.filter { !$0.isPrivate }
             space.today.removeAll { t in kept.contains { $0.id == t.id } }
             if let id = space.selectedTabID, kept.contains(where: { $0.id == id }) { space.selectedTabID = nil }
+            // Folders only this window's tabs were in go with it. Others that were empty already stay.
+            let left = Set(space.today.compactMap(\.todayFolderID)), theirs = Set(kept.compactMap(\.todayFolderID)).subtracting(left)
+            if !theirs.isEmpty { space.todayFolders.removeAll { theirs.contains($0.id) } }
             for tab in kept {
                 unload(tab.id)
                 tab.windowKey = nil
+                tab.todayFolderID = nil
             }
             archive.insert(contentsOf: kept.filter { $0.url != nil }, at: 0)
             count += kept.count

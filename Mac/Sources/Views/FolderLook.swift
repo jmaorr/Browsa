@@ -34,19 +34,50 @@ struct FolderBox: Equatable {
     var strength = 0.5
     var isFirst = true
     var isLast = true
+
+    /// A line in the sidebar, the rail or the top bar.
+    struct Line {
+        var folder: PinnedFolder?
+        var depth = 0
+        /// The one being dragged, folded away.
+        var collapsed = false
+    }
+
+    /// The box behind each line: a coloured folder's own and everything deeper that follows. Inside one, a folder's
+    /// own colour shows on its icon and name only. `groupsPlain` gives an open folder without a colour a faint box
+    /// too, where lines aren't set in to show what's in it.
+    static func boxes(_ lines: [Line], groupsPlain: Bool = false) -> [FolderBox?] {
+        var out = [FolderBox?](repeating: nil, count: lines.count)
+        var i = 0
+        while i < lines.count {
+            guard let f = lines[i].folder, !lines[i].collapsed else { i += 1; continue }
+            var last = i, j = i + 1
+            while j < lines.count, lines[j].collapsed || lines[j].depth > lines[i].depth { if !lines[j].collapsed { last = j }; j += 1 }
+            guard f.tint != nil || (groupsPlain && last > i) else { i += 1; continue }
+            for k in i...last where !lines[k].collapsed {
+                out[k] = FolderBox(color: f.tint ?? .primary, strength: f.tint == nil ? 0 : f.strength ?? 0.5, isFirst: k == i, isLast: k == last)
+            }
+            i = last + 1
+        }
+        return out
+    }
 }
 
 struct FolderBoxFill: ViewModifier {
     let box: FolderBox?
+    var axis = Axis.vertical
+    /// The space between lines, which each but the last reaches over.
+    var gap: CGFloat = 2
+    var radius: CGFloat = 11
 
     func body(content: Content) -> some View {
         content.background {
             if let box {
-                let top: CGFloat = box.isFirst ? 11 : 0, bottom: CGFloat = box.isLast ? 11 : 0
-                UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom,
-                                       topTrailingRadius: top, style: .continuous)
+                let first = box.isFirst ? radius : 0, last = box.isLast ? radius : 0
+                UnevenRoundedRectangle(topLeadingRadius: first, bottomLeadingRadius: axis == .vertical ? last : first,
+                                       bottomTrailingRadius: last, topTrailingRadius: axis == .vertical ? first : last, style: .continuous)
                     .fill(box.color.opacity(0.05 + 0.24 * box.strength))
-                    .padding(.bottom, box.isLast ? 0 : -2)
+                    .padding(axis == .vertical ? .bottom : .trailing, box.isLast ? 0 : -gap)
                     .allowsHitTesting(false)
             }
         }
@@ -67,6 +98,59 @@ struct FolderLookPicker: View {
         } setStrength: { v in
             browser.library.editFolder(folder.id, in: space) { $0.strength = v }
         }
+    }
+}
+
+/// Renaming a folder, with its colour and icon, where its line has no room for a text field: the rail and the top bar.
+struct FolderEditor: View {
+    @Environment(Browser.self) private var browser
+    @Environment(\.dismiss) private var dismiss
+    let folder: PinnedFolder
+    let space: Space
+    @State private var name: String
+    @FocusState private var focused: Bool
+
+    init(folder: PinnedFolder, space: Space) {
+        self.folder = folder
+        self.space = space
+        _name = State(initialValue: folder.name)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Folder Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .onSubmit { dismiss() }
+                .frame(minWidth: 200)
+                .padding(.horizontal, 14).padding(.top, 14)
+                .padding(.bottom, folder.live == nil ? 0 : 14)
+            if folder.live == nil { FolderLookPicker(folder: folder, space: space) }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .onAppear {
+            if browser.renamingFolderID == folder.id { browser.renamingFolderID = nil }
+            focused = true
+        }
+        // However it closes, the name typed is kept.
+        .onDisappear { if name != folder.name { browser.library.renamePinnedFolder(folder.id, to: name, in: space) } }
+    }
+}
+
+/// A folder's icon in the rail and the top bar opens that popover, from its menu or when the folder is new.
+struct FolderEditing: ViewModifier {
+    @Environment(Browser.self) private var browser
+    let folder: PinnedFolder
+    let space: Space
+    let edge: Edge
+    @Binding var isShown: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu { FolderMenu(folder: folder, space: space, rename: { isShown = true }, customise: nil).labelStyle(.titleAndIcon) }
+            .popover(isPresented: $isShown, arrowEdge: edge) { FolderEditor(folder: folder, space: space) }
+            .onAppear { if browser.renamingFolderID == folder.id { isShown = true } }
+            .onChange(of: browser.renamingFolderID) { _, id in if id == folder.id { isShown = true } }
     }
 }
 

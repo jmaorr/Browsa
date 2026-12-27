@@ -401,6 +401,21 @@ enum SpikeHarness {
                 let name = switch line { case .folder(let f): "[\(f.name)]"; case .tab(let t, let f): (f == nil ? "" : "    ") + browser.rowTabs(t).map(\.displayTitle).joined(separator: " | ") }
                 return "\(Int(frames[line.id]?.midY ?? -1)) \(name)"
             }])
+        case "barDrop":
+            // {"from":"Example","on":"Research","pinned":false}: a chip dropped on another in the top bar, by name. No "on": past the last.
+            let space = browser.currentSpace, pinned = j["pinned"] as? Bool ?? false
+            func id(_ name: String?) -> UUID? {
+                guard let name else { return nil }
+                let folders = pinned ? PinnedOutline.folders(space.pinnedTree).map(\.folder) : space.todayFolders
+                return folders.first { "[\($0.name)]" == name }?.id ?? (pinned ? space.pinned : space.today).first { $0.displayTitle == name }?.id
+            }
+            guard let from = id(j["from"] as? String) else { return .error("Nothing by that name") }
+            return .json(["done": browser.dropInTabBar(from, on: id(j["on"] as? String), pinned: pinned, in: space)])
+        case "pinnedLines":
+            let space = browser.currentSpace
+            return .json(["lines": browser.pinnedRows(in: space).map { r in
+                String(repeating: "    ", count: r.depth) + (r.isFolder ? "[\(space.folder(r.id)?.name ?? "?")]" : space.pinned.first { $0.id == r.id }?.displayTitle ?? "?")
+            }])
         case "todayFolderEnd":
             for f in browser.currentSpace.todayFolders where f.name == j["name"] as? String { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
         case "panel":
@@ -423,16 +438,6 @@ enum SpikeHarness {
         case "ungroup":
             // {"names":["Swift"]}: those folders go, their tabs stay.
             for f in browser.currentSpace.todayFolders where (j["names"] as? [String] ?? []).contains(f.name) { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
-        case "appPicture":
-            // {"url":"https://…","out":"/path.png"}: what a glance would show, without the card.
-            guard let url = (j["url"] as? String).flatMap(URL.init(string:)), let out = j["out"] as? String else { return .error("Give url and out") }
-            guard let image = await AppPreview.image(url, profile: browser.library.profile(for: browser.currentSpace), engine: browser.engine),
-                  let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return .json(["ok": false]) }
-            try? png.write(to: URL(filePath: out))
-            return .json(["ok": true, "width": image.size.width, "height": image.size.height])
-        case "appGlance":
-            // {"host":"github.com"} opens that favourite's glance; {} closes it.
-            NotificationCenter.default.post(name: .init("AppPreviewForceShow"), object: j["host"] as? String)
         case "downloads":
             return .json(["files": browser.downloads.map(\.filename)])
         case "menuAt":
@@ -521,10 +526,6 @@ enum SpikeHarness {
             // {"new":true} opens a window with a tab at "url"; {"close":true} closes the one in front unless it's the last.
             if j["new"] != nil { library.openWindow(.externalLink(URL(string: j["url"] as? String ?? "https://example.com")!)) }
             if j["close"] != nil { guard library.windows.count > 1 else { return .error("The last window") }; browser.nsWindow?.close() }
-        case "pullRequest":
-            guard let path = PullRequestStatus.path((j["url"] as? String).flatMap(URL.init(string:))) else { return .error("Not a pull request") }
-            await PullRequestStatus.shared.refresh(path)
-            return .json(["status": "\(PullRequestStatus.shared.known[path].map { "\($0)" } ?? "unknown")"])
         case "tabs":
             // Several tabs at once: {"pick":[0,1]}, {"folder":true}, {"command":"id"}, {"state":true}.
             if let n = j["pick"] as? [Int] { browser.pickedTabs = Set(n.compactMap { browser.orderedTabs.indices.contains($0) ? browser.orderedTabs[$0].id : nil }) }

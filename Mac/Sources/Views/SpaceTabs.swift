@@ -59,19 +59,11 @@ struct SpaceTabs: View {
         return boxed(slots)
     }
 
-    /// Marks the lines a coloured folder's box runs behind: its own, and everything deeper that follows. Inside
-    /// one, a folder's own colour shows on its icon and name only.
     private func boxed(_ slots: [Slot]) -> [Slot] {
-        var out = slots
-        var i = 0
-        while i < out.count {
-            guard case .folder(let f) = out[i].kind, !out[i].collapsed, let color = f.tint else { i += 1; continue }
-            var last = i, j = i + 1
-            while j < out.count, out[j].collapsed || out[j].depth > out[i].depth { if !out[j].collapsed { last = j }; j += 1 }
-            for k in i...last where !out[k].collapsed { out[k].box = FolderBox(color: color, strength: f.strength ?? 0.5, isFirst: k == i, isLast: k == last) }
-            i = last + 1
-        }
-        return out
+        let boxes = FolderBox.boxes(slots.map { s in
+            FolderBox.Line(folder: { if case .folder(let f) = s.kind { f } else { nil } }(), depth: s.depth, collapsed: s.collapsed)
+        })
+        return zip(slots, boxes).map { slot, box in var s = slot; s.box = box; return s }
     }
 
     /// The pinned tabs and folders as laid out, with the gap and the dragged row folded away, the
@@ -179,7 +171,7 @@ struct SpaceTabs: View {
                 // one slip of the click away from closing every tab but this one.
                 if !space.isPrivate {
                     Divider()
-                    if browser.canTidyTabs(in: space) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
+                    if browser.canTidyTabs(in: space) { Button("Tidy Tabs", systemImage: "rectangle.3.group") { browser.tidyTabs() } }
                 }
                 if canClearToday(in: space) {
                     Divider()
@@ -360,7 +352,9 @@ private struct DraggableFolderRow: View {
         .onTapGesture { toggle() }
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .contextMenu { Group { menu }.labelStyle(.titleAndIcon) }
+        .contextMenu {
+            FolderMenu(folder: folder, space: space, rename: startRename, customise: { customising = true }).labelStyle(.titleAndIcon)
+        }
         .popover(isPresented: $customising, arrowEdge: .trailing) { FolderLookPicker(folder: folder, space: space) }
         .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
             if !collapsed { dragging.rowFrames[folder.id] = $0 }
@@ -383,7 +377,47 @@ private struct DraggableFolderRow: View {
         .padding(.leading, inset)
     }
 
-    @ViewBuilder private var menu: some View {
+    private func toggle() {
+        guard draft == nil else { return }
+        browser.toggleFolder(folder, in: space)
+    }
+
+    private func startRename() {
+        guard draft == nil else { return }
+        draft = folder.name
+        DispatchQueue.main.async {
+            nameFocused = true
+            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+        }
+    }
+
+    private func commitRename() {
+        guard let name = draft else { return }
+        draft = nil
+        if browser.renamingFolderID == folder.id { browser.renamingFolderID = nil }
+        browser.library.renamePinnedFolder(folder.id, to: name, in: space)
+    }
+}
+
+extension Browser {
+    /// Opens or closes a folder, pinned or in Today, wherever it's shown.
+    func toggleFolder(_ folder: PinnedFolder, in space: Space) {
+        withAnimation(Motion.quick) { library.setPinnedFolder(folder.id, open: !folder.isOpen, in: space) }
+        if !folder.isOpen, folder.live != nil { library.refreshLiveFolderIfStale(folder.id, in: space) }
+    }
+}
+
+/// A folder's right-click menu, in the sidebar, the rail and the top bar.
+struct FolderMenu: View {
+    @Environment(Browser.self) private var browser
+    let folder: PinnedFolder
+    let space: Space
+    let rename: () -> Void
+    /// Nil where renaming opens the colours and icons too.
+    let customise: (() -> Void)?
+    private var isInToday: Bool { space.isTodayFolder(folder.id) }
+
+    var body: some View {
         if let live = folder.live {
             Text(live.lastError ?? browser.library.lastChecked(live, folder: folder.id).map { String(localized: "Updated ") + Self.ago.localizedString(for: $0, relativeTo: .now) } ?? String(localized: "Checking…"))
             if live.kind == .githubPullRequests {
@@ -419,7 +453,7 @@ private struct DraggableFolderRow: View {
             }
             .disabled(live.unreadCount == 0)
             Button("Copy Links as Markdown", systemImage: "link") { browser.library.copyLinksAsMarkdown(folder, in: space) }
-            Button("Rename Folder…", systemImage: "pencil") { startRename() }
+            Button("Rename Folder…", systemImage: "pencil") { rename() }
             Divider()
             Button(live.kind == .githubPullRequests ? String(localized: "Remove Pull Requests")
                    : live.kind == .gitlabMergeRequests ? String(localized: "Remove Merge Requests")
@@ -428,11 +462,11 @@ private struct DraggableFolderRow: View {
             }
             .help("Its items go too. Tabs you put in it yourself stay pinned.")
         } else {
-            Button("Rename Folder…", systemImage: "pencil") { startRename() }
-            Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: folder.isOpen ? "folder" : "folder.fill") { toggle() }
-            Button("Colour and Icon…", systemImage: "paintpalette") { customising = true }
-            if browser.library.agents.isEnabled, !folder.children.isEmpty {
-                Button("Suggest Name and Icon", systemImage: "sparkles") { browser.nameFolder(folder.id, in: space, asked: true) }
+            Button("Rename Folder…", systemImage: "pencil") { rename() }
+            Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: folder.isOpen ? "folder" : "folder.fill") { browser.toggleFolder(folder, in: space) }
+            if let customise { Button("Colour and Icon…", systemImage: "paintpalette", action: customise) }
+            if SmartFolders.shared.isOn, !folder.children.isEmpty {
+                Button("Suggest Name and Icon", systemImage: "character.cursor.ibeam") { browser.suggestName(for: folder.id, in: space, asked: true) }
             }
             if isInToday {
                 Button("Pin Folder", systemImage: "pin") {
@@ -467,28 +501,6 @@ private struct DraggableFolderRow: View {
         f.unitsStyle = .full
         return f
     }()
-
-    private func toggle() {
-        guard draft == nil else { return }
-        withAnimation(Motion.quick) { browser.library.setPinnedFolder(folder.id, open: !folder.isOpen, in: space) }
-        if !folder.isOpen, folder.live != nil { browser.library.refreshLiveFolderIfStale(folder.id, in: space) }
-    }
-
-    private func startRename() {
-        guard draft == nil else { return }
-        draft = folder.name
-        DispatchQueue.main.async {
-            nameFocused = true
-            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
-        }
-    }
-
-    private func commitRename() {
-        guard let name = draft else { return }
-        draft = nil
-        if browser.renamingFolderID == folder.id { browser.renamingFolderID = nil }
-        browser.library.renamePinnedFolder(folder.id, to: name, in: space)
-    }
 }
 
 /// Fades out a scrolling list where there's more of it past an edge, so rows melt away there instead of being cut
@@ -636,7 +648,7 @@ struct LiveFolderIcon: View {
     }
 }
 
-private struct FolderIcon: View {
+struct FolderIcon: View {
     let folder: PinnedFolder
 
     var body: some View {
@@ -740,7 +752,7 @@ private struct NewTabRow: View {
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu {
             NewTabMenuItems()
-            if browser.canTidyTabs(in: browser.currentSpace) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
+            if browser.canTidyTabs(in: browser.currentSpace) { Button("Tidy Tabs", systemImage: "rectangle.3.group") { browser.tidyTabs() } }
             if canClear {
                 Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
                     withAnimation(Motion.spring) { browser.clearToday() }

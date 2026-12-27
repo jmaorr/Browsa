@@ -65,6 +65,12 @@ final class SplitStore {
         }
     }
 
+    /// Puts back a split that was forgotten when its window closed, unless one of its tabs is in another by now.
+    func restore(_ group: Group) {
+        guard !groups.contains(where: { g in g.tabIDs.contains { group.tabIDs.contains($0) } }) else { return }
+        groups.append(group)
+    }
+
     /// Takes a tab out of its split. A split left with one tab ends.
     func remove(_ tabID: UUID) {
         guard let i = groups.firstIndex(where: { $0.tabIDs.contains(tabID) }) else { return }
@@ -208,6 +214,13 @@ extension Browser {
             library.move(tab, before: after, pinned: anchor.isPinned, fallback: space)
         }
         if !tab.isPinned { tab.windowKey = windowKey }
+        // Into the same folder too, or out of the one it was in.
+        if !anchor.isPinned, tab.todayFolderID != anchor.todayFolderID {
+            let lines = todayLines(in: space, hiding: tab.id)
+            if let row = lines.firstIndex(where: { if case .tab(let t, _) = $0 { rowTabs(t).contains { $0.id == anchor.id } } else { false } }) {
+                self.place(tab, at: next == nil ? row + 1 : row, folder: anchor.todayFolderID, lines: lines, in: space)
+            }
+        }
         library.splits.join(tab.id, to: current.id, at: place)
         // Every pane of a split is shown together, so they all count as used now.
         for t in shownTabs { t.lastActive = .now }

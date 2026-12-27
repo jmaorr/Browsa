@@ -249,7 +249,13 @@ final class Browser {
                 guard let tab = library.archive.first(where: { $0.id == id }) else { continue }
                 let home = library.regularSpaces.first { $0.id == closed.homes[id] } ?? library.regularSpaces[0]
                 library.takeFromArchive(tab, into: home, for: self)
+                // Back in its folder, which comes back with the first of its tabs.
+                if let folder = closed.folderOf[id], let look = closed.folders[home.id]?.first(where: { $0.id == folder }) {
+                    if !home.isTodayFolder(folder) { home.todayFolders.append(look) }
+                    tab.todayFolderID = folder
+                }
             }
+            for split in closed.splits { library.splits.restore(split) }
             if let space = library.regularSpaces.first(where: { $0.id == closed.spaceID }) { selectedSpaceID = space.id }
             if let tab = currentSpace.today.first(where: { $0.id == closed.selected }) { select(tab) } else { resolveSelection(in: currentSpace) }
         case .privateTab:
@@ -490,16 +496,15 @@ final class Browser {
     func newFolder(of first: BrowserTab, and second: BrowserTab, in space: Space) {
         guard !first.isPinned else { return newPinnedFolder(of: first, and: second, in: space) }
         guard !space.isPrivate, !first.isPrivate, !second.isPrivate, first.id != second.id,
-              let id = space.newTodayFolder(name: Self.folderName(first, second), holding: rowTabs(first)) else { return }
+              let id = space.newTodayFolder(name: Self.folderName([first, second]), holding: rowTabs(first)) else { return }
         put(second, inTodayFolder: id, of: space)
-        // Named by the Mac when it can; otherwise you're asked.
-        if library.agents.isEnabled, AppleModel.problem == nil { nameFolder(id, in: space) } else { renamingFolderID = id }
+        nameNewFolder(id, in: space)
     }
 
-    /// Two pages of one site name the folder.
-    private static func folderName(_ a: BrowserTab, _ b: BrowserTab) -> String {
-        let hosts = [a, b].map { $0.url.map(URLNormalizer.displayHost) ?? "" }
-        return hosts[0] == hosts[1] && !hosts[0].isEmpty ? hosts[0] : String(localized: "New Folder")
+    /// One site's pages are named after it.
+    static func folderName(_ tabs: [BrowserTab]) -> String {
+        let hosts = Set(tabs.map { $0.url.map(URLNormalizer.displayHost) ?? "" })
+        return hosts.count == 1 && hosts.first != "" ? hosts.first! : String(localized: "New Folder")
     }
 
     /// Closes what's in a folder, and the folder.
@@ -521,7 +526,7 @@ final class Browser {
     /// Splits come along whole. Two pages of one site name the folder; either way it's up for naming.
     func newPinnedFolder(of first: BrowserTab, and second: BrowserTab, in space: Space) {
         guard !space.isPrivate, !first.isPrivate, !second.isPrivate, first.id != second.id else { return }
-        let name = Self.folderName(first, second)
+        let name = Self.folderName([first, second])
         let place = first.isPinned ? PinnedOutline.place(of: first.id, in: space.pinnedTree) : nil
         guard let id = library.newPinnedFolder(in: space, at: place ?? PinnedPlace(parent: nil, index: .max), name: name) else { return }
         pin(first, in: space, at: PinnedPlace(parent: id, index: 0))

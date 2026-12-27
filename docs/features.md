@@ -13,8 +13,8 @@ from the repository root.
 | Feature | In 1.4.3 | Since | Evidence |
 |---|---|---|---|
 | Vertical sidebar, hideable | Yes | 1.0 | `Mac/Sources/Views/Sidebar.swift`, `Mac/Sources/Views/BrowserWindow.swift` |
-| **Tabs across the top** (a tab bar above the page; the sidebar peeks out from the window's left edge for spaces, favourites and folders) | No | **1.5** | `Mac/Sources/Views/TopTabBar.swift`, `TabLayout` in `Packages/BrowserKit/Sources/BrowserCore/TabLayout.swift` (tests `TabLayoutTests.swift`); Settings › Tabs & Windows › "Show tabs in", the Tabs menu, ⌘K "Tabs in Top Bar" |
-| **Compact sidebar as a narrow icon rail** (favicons stacked vertically; title and address in the tooltip and hover preview; the full sidebar is one click away, or peeks over the page when undocked) | No | **1.5** | `TabDensity.compactRailWidth` in `TabLayout.swift`, `CompactSidebarRail` in `Mac/Sources/Views/Sidebar.swift`, `TabRow` in `Mac/Sources/Views/SpaceTabs.swift`; Settings › Tabs & Windows › "Sidebar rows" |
+| **Tabs across the top** (a tab bar above the page; with folders as chips that open in place) | No | **1.5** | `Mac/Sources/Views/TopTabBar.swift`, `TabLayout` in `Packages/BrowserKit/Sources/BrowserCore/TabLayout.swift` (tests `TabLayoutTests.swift`); Settings › Tabs & Windows › "Show tabs in", the Tabs menu, ⌘K "Tabs in Top Bar" |
+| **Compact sidebar as a narrow icon rail** (favicons stacked vertically, folders included; title and address in the tooltip and hover preview; the full sidebar is one click away, or peeks over the page when undocked) | No | **1.5** | `TabDensity.compactRailWidth` in `TabLayout.swift`, `CompactSidebarRail` in `Mac/Sources/Views/Sidebar.swift`, `TabRow` in `Mac/Sources/Views/SpaceTabs.swift`; Settings › Tabs & Windows › "Sidebar rows" |
 | **Hover preview of a tab** (rest the pointer on a sidebar row or top-bar chip) | No | **1.5** | `Mac/Sources/Views/TabPreview.swift` — a snapshot of the page only when the tab is already loaded, so hovering never wakes one; off by default, the switch is in Settings › Tabs & Windows |
 | **Drag tab chips in the top bar to regroup them live** (the sidebar has dragged tabs, into folders too, since 1.3) | No | **1.5** | `TopTabBar.swift` (`dropDestination` → `Browser.move(_:before:pinned:)`); sidebar drag in `Mac/Sources/Views/SidebarDragging.swift` |
 | Clear Today's Tabs off the New Tab row, on menus instead (Tabs menu, ⌘K, right-click on the sidebar's New Tab row or empty space) | No | **1.5** | `Mac/Sources/Views/SpaceTabs.swift` (`NewTabRow` context menu, the list's context menu); the hover button next to New Tab is gone |
@@ -41,10 +41,10 @@ from the repository root.
 | Windows that share tabs, and moving a tab to another open window | **Yes**, sharing off until turned on | **1.4.2** | Settings › Tabs › "Share tabs across windows" (`Library.windowsShareTabs`). Off, each window keeps its own Today tabs, and a Today tab's right-click Move to › lists the other open windows (`Browser.move(_:toWindow:)`). On, every window lists all Today tabs and closing a window archives nothing. A page can only be in one window: a tab picked in two shows in the one that picked it last (`Library.window(showing:)`), and the other shows a note with Show Here and Go to Window (`ShownElsewherePage` in `Mac/Sources/Views/PageArea.swift`). |
 | Pinned tabs shared across Spaces | **Yes**, off until turned on | **1.4.3** | Settings › Spaces › "Share pinned tabs across Spaces" (`Preferences.sharesPinnedTabs`, device-only). Every Space gets the same pins and folders, each a copy of its own signed in with that Space's profile; Live Folders stay per Space. Rules: `Packages/BrowserKit/Sources/BrowserCore/SharedPins.swift` (`SharedPins.reconcile`, tests in `SharedPinsTests`); applied by `Mac/Sources/State/Library+SharedPins.swift`. |
 | Pick several tabs with ⌘ or ⇧ and act on them together | No | #169 | `Mac/Sources/State/TabPicking.swift`. |
-| New folders named, and given an icon, by Apple's model on this Mac | No | #169 | `FolderNamer` in `Mac/Sources/State/TabPicking.swift`. |
-| An offer to tidy tabs not used for three days | No | #169 | Settings › Tabs; once a day at most. |
-| Reopen a closed window with its tabs | No | #169 | `Library.reopenClosedWindow`. Windows closed since launch. |
-| Tab previews with play and pause, and a pull request's checks and conflicts | No | #169 | `Mac/Sources/Views/TabPreview.swift`, `Mac/Sources/State/PullRequestStatus.swift` (GitHub's public API; private repositories need the GitHub app connected to Chat). |
+| Tidy Tabs: loose tabs sorted into folders by site, with Undo | No | **1.5** | `Mac/Sources/State/TidyTabs.swift`; the sidebar's right-click menu and ⌘K. |
+| Smart Folders plugin: new folders named and given an icon, and Tidy Tabs by topic, by Apple's model on this Mac | No, and off until turned on | **1.5** | `Mac/Sources/Library/SmartFolders.swift`; Library › Smart Folders. Nothing asks the model for anything while it's off. |
+| Reopen a closed window with its tabs, folders and splits | No | #169 | `Library.reopenClosedWindow`. Windows closed since launch. |
+| Tab previews with play and pause | No | #169 | `Mac/Sources/Views/TabPreview.swift`. |
 | Mute a site; clear one site's cookies and data; save a page as PDF; play a video over AirPlay | No | #169 | Site menu, tab menu and command bar. Chromecast isn't supported. |
 | Handoff to and from iPhone, iPad and other Macs | No | #169 | Both apps. The receiving device needs Browsa as its default browser. Not yet tried between two devices. |
 | AppleScript, and Raycast script commands | No | #169 | `Mac/Resources/Browsa.sdef`, `Mac/Sources/State/Scripting.swift`, [`tools/raycast`](../tools/raycast/README.md). Private tabs are never listed. |
@@ -93,7 +93,7 @@ from the repository root.
 | Change any keyboard shortcut; Arc, Chrome and Safari presets | Yes | 1.0 | `Mac/Sources/State/Shortcuts.swift` |
 | Call audio engine and a floating call window | Yes | 1.1 | `Spike/CallAudio/`, `Mac/Sources/CallPiP.swift` |
 | Tools for coding agents (Notes, Radar, a localhost MCP server; the agent has its own cursor, and you can take over) | Yes, off until turned on | 1.0 | `Mac/Sources/Agents/`, `Mac/Sources/Workbench/`, [`docs/extensibility.md`](extensibility.md) |
-| Built-in AI | No | | Browsa sends nothing to an AI service |
+| Built-in AI | No | | Browsa sends nothing to an AI service. The Smart Folders plugin, off until turned on, uses Apple's model on this Mac |
 
 ## Extension formats
 

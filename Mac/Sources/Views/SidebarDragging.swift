@@ -366,13 +366,9 @@ final class SidebarDragging {
 
     // MARK: Today, with its folders
 
-    /// Today's lines as the sidebar shows them. The compact rail has no folder lines: only the tabs, each knowing its folder.
+    /// Today's lines as the sidebar shows them.
     private func todayLines(in space: Space, hiding id: UUID?) -> [TodayLine] {
         guard let browser else { return space.listedToday.map { .tab($0, folder: nil) } }
-        if browser.displayedTabDensity == .compact {
-            return browser.todayRows(in: space).filter { $0.id != id }
-                .map { t in .tab(t, folder: t.todayFolderID.flatMap { space.isTodayFolder($0) ? $0 : nil }) }
-        }
         return browser.todayLines(in: space, hiding: id)
     }
 

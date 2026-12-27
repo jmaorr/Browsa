@@ -32,15 +32,13 @@ private struct TabPreviewAnchor<Content: View>: View {
     @State private var preview = false
     @State private var onCard = false
     @State private var timer: Task<Void, Never>?
-    /// A pinned web app, which gets a glance even with tab previews off.
-    private var isPinnedApp: Bool { tab.isPinned && !tab.isPrivate && AppPreview.isOn && AppPreview.knows(tab.url) }
 
     var body: some View {
         content
             .onHover { inside in
                 hovering = inside
                 timer?.cancel()
-                if inside, browser.tabHoverPreviews || isPinnedApp {
+                if inside, browser.tabHoverPreviews {
                     timer = Task { @MainActor in
                         try? await Task.sleep(for: hoverDelay)
                         guard !Task.isCancelled, hovering else { return }
@@ -229,7 +227,6 @@ struct TabPreviewCard: View {
                     Spacer(minLength: 0)
                 }
             }
-            if let path = PullRequestStatus.path(tab.url) { PullRequestLine(path: path, isPrivate: tab.isPrivate) }
         }
         .frame(width: size.width)
         .padding(10)
@@ -247,12 +244,6 @@ struct TabPreviewCard: View {
             settled = true
         }
         guard let page, page.view.window != nil else {
-            // A pinned web app is read again out of sight, so the card shows it as it is now.
-            if tab.isPinned, !tab.isPrivate, AppPreview.isOn, AppPreview.knows(tab.url), let url = tab.url {
-                let profile = browser.library.profile(for: tab)
-                if image == nil { image = AppPreview.last(url, profile) }
-                if let new = await AppPreview.image(url, profile: profile, engine: browser.engine), tab.url == url { image = new }
-            }
             settled = true
             return
         }
@@ -272,30 +263,5 @@ struct TabPreviewCard: View {
         Self.store(snapshot, for: tab, keepUntilNavigation: true)
         image = snapshot
         settled = true
-    }
-}
-
-/// A pull request's state, checks and conflicts, under its preview.
-private struct PullRequestLine: View {
-    let path: String
-    let isPrivate: Bool
-
-    var body: some View {
-        let s = PullRequestStatus.shared.known[path]
-        VStack(alignment: .leading, spacing: 5) {
-            if let s {
-                HStack(spacing: 10) {
-                    Label(s.stateName, systemImage: s.state == "Merged" ? "arrow.triangle.merge" : "arrow.triangle.pull")
-                        .foregroundStyle(s.state == "Merged" ? .purple : s.state == "Closed" ? .red : s.state == "Draft" ? .secondary : .green)
-                    if s.failed > 0 { Label("\(s.failed) failed", systemImage: "xmark.circle.fill").foregroundStyle(.red) }
-                    if s.running > 0 { Label("\(s.running) running", systemImage: "circle.dotted").foregroundStyle(.orange) }
-                    if s.passed > 0 { Label("\(s.passed) passed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                }
-                if s.hasConflicts { Label("Has conflicts", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-            }
-        }
-        .labelStyle(.titleAndIcon)
-        .font(.system(size: 11, weight: .medium))
-        .task { if !isPrivate { await PullRequestStatus.shared.refresh(path) } }
     }
 }

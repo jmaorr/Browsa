@@ -127,6 +127,10 @@ enum LibraryCatalog {
               blurb: String(localized: "Sidebar folders that keep themselves up to date."),
               surfaces: [String(localized: "Sidebar"), "⌘K", String(localized: "Site menu")],
               about: String(localized: "Your GitHub pull requests and GitLab merge requests appear in their own folders, read with the account you're signed in to in each Space. Follow a site and its new posts appear in a folder too. Nothing checks while Live Folders is off.")),
+        .init(id: "smart-folders", title: String(localized: "Smart Folders"), symbol: "folder.fill", tint: .mint,
+              blurb: String(localized: "Folders that name themselves, and tabs sorted by topic."),
+              surfaces: [String(localized: "Sidebar"), "⌘K"],
+              about: String(localized: "Uses Apple Intelligence, on this Mac only: page titles and site names are read here and sent nowhere. New folders get a name and an icon, and Tidy Tabs sorts by topic instead of by site. Browsa doesn't use Apple Intelligence for anything while this is off.")),
         .init(id: "performance", title: String(localized: "Performance Monitor"), symbol: "gauge.with.dots.needle.33percent", tint: .red,
               blurb: String(localized: "See which tabs are slowing Browsa down."),
               surfaces: [String(localized: "Panel"), "⌘K"],
@@ -186,6 +190,7 @@ enum LibraryActions {
         case "site-optimisations": return SiteOptimisationsSwitch.shared.isOn
         case "live-folders": return library.liveFoldersOn
         case "space-routing": return SpaceRouter.shared.isEnabled
+        case SmartFolders.id: return SmartFolders.shared.isOn
         case "agents": return library.agents.isEnabled   // Whether agents can connect, not just whether the panel shows.
         default: return library.workbench.isEnabled(id)
         }
@@ -198,6 +203,7 @@ enum LibraryActions {
         case "privacy-cookies": library.settings.declineCookieBanners = on
         case "privacy-links": library.settings.cleanLinks = on
         case "site-optimisations": SiteOptimisationsSwitch.shared.isOn = on
+        case SmartFolders.id: SmartFolders.shared.isOn = on
         case "space-routing":
             SpaceRouter.shared.spacesProvider = { [library] in library.regularSpaces }
             SpaceRouter.shared.isEnabled = on
@@ -211,6 +217,7 @@ enum LibraryActions {
             if !on, browser.panel == id { browser.panel = nil }
         }
         guard announce, let p = LibraryCatalog.plugin(id) else { return }
+        if on, id == SmartFolders.id, let problem = AppleModel.problem { return browser.showToast(problem) }
         browser.showToast(on ? String(localized: "\(p.title) is on") : String(localized: "\(p.title) is off"))
     }
 
@@ -275,7 +282,7 @@ struct LibraryView: View {
     private var packs: [PluginPack] { LibraryCatalog.packs.filter { matches($0.title, $0.blurb, "pack") } }
     private var tools: [PluginInfo] {
         let extra = ["live-folders": "github gitlab pull requests merge requests rss feed follow", "boosts": "site styles css script zap font",
-                     "space-routing": "routing rules work personal air traffic"]
+                     "space-routing": "routing rules work personal air traffic", "smart-folders": "apple intelligence ai model tidy sort name"]
         return LibraryCatalog.toolPlugins.filter { matches($0.title, $0.blurb, extra[$0.id] ?? "") }
     }
     private var privacy: [PluginInfo] { LibraryCatalog.privacyPlugins.filter { matches($0.title, $0.blurb, "privacy performance speed") } }
@@ -1225,6 +1232,9 @@ private struct PluginDetail: View {
                 DetailArt(id: plugin.id)
                 if !on { offNote }
                 Text(plugin.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                if plugin.id == SmartFolders.id, let problem = AppleModel.problem {
+                    Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.secondary)
+                }
                 if plugin.id == "live-folders" {
                     LiveFoldersSettings()
                         .disabled(!on)
@@ -1271,6 +1281,12 @@ private struct PluginDetail: View {
                 row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "Notes on this page and across the site."), isOn: nil),
                 row("cursorarrow.click.2", String(localized: "Add Note on right-click"), String(localized: "In every page's menu."), isOn: nil),
                 commandsRow,
+            ]
+        case SmartFolders.id:
+            return [
+                row("folder.badge.plus", String(localized: "New folders"), String(localized: "Named, with an icon, when you put tabs together. A name you type stays."), isOn: nil),
+                row("rectangle.3.group", String(localized: "Tidy Tabs"), String(localized: "Sorts loose tabs by topic. In the sidebar's menu and ⌘K."), isOn: nil),
+                row("character.cursor.ibeam", String(localized: "Suggest Name and Icon"), String(localized: "In a folder's right-click menu."), isOn: nil),
             ]
         case "agents":
             return [

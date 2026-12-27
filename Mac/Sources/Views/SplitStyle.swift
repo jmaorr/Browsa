@@ -84,7 +84,6 @@ struct SplitStyleEditor: View {
                     }
                     .onSubmit { browser.stylingSplit = nil }
             }
-            SplitPicture(hue: group.hue ?? SpacePalette.hue(of: browser.currentSpace), strength: strength, tabs: tabs)
             VStack(spacing: 8) {
                 swatches
                 if showsHues {
@@ -256,37 +255,5 @@ private struct SplitPageRow: View {
             }
         }
         .onHover { hovering = $0 }
-    }
-}
-
-/// The split itself, small, in its own colour: its pages side by side.
-private struct SplitPicture: View {
-    let hue: Double
-    /// 0 for a hint of the colour, 1 for nearly solid.
-    let strength: Double
-    let tabs: [BrowserTab]
-
-    var body: some View {
-        let glow = [0.74, 0.6, 0.46, 0.26].map { Color(nsColor: SpacePalette.hsl(hue, 0.12 + 0.56 * strength, $0 + 0.1 * (1 - strength))) }
-        HStack(spacing: 6) {
-            ForEach(tabs) { tab in
-                TabIcon(tab: tab, size: 20)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.white.opacity(0.2), in: .rect(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 0.75))
-            }
-        }
-        .padding(16)
-        .frame(height: 118)
-        .background {
-            ZStack {
-                StillGradient(colours: glow)
-                // Its shadows go to black; here they keep the colour.
-                LinearGradient(colors: [glow[1], glow[2]], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.6).blendMode(.lighten)
-            }
-        }
-        .clipShape(.rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
-        .accessibilityHidden(true)
     }
 }

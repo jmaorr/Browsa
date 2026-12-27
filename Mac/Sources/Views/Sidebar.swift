@@ -139,9 +139,6 @@ struct Sidebar: View {
                 NowPlaying()
                     .padding(.leading, 10)
                     .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
-                TidyCard()
-                    .padding(.leading, 10)
-                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
                 SidebarCardSlot()
                     .padding(.leading, 10)
                     .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
@@ -250,53 +247,61 @@ struct CompactSidebarRail: View {
     @State private var place = ListScroll()
 
     /// One entry per row the rail shows, in the order the shared drag targeting counts them.
-    /// The id is computed where the slot is built (on the main actor): BrowserTab is @MainActor,
-    /// so its id can't be read from this enum's own getter.
-    private enum RailSlot: Identifiable {
-        case tab(id: String, tab: BrowserTab, collapsed: Bool)
-        case folder(id: String, row: PinnedRow)
-        case gap
-
-        var id: String {
-            switch self {
-            case .tab(let id, _, _), .folder(let id, _): return id
-            case .gap: return "gap"
-            }
+    private struct RailSlot: Identifiable {
+        enum Kind {
+            case tab(BrowserTab)
+            case folder(PinnedFolder)
+            case gap
         }
+        let id: String
+        let kind: Kind
+        /// How many folders in it sits. The rail has no room to set it in: a box behind an open folder shows it.
+        var depth = 0
+        /// Being dragged: folded to nothing where it was.
+        var collapsed = false
+        var box: FolderBox?
     }
-
-    private var todayTabs: [BrowserTab] { browser.todayRows(in: space) }
 
     /// The pinned rows as laid out while a drag is under way: the lifted icon folded away and a
     /// sunken gap where it would land, counted among the other rows exactly as the full sidebar
     /// does, so a drop commits to the same place the gap shows.
     private var pinnedSlots: [RailSlot] {
+        let tree = space.pinnedTree
         let tabs = Dictionary(space.pinned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func slot(_ row: PinnedRow, collapsed: Bool = false) -> RailSlot? {
-            if row.isFolder { return .folder(id: "folder-\(row.id)", row: row) }
-            return tabs[row.id].map { .tab(id: "tab-\($0.id)", tab: $0, collapsed: collapsed) }
+            if row.isFolder {
+                return PinnedOutline.folder(row.id, in: tree).map { RailSlot(id: "folder-\(row.id)", kind: .folder($0), depth: row.depth, collapsed: collapsed) }
+            }
+            return tabs[row.id].map { RailSlot(id: "tab-\(row.id)", kind: .tab($0), depth: row.depth, collapsed: collapsed) }
         }
-        let lifted = dragging.liftedID
-        var slots = browser.pinnedRows(in: space, hiding: lifted).compactMap { slot($0) }
-        if case .pinned(let i, _)? = dragging.gap {
-            slots.insert(.gap, at: min(i, slots.count))
-        }
-        let all = browser.pinnedRows(in: space)
-        if let lifted, let i = all.firstIndex(where: { $0.id == lifted }), let s = slot(all[i], collapsed: true) {
-            slots.insert(s, at: min(i, slots.count))
-        }
-        return slots
+        let gap: (Int, Int)? = if case .pinned(let i, let depth)? = dragging.gap { (i, depth) } else { nil }
+        return laidOut(browser.pinnedRows(in: space, hiding: dragging.liftedID).compactMap { slot($0) }, gap: gap,
+                       lifted: browser.pinnedRows(in: space).enumerated().first { $0.element.id == dragging.liftedID }
+                           .flatMap { i, row in slot(row, collapsed: true).map { (i, $0) } })
     }
 
-    private func todaySlots(_ tabs: [BrowserTab]) -> [RailSlot] {
-        var slots = tabs.filter { !dragging.isLifted($0.id) }.map { RailSlot.tab(id: "tab-\($0.id)", tab: $0, collapsed: false) }
-        if let target = dragging.gap, target.isToday {
-            slots.insert(.gap, at: min(target.index, slots.count))
+    /// Today's tabs and folders, the same way.
+    private var todaySlots: [RailSlot] {
+        func slot(_ line: TodayLine, collapsed: Bool = false) -> RailSlot {
+            switch line {
+            case .tab(let t, let f): RailSlot(id: "tab-\(t.id)", kind: .tab(t), depth: f == nil ? 0 : 1, collapsed: collapsed)
+            case .folder(let f): RailSlot(id: "folder-\(f.id)", kind: .folder(f), collapsed: collapsed)
+            }
         }
-        if let i = tabs.firstIndex(where: { dragging.isLifted($0.id) }) {
-            slots.insert(.tab(id: "tab-\(tabs[i].id)", tab: tabs[i], collapsed: true), at: min(i, slots.count))
-        }
-        return slots
+        let gap = dragging.gap.flatMap { $0.isToday ? ($0.index, $0.depth) : nil }
+        return laidOut(browser.todayLines(in: space, hiding: dragging.liftedID).map { slot($0) }, gap: gap,
+                       lifted: browser.todayLines(in: space).enumerated().first { $0.element.id == dragging.liftedID }
+                           .map { ($0.offset, slot($0.element, collapsed: true)) })
+    }
+
+    private func laidOut(_ rows: [RailSlot], gap: (index: Int, depth: Int)?, lifted: (index: Int, slot: RailSlot)?) -> [RailSlot] {
+        var slots = rows
+        if let gap { slots.insert(RailSlot(id: "gap", kind: .gap, depth: gap.depth), at: min(gap.index, slots.count)) }
+        if let lifted { slots.insert(lifted.slot, at: min(lifted.index, slots.count)) }
+        let boxes = FolderBox.boxes(slots.map { s in
+            FolderBox.Line(folder: { if case .folder(let f) = s.kind { f } else { nil } }(), depth: s.depth, collapsed: s.collapsed)
+        }, groupsPlain: true)
+        return zip(slots, boxes).map { slot, box in var s = slot; s.box = box; return s }
     }
 
     /// New rail icons come in from the rail's width away, as the old list leaves by the same
@@ -305,7 +310,7 @@ struct CompactSidebarRail: View {
 
     var body: some View {
         let pinned = pinnedSlots
-        let today = todaySlots(todayTabs)
+        let today = todaySlots
         VStack(spacing: 4) {
             // The favourites grid, as a column of icons.
             RailFavorites()
@@ -407,40 +412,39 @@ struct CompactSidebarRail: View {
             // Frames the full sidebar reported for rows and the favourites grid don't exist in
             // the rail; drop them so drag targeting counts only what shows. The rail's own space
             // dots report their frames, and the full sidebar reports its own afresh on layout.
-            let visible = Set(browser.pinnedRows(in: space).map(\.id)).union(todayTabs.map(\.id))
+            let visible = Set(browser.pinnedRows(in: space).map(\.id)).union(browser.todayLines(in: space).map(\.id))
             dragging.rowFrames = dragging.rowFrames.filter { visible.contains($0.key) }
             dragging.favouritesFrame = .zero
             dragging.tileFrames = [:]
         }
     }
 
-    @ViewBuilder private func railSlot(_ slot: RailSlot) -> some View {
-        switch slot {
-        case .tab(_, let tab, let collapsed):
-            DraggableRailRow(tab: tab, space: space, collapsed: collapsed)
-        case .folder(_, let row):
-            folderIcon(row)
-        case .gap:
-            gap()
+    private func railSlot(_ slot: RailSlot) -> some View {
+        Group {
+            switch slot.kind {
+            case .tab(let tab): DraggableRailRow(tab: tab, space: space, collapsed: slot.collapsed)
+            case .folder(let folder): folderIcon(folder)
+            case .gap: gap()
+            }
         }
+        .modifier(FolderBoxFill(box: slot.box, gap: 6))
     }
 
-    /// A pinned folder's icon in the rail: a live folder shows its source's logo (GitHub, GitLab, a
-    /// site), a plain one the folder symbol. Clicking opens or closes it in place, as the full
+    /// A folder's icon in the rail: a live folder shows its source's logo (GitHub, GitLab, a
+    /// site), another its own icon and colour. Clicking opens or closes it in place, as the full
     /// sidebar's folder row does: its tabs show under it in the rail. Dropping a dragged icon on it
     /// files the tab inside. A live folder with nothing in it (no pull requests, or not signed in)
     /// takes no room: there is nothing to open, and the full sidebar explains why.
-    @ViewBuilder private func folderIcon(_ row: PinnedRow) -> some View {
-        let folder = PinnedOutline.folder(row.id, in: space.pinnedTree)
-        let emptyLive = folder.map { $0.live != nil && $0.children.isEmpty } ?? false
-        if emptyLive {
+    @ViewBuilder private func folderIcon(_ folder: PinnedFolder) -> some View {
+        if folder.live != nil, folder.children.isEmpty {
             Color.clear.frame(width: 1, height: 0)
                 // Cancels the stack's spacing, so the hidden folder takes no room at all.
                 .padding(.bottom, -6)
         } else {
-            RailFolderIcon(folder: folder, space: space)
+            RailFolderIcon(folder: folder, space: space, targeted: dragging.target == .folder(folder.id))
+                .frame(width: TabDensity.compactRailWidth - 8)
                 .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
-                    dragging.rowFrames[row.id] = $0
+                    dragging.rowFrames[folder.id] = $0
                 }
         }
     }
@@ -1519,7 +1523,6 @@ struct FavoriteTile: View {
             .accessibilityAction { browser.open(favorite) }
             .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
             .help(favorite.displayName)
-            .appPreview(favorite.url, title: favorite.displayName, browser: browser, blocked: isLifted || isCurrent)
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
                 .updating($held) { _, held, _ in held = true }
                 .onChanged { dragging.changed(favorite, from: $0.startLocation, to: $0.location, in: browser.currentSpace, browser: browser) }
@@ -2255,26 +2258,22 @@ private struct RailCountDot: View {
 /// live folder's unread count while it's closed.
 private struct RailFolderIcon: View {
     @Environment(Browser.self) private var browser
-    let folder: PinnedFolder?
+    let folder: PinnedFolder
     let space: Space
+    /// A tab held over it would go inside.
+    let targeted: Bool
     @State private var hovering = false
+    @State private var editing = false
 
     var body: some View {
-        let open = folder?.isOpen ?? false
+        let open = folder.isOpen
         VStack(spacing: 1) {
             Group {
-                if let live = folder?.live {
-                    LiveFolderIcon(kind: live.kind, isOpen: open)
-                } else {
-                    Image(systemName: "folder")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .symbolEffect(.bounce.down, options: .speed(1.6), value: open)
-                }
+                if let live = folder.live { LiveFolderIcon(kind: live.kind, isOpen: open) } else { FolderIcon(folder: folder) }
             }
             .frame(width: 18, height: 18)
             .overlay(alignment: .topTrailing) {
-                if let live = folder?.live, live.unreadCount > 0, !open {
+                if let live = folder.live, live.unreadCount > 0, !open {
                     Text("\(live.unreadCount)")
                         .font(.system(size: 8, weight: .bold).monospacedDigit())
                         .foregroundStyle(.white)
@@ -2291,29 +2290,20 @@ private struct RailFolderIcon: View {
         }
         .frame(width: 36, height: 34)
         .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(.primary.opacity(hovering ? 0.08 : (open ? 0.04 : 0)))
-        }
-        .contentShape(.rect)
-        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .onTapGesture { toggle() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(folder?.name ?? String(localized: "Folder"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { toggle() }
-        .help(folder.map { $0.isOpen ? String(localized: "Close \($0.name)") : String(localized: "Open \($0.name)") } ?? String(localized: "Folder"))
-        .contextMenu {
-            if let folder {
-                Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: "folder") { toggle() }
-                Button("Show in Full Sidebar", systemImage: "sidebar.leading") { browser.tabDensity = .comfortable }
+            if targeted { SunkenSlot(cornerRadius: 9, active: true) } else {
+                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(hovering ? 0.08 : 0))
             }
         }
-    }
-
-    private func toggle() {
-        guard let folder else { return }
-        withAnimation(Motion.quick) { browser.library.setPinnedFolder(folder.id, open: !folder.isOpen, in: space) }
-        if !folder.isOpen, folder.live != nil { browser.library.refreshLiveFolderIfStale(folder.id, in: space) }
+        .animation(Motion.snappy, value: targeted)
+        .contentShape(.rect)
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .onTapGesture { browser.toggleFolder(folder, in: space) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(folder.name)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { browser.toggleFolder(folder, in: space) }
+        .help(folder.name)
+        .modifier(FolderEditing(folder: folder, space: space, edge: .trailing, isShown: $editing))
     }
 }
 
