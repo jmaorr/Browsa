@@ -132,20 +132,19 @@ struct BrowserWindow: View {
                ? TopTabBar.height(for: browser.displayedAddressBarPlacement) : 0)
     }
 
-    /// The space's colour and shade, or a coloured split's, over the window material. It tints the sidebar and the frame
+    /// The space's colour and shade, over the window material. It tints the sidebar and the frame
     /// around the page, never the icons or the page itself.
     private var surface: (color: NSColor, opacity: Double, isDark: Bool) {
-        browser.windowSurface(dark: colorScheme == .dark)
+        SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
     }
 
     private var background: some View {
         ZStack {
             WindowMaterial(material: .sidebar)
             // Neutral until the intro reaches the sidebar, then the tint comes in.
-            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark))
+            SurfaceTint(colours: SpacePalette.surfaceColors(for: browser.currentSpace, dark: colorScheme == .dark))
                 .opacity(browser.isIntroHoldingSidebar ? 0 : surface.opacity)
                 .animation(Motion.spring, value: browser.selectedSpaceID)
-                .animation(Motion.spring, value: browser.tintedSplit?.id)
                 .animation(.easeInOut(duration: 0.5), value: browser.isIntroHoldingSidebar)
             SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
                 .opacity(browser.isIntroHoldingSidebar ? 0 : 1)
@@ -177,7 +176,7 @@ struct BrowserWindow: View {
                     .background {
                         ZStack {
                             WindowMaterial(material: .popover)
-                            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark)).opacity(surface.opacity)
+                            SurfaceTint(colours: SpacePalette.surfaceColors(for: browser.currentSpace, dark: colorScheme == .dark)).opacity(surface.opacity)
                             SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
                         }
                     }

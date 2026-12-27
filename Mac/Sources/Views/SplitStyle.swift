@@ -9,23 +9,6 @@ struct SplitStyling: Equatable {
 }
 
 extension Browser {
-    /// The split on screen, when it has a colour of its own: the window wears that instead of the Space's.
-    var tintedSplit: SplitStore.Group? {
-        guard let first = splitTabs?.first, let g = library.splits.group(containing: first.id), g.hue != nil else { return nil }
-        return g
-    }
-
-    /// What lies over the window's material: the split's colour while one is on screen, otherwise the Space's.
-    func windowSurface(dark: Bool) -> (color: NSColor, opacity: Double, isDark: Bool) {
-        if let g = tintedSplit, let hue = g.hue { return SpacePalette.surface(hue: hue, strength: g.shownStrength, dark: dark) }
-        return SpacePalette.surface(for: currentSpace, dark: dark)
-    }
-
-    /// The same as colours to blend, when the Space has more than one.
-    func windowColours(dark: Bool) -> [NSColor] {
-        tintedSplit == nil ? SpacePalette.surfaceColors(for: currentSpace, dark: dark) : [windowSurface(dark: dark).color]
-    }
-
     /// The full sidebar is docked, so a split has a row there to open its popover from.
     var showsSplitRows: Bool { displayedTabDensity != .compact && !displayedShowsTopTabBar && currentSpace.isSidebarOpen }
 
@@ -38,19 +21,10 @@ extension Browser {
 extension SplitStore.Group {
     static let strengths = 1...10
     var shownStrength: Int { min(max(strength ?? 5, Self.strengths.lowerBound), Self.strengths.upperBound) }
+    /// How much of its colour its row has, 0 to 1.
+    var fill: Double { Double(shownStrength - 1) / 9 }
     var tint: Color? { hue.map { Color(nsColor: SpacePalette.hsl($0, SpacePalette.saturation, 0.55)) } }
     var hasLook: Bool { name != nil || hue != nil || symbol != nil }
-}
-
-extension SpacePalette {
-    /// A colour laid over the window at one of ten strengths: a hint at 1, nearly solid at 10.
-    static func surface(hue: Double, strength: Int, dark: Bool) -> (color: NSColor, opacity: Double, isDark: Bool) {
-        let t = Double(strength - 1) / 9
-        let color = hsl(hue, dark ? saturation * 0.8 : saturation, dark ? 0.34 - t * 0.06 : 0.80 - t * 0.12)
-        let opacity = 0.16 + t * 0.72
-        let result = (dark ? 0.2 : 0.9) * (1 - opacity) + luminance(color) * opacity
-        return (color, opacity, result < 0.5)
-    }
 }
 
 /// Opens a split's popover from the view it's on.
@@ -85,7 +59,7 @@ struct SplitStyleEditor: View {
     private var group: SplitStore.Group { browser.library.splits.groups.first { $0.id == groupID } ?? .init(tabIDs: []) }
 
     /// The ten strengths as 0…1. Without a colour of its own, the split shows its Space’s.
-    private var strength: Double { group.hue == nil ? 0.5 : Double(group.shownStrength - 1) / 9 }
+    private var strength: Double { group.hue == nil ? 0.5 : group.fill }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -285,7 +259,7 @@ private struct SplitPageRow: View {
     }
 }
 
-/// The split itself, small, in its own colour: its pages side by side on what the window will look like.
+/// The split itself, small, in its own colour: its pages side by side.
 private struct SplitPicture: View {
     let hue: Double
     /// 0 for a hint of the colour, 1 for nearly solid.

@@ -1312,10 +1312,7 @@ private struct MoveToMenu: View {
                 }
                 if !tab.isPinned, let id = tab.todayFolderID, space.isTodayFolder(id) {
                     Button("Out of Folder", systemImage: "folder.badge.minus") {
-                        withAnimation(Motion.snappy) {
-                            for t in browser.rowTabs(tab) { t.todayFolderID = nil }
-                            browser.scheduleSave()
-                        }
+                        withAnimation(Motion.snappy) { browser.takeOutOfFolder(tab, in: space) }
                     }
                 }
                 if !space.todayFolders.isEmpty, !folders.isEmpty { Divider() }

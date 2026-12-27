@@ -453,11 +453,28 @@ final class Browser {
     /// Puts a tab in one of Today's folders, last, with the rest of its split.
     func put(_ tab: BrowserTab, inTodayFolder id: UUID, of space: Space) {
         guard !tab.isPrivate, space.isTodayFolder(id) else { return }
-        let split = rowTabs(tab)
-        let after = space.today.lastIndex { $0.todayFolderID == id && !split.map(\.id).contains($0.id) }
-        move(tab, before: after.flatMap { i in space.today[(i + 1)...].first { !split.map(\.id).contains($0.id) } } , pinned: false)
-        for t in split { t.favoriteID = nil; t.todayFolderID = id }
+        for t in rowTabs(tab) { t.favoriteID = nil }
+        let lines = todayLines(in: space, hiding: rowID(tab, in: space))
+        place(tab, at: TodayOutline.end(of: id, in: lines), folder: id, lines: lines, in: space)
+    }
+
+    /// Takes a tab out of its folder in Today, to just below it, with the rest of its split.
+    func takeOutOfFolder(_ tab: BrowserTab, in space: Space) {
+        guard let id = tab.todayFolderID, space.isTodayFolder(id) else { return }
+        let lines = todayLines(in: space, hiding: rowID(tab, in: space))
+        place(tab, at: TodayOutline.end(of: id, in: lines), folder: nil, lines: lines, in: space)
+    }
+
+    /// Puts a tab in a slot among Today's lines, in a folder or in none (see `Space.placeToday`).
+    func place(_ tab: BrowserTab, at index: Int, folder: UUID?, lines: [TodayLine], in space: Space) {
+        space.placeToday(tab, row: rowTabs(tab), at: index, folder: folder, lines: lines, isListed: lists) { move($0, before: $1, pinned: false) }
         scheduleSave()
+    }
+
+    /// The tab whose id a tab's row in the sidebar goes by: a split's first.
+    private func rowID(_ tab: BrowserTab, in space: Space) -> UUID {
+        let row = Set(rowTabs(tab).map(\.id))
+        return todayRows(in: space).first { row.contains($0.id) }?.id ?? tab.id
     }
 
     /// A new folder where `tab` is, pinned or not, holding it; without a tab, an empty one in Today.

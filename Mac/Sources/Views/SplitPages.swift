@@ -781,7 +781,7 @@ struct SplitTabRow: View {
         .font(.system(size: 13))
         .background {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(group?.tint.map { AnyShapeStyle($0.opacity(selected ? 0.28 : hovering ? 0.22 : 0.17)) }
+                .fill(group?.tint.map { AnyShapeStyle($0.opacity((selected ? 0.12 : hovering ? 0.08 : 0.05) + 0.3 * (group?.fill ?? 0.5))) }
                       ?? AnyShapeStyle(.primary.opacity(selected ? 0.1 : (hovering ? 0.07 : 0.045))))
         }
         .contentShape(.rect)

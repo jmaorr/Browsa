@@ -48,7 +48,11 @@ public struct TabPlacement {
     /// Puts a new tab into Today at `index`. With an opener, the tab remembers it (closing goes back
     /// there) and joins its run of links.
     public mutating func place(_ tab: BrowserTab, in space: Space, at index: Int, opener: BrowserTab?) {
-        space.today.insert(tab, at: min(max(index, 0), space.today.count))
+        var index = min(max(index, 0), space.today.count)
+        // Between a folder's tabs: below the folder instead, where the sidebar shows it.
+        while index > 0, index < space.today.count, let folder = space.today[index].todayFolderID,
+              folder == space.today[index - 1].todayFolderID, tab.todayFolderID != folder { index += 1 }
+        space.today.insert(tab, at: index)
         if let opener {
             tab.openerID = opener.id
             linkRun = LinkRun(opener: opener.id, last: tab.id)

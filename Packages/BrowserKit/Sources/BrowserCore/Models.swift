@@ -152,7 +152,7 @@ public final class Space: Identifiable {
     /// How the pinned tabs are arranged into folders (Mac). Read it through `pinnedTree`, which
     /// fits it to `pinned`. iOS doesn't show folders and keeps it as it is.
     public var pinnedLayout: [PinnedNode] = []
-    public var today: [BrowserTab]
+    public var today: [BrowserTab] { didSet { holdFoldersEmptied(since: oldValue) } }
     /// Folders among Today's tabs (Mac, see `TodayOutline`). What's in one is each tab's `todayFolderID`.
     public var todayFolders: [PinnedFolder] = []
     public var selectedTabID: UUID?

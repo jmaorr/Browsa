@@ -136,6 +136,16 @@ final class SidebarDragging {
             ended(fav, in: space, browser: browser)
             return true
         }
+        if let folder = space.todayFolders.first(where: { rowFrames[$0.id]?.contains(a) == true }) {
+            for i in 0...steps {
+                let t = Double(i) / Double(steps)
+                changed(folder: folder.id, from: a, to: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), in: space, browser: browser)
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            try? await Task.sleep(for: .seconds(hold + 0.15))
+            ended(folder: folder.id, in: space, browser: browser)
+            return true
+        }
         let rows = browser.todayRows(in: space).map(\.id) + browser.pinnedRows(in: space).map(\.id)
         guard let tab = space.allTabs.first(where: { rows.contains($0.id) && rowFrames[$0.id]?.contains(a) == true }) else { return false }
         for i in 0...steps {
@@ -391,30 +401,9 @@ final class SidebarDragging {
         return .today(index, folder: edge >= Self.indent / 2 ? last : nil)
     }
 
-    /// The tab a slot in Today comes before; nil at the end. A folder's line stands for its first tab.
-    private func tab(after index: Int, in lines: [TodayLine], of space: Space) -> BrowserTab? {
-        for line in lines.dropFirst(index) {
-            switch line {
-            case .tab(let t, _): return t
-            case .folder(let f):
-                if let first = f.children.first?.id, let t = space.today.first(where: { $0.id == first }) { return t }
-            }
-        }
-        return nil
-    }
-
     private func drop(_ tab: BrowserTab, at target: Target, lines: [TodayLine], in space: Space, browser: Browser) {
-        var folder: UUID?
-        if case .today(_, let f) = target { folder = f }
-        let row = browser.rowTabs(tab)
-        // Last in a folder: after what's in it, whatever comes next in the list.
-        if let folder, !(target.index < lines.count && lines[target.index].folderID == folder) {
-            browser.put(tab, inTodayFolder: folder, of: space)
-            return
-        }
-        browser.move(tab, before: self.tab(after: target.index, in: lines, of: space), pinned: false)
-        for t in row { t.todayFolderID = folder }
-        browser.scheduleSave()
+        let folder: UUID? = if case .today(_, let f) = target { f } else { nil }
+        browser.place(tab, at: target.index, folder: folder, lines: lines, in: space)
     }
 
     // MARK: Pinned folders
@@ -518,14 +507,12 @@ final class SidebarDragging {
                 else { browser.library.movePinned(id, to: place, in: space) }
                 return
             }
-            let before = tab(after: target.index, in: todayLines(in: space, hiding: id), of: space)
-            if space.isTodayFolder(id) {
-                for tab in space.tabs(inTodayFolder: id) {
-                    browser.library.move(tab, before: before, pinned: false, fallback: space)
-                }
-            } else {
-                browser.library.unpinFolder(id, in: space, before: .some(before))
+            let lines = todayLines(in: space, hiding: id)
+            guard let folder = space.isTodayFolder(id) ? id : browser.library.unpinFolder(id, in: space) else { return }
+            space.placeTodayFolder(folder, at: target.index, lines: lines, isListed: browser.lists) {
+                browser.library.move($0, before: $1, pinned: false, fallback: space)
             }
+            browser.scheduleSave()
         }
     }
 

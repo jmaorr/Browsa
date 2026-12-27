@@ -394,6 +394,13 @@ enum SpikeHarness {
             browser.renamingFolderID = nil
             if let f = browser.currentSpace.todayFolders.last { browser.library.editFolder(f.id, in: browser.currentSpace) {
                 $0.name = j["name"] as? String ?? $0.name; $0.color = j["color"] as? String; $0.symbol = j["symbol"] as? String } }
+        case "todayLines":
+            // What Today shows, line by line, with the middle of each in sidebar points (for `spikeDrag`).
+            let frames = SidebarDragging.latest?.rowFrames ?? [:]
+            return .json(["lines": browser.todayLines(in: browser.currentSpace).map { line in
+                let name = switch line { case .folder(let f): "[\(f.name)]"; case .tab(let t, let f): (f == nil ? "" : "    ") + browser.rowTabs(t).map(\.displayTitle).joined(separator: " | ") }
+                return "\(Int(frames[line.id]?.midY ?? -1)) \(name)"
+            }])
         case "todayFolderEnd":
             for f in browser.currentSpace.todayFolders where f.name == j["name"] as? String { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
         case "panel":
