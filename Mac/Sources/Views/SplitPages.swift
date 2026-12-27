@@ -791,20 +791,22 @@ struct SplitTabRow: View {
         .accessibilityLabel(group?.name ?? String(localized: "Split View"))
     }
 
-    /// The split's icon and name. A click opens its popover.
+    /// The split's icon and name. A click opens its popover. Not a `Button`: that keeps the press to itself until the
+    /// mouse is let go, so dragging the row by its name moved it without showing it lifted.
     private func header(_ group: SplitStore.Group) -> some View {
         let tint = group.tint.map { AnyShapeStyle($0.mix(with: .primary, by: 0.4)) } ?? AnyShapeStyle(.secondary)
-        return Button { browser.styleSplit(containing: tabs[0], fromSidebar: true) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: group.symbol ?? "rectangle.split.2x1").font(.system(size: 11, weight: .semibold)).frame(width: 16)
-                Text(group.name ?? String(localized: "Split View")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(tint)
-            .padding(.horizontal, 9).padding(.top, 3).frame(height: 25)
-            .contentShape(.rect)
+        return HStack(spacing: 6) {
+            Image(systemName: group.symbol ?? "rectangle.split.2x1").font(.system(size: 11, weight: .semibold)).frame(width: 16)
+            Text(group.name ?? String(localized: "Split View")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(tint)
+        .padding(.horizontal, 9).padding(.top, 3).frame(height: 25)
+        .contentShape(.rect)
+        .onTapGesture { browser.styleSplit(containing: tabs[0], fromSidebar: true) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { browser.styleSplit(containing: tabs[0], fromSidebar: true) }
         .help("Name, colour and pages")
     }
 }

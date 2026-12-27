@@ -542,6 +542,9 @@ enum SpikeHarness {
                           "muted": browser.currentTab.map(library.isMuted) ?? false, "tabs": browser.orderedTabs.map(\.displayTitle)])
         case "toggleSidebar":
             browser.toggleSidebar()
+        case "dragHold":
+            // {"ms":800}: how much longer `spikectl drag` (real mouse events) stays down at its end, for a photo of it.
+            SpikeInput.holds = j["ms"] as? Int ?? 0
         case "spikeDrag":
             // {"from":[x,y],"to":[x,y],"duration":0.4,"hold":1.5} — sidebar-space points (origin
             // at the sidebar's top-left); holds before dropping so screenshots catch the lift.
