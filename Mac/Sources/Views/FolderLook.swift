@@ -172,8 +172,8 @@ private struct FolderIconButton: View {
     }
 }
 
-/// The folder on Browsa's own living gradient (the Performance card's), in the folder's colour. Drag across it
-/// for more or less of that colour: the ticks swell under the pointer and the gradient wakes up.
+/// The folder on the Performance card's gradient, in the folder's colour. Drag across it for more or less of that
+/// colour: the ticks swell under the pointer.
 private struct FolderLookCard: View {
     let name: String
     let symbol: String
@@ -182,7 +182,6 @@ private struct FolderLookCard: View {
     let strength: Double?
     let set: (Double) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dragging = false
     @State private var hovering = false
 
     private var hasScale: Bool { tint != nil && strength != nil }
@@ -215,9 +214,8 @@ private struct FolderLookCard: View {
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
                 guard hasScale else { return }
-                dragging = true
                 turn(to: Double((v.location.x - Self.edge) / (proxy.size.width - Self.edge * 2)))
-            }.onEnded { _ in dragging = false })
+            })
         }
         .clipShape(shape)
         .overlay { shape.strokeBorder(.white.opacity(0.12)) }
@@ -246,7 +244,7 @@ private struct FolderLookCard: View {
 
     private func gradient(_ size: CGSize) -> some View {
         let base = tint ?? Color(white: 0.55)
-        return LivingGradient(colours: [base.mix(with: .white, by: 0.45), base.mix(with: .white, by: 0.12), base.mix(with: .black, by: 0.2), .black], speed: dragging ? 3 : 1)
+        return StillGradient(colours: [base.mix(with: .white, by: 0.45), base.mix(with: .white, by: 0.12), base.mix(with: .black, by: 0.2), .black])
     }
 
     private func turn(to new: Double) {
@@ -257,25 +255,19 @@ private struct FolderLookCard: View {
     }
 }
 
-/// Browsa's flowing gradient, as on the Performance card, in four colours from light to deep.
-struct LivingGradient: View {
+/// The Performance card's gradient in four colours from light to deep, standing still: drawn once, and again only
+/// when its colours or size change.
+struct StillGradient: View {
     let colours: [Color]
-    var speed: Double = 1
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.self) private var environment
-    @State private var clock = GlowClock()
 
     var body: some View {
         let c = colours.map { $0.resolve(in: environment) }
         GeometryReader { proxy in
-            // Still behind another app: nobody's looking, and it would keep the graphics chip awake.
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || environment.controlActiveState == .inactive)) { context in
-                let t = clock.advance(to: context.date, speed: reduceMotion ? 0 : speed)
-                Rectangle().colorEffect(ShaderLibrary.performanceGlow(
-                    .float2(proxy.size), .float(t * 2), .float(0.3),
-                    .float3(c[0].red, c[0].green, c[0].blue), .float3(c[1].red, c[1].green, c[1].blue),
-                    .float3(c[2].red, c[2].green, c[2].blue), .float3(c[3].red, c[3].green, c[3].blue), .float3(0, 0, 0)))
-            }
+            Rectangle().colorEffect(ShaderLibrary.performanceGlow(
+                .float2(proxy.size), .float(12), .float(0.3),
+                .float3(c[0].red, c[0].green, c[0].blue), .float3(c[1].red, c[1].green, c[1].blue),
+                .float3(c[2].red, c[2].green, c[2].blue), .float3(c[3].red, c[3].green, c[3].blue), .float3(0, 0, 0)))
         }
     }
 }

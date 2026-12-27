@@ -285,7 +285,7 @@ private struct SplitPageRow: View {
     }
 }
 
-/// The split itself, small, in its own living colour: its pages side by side on what the window will look like.
+/// The split itself, small, in its own colour: its pages side by side on what the window will look like.
 private struct SplitPicture: View {
     let hue: Double
     /// 0 for a hint of the colour, 1 for nearly solid.
@@ -306,7 +306,7 @@ private struct SplitPicture: View {
         .frame(height: 118)
         .background {
             ZStack {
-                LivingGradient(colours: glow)
+                StillGradient(colours: glow)
                 // Its shadows go to black; here they keep the colour.
                 LinearGradient(colors: [glow[1], glow[2]], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.6).blendMode(.lighten)
             }

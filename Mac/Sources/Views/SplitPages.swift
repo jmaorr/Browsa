@@ -755,9 +755,8 @@ struct SidebarRow: View {
     }
 }
 
-/// A split in the sidebar: its tabs as rows of their own, one under the other, joined by a thread
-/// down the left. Click a tab to bring its pane to the front. Drag a tab out to unlink it; drag the
-/// thread to move them all.
+/// A split in the sidebar: one row with its tabs side by side, as their pages are. Click a tab to bring its pane to
+/// the front; drag anywhere to move them together. A split with a name or an icon has them above its tabs.
 struct SplitTabRow: View {
     @Environment(Browser.self) private var browser
     let tabs: [BrowserTab]
@@ -765,21 +764,21 @@ struct SplitTabRow: View {
     var isLifted = false
     @State private var hovering = false
 
+    static let height: CGFloat = 34
     static let padding: CGFloat = 3
-    static let lineHeight: CGFloat = 30
-    static let lineSpacing: CGFloat = 2
-    /// The thread's own room, and what to take hold of to drag the whole row.
-    private static let threadWidth: CGFloat = 15
 
     private var group: SplitStore.Group? { tabs.first.flatMap { browser.library.splits.group(containing: $0.id) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let group, group.hasLook, !tabs[0].isPrivate { header(group) }
-            threaded
+            if let group, group.name != nil || group.symbol != nil, !tabs[0].isPrivate { header(group) }
+            HStack(spacing: Self.padding) {
+                ForEach(tabs) { SplitTabSegment(tab: $0, rowSelected: selected, isLifted: isLifted) }
+            }
+            .padding(Self.padding)
+            .frame(height: Self.height)
         }
         .font(.system(size: 13))
-        .padding(Self.padding)
         .background {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(group?.tint.map { AnyShapeStyle($0.opacity(selected ? 0.28 : hovering ? 0.22 : 0.17)) }
@@ -792,76 +791,34 @@ struct SplitTabRow: View {
         .accessibilityLabel(group?.name ?? String(localized: "Split View"))
     }
 
-    /// The split's icon and name, once it has a look. A click opens its popover.
+    /// The split's icon and name. A click opens its popover.
     private func header(_ group: SplitStore.Group) -> some View {
         let tint = group.tint.map { AnyShapeStyle($0.mix(with: .primary, by: 0.4)) } ?? AnyShapeStyle(.secondary)
         return Button { browser.styleSplit(containing: tabs[0], fromSidebar: true) } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(systemName: group.symbol ?? "rectangle.split.2x1").font(.system(size: 11, weight: .semibold)).frame(width: 16)
                 Text(group.name ?? String(localized: "Split View")).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(tint)
-            .padding(.horizontal, 6).frame(height: 24)
+            .padding(.horizontal, 9).padding(.top, 3).frame(height: 25)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .help("Name, colour and pages")
     }
-
-    private var threaded: some View {
-        HStack(spacing: 0) {
-            Thread(line: Self.lineHeight)
-                .stroke(.primary.opacity(selected ? 0.5 : 0.28), style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .frame(width: Self.threadWidth)
-                .contentShape(.rect)
-                .help("Linked in Split View. Drag to move them together, or drag a tab out to unlink it.")
-            VStack(spacing: Self.lineSpacing) {
-                ForEach(tabs) { tab in
-                    SplitTabSegment(tab: tab, rowSelected: selected, inFront: browser.currentTab?.id == tab.id, isLifted: isLifted)
-                }
-            }
-        }
-    }
-
-    /// Out of the first tab's side, down past the others, into the last one's, touching each on the way.
-    private struct Thread: Shape {
-        let line: CGFloat
-
-        func path(in rect: CGRect) -> Path {
-            let left = rect.minX + 6, right = rect.maxX - 1, bend: CGFloat = 6
-            let top = rect.minY + line / 2, bottom = rect.maxY - line / 2
-            var path = Path()
-            // One bracket from each tab to the next: in between, the line curves in to the tab and out again.
-            var y = top
-            while y < bottom - 1 {
-                let next = min(y + line + SplitTabRow.lineSpacing, bottom)
-                path.move(to: CGPoint(x: right, y: y))
-                path.addArc(tangent1End: CGPoint(x: left, y: y), tangent2End: CGPoint(x: left, y: next), radius: bend)
-                path.addArc(tangent1End: CGPoint(x: left, y: next), tangent2End: CGPoint(x: right, y: next), radius: bend)
-                path.addLine(to: CGPoint(x: right, y: next))
-                y = next
-            }
-            return path
-        }
-    }
 }
 
-/// One tab's line in a split's sidebar row. The one whose pane is in front stands out a little.
+/// One tab's part of a split's sidebar row.
 private struct SplitTabSegment: View {
     @Environment(Browser.self) private var browser
-    @Environment(SidebarDragging.self) private var dragging
     let tab: BrowserTab
     let rowSelected: Bool
-    let inFront: Bool
-    /// Part of a row that's being dragged whole.
     var isLifted = false
     @State private var hovering = false
-    @GestureState private var held = false
 
     var body: some View {
-        let pulled = dragging.isPulled(tab.id)
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ZStack {
                 TabIcon(tab: tab, size: 16)
                     .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
@@ -879,45 +836,31 @@ private struct SplitTabSegment: View {
             if hovering, !isLifted {
                 Button { withAnimation(Motion.snappy) { browser.closeFromRow(tab) } } label: {
                     TabCloseGlyph(tab: tab)
-                        .font(.system(size: 10, weight: .bold))
-                        .frame(width: 18, height: 18)
-                        .background(.primary.opacity(0.12), in: .rect(cornerRadius: 5, style: .continuous))
+                        .font(.system(size: 9, weight: .bold))
+                        .frame(width: 16, height: 16)
+                        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 4, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
-                .transition(.scale.combined(with: .opacity))
+                .transition(.opacity)
             }
         }
-        .padding(.horizontal, 6)
-        .frame(height: SplitTabRow.lineHeight)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 6)
+        .padding(.trailing, 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(rowSelected && inFront ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0)))
-                .shadow(color: .black.opacity(rowSelected && inFront ? 0.08 : 0), radius: 1.5, y: 1)
+                .fill(rowSelected ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.08 : 0.04)))
+                .shadow(color: .black.opacity(rowSelected ? 0.08 : 0), radius: 1.5, y: 1)
         }
-        .opacity(pulled ? 0.3 : 1)
         .contentShape(.rect)
         .overlay { PickedMark(tab: tab, cornerRadius: 8) }
         .onTapGesture { browser.clickTab(tab) }
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu { TabMenu(tab: tab) }
         .help(tab.displayTitle.isEmpty ? (tab.url?.absoluteString ?? String(localized: "New Tab")) : tab.displayTitle)
-        .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
-            if !isLifted { dragging.threadFrames[tab.id] = $0 }
-        }
-        // On the tab itself, so it wins over the row's own drag: this one comes out of the thread.
-        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
-            .updating($held) { _, held, _ in held = true }
-            .onChanged { dragging.changed(tab, $0, in: space, browser: browser, fromThread: true) }
-            .onEnded { _ in dragging.ended(tab, in: space, browser: browser) }, isEnabled: !isLifted)
-        .onChange(of: held) { _, now in
-            if !now, dragging.isPulled(tab.id) { dragging.ended(tab, in: space, browser: browser) }
-        }
     }
-
-    private var space: Space { browser.space(containing: tab) ?? browser.currentSpace }
 }
 
 /// A tab's Split View items, in its sidebar menu.

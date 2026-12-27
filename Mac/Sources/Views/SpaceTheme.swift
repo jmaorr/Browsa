@@ -8,7 +8,6 @@ struct SpaceThemeEditor: View {
     @Bindable var space: Space
     let save: () -> Void
 
-    @State private var picking = false
     @State private var hoveringRevert = false
 
     /// The Space's colours as light or dark as Shade makes them, for the card.
@@ -52,15 +51,15 @@ struct SpaceThemeEditor: View {
         .frame(width: 296)
     }
 
-    /// The wheel on the Space's own colours, which flow, darken and get grain as you change them.
+    /// The wheel on the Space's own colours, which darken and get grain as you change them.
     private var hero: some View {
         let isOriginal = space.themeHue == nil && space.themeShade == nil && space.themeGrain == nil && space.appearance == nil
-        return SpaceColourWheel(points: Binding(get: { SpaceColors.mix(of: space) }, set: { use($0); picking = true }), grain: space.themeGrain ?? 0) { picking = false; save() }
+        return SpaceColourWheel(points: Binding(get: { SpaceColors.mix(of: space) }, set: { use($0) }), grain: space.themeGrain ?? 0) { save() }
             .frame(height: 188)
             .padding(.top, 16).padding(.horizontal, 12).padding(.bottom, 12)
             .background {
                 ZStack {
-                    LivingGradient(colours: glow, speed: picking ? 3 : 1)
+                    StillGradient(colours: glow)
                     // Its shadows go to black; here they keep the Space's colour.
                     LinearGradient(colors: [glow[1], glow[2]], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.6).blendMode(.lighten)
                     SurfaceGrain(amount: space.themeGrain ?? 0)
