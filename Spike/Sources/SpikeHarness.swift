@@ -468,9 +468,10 @@ enum SpikeHarness {
             let at = v.convert(NSPoint(x: v.bounds.midX + (j["dx"] as? Double ?? 0), y: v.bounds.midY + (j["dy"] as? Double ?? 0)), to: nil)
             guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return .error("No event") }
-            if j["out"] != nil { v.mouseExited(with: e) } else { v.mouseEntered(with: e) }
+            // Entered, then something else takes the cursor, then moved: the resize cursor has to come back.
+            if j["out"] != nil { v.mouseExited(with: e) } else { v.mouseEntered(with: e); NSCursor.arrow.set(); v.mouseMoved(with: e) }
             return .json(["dividerTakesClick": root.superview?.hitTest(at) === v, "x": at.x, "y": root.bounds.height - at.y,
-                          "shown": v.layer?.sublayers?.first?.opacity ?? -1, "widths": browser.splitTabs.map { browser.splitWidths($0) } ?? [],
+                          "shown": v.layer?.sublayers?.first?.opacity ?? -1, "resizeCursor": NSCursor.current == .resizeLeftRight, "widths": browser.splitTabs.map { browser.splitWidths($0) } ?? [],
                           "realPointer": "\(w.mouseLocationOutsideOfEventStream)", "windowIsKey": w.isKeyWindow])
         case "menuBar":
             // Every menu in the menu bar with its items; ✓ is ticked, ○ is off.

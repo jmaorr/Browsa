@@ -583,13 +583,21 @@ private struct SplitDivider: NSViewRepresentable {
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
         }
 
         override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
-        override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-        override func mouseEntered(with event: NSEvent) { hovering = true }
+        override func cursorUpdate(with event: NSEvent) { track(event) }
+        override func mouseEntered(with event: NSEvent) { track(event) }
+        override func mouseMoved(with event: NSEvent) { track(event) }
         override func mouseExited(with event: NSEvent) { hovering = false }
+
+        /// Sets the cursor on every move, not only on the way in: the pages and SwiftUI set theirs too.
+        private func track(_ event: NSEvent) {
+            let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+            if inside != hovering { hovering = inside }
+            if inside { NSCursor.resizeLeftRight.set() }
+        }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
 
