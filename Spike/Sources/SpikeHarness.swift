@@ -423,6 +423,9 @@ enum SpikeHarness {
             if let section = j["section"] as? String { UserDefaults.standard.set(section, forKey: "developerPanelSection") }
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
         case "toastAction": browser.toastActions.first?.run()
+        case "pretendKey":
+            // The window says it's the key one while the app stays in the background, so taps land as they do in front.
+            SpikeInput.pretendKey()
         case "popoverDrag":
             // {"from":[x,y],"to":[x,y]}: a drag inside the open popover, in its own points.
             guard let a = j["from"] as? [Double], let b = j["to"] as? [Double], let w = browser.nsWindow?.childWindows?.last else { return .error("Give from and to, with a popover open") }
@@ -465,9 +468,9 @@ enum SpikeHarness {
             let at = v.convert(NSPoint(x: v.bounds.midX + (j["dx"] as? Double ?? 0), y: v.bounds.midY + (j["dy"] as? Double ?? 0)), to: nil)
             guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return .error("No event") }
-            v.mouseMoved(with: e)
+            if j["out"] != nil { v.mouseExited(with: e) } else { v.mouseEntered(with: e) }
             return .json(["dividerTakesClick": root.superview?.hitTest(at) === v, "x": at.x, "y": root.bounds.height - at.y,
-                          "shown": v.subviews.first?.alphaValue ?? -1, "lit": (v.subviews.first as? NSGlassEffectView)?.tintColor != nil,
+                          "shown": v.layer?.sublayers?.first?.opacity ?? -1, "widths": browser.splitTabs.map { browser.splitWidths($0) } ?? [],
                           "realPointer": "\(w.mouseLocationOutsideOfEventStream)", "windowIsKey": w.isKeyWindow])
         case "menuBar":
             // Every menu in the menu bar with its items; ✓ is ticked, ○ is off.

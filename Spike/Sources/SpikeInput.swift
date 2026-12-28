@@ -14,6 +14,30 @@ enum SpikeInput {
             ?? NSApp.mainWindow
     }
 
+    private static var pretends = false
+
+    /// SwiftUI ignores taps in a window that isn't key. This answers yes for the browser windows without activating
+    /// the app, so a test doesn't take the keyboard from whoever is using the Mac.
+    static func pretendKey() {
+        guard !pretends, let real = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow)) else { return }
+        pretends = true
+        typealias Getter = @convention(c) (NSWindow, Selector) -> Bool
+        let original = unsafeBitCast(method_getImplementation(real), to: Getter.self)
+        let answer: @convention(block) (NSWindow) -> Bool = { w in
+            original(w, #selector(getter: NSWindow.isKeyWindow)) || (w.isVisible && w.className.contains("AppKitWindow"))
+        }
+        method_setImplementation(real, imp_implementationWithBlock(answer))
+        if let active = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive)) {
+            let yes: @convention(block) (NSApplication) -> Bool = { _ in true }
+            method_setImplementation(active, imp_implementationWithBlock(yes))
+        }
+        // SwiftUI keeps what it was last told, so it's told.
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        for w in NSApp.windows where w.isVisible && w.className.contains("AppKitWindow") {
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w)
+        }
+    }
+
     /// Menus open right now (context menus included). While one tracks, it reads the app's event
     /// queue itself, so keys must be posted there for arrows, return and escape to reach it.
     static var openMenus: [NSMenu] = []
