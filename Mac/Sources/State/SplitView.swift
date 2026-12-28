@@ -84,19 +84,6 @@ final class SplitStore {
         groups.removeAll { $0.tabIDs.contains(tabID) }
     }
 
-    /// Cuts a split in two after `tabID`. A side with one tab left is no split any more.
-    func cut(after tabID: UUID) {
-        guard let g = groups.firstIndex(where: { $0.tabIDs.contains(tabID) }),
-              let i = groups[g].tabIDs.firstIndex(of: tabID) else { return }
-        let ids = groups[g].tabIDs
-        var next = groups
-        var old = next.remove(at: g)
-        old.widths = [:]
-        // With three panes at most, one side at most is still a split: it stays the same one, look and all.
-        next.append(contentsOf: [Array(ids[...i]), Array(ids[(i + 1)...])].filter { $0.count > 1 }.map { old.tabIDs = $0; return old })
-        groups = next
-    }
-
     /// Moves a pane one place left (-1) or right (+1).
     func shift(_ tabID: UUID, by delta: Int) {
         guard let g = groups.firstIndex(where: { $0.tabIDs.contains(tabID) }),
@@ -280,13 +267,6 @@ extension Browser {
     /// Ends the split a tab is in. Every tab stays open, the one in front still showing.
     func separateSplit(containing tab: BrowserTab) {
         library.splits.dissolve(containing: tab.id)
-        scheduleSave()
-    }
-
-    /// Unlinks the panes on either side of a gutter: the one right after `tab`. The side with the tab
-    /// in front stays on screen, and the rest are tabs of their own again, just beside it in the list.
-    func unlinkSplit(after tab: BrowserTab) {
-        library.splits.cut(after: tab.id)
         scheduleSave()
     }
 

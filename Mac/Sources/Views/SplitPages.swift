@@ -6,8 +6,7 @@ import BrowserCore
 // MARK: - Page column
 
 /// Split View's page column: two or three page cards side by side, with the window's usual gap
-/// between them. The gaps are dividers you can drag (double-click one to even the panes up), with a
-/// button in the middle that unlinks the pages on either side.
+/// between them. The gaps are dividers you can drag (double-click one to even the panes up).
 /// Clicking into a pane brings it to the front: the address bar, find, Reader and ⌘W act on it.
 struct SplitPages: View {
     @Environment(Browser.self) private var browser
@@ -80,10 +79,8 @@ struct SplitPages: View {
                                 SplitDivider(
                                     onDrag: { drag(i, by: $0, available: available) },
                                     onEnd: endDrag,
-                                    onDoubleClick: { withAnimation(Motion.snappy) { browser.evenSplit(tabs) } },
-                                    onUnlink: { withAnimation(Motion.snappy) { browser.unlinkSplit(after: tabs[i]) } })
-                                    // Wide enough for the scissors; only the grab zone and the button itself take clicks.
-                                    .frame(width: SplitDivider.Handle.buttonSize + 8)
+                                    onDoubleClick: { withAnimation(Motion.snappy) { browser.evenSplit(tabs) } })
+                                    .frame(width: gap + Self.grabOverhang * 2)
                             }
                             .zIndex(1)
                     }
@@ -526,14 +523,11 @@ struct OutsideClickWatcher: NSViewRepresentable {
 
 /// The gap between two panes, as an AppKit view on top of the pages: it owns the resize cursor
 /// (a page under the pointer can't reset it) and the drag, so the drag stays steady while the
-/// panes reflow. A thin grabber shows in the gap while the pointer is on it, around a small button
-/// that unlinks the two pages. The button is part of this view, so the pointer never has to leave
-/// the gap (and lose it) to get there.
+/// panes reflow. A thin grabber shows in the gap while the pointer is on it.
 private struct SplitDivider: NSViewRepresentable {
     let onDrag: (CGFloat) -> Void
     let onEnd: () -> Void
     let onDoubleClick: () -> Void
-    let onUnlink: () -> Void
 
     func makeNSView(context: Context) -> Handle {
         let view = Handle()
@@ -547,56 +541,24 @@ private struct SplitDivider: NSViewRepresentable {
         view.onDrag = onDrag
         view.onEnd = onEnd
         view.onDoubleClick = onDoubleClick
-        view.onUnlink = onUnlink
     }
 
     final class Handle: NSView {
         var onDrag: (CGFloat) -> Void = { _ in }
         var onEnd: () -> Void = {}
         var onDoubleClick: () -> Void = {}
-        var onUnlink: () -> Void = {}
         private var startX: CGFloat?
-        /// Pressed on the button, not yet let go.
-        private var pressing = false { didSet { updateGrabber() } }
-        private var overButton = false { didSet { if overButton != oldValue { updateGrabber() } } }
-        /// The line, above and below the scissors, so it doesn't run through them.
-        private let grabbers = [CALayer(), CALayer()]
-        private let glass = NSGlassEffectView()
-        private let icon = NSImageView()
-        static let buttonSize: CGFloat = 28
-        /// The gap between the pages and a little over each one's edge.
-        private var strip: CGRect { bounds.insetBy(dx: (bounds.width - PageCard.inset) / 2 - SplitPages.grabOverhang, dy: 0) }
-        private var buttonFrame: CGRect {
-            CGRect(x: bounds.midX - Self.buttonSize / 2, y: bounds.midY - Self.buttonSize / 2, width: Self.buttonSize, height: Self.buttonSize)
-        }
-        private func isOnButton(_ p: CGPoint) -> Bool { hypot(p.x - bounds.midX, p.y - bounds.midY) <= Self.buttonSize / 2 }
+        private let grabber = CALayer()
         private var hovering = false { didSet { updateGrabber() } }
         private var dragging = false { didSet { updateGrabber() } }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
-            for g in grabbers {
-                g.cornerRadius = 1.5
-                g.opacity = 0
-                layer?.addSublayer(g)
-            }
-            let look = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-            icon.image = NSImage(systemSymbolName: "scissors", accessibilityDescription: nil)?.withSymbolConfiguration(look)
-            icon.imageScaling = .scaleNone
-            icon.frame = CGRect(x: 0, y: 0, width: Self.buttonSize, height: Self.buttonSize)
-            // Blades up, along the line they cut.
-            icon.frameCenterRotation = 90
-            let holder = NSView(frame: icon.frame)
-            holder.addSubview(icon)
-            glass.contentView = holder
-            glass.cornerRadius = Self.buttonSize / 2
-            glass.alphaValue = 0
-            addSubview(glass)
-            toolTip = String(localized: "Drag to resize, double-click to even up. Click the scissors to unlink the two pages.")
-            setAccessibilityElement(true)
-            setAccessibilityRole(.button)
-            setAccessibilityLabel(String(localized: "Unlink these pages"))
+            grabber.cornerRadius = 1.5
+            grabber.opacity = 0
+            layer?.addSublayer(grabber)
+            toolTip = String(localized: "Drag to resize. Double-click to even up.")
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -605,66 +567,33 @@ private struct SplitDivider: NSViewRepresentable {
             super.layout()
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            let length = min(32, bounds.height / 8), gap = Self.buttonSize / 2 + 5
-            glass.frame = buttonFrame
-            grabbers[0].frame = CGRect(x: bounds.midX - 1.5, y: bounds.midY + gap, width: 3, height: length)
-            grabbers[1].frame = CGRect(x: bounds.midX - 1.5, y: bounds.midY - gap - length, width: 3, height: length)
+            let height = min(44, bounds.height / 3)
+            grabber.frame = CGRect(x: bounds.midX - 1.5, y: bounds.midY - height / 2, width: 3, height: height)
             CATransaction.commit()
         }
 
         override func updateLayer() {
-            grabbers.forEach { $0.backgroundColor = NSColor.secondaryLabelColor.cgColor }
+            grabber.backgroundColor = NSColor.secondaryLabelColor.cgColor
         }
-
-        /// The page keeps its clicks everywhere but the grab zone, and the scissors while they show.
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            let p = superview.map { convert(point, from: $0) } ?? point
-            return strip.contains(p) || (glass.alphaValue > 0 && isOnButton(p)) ? self : nil
-        }
-
-        override func accessibilityPerformPress() -> Bool { onUnlink(); return true }
 
         private func updateGrabber() {
-            grabbers.forEach { $0.opacity = (hovering || dragging) ? (dragging ? 0.8 : 0.5) : 0 }
-            let shows = (hovering || pressing) && !dragging, lit = overButton || pressing
-            glass.tintColor = lit ? .controlAccentColor : nil
-            icon.contentTintColor = lit ? .white : .labelColor
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = Motion.reduced ? 0 : 0.15
-                glass.animator().alphaValue = shows ? 1 : 0
-            }
+            grabber.opacity = (hovering || dragging) ? (dragging ? 0.8 : 0.5) : 0
         }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
-            addTrackingArea(NSTrackingArea(rect: strip, options: [.cursorUpdate, .activeInKeyWindow], owner: self))
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
         }
 
-        override func resetCursorRects() {
-            addCursorRect(strip, cursor: .resizeLeftRight)
-            addCursorRect(buttonFrame.intersection(strip), cursor: .arrow)
-        }
-        override func cursorUpdate(with event: NSEvent) { track(event) }
-        override func mouseEntered(with event: NSEvent) { track(event) }
-        override func mouseMoved(with event: NSEvent) { track(event) }
-        override func mouseExited(with event: NSEvent) { hovering = false; overButton = false }
-
-        private func track(_ event: NSEvent) {
-            let p = convert(event.locationInWindow, from: nil)
-            // The scissors only come out over the gap, and stay while the pointer is on them.
-            let inside = strip.contains(p) || (hovering && isOnButton(p))
-            if inside != hovering { hovering = inside }
-            overButton = inside && isOnButton(p)
-            guard inside else { return }
-            (overButton ? NSCursor.arrow : .resizeLeftRight).set()
-        }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+        override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+        override func mouseEntered(with event: NSEvent) { hovering = true }
+        override func mouseExited(with event: NSEvent) { hovering = false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
 
         override func mouseDown(with event: NSEvent) {
-            if isOnButton(convert(event.locationInWindow, from: nil)) { pressing = true; startX = event.locationInWindow.x; return }
             if event.clickCount == 2 { onDoubleClick(); return }
             startX = event.locationInWindow.x
             dragging = true
@@ -672,12 +601,6 @@ private struct SplitDivider: NSViewRepresentable {
 
         override func mouseDragged(with event: NSEvent) {
             guard let startX else { return }
-            if pressing {
-                // A press that turns into a drag resizes, as anywhere else in the gap.
-                guard abs(event.locationInWindow.x - startX) > 3 else { return }
-                pressing = false
-                dragging = true
-            }
             NSCursor.resizeLeftRight.set()
             onDrag((event.locationInWindow.x - startX) * ReadingDirection.sign)
         }
@@ -685,7 +608,6 @@ private struct SplitDivider: NSViewRepresentable {
         override func mouseUp(with event: NSEvent) {
             guard startX != nil else { return }
             startX = nil
-            if pressing { pressing = false; onUnlink(); return }
             dragging = false
             onEnd()
         }
