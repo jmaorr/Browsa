@@ -2,21 +2,19 @@ import SwiftUI
 import BrowserCore
 import Suggest
 
-/// Over a page an agent is using: a thin glow along its edge, the agent's own cursor saying what it's doing,
+/// Over a page an agent is using: the orb's light rising from the bottom, the agent's own cursor saying what it's doing,
 /// and a bar with Take Over and Stop. All of it is drawn over the page, never in it, so the page can't
 /// see it and it isn't in the agent's screenshots. Clicks go through to the page, except on the bar.
 struct AgentPresenceView: View {
     @Environment(Browser.self) private var browser
     let tab: BrowserTab
-    /// The page card's corners, for the light to follow.
-    var radius: CGFloat = 10
     private var agents: AgentBridge { browser.library.agents }
 
     var body: some View {
         let presence = agents.presence[tab.id], hold = agents.holds[tab.id]
         ZStack(alignment: .bottom) {
             if let presence {
-                AgentGlowView(color: AgentIdentity.color(for: presence.caller), radius: radius).transition(.opacity)
+                AgentGlowView(colors: SpacePalette.swatch(for: browser.space(containing: tab) ?? browser.currentSpace)).transition(.opacity)
                 AgentCursorView(presence: presence, host: tab.url.map(URLNormalizer.displayHost))
                     .transition(.opacity)
             }
@@ -30,24 +28,26 @@ struct AgentPresenceView: View {
     }
 }
 
-/// The glow along the page's edge: the orb's liquid, in the colour of the agent's cursor.
+/// The light behind the agent's bar: the orb's liquid, in the Space's colours like the orb itself.
 private struct AgentGlowView: View {
-    let color: Color
-    let radius: CGFloat
+    /// How far up the page it can reach.
+    private static let height: CGFloat = 170
+    let colors: [Color]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.self) private var environment
     @State private var start = Date()
     @State private var visible = true
 
     var body: some View {
-        let ramp = OrbView.ramp([color], in: environment)
+        let ramp = OrbView.ramp(colors, in: environment)
         GeometryReader { proxy in
             // Keeps moving while another app is in front: that's when you glance over at an agent.
             TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion || !visible)) { context in
                 Rectangle().colorEffect(ShaderLibrary.agentGlow(
-                    .float2(proxy.size), .float(context.date.timeIntervalSince(start)), .float(max(radius, 1)), .floatArray(ramp)))
+                    .float2(proxy.size), .float(context.date.timeIntervalSince(start)), .floatArray(ramp)))
             }
         }
+        .frame(height: Self.height)
         .background { WindowVisibility { visible = $0 } }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

@@ -183,7 +183,7 @@ struct PageCardView: View {
             }
         }
         .overlay {
-            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab, radius: radii.topLeft).clipShape(PageCardShape(radii: radii)) }
+            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab).clipShape(PageCardShape(radii: radii)) }
         }
         .overlay(alignment: .top) { if isFront { AgentPageOverlay() } }
         .overlay {

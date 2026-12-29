@@ -2,7 +2,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// The liquid itself, shared by the orb (EmptyOrb.metal) and the light round a page an agent is using (AgentGlow.metal).
+// The liquid itself, shared by the orb (EmptyOrb.metal) and the light under a page an agent is using (AgentGlow.metal).
 
 // Browsa's orb: one smooth surface of slow liquid, coloured only by its height. There's no lamp and no gloss.
 // What looks like light is the surface climbing through the ramp of colours from `OrbColors`.
