@@ -69,6 +69,7 @@ private struct AppPreviewCard: View {
             }
             .frame(width: 320, height: 225).clipShape(.rect(cornerRadius: 8, style: .continuous))
             Text(verbatim: title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            if AppPreview.isCalendar(url) { NextMeetingLine() }
         }
         .frame(width: 320).padding(10)
         .task {

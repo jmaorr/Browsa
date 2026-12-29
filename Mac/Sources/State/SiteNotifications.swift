@@ -102,6 +102,17 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
         center.removeDeliveredNotifications(withIdentifiers: [identifier])
     }
 
+    /// A meeting is about to start. Clicking joins it.
+    func show(meeting: String, title: String, body: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = [Key.meeting: meeting]
+        guard await systemAllows() else { return }
+        try? await center.add(UNNotificationRequest(identifier: "meeting|\(meeting)", content: content, trigger: nil))
+    }
+
     // MARK: UNUserNotificationCenterDelegate
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
@@ -113,6 +124,7 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
         let info = response.notification.request.content.userInfo
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let tab = (info[Key.tab] as? String).flatMap(UUID.init(uuidString:))
+        if let meeting = info[Key.meeting] as? String { await Meetings.shared.join(meeting); return }
         let id = info[Key.id] as? String
         guard let tabID = tab, let id else { return }
         await clicked(tab: tabID, id: id)
@@ -134,6 +146,7 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     private enum Key {
         static let tab = "browsaTab"
+        static let meeting = "browsaMeeting"
         static let id = "browsaNotification"
     }
 

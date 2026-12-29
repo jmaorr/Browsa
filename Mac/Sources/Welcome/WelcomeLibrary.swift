@@ -38,6 +38,7 @@ struct AddOnsPanel: View {
         let agents = ["agents"]
         let first: [PluginInfo] = [
             // Meetings
+            .meetings,
         ] + few.compactMap(LibraryCatalog.plugin)
         let last = (title: String?.some(String(localized: "If you use coding agents")), plugins: agents.compactMap(LibraryCatalog.plugin))
         guard showsAll else { return [(nil, first), last] }

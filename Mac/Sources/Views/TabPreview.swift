@@ -227,6 +227,7 @@ struct TabPreviewCard: View {
                     Spacer(minLength: 0)
                 }
             }
+            if tab.isPinned, AppPreview.isCalendar(tab.url) { NextMeetingLine() }
         }
         .frame(width: size.width)
         .padding(10)

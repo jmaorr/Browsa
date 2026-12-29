@@ -30,6 +30,19 @@ enum BuiltInTools {
         // Easels
         // Meetings
         workbench.register(Tool(
+            id: "meetings", title: String(localized: "Meetings"), symbol: "calendar",
+            summary: String(localized: "Today’s calls, a reminder just before, and Join"),
+            panel: { AnyView(MeetingsPanel()) },
+            sidebar: { AnyView(MeetingCard()) },
+            sidebarIsEmpty: { Meetings.shared.next == nil },
+            liveCommands: {
+                Meetings.shared.today.filter { $0.call != nil && $0.end > .now }.prefix(3).map { m in
+                    ToolCommand(id: "join:" + m.id, title: String(localized: "Join \(m.title)"), subtitle: m.start.formatted(date: .omitted, time: .shortened),
+                                symbol: "video", keywords: ["meeting", "call", "calendar"]) { Meetings.shared.join(m, in: $0) }
+                }
+            }))
+
+        workbench.register(Tool(
             id: "boosts", title: String(localized: "Boosts"), symbol: "paintbrush.pointed",
             summary: String(localized: "Your own font, colour and fewer distractions on this site"),
             panel: { AnyView(BoostPanel()) },

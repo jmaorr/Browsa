@@ -470,6 +470,7 @@ final class Library {
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
         SystemScreenshots.shared.start(library: self)
+        Meetings.shared.start(library: self)
         sharePinnedTabs()
         #if !SPIKE
         // SpikeBrowsa sets mock servers instead. Radar only looks at this Mac's ports while it's on
