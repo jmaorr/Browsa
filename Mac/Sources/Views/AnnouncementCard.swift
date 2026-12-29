@@ -194,6 +194,8 @@ struct AnnouncementCard: View {
         return VStack(alignment: .leading, spacing: 0) {
             if let clip {
                 LoopingPlayer(url: clip)
+                    // A player keeps the film it was made with, so a card that replaces another needs a new one.
+                    .id(clip)
                     .aspectRatio(16 / 10, contentMode: .fit)
                     // As tall as the card's width asks for. In a full sidebar it was squeezed, and left gaps either side.
                     .fixedSize(horizontal: false, vertical: true)
