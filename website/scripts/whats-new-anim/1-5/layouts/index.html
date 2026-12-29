@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/win.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../../library/shared/library.js"></script><script src="../shared/win.js"></script><script src="../shared/orb.js"></script>
+</head><body><div class="stage"><div class="wall"></div><div class="cam" id="cam"></div></div>
+<script>
+// The window rearranges itself: sidebar, tabs across the top, only icons, then a floating address bar, and back.
+const win = new Win($("cam"), { page: wiki() });
+const P = Object.fromEntries(["side", "top", "rail", "float"].map((k) => [k, win.place(k)]));
+const ORDER = ["side", "top", "rail", "float", "side"], AT = [1.5, 3.9, 6.2, 8.9], D = 0.95;
+window.TOTAL = 10.4;
+window.render = (t) => {
+  let i = 0; while (i < 4 && t >= AT[i] + D + 0.3) i++;
+  // The page and the chrome go together; the tabs follow one after another.
+  const lag = (k) => (k[0] === "t" && k.length === 2 ? 0.03 * +k[1] : 0);
+  win.show(P[ORDER[i]], P[ORDER[Math.min(i + 1, 4)]], (k) => eio(ph(t, (AT[i] ?? 99) + lag(k), D)));
+  // The floating bar comes in over the page once it's settled, and leaves first.
+  const o = eo(ph(t, 7.35, 0.45)) * (1 - eio(ph(t, 8.5, 0.35)));
+  const f = P.float.fb; win.set("fb", [f[0], f[1] - 16 * (1 - o), f[2], f[3], o]); win.k.fb.style.transform += ` scale(${0.86 + 0.14 * o})`;
+  aim(...FULL);
+};
+render(0);
+</script></body></html>

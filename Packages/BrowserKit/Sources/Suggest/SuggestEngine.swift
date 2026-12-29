@@ -214,9 +214,9 @@ public final class SuggestEngine: Sendable {
 
     func primaryRow(for trimmed: String) -> Suggestion? {
         guard !trimmed.isEmpty else { return nil }
-        if let url = URLNormalizer.urlIfNavigable(trimmed) {
+        if let action = URLNormalizer.openAction(for: trimmed), let url = URLNormalizer.urlIfNavigable(trimmed) {
             return Suggestion(kind: .searchQuery, title: URLNormalizer.key(for: url),
-                              subtitle: String(localized: "Open"), action: .open(url), score: 0)
+                              subtitle: String(localized: "Open"), action: action, score: 0)
         }
         return Suggestion(kind: .searchQuery, title: trimmed,
                           subtitle: String(localized: "Search \(searchEngine.name)"), action: .search(trimmed), score: 0)

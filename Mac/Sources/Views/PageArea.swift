@@ -103,22 +103,23 @@ struct PageCardView: View {
     let isFront: Bool
     /// One of several panes in Split View.
     var inSplit = false
-    /// Split View uses the same radii for its front-pane outline.
-    var onRadiiChange: ((PageCardRadii) -> Void)? = nil
-    @State private var radii = PageCardRadii.flat(PageCard.radius)
+    /// In Split View, the pane's own corners.
+    var paneRadii: PageCardRadii?
+    private var radii: PageCardRadii { paneRadii ?? browser.pageRadii() }
 
     /// With the integrated address bar the page starts under it, so its top corners are square.
     private var integrated: Bool { browser.displayedUsesIntegratedAddressBar }
     private var pageRadii: PageCardRadii {
-        guard integrated else { return radii }
-        return PageCardRadii(topLeft: 0, topRight: 0, bottomLeft: radii.bottomLeft, bottomRight: radii.bottomRight)
+        var radii = radii
+        if integrated { radii.top = 0 }
+        return radii
     }
 
     var body: some View {
         VStack(spacing: 0) {
             if integrated {
                 IntegratedAddressBar(tab: tab, isFront: isFront,
-                                     corners: PageCardRadii(topLeft: radii.topLeft, topRight: radii.topRight, bottomLeft: 0, bottomRight: 0))
+                                     corners: PageCardRadii(top: radii.top, bottomLeading: 0, bottomTrailing: 0))
                     .transition(.identity)
             }
             page
@@ -126,7 +127,7 @@ struct PageCardView: View {
         // The shadow belongs to a plain shape behind the page. On the page itself it would be
         // redrawn offscreen every frame while the page resizes.
         .background {
-            PageCardShape(radii: radii)
+            radii.shape
                 .fill(Color(nsColor: .textBackgroundColor))
                 .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
         }
@@ -137,6 +138,7 @@ struct PageCardView: View {
         let reading = isFront && browser.isReaderShowing
         let heldElsewhere = tab.map { browser.windowHolding($0) != nil } ?? false
         let failed = tab.map { $0.loadError != nil } ?? false
+        let isWeb = tab.map { !Welcome.isWelcome($0.url) && !BuiltInPage.isOne($0.url) } == true && !heldElsewhere
         // Every guard is part of the identity: when Reader closes, a tab returns to this window,
         // or a same-URL reload starts, the capture task must run again rather than stay retired.
         let captureID: String = "\(tab?.id.uuidString ?? "none"):\(tab?.url?.absoluteString ?? ""):\(tab?.loadGeneration ?? 0):\(tab?.isLoading ?? false):\(reading):\(heldElsewhere):\(failed)"
@@ -145,6 +147,8 @@ struct PageCardView: View {
                 WelcomePage()
             } else if tab.map({ LibraryPage.isLibrary($0.url) }) == true {
                 LibraryView()
+            } else if tab.map({ WhatsNew.isWhatsNew($0.url) }) == true {
+                WhatsNewPage()
             } else if let tab, NotePage.isNote(tab.url) {
                 NoteTabView(tab: tab).id(tab.id)
             } else if let tab, let other = browser.windowHolding(tab) {
@@ -160,40 +164,37 @@ struct PageCardView: View {
                              takesKeys: inSplit && isFront, radii: radii)
                 }
                 if let server = RadarStore.shared.server(for: tab.url), !server.isUp, !reading {
-                    RadarStoppedPage(server: server)
+                    RadarStoppedPage(server: server).clipShape(radii.shape)
                 } else if let error = tab.loadError, !reading {
-                    ErrorPage(error: error)
+                    ErrorPage(error: error).clipShape(radii.shape)
                 }
             } else {
                 EmptyPage()
             }
         }
-        .background {
-            PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { newRadii in
-                guard self.radii != newRadii else { return }
-                self.radii = newRadii
-                onRadiiChange?(newRadii)
-            }
-        }
-        .clipShape(PageCardShape(radii: radii))
+        // A web page's layer rounds itself (`PageHost`). Uneven corners here would be a mask over it, and the
+        // page drawn off screen on every frame, so it only gets a plain rectangle.
+        .clipShape((isWeb ? PageCardRadii.flat(0) : radii).shape)
         .overlay(alignment: .top) {
             // Clipped to the card, so the line follows its rounded top corners.
             if let tab {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress)
+                    // Each tab's own: going from a loading tab to a loaded one isn't a page finishing.
+                    .id(tab.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .clipShape(PageCardShape(radii: radii))
+                    .clipShape(radii.shape)
                     .allowsHitTesting(false)
             }
         }
         .overlay {
-            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab, radius: radii.topLeft).clipShape(PageCardShape(radii: radii)) }
+            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab).clipShape(radii.shape) }
         }
         .overlay(alignment: .top) { if isFront { AgentPageOverlay() } }
         .overlay {
             // Over everything else on the card, so the whole page can be dragged across.
             if isFront, browser.isSelectingCaptureArea, tab != nil {
                 CaptureAreaOverlay()
-                    .clipShape(PageCardShape(radii: radii))
+                    .clipShape(radii.shape)
                     .transition(.opacity)
             }
         }
@@ -201,14 +202,14 @@ struct PageCardView: View {
             if let url = tab?.url, !reading { StoreInstallBanner(pageURL: url, pageTitle: tab?.title ?? "").padding(.top, 10) }
         }
         .overlay(alignment: .topTrailing) {
-            if reading {
-                ReaderControls()
-                    .padding(10)
-                    .transition(.opacity)
-            } else if isFront, browser.find != nil {
+            if isFront, browser.find != nil {
                 FindBar()
                     .padding(10)
                     .transition(.move(edge: .top).combined(with: .opacity))
+            } else if reading {
+                ReaderControls()
+                    .padding(10)
+                    .transition(.opacity)
             }
         }
         .task(id: captureID) {
@@ -259,6 +260,9 @@ struct PageCardView: View {
 enum PageCard {
     static let radius: CGFloat = 10
     static let inset: CGFloat = 6
+    /// In the bottom corner of a PROLED screen. macOS rounds the window itself by 30 there (measured on a 14-inch
+    /// MacBook Pro, Mac17,11); less the inset, so the gap between the two curves is even.
+    static let screenRadius: CGFloat = 30 - inset
 }
 
 /// Reader's text size and a way out, floating over the article.
@@ -311,12 +315,23 @@ struct PageHost: NSViewRepresentable {
             didSet { if holdsWidth != oldValue { needsLayout = true } }
         }
         private var radii: PageCardRadii
+        /// A layer has one radius, so a corner in the corner of a PROLED screen is clipped by a second one inside this.
+        /// A mask could do both at once, but the page would be drawn off screen on every frame. Other Macs have only
+        /// this view's own layer.
+        private let inner: NSView? = PROLEDDisplay.hasPROLEDHardware ? NSView() : nil
+        /// What the page sits in.
+        private var holder: NSView { inner ?? self }
 
         init(radii: PageCardRadii) {
             self.radii = radii
             super.init(frame: .zero)
             wantsLayer = true
-            updateMask()
+            if let inner {
+                inner.wantsLayer = true
+                inner.autoresizingMask = [.width, .height]
+                addSubview(inner)
+            }
+            roundCorners()
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -326,56 +341,47 @@ struct PageHost: NSViewRepresentable {
         func setRadii(_ newRadii: PageCardRadii) {
             guard radii != newRadii else { return }
             radii = newRadii
-            updateMask()
+            roundCorners()
         }
 
-        private func updateMask() {
-            let all = [radii.topLeft, radii.topRight, radii.bottomLeft, radii.bottomRight]
-            let radius = all.max() ?? 0
-            if all.allSatisfy({ $0 == 0 || $0 == radius }) {
-                // One radius, on all corners or some (square ones under the integrated address bar): the layer clips
-                // that by itself. A mask would have the page drawn off screen on every frame.
-                let top: (left: CACornerMask, right: CACornerMask) = isFlipped ? (.layerMinXMinYCorner, .layerMaxXMinYCorner) : (.layerMinXMaxYCorner, .layerMaxXMaxYCorner)
-                let bottom: (left: CACornerMask, right: CACornerMask) = isFlipped ? (.layerMinXMaxYCorner, .layerMaxXMaxYCorner) : (.layerMinXMinYCorner, .layerMaxXMinYCorner)
-                let corners = zip(all, [top.left, top.right, bottom.left, bottom.right]).filter { $0.0 > 0 }.map(\.1)
-                layer?.mask = nil
-                layer?.cornerRadius = radius
-                layer?.maskedCorners = CACornerMask(corners)
-                layer?.cornerCurve = .continuous
-                layer?.masksToBounds = true
-                return
-            }
-            layer?.cornerRadius = 0
-            layer?.masksToBounds = false
-            let mask = CAShapeLayer()
-            mask.frame = bounds
-            let source = PageCardShape(radii: radii).path(in: bounds).cgPath
-            // PageCardShape uses SwiftUI's top-left coordinates; this NSView is bottom-left.
-            // Flip only the mask path so the independent radii stay on the physical bottom corners.
-            let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: isFlipped ? 1 : -1,
-                                         tx: 0, ty: isFlipped ? 0 : bounds.height)
-            let path = CGMutablePath()
-            path.addPath(source, transform: flip)
-            mask.path = path
-            layer?.mask = mask
+        private func roundCorners() {
+            let rtl = ReadingDirection.isRightToLeft
+            // This view's y runs up, so the top is at the largest one.
+            let corners: [(CGFloat, CACornerMask)] = [
+                (radii.top, .layerMinXMaxYCorner), (radii.top, .layerMaxXMaxYCorner),
+                (rtl ? radii.bottomTrailing : radii.bottomLeading, .layerMinXMinYCorner),
+                (rtl ? radii.bottomLeading : radii.bottomTrailing, .layerMaxXMinYCorner)]
+            let base = corners.map(\.0).filter { $0 > 0 }.min() ?? 0
+            clip(layer, base, CACornerMask(corners.filter { $0.0 > 0 }.map(\.1)))
+            guard let inner else { return }
+            let larger = corners.filter { $0.0 > base }
+            clip(inner.layer, larger.first?.0 ?? 0, CACornerMask(larger.map(\.1)))
+            inner.layer?.masksToBounds = !larger.isEmpty
+        }
+
+        private func clip(_ layer: CALayer?, _ radius: CGFloat, _ corners: CACornerMask) {
+            layer?.cornerRadius = radius
+            layer?.maskedCorners = corners
+            layer?.cornerCurve = .continuous
+            layer?.masksToBounds = true
         }
 
         /// A pane coming to the front in Split View (picked in the sidebar, say) takes the keys from the one before.
         func setTakesKeys(_ takes: Bool) {
             defer { takesKeys = takes }
-            guard takes, !takesKeys, let page = subviews.first, let window else { return }
+            guard takes, !takesKeys, let page = holder.subviews.first, let window else { return }
             var responder = window.firstResponder as? NSView
             while let r = responder, r !== page { responder = r.superview }
             if responder == nil { focusPage(page) }
         }
 
         func show(_ page: NSView, focus: Bool) {
-            if page.superview !== self {
-                subviews.forEach { $0.removeFromSuperview() }
+            if page.superview !== holder {
+                holder.subviews.forEach { $0.removeFromSuperview() }
                 page.removeFromSuperview()
                 page.translatesAutoresizingMaskIntoConstraints = true
                 page.autoresizingMask = []
-                addSubview(page)
+                holder.addSubview(page)
                 catchUp = nil
                 layoutPage()
                 if focus { focusPage(page) }
@@ -385,13 +391,12 @@ struct PageHost: NSViewRepresentable {
         override func layout() {
             super.layout()
             layoutPage()
-            updateMask()
         }
 
         /// Pinned to the leading edge, so the page moves with the card's edge and the far side is
         /// clipped rather than squeezed.
         private func layoutPage() {
-            guard let page = subviews.first else { return }
+            guard let page = holder.subviews.first else { return }
             var width = bounds.width
             if holdsWidth, let window {
                 width = max(width, window.contentLayoutRect.width - PageCard.inset * 2)
@@ -403,7 +408,7 @@ struct PageHost: NSViewRepresentable {
             page.frame = frame
             guard let web = page as? WKWebView, frame.width > 0, web.window != nil else { return }
             // What shows past the page's edge until it catches up: its own background, not the window's.
-            layer?.backgroundColor = web.underPageBackgroundColor.cgColor
+            holder.layer?.backgroundColor = web.underPageBackgroundColor.cgColor
             waitForPage(web)
         }
 
@@ -546,12 +551,20 @@ struct ProgressLine: View, @MainActor Animatable {
     /// Page timing (ease-out sweeps) for the page beam and for any field that follows it.
     private var pageTiming: Bool { !insideField || pageSpan != nil }
 
+    /// None in a little window, which belongs to no Space.
+    @Environment(Browser.self) private var browser: Browser?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
     @State private var displayedProgress = 0.0
     @State private var shown = false
     @State private var startedAt = Date()
     @State private var finishTask: Task<Void, Never>?
+
+    /// A Space with a theme colours its line; any other keeps the Mac's accent.
+    private var colour: AnyShapeStyle {
+        guard let space = browser?.currentSpace, !space.isPrivate, SpaceColors.isThemed(space) else { return AnyShapeStyle(.tint) }
+        return AnyShapeStyle(SpacePalette.color(for: space))
+    }
 
     private static let completionDuration = 0.50
     private static let fieldCompletionDuration = 0.90
@@ -569,7 +582,7 @@ struct ProgressLine: View, @MainActor Animatable {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0,
                                     paused: !shown || reduceMotion || activeState == .inactive)) { context in
                 Rectangle()
-                    .fill(.tint)
+                    .fill(colour)
                     .colorEffect(ShaderLibrary.loadingBeam(
                         .float2(proxy.size),
                         .float(max(0.05, displayedProgress)),
@@ -681,7 +694,7 @@ private struct ErrorPage: View {
 
     var body: some View {
         PageMessage(symbol: isOwnServer ? "powerplug" : error.symbol, title: isOwnServer ? String(localized: "Nothing's running here") : error.title,
-                    detail: detail, subject: error.url?.absoluteString, note: note, tint: tint, light: error.kind == .offline ? 0.35 : 1) {
+                    detail: detail, subject: error.url?.absoluteString, note: note, tint: tint) {
             if error.canRetry {
                 Button("Try Again") { browser.reload() }
                     .keyboardShortcut(.defaultAction)
@@ -697,18 +710,20 @@ private struct ErrorPage: View {
         }
     }
 
-    private var tint: Color {
+    /// A warning has a colour of its own, and with no internet there's none. The rest are in the Space's.
+    private var tint: Color? {
         switch error.kind {
         case .insecure: .red
         case .unencrypted: .orange
-        default: .white
+        case .offline: Color(white: 0.55)
+        default: nil
         }
     }
 
     private var note: String? {
         guard error.canVisitAnyway, error.kind == .insecure else { return nil }
         return isLocal
-            ? "Browsa will remember this certificate for \(host ?? String(localized: "this site")). To allow every device on your network, turn on Settings > Privacy > Allow local network sites with certificate errors."
+            ? String(localized: "Browsa will remember this certificate for \(host ?? String(localized: "this site")). To allow every device on your network, turn on Settings › Privacy › Allow local certificate errors.")
             : String(localized: "Browsa will remember this certificate for \(host ?? String(localized: "this site")). If the site shows a different one, you'll be asked again.")
     }
 
@@ -734,8 +749,7 @@ private struct ShownElsewherePage: View {
     var body: some View {
         PageMessage(symbol: "macwindow.on.rectangle", title: String(localized: "This tab is in another window"),
                     detail: String(localized: "A page can only be in one window at a time."),
-                    subject: tab.title.isEmpty ? tab.url?.host() : tab.title,
-                    tint: SpacePalette.color(for: browser.currentSpace)) {
+                    subject: tab.title.isEmpty ? tab.url?.host() : tab.title) {
             Button("Show Here") { browser.select(tab) }
             Button("Go to Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
         }
@@ -808,6 +822,7 @@ private struct StoreInstallBanner: View {
     let pageURL: URL
     let pageTitle: String
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     @State private var preview: Library.ExtensionPreview?
     @State private var working = false
     @State private var problem: String?
@@ -845,6 +860,7 @@ private struct StoreInstallBanner: View {
                 preview = nil
                 withAnimation(Motion.snappy) { added = p.item }
             } cancel: { preview = nil }
+                .preferredColorScheme(scheme)
         }
         .onChange(of: pageURL) { added = nil; problem = nil }
     }

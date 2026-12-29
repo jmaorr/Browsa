@@ -2,8 +2,8 @@ import AppKit
 import Foundation
 import IOKit
 
-/// Built-in PROLED XDR hardware, whose bottom display corners need the macOS 27 treatment.
-/// External displays never opt in, even when one is connected to a PROLED Mac.
+/// Whether this Mac has a built-in PROLED XDR screen, whose bottom corners are rounder. A screen plugged into
+/// such a Mac doesn't count.
 @MainActor
 enum PROLEDDisplay {
     static let hasPROLEDHardware: Bool = {
@@ -13,9 +13,8 @@ enum PROLEDDisplay {
         return NSScreen.screens.contains { isBuiltIn($0) && $0.localizedName.localizedCaseInsensitiveContains("PROLED") }
     }()
 
-    static func supportsBottomCorners(on screen: NSScreen?) -> Bool {
-        guard let screen, isBuiltIn(screen) else { return false }
-        return hasPROLEDHardware || screen.localizedName.localizedCaseInsensitiveContains("PROLED")
+    static func isPROLED(_ screen: NSScreen) -> Bool {
+        hasPROLEDHardware && isBuiltIn(screen)
     }
 
     private static func isBuiltIn(_ screen: NSScreen) -> Bool {

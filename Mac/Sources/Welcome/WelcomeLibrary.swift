@@ -26,22 +26,22 @@ struct LibraryLead: View {
 }
 
 struct AddOnsPanel: View {
+    @Binding var showsAll: Bool
     let complete: () -> Void
     @Environment(Browser.self) private var browser
     /// The one just turned on: only that one shows its question.
     @State private var asking: String?
-    @State private var showsAll = false
     @State private var debug = WelcomeDebug.shared
 
     private var groups: [(title: String?, plugins: [PluginInfo])] {
         let few = ["notes", "radar"]
-        let ai = ["agents"]
+        let agents = ["agents"]
         let first: [PluginInfo] = [
             // Meetings
         ] + few.compactMap(LibraryCatalog.plugin)
-        let last = (title: String?.some(String(localized: "AI, if you want it")), plugins: ai.compactMap(LibraryCatalog.plugin))
+        let last = (title: String?.some(String(localized: "If you use coding agents")), plugins: agents.compactMap(LibraryCatalog.plugin))
         guard showsAll else { return [(nil, first), last] }
-        return [(nil, first + LibraryCatalog.toolPlugins.filter { !(few + ai).contains($0.id) }),
+        return [(nil, first + LibraryCatalog.toolPlugins.filter { !(few + agents).contains($0.id) }),
                 (String(localized: "Privacy and Performance"), LibraryCatalog.privacyPlugins), last]
     }
 

@@ -1,18 +1,18 @@
 diff --git a/Source/ThirdParty/libwebrtc/Configurations/libwebrtc.exp b/Source/ThirdParty/libwebrtc/Configurations/libwebrtc.exp
-index 0c1d32670f..940c83c1d1 100644
+index e0364b806c5..fe149424ede 100644
 --- a/Source/ThirdParty/libwebrtc/Configurations/libwebrtc.exp
 +++ b/Source/ThirdParty/libwebrtc/Configurations/libwebrtc.exp
-@@ -433,3 +433,5 @@ __ZN6webrtc10I010Buffer12MutableDataVEv
- __ZN6webrtc10I010Buffer12MutableDataYEv
+@@ -478,3 +478,5 @@ __ZN6webrtc10I410Buffer12MutableDataUEv
+ __ZN6webrtc10I410Buffer12MutableDataVEv
  __ZN6webrtc14SdpVideoFormatC1ENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEEONS_17CodecParameterMapE
  __ZN6webrtc11MediaStreamC2ENSt3__117basic_string_viewIcNS1_11char_traitsIcEEEE
 +__ZN6webrtc29BuiltinAudioProcessingBuilder5BuildERKNS_11EnvironmentE
 +__ZTVN6webrtc29BuiltinAudioProcessingBuilderE
 diff --git a/Source/ThirdParty/libwebrtc/libwebrtc.xcodeproj/project.pbxproj b/Source/ThirdParty/libwebrtc/libwebrtc.xcodeproj/project.pbxproj
-index 809f63e20d..7c7415f941 100644
+index 12dc7103a63..497570243a4 100644
 --- a/Source/ThirdParty/libwebrtc/libwebrtc.xcodeproj/project.pbxproj
 +++ b/Source/ThirdParty/libwebrtc/libwebrtc.xcodeproj/project.pbxproj
-@@ -2456,7 +2456,7 @@
+@@ -2460,7 +2460,7 @@
  		419EA204215C4B270082BFD2 /* x86bc.c in Sources */ = {isa = PBXBuildFile; fileRef = 419EA200215C4B270082BFD2 /* x86bc.c */; };
  		419EA206215C4B790082BFD2 /* x86regtmod.c in Sources */ = {isa = PBXBuildFile; fileRef = 419EA205215C4B790082BFD2 /* x86regtmod.c */; };
  		419F6D812D0AEB8E0078433D /* vector_operations.c in Sources */ = {isa = PBXBuildFile; fileRef = 419F6D802D0AEB8D0078433D /* vector_operations.c */; };
@@ -22,7 +22,7 @@ index 809f63e20d..7c7415f941 100644
  		419F6D882D0AEC130078433D /* simulcast_to_svc_converter.cc in Sources */ = {isa = PBXBuildFile; fileRef = 419F6D862D0AEC130078433D /* simulcast_to_svc_converter.cc */; };
  		419F6D892D0AEC130078433D /* simulcast_to_svc_converter.h in Headers */ = {isa = PBXBuildFile; fileRef = 419F6D872D0AEC130078433D /* simulcast_to_svc_converter.h */; };
 diff --git a/Source/WebCore/platform/mediastream/cocoa/AudioMediaStreamTrackRendererInternalUnit.cpp b/Source/WebCore/platform/mediastream/cocoa/AudioMediaStreamTrackRendererInternalUnit.cpp
-index 7110e0b26e..660fbb9df6 100644
+index 7110e0b26eb..660fbb9df68 100644
 --- a/Source/WebCore/platform/mediastream/cocoa/AudioMediaStreamTrackRendererInternalUnit.cpp
 +++ b/Source/WebCore/platform/mediastream/cocoa/AudioMediaStreamTrackRendererInternalUnit.cpp
 @@ -43,6 +43,10 @@
@@ -82,7 +82,7 @@ index 7110e0b26e..660fbb9df6 100644
  
 diff --git a/Source/WebCore/platform/mediastream/cocoa/BrowsaCallAudioInternalUnit.h b/Source/WebCore/platform/mediastream/cocoa/BrowsaCallAudioInternalUnit.h
 new file mode 100644
-index 0000000000..3190c966fe
+index 00000000000..3190c966fef
 --- /dev/null
 +++ b/Source/WebCore/platform/mediastream/cocoa/BrowsaCallAudioInternalUnit.h
 @@ -0,0 +1,1032 @@
@@ -1120,7 +1120,7 @@ index 0000000000..3190c966fe
 +#endif // ENABLE(MEDIA_STREAM) && PLATFORM(MAC) && USE(LIBWEBRTC)
 diff --git a/Source/WebCore/platform/mediastream/cocoa/BrowsaSideSpeakers.h b/Source/WebCore/platform/mediastream/cocoa/BrowsaSideSpeakers.h
 new file mode 100644
-index 0000000000..f06df46fc1
+index 00000000000..f06df46fc1f
 --- /dev/null
 +++ b/Source/WebCore/platform/mediastream/cocoa/BrowsaSideSpeakers.h
 @@ -0,0 +1,158 @@
@@ -1283,7 +1283,7 @@ index 0000000000..f06df46fc1
 +
 +#endif // PLATFORM(MAC)
 diff --git a/Source/WebCore/platform/mediastream/cocoa/CoreAudioCaptureUnit.cpp b/Source/WebCore/platform/mediastream/cocoa/CoreAudioCaptureUnit.cpp
-index 7144ddbe86..31708fe4ed 100644
+index 8da10b61a4f..27514a4cdf3 100644
 --- a/Source/WebCore/platform/mediastream/cocoa/CoreAudioCaptureUnit.cpp
 +++ b/Source/WebCore/platform/mediastream/cocoa/CoreAudioCaptureUnit.cpp
 @@ -55,6 +55,7 @@
@@ -1324,19 +1324,19 @@ index 7144ddbe86..31708fe4ed 100644
          return;
      }
 diff --git a/Source/WebKit/UIProcess/PhoneNumberPossession/Cocoa/MockPhoneNumberPossessionManager.swift b/Source/WebKit/UIProcess/PhoneNumberPossession/Cocoa/MockPhoneNumberPossessionManager.swift
-index 09ae024d02..836ec43214 100644
+index 47a78264800..7ff113dc8a6 100644
 --- a/Source/WebKit/UIProcess/PhoneNumberPossession/Cocoa/MockPhoneNumberPossessionManager.swift
 +++ b/Source/WebKit/UIProcess/PhoneNumberPossession/Cocoa/MockPhoneNumberPossessionManager.swift
-@@ -87,7 +87,7 @@ final class MockPhoneNumberPossessionManager: PhoneNumberPossessionManaging {
-         #endif
+@@ -78,7 +78,7 @@ final class MockPhoneNumberPossessionManager: PhoneNumberPossessionManaging {
+         let challenge = phoneNumberPossessionChallenge(request)
  
          let clientData = ClientData(
 -            challenge: challenge.base64EncodedString(options: [.base64URLAlphabet, .omitPaddingCharacter]),
 +            challenge: challenge.browsaBase64URLNoPadding(),
              requestContext: "web browser",
-             rpId: request.pointee.relyingPartyIdentifier.description
+             rpId: String(request.pointee.relyingPartyIdentifier) ?? ""
          )
-@@ -96,10 +96,10 @@ final class MockPhoneNumberPossessionManager: PhoneNumberPossessionManaging {
+@@ -87,10 +87,10 @@ final class MockPhoneNumberPossessionManager: PhoneNumberPossessionManaging {
  
          // A real one is encrypted.
          let result = EncryptedResult(
@@ -1350,8 +1350,8 @@ index 09ae024d02..836ec43214 100644
          )
  
          let encoder = JSONEncoder()
-@@ -164,3 +164,11 @@ private func data(_ bytes: Span<UInt8>) -> Data {
- #endif
+@@ -135,3 +135,11 @@ private struct EncryptedResult: Encodable {
+ }
  
  #endif // ENABLE_PHONE_NUMBER_POSSESSION
 +
@@ -1363,10 +1363,10 @@ index 09ae024d02..836ec43214 100644
 +    }
 +}
 diff --git a/Source/WebKit/WebKitSwift/CredentialUpdaterShim.swift b/Source/WebKit/WebKitSwift/CredentialUpdaterShim.swift
-index 9a8f624aca..ac0d8c576e 100644
+index f538241f798..b4840b9dcca 100644
 --- a/Source/WebKit/WebKitSwift/CredentialUpdaterShim.swift
 +++ b/Source/WebKit/WebKitSwift/CredentialUpdaterShim.swift
-@@ -32,6 +32,8 @@ import Foundation
+@@ -31,6 +31,8 @@ import Foundation
  extension CredentialUpdaterShim {
      @concurrent
      class func signalUnknownCredential(withRelyingPartyIdentifier relyingPartyIdentifier: String, credentialID: Data) async throws {
@@ -1375,7 +1375,7 @@ index 9a8f624aca..ac0d8c576e 100644
          try await ASCredentialDataManager()
              .reportUnknownPublicKeyCredential(relyingPartyIdentifier: relyingPartyIdentifier, credentialID: credentialID)
      }
-@@ -42,6 +44,8 @@ extension CredentialUpdaterShim {
+@@ -41,6 +43,8 @@ extension CredentialUpdaterShim {
          userHandle: Data,
          acceptedCredentialIDs: [Data]
      ) async throws {
@@ -1384,7 +1384,7 @@ index 9a8f624aca..ac0d8c576e 100644
          try await ASCredentialDataManager()
              .reportAllAcceptedPublicKeyCredentials(
                  relyingPartyIdentifier: relyingPartyIdentifier,
-@@ -56,6 +60,8 @@ extension CredentialUpdaterShim {
+@@ -55,6 +59,8 @@ extension CredentialUpdaterShim {
          userHandle: Data,
          newName: String
      ) async throws {

@@ -1,8 +1,8 @@
 #if os(macOS)
 import WebKit
 
-/// Tells the app when a page's main frame scrolls, and when it's pulled past its top, so a
-/// floating address bar can leave on the way down and open with a pull. macOS's WKWebView keeps no AppKit scroll
+/// Tells the app when a page's main frame scrolls, and when it gets to its top or is pulled
+/// past it, so a floating address bar can leave on the way down and come back on the way up. macOS's WKWebView keeps no AppKit scroll
 /// view in its hierarchy to watch, so the report comes from a small script in its own world, out
 /// of the page's reach: scroll deltas, coalesced on a short timer (not requestAnimationFrame,
 /// which a window that isn't rendering never fires, leaving the report pending forever).
@@ -16,16 +16,16 @@ enum PageScroll {
 
     final class Handler: NSObject, WKScriptMessageHandler {
         private let onScroll: @MainActor (WKWebView, Double) -> Void
-        private let onPull: @MainActor (WKWebView) -> Void
+        private let onTop: @MainActor (WKWebView) -> Void
 
-        init(onScroll: @escaping @MainActor (WKWebView, Double) -> Void, onPull: @escaping @MainActor (WKWebView) -> Void) {
+        init(onScroll: @escaping @MainActor (WKWebView, Double) -> Void, onTop: @escaping @MainActor (WKWebView) -> Void) {
             self.onScroll = onScroll
-            self.onPull = onPull
+            self.onTop = onTop
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let webView = message.webView else { return }
-            if message.body as? String == "pull" { return MainActor.assumeIsolated { onPull(webView) } }
+            if message.body as? String == "top" { return MainActor.assumeIsolated { onTop(webView) } }
             guard let delta = message.body as? Double else { return }
             MainActor.assumeIsolated { onScroll(webView, delta) }
         }
@@ -72,12 +72,15 @@ enum PageScroll {
         var d = clamp(y) - clamp(previous);
         if (!d) return;
         pending += d;
+        // Arrived at the top, however short the way.
+        if (key === document && d < 0 && clamp(y) === 0) {
+          try { webkit.messageHandlers.\(messageName).postMessage('top'); } catch (e) {}
+        }
         if (!scheduled) scheduled = setTimeout(report, 50);
       }, { passive: true, capture: true });
       // Pulling on when the page is already at its top. The page hardly moves then, and doesn't say so, so what
       // counts is how far the scroll goes. Not on a page that doesn't scroll (a map, a canvas), nor while something
-      // inside the page is being scrolled back up. Repeated for as long as it goes on: the app knows whether there
-      // are fingers behind it, or only the last of a flick.
+      // inside the page is being scrolled back up. Repeated for as long as it goes on.
       var idle = 0;
       window.addEventListener('wheel', function (event) {
         clearTimeout(idle);
@@ -89,7 +92,7 @@ enum PageScroll {
         pulled -= event.deltaY;
         if (pulled < 90) return;
         pulled = 0;
-        try { webkit.messageHandlers.\(messageName).postMessage('pull'); } catch (e) {}
+        try { webkit.messageHandlers.\(messageName).postMessage('top'); } catch (e) {}
       }, { passive: true });
     })();
     """

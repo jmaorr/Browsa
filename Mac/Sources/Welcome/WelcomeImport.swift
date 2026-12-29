@@ -28,6 +28,8 @@ import Suggest
     }
 
     func pick(_ source: ImportSource) {
+        // What the last import brought over, or why it failed, was about the other browser.
+        if source != choice, phase != .importing { phase = .idle }
         choice = source
         options.profile = source.profiles.first?.folder
         options.arcSpaces = source.isArc
@@ -245,7 +247,7 @@ struct ImportPanel: View {
             if case .done(let r) = model.phase {
                 Label("Imported", systemImage: "checkmark.circle.fill")
                     .labelStyle(.iconOnly)
-                    .help("\(r.bookmarks.formatted()) bookmarks, \(r.history.formatted()) pages\(r.spaces > 0 ? String(localized: ", \(r.spaces) spaces") : "")")
+                    .help("\(r.bookmarks.formatted()) bookmarks, \(r.history.formatted()) pages\(r.spaces > 0 ? String(localized: ", \(r.spaces) spaces") : "")\(r.routes > 0 ? String(localized: ", \(r.routes) routing rules") : "")")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.green)
                     .lineLimit(1)

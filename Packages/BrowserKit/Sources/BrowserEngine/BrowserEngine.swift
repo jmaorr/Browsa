@@ -37,6 +37,9 @@ public protocol BrowserEngine: AnyObject {
     func clearWebsiteData(for profile: BrowsingProfile) async
     /// Only one site's cookies and stored data, its subdomains' too.
     func clearWebsiteData(for profile: BrowsingProfile, host: String) async
+    /// The site those are kept under, "example.com" for "app.example.com": clearing reaches all of it.
+    /// Nil when nothing is stored.
+    func websiteDataSite(for profile: BrowsingProfile, host: String) async -> String?
 
     /// The profile's cookies a request to `url` would carry, so the app can fetch as the signed-in
     /// person (Live Folders read github.com this way, as Arc did).
@@ -83,6 +86,9 @@ public protocol BrowserEngine: AnyObject {
     /// Which sites an extension may see. Takes effect on pages loaded from then on.
     func extensionSiteAccess(id: String) -> ExtensionSiteAccess
     func setExtension(id: String, siteAccess: ExtensionSiteAccess)
+    /// What you allowed an extension after adding it: permission names and site patterns.
+    func extensionOptionalAccess(id: String) -> Set<String>
+    func setExtension(id: String, optional items: Set<String>, allowed: Bool)
     /// The extension's toolbar button was clicked. Its popup, if it has one, appears at `anchor`.
     func performAction(extensionID: String, for page: (any EnginePage)?, anchor: PlatformView?)
     /// An extension's toolbar action as it stands for `page`: its label, badge and icon there.
@@ -94,6 +100,7 @@ public protocol BrowserEngine: AnyObject {
 public extension BrowserEngine {
     func deleteProfile(_ id: UUID) async {}
     func clearWebsiteData(for profile: BrowsingProfile, host: String) async {}
+    func websiteDataSite(for profile: BrowsingProfile, host: String) async -> String? { nil }
     func cookies(for profile: BrowsingProfile, url: URL) async -> [HTTPCookie] { [] }
     var extensions: [EngineExtension] { [] }
     var extensionHost: (any EngineExtensionHost)? { get { nil } set {} }
@@ -111,6 +118,8 @@ public extension BrowserEngine {
     func setExtension(id: String, allowedInPrivate: Bool) {}
     func extensionSiteAccess(id: String) -> ExtensionSiteAccess { .everySite }
     func setExtension(id: String, siteAccess: ExtensionSiteAccess) {}
+    func extensionOptionalAccess(id: String) -> Set<String> { [] }
+    func setExtension(id: String, optional items: Set<String>, allowed: Bool) {}
     func performAction(extensionID: String, for page: (any EnginePage)?, anchor: PlatformView?) {}
     func extensionActionState(extensionID: String, for page: (any EnginePage)?) -> EngineActionState? { nil }
     func pageDidBecomeActive(_ page: any EnginePage) {}
@@ -206,6 +215,8 @@ public protocol EngineExtensionHost: AnyObject {
     /// An app on the Mac that an extension talks to (1Password's, for its extension) refused Browsa
     /// (`trusted` false: it doesn't know Browsa as a browser yet) or accepted it.
     func extensionAppAnswered(extensionID: String, app: String, trusted: Bool)
+    /// A running extension asks for more than it was added with (`chrome.permissions.request`). True if you allow it.
+    func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool
 }
 
 public extension EngineExtensionHost {
@@ -213,6 +224,7 @@ public extension EngineExtensionHost {
     func showExtensionPanel(extensionID: String, url: URL?) -> Bool { false }
     func openExtensionPanels(extensionID: String) -> [URL] { [] }
     func extensionAppAnswered(extensionID: String, app: String, trusted: Bool) {}
+    func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool { false }
     func showExtensionPanel(extensionID: String) -> Bool { showExtensionPanel(extensionID: extensionID, url: nil) }
 }
 
@@ -383,7 +395,8 @@ public protocol EnginePage: AnyObject {
     /// One long picture of the whole page, top to bottom, however far it scrolls. The page is scrolled a
     /// screenful at a time and put back where it was afterwards. `maxPixelHeight` is the tallest picture to
     /// make; a longer page is cut off there. Nil when the page can't be captured.
-    func fullPageSnapshot(maxPixelHeight: Int) async -> FullPageSnapshot?
+    /// With `part`, only that stretch of it, in CSS pixels from the top of the page.
+    func fullPageSnapshot(part: ClosedRange<Double>?, maxPixelHeight: Int) async -> FullPageSnapshot?
 
     /// The whole page as a PDF. Nil when it can't be made.
     func pdf() async -> Data?
@@ -518,9 +531,8 @@ public protocol EnginePageDelegate: AnyObject {
     /// The page's main frame scrolled. `delta` is in CSS pixels, positive scrolling down; a jump
     /// far past a flick (scroll restoration on back/forward, say) arrives as one large delta.
     func page(_ page: any EnginePage, didScroll delta: Double)
-    /// The page was pulled past its top, as you would to refresh on a phone, or a flick ran on there.
-    /// Again and again for as long as it lasts.
-    func pageWasPulledPastTop(_ page: any EnginePage)
+    /// The page was scrolled to its top, or on past it. Again and again for as long as that lasts.
+    func pageReachedTop(_ page: any EnginePage)
     /// The video window's "back to tab" button was pressed for this page's video. The video only goes back
     /// once the page is on screen, so show its tab.
     func pageWantsVideoBack(_ page: any EnginePage)
@@ -641,7 +653,7 @@ public extension EnginePageDelegate {
     func pageDidDeclineCookieBanner(_ page: any EnginePage) {}
     func page(_ page: any EnginePage, wasSharedWithExtension name: String) {}
     func page(_ page: any EnginePage, didScroll delta: Double) {}
-    func pageWasPulledPastTop(_ page: any EnginePage) {}
+    func pageReachedTop(_ page: any EnginePage) {}
     func pageWantsVideoBack(_ page: any EnginePage) {}
     func page(_ page: any EnginePage, showNotification notification: WebNotification) async -> Bool { false }
     func page(_ page: any EnginePage, closeNotification id: String, tag: String?) {}

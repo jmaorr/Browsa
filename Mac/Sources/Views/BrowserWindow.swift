@@ -10,7 +10,7 @@ struct BrowserWindow: View {
     /// Cancelled if the pointer moves on first.
     @State private var peekReveal: Task<Void, Never>?
     /// The floating sidebar's corners.
-    @State private var peekRadii = PageCardRadii.flat(PageCard.radius)
+    private var peekRadii: PageCardRadii { browser.cardRadii(atLeadingEdge: true, atTrailingEdge: false) }
 
     var body: some View {
         @Bindable var browser = browser
@@ -62,8 +62,17 @@ struct BrowserWindow: View {
         .overlay(alignment: .topLeading) {
             let barHeight = topChromeHeight
             BoostHint()
-                .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
+                .modifier(BesideSidebar(docked: docked))
                 .padding(.top, barHeight + PageCard.inset + 12)
+        }
+        // With tabs on top or a collapsed sidebar there's no room for the card in the window's own column.
+        .overlay(alignment: .bottomLeading) {
+            if browser.displayedShowsTopTabBar || browser.tabDensity == .compact {
+                AnnouncementCard(isOverPage: true)
+                    .frame(width: 260)
+                    .modifier(BesideSidebar(docked: docked))
+                    .padding(.bottom, PageCard.inset + 12)
+            }
         }
         .overlay {
             if let mode = browser.commandBar {
@@ -132,20 +141,19 @@ struct BrowserWindow: View {
                ? TopTabBar.height(for: browser.displayedAddressBarPlacement) : 0)
     }
 
-    /// The space's colour and shade, or a coloured split's, over the window material. It tints the sidebar and the frame
+    /// The space's colour and shade, over the window material. It tints the sidebar and the frame
     /// around the page, never the icons or the page itself.
     private var surface: (color: NSColor, opacity: Double, isDark: Bool) {
-        browser.windowSurface(dark: colorScheme == .dark)
+        SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
     }
 
     private var background: some View {
         ZStack {
             WindowMaterial(material: .sidebar)
             // Neutral until the intro reaches the sidebar, then the tint comes in.
-            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark))
+            SurfaceTint(colours: SpacePalette.surfaceColors(for: browser.currentSpace, dark: colorScheme == .dark))
                 .opacity(browser.isIntroHoldingSidebar ? 0 : surface.opacity)
                 .animation(Motion.spring, value: browser.selectedSpaceID)
-                .animation(Motion.spring, value: browser.tintedSplit?.id)
                 .animation(.easeInOut(duration: 0.5), value: browser.isIntroHoldingSidebar)
             SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
                 .opacity(browser.isIntroHoldingSidebar ? 0 : 1)
@@ -177,19 +185,15 @@ struct BrowserWindow: View {
                     .background {
                         ZStack {
                             WindowMaterial(material: .popover)
-                            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark)).opacity(surface.opacity)
+                            SurfaceTint(colours: SpacePalette.surfaceColors(for: browser.currentSpace, dark: colorScheme == .dark)).opacity(surface.opacity)
                             SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
                         }
                     }
                     // Let go of while a tab is dragged, so it can be taken out over the page.
                     .clipShape(PeekClip(radii: peekRadii, open: browser.isDraggingTab))
                     // Twice the width, as the clip keeps only its inner half.
-                    .overlay(PageCardShape(radii: peekRadii).stroke(.primary.opacity(0.08), lineWidth: 2)
-                        .clipShape(PageCardShape(radii: peekRadii)).allowsHitTesting(false))
-                    // It lies exactly over the page card's edge, so its corners are the card's, on any display.
-                    .background {
-                        PageCardGeometryReader(proledBottomCorners: browser.proledBottomCorners) { peekRadii = $0 }
-                    }
+                    .overlay(peekRadii.shape.stroke(.primary.opacity(0.08), lineWidth: 2)
+                        .clipShape(peekRadii.shape).allowsHitTesting(false))
                     .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
                     .padding(PageCard.inset)
                     .contentShape(.rect)
@@ -244,6 +248,7 @@ struct BrowserWindow: View {
     private func configure(_ window: NSWindow) {
         if browser.nsWindow !== window {
             browser.nsWindow = window
+            browser.screenCorners.follow(window)
             // Each window keeps its own place; SwiftUI restores the frames.
             window.tabbingMode = .disallowed
             // Closing the window is what archives its tabs. SwiftUI's onDisappear can come late or
@@ -299,6 +304,17 @@ struct BrowserWindow: View {
     }
 }
 
+/// Keeps something at the page's leading edge. A modifier of its own: the sidebar's width changes on every frame
+/// of a drag, and read in the window's body it would re-render the whole window.
+private struct BesideSidebar: ViewModifier {
+    @Environment(Browser.self) private var browser
+    let docked: Bool
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
+    }
+}
+
 /// The part of the page beam's light above the page edge, drawn in the chrome. Its 40 pt region puts
 /// the page's top edge 28 pt down and the beam's centre line 1 pt below that, as on the page; the
 /// shader draws only what's above the edge, so the two layers meet without a seam.
@@ -312,6 +328,7 @@ private struct WindowProgressGlow: View {
             if !browser.displayedUsesIntegratedAddressBar, let tab = browser.currentTab, let span = browser.singlePageSpan(windowWidth: proxy.size.width) {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress,
                              beamHeight: 40, coreY: 29, upwardOnly: true)
+                    .id(tab.id)
                     .frame(width: span.upperBound - span.lowerBound, height: 40)
                     .offset(x: span.lowerBound, y: topChromeHeight + PageCard.inset - 28)
             }
@@ -368,11 +385,9 @@ private struct PeekClip: Shape {
     let radii: PageCardRadii
     let open: Bool
 
-    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
-
     func path(in rect: CGRect) -> Path {
         open ? Path(rect.insetBy(dx: -10_000, dy: -10_000))
-            : PageCardShape(radii: radii).path(in: rect)
+            : radii.shape.path(in: rect)
     }
 }
 

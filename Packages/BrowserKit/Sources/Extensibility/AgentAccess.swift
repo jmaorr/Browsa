@@ -30,7 +30,14 @@ public enum AgentAccess {
     /// tabs always, whatever site it's on, even your own dev server.
     public static func grants(target: Target?) -> [Grant] {
         guard let target, !target.inAgentSpace else { return [] }
-        return [.yourTab(target.tabID, host: target.host)]
+        return [.yourTab(target.tabID, host: site(target.host))]
+    }
+
+    /// A host as a grant keeps it: "www." is the same site, and IPv6 has no brackets (a page's
+    /// `location.hostname` has them, a URL's host doesn't).
+    public static func site(_ host: String) -> String {
+        let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
 
     /// This Mac only. Not `.local`: that's your router or NAS, not your dev server.

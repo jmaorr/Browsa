@@ -24,7 +24,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     }()
     weak var host: (any EngineExtensionHost)?
     private(set) var loaded: [EngineExtension] = []
-    private var contexts: [String: WKWebExtensionContext] = [:]
+    private(set) var contexts: [String: WKWebExtensionContext] = [:]
     private var windows: [UUID: ExtensionWindow] = [:]
     /// Where the popup of the button being clicked should appear.
     private weak var popupAnchor: NSView?
@@ -34,16 +34,16 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// Catalog ids ("chrome:<id>") by WebKit's uniqueIdentifier, which is the bare Chrome id for
     /// extensions on chrome-extension:// addresses (see ExtensionAddress).
     private var catalogIDs: [String: String] = [:]
-    /// Catalog ids of extensions whose own manifest asks for nativeMessaging. Browsa's compat layer adds
-    /// the permission to every extension for its own bridges; only these may start an app on the Mac.
-    private var asksForNativeMessaging: Set<String> = []
-    /// Catalog ids of extensions whose own manifest asks for the `proxy` permission: only these may
-    /// use the proxy bridge (ExtensionProxy), since a proxy sees every page you load.
-    private var asksForProxy: Set<String> = []
-    /// Catalog ids of extensions whose own manifest asks for `tabCapture`: only these may hear what's
-    /// playing (ExtensionTabAudio), and only when their button was just pressed.
-    private var asksForTabCapture: Set<String> = []
-    private var pressed: [String: Date] = [:]
+    /// What each extension's own manifest asks for, by catalog id; not Browsa's prepared copy, which adds
+    /// nativeMessaging for its bridges. `holds` answers from it, and what may start an app on the Mac, route
+    /// traffic or hear what's playing goes by that.
+    var declared: [String: DeclaredPermissions] = [:]
+    /// The question about each extension that's open or waiting, and when one was last answered No (`ask`).
+    var asking: [String: Task<Bool, Never>] = [:]
+    var refused: [String: Date] = [:]
+    /// The extension being shown its list of tabs, only while WebKit writes that list.
+    var listing: WKWebExtensionContext?
+    private(set) var pressed: [String: Date] = [:]
 
     override init() {
         // Chrome's address for extension pages, so WebKit accepts chrome-extension:// in match patterns
@@ -145,9 +145,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
             let id = folder.id
             guard contexts[id] == nil, let copy = copies[id], let identity = identities[id] else { continue }
             do {
-                if Self.manifestAsksForNativeMessaging(folder.url) { asksForNativeMessaging.insert(id) }
-                if Self.manifestAsks(for: "proxy", in: folder.url) { asksForProxy.insert(id) }
-                if Self.manifestAsks(for: "tabCapture", in: folder.url) { asksForTabCapture.insert(id) }
+                declared[id] = DeclaredPermissions(folder: folder.url)
                 // Chrome extensions run from a copy with Browsa's compat script in front of the background.
                 let url = try copy.get()
                 let ext = try await WKWebExtension(resourceBaseURL: url)
@@ -183,6 +181,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
                 }
                 let context = WKWebExtensionContext(for: ext)
                 context.uniqueIdentifier = id
+                declared[id] = DeclaredPermissions(manifest: ext.manifest)
                 // Without a fixed address WebKit picks a new one each launch, sees the change and
                 // deletes the extension's local storage and IndexedDB, so its settings and sign-ins go.
                 context.baseURL = ExtensionAddress.legacyBaseURL(for: id)
@@ -307,21 +306,6 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         keepAlives[id]?.evaluateJavaScript("typeof ping === 'function' ? ping() : 0") { _, _ in }
     }
 
-    /// Whether the extension's own manifest (not Browsa's prepared copy) asks for nativeMessaging,
-    /// required or optional (Bitwarden asks for it as optional).
-    static func manifestAsksForNativeMessaging(_ folder: URL) -> Bool {
-        manifestAsks(for: "nativeMessaging", in: folder)
-    }
-
-    /// Whether the extension's own manifest (not Browsa's prepared copy) asks for `permission`,
-    /// required or optional.
-    static func manifestAsks(for permission: String, in folder: URL) -> Bool {
-        guard let data = try? Data(contentsOf: folder.appending(path: "manifest.json")),
-              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        let asked = (manifest["permissions"] as? [String] ?? []) + (manifest["optional_permissions"] as? [String] ?? [])
-        return asked.contains(permission)
-    }
-
     /// Every website: what an extension asking for <all_urls> is given. Not <all_urls> itself: with
     /// chrome-extension:// registered, WebKit counts other extensions' pages in it, and one extension's
     /// content scripts (Grammarly's, say) would run inside another's popup. Chrome never allows that.
@@ -332,10 +316,14 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// What the extension may do, and which sites it may do it on (ExtensionAccess).
     func grant(_ context: WKWebExtensionContext, id: String) {
         let ext = context.webExtension
-        for p in ext.requestedPermissions.union(ext.optionalPermissions) {
-            context.setPermissionStatus(.grantedExplicitly, for: p)
+        for p in ext.requestedPermissions { context.setPermissionStatus(.grantedExplicitly, for: p) }
+        // What it may ask for later, only once you've said yes to it.
+        let allowed = ExtensionGrants.of(id)
+        for p in ext.optionalPermissions where !ext.requestedPermissions.contains(p) {
+            context.setPermissionStatus(allowed.contains(p.rawValue) ? .grantedExplicitly : .unknown, for: p)
         }
         context.grantedPermissionMatchPatterns = [:]
+        for site in allowedSites(id, context) { context.setPermissionStatus(.grantedExplicitly, for: site) }
         guard ExtensionAccess.mode(id) == .everySite else {
             for (host, until) in ExtensionAccess.sites(id) { allow(host, until: until, in: context) }
             return
@@ -399,6 +387,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         for c in contexts.values { ExtensionOffscreen.close(for: c); try? controller.unload(c) }
         contexts = [:]
         sources = [:]
+        declared = [:]
         loaded = []
     }
 
@@ -407,7 +396,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         guard let context = contexts.removeValue(forKey: catalogID) else { return }
         ExtensionNativeHosts.stopAll(for: catalogID)
         ExtensionTabAudio.stop(for: catalogID)
-        asksForTabCapture.remove(catalogID)
+        declared[catalogID] = nil
         ExtensionProxy.release(catalogID)
         ExtensionOffscreen.close(for: context)
         keepAliveTimers.removeValue(forKey: context.uniqueIdentifier)?.invalidate()
@@ -432,6 +421,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
         ExtensionAddress.forget(catalogID)
         WebKitExtensionsPrivacy.set(catalogID, allowed: false)
         ExtensionAccess.forget(catalogID)
+        ExtensionGrants.set(catalogID, [])
         ExtensionProxy.release(catalogID)
     }
 
@@ -548,19 +538,32 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissions permissions: Set<WKWebExtension.Permission>,
                                 in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<WKWebExtension.Permission>, Date?) -> Void) {
-        completionHandler(permissions, nil)
+        Task {
+            let yes = (try? await ask(extensionContext, permissions: Set(permissions.map(\.rawValue)), sites: [], gesture: true)) ?? false
+            completionHandler(yes ? permissions : [], nil)
+        }
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionToAccess urls: Set<URL>,
                                 in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<URL>, Date?) -> Void) {
-        completionHandler(ExtensionAccess.mode(catalogID(for: extensionContext)) == .everySite ? urls : [], nil)
+        // Never a yes: the sites an extension may see are granted when it loads, and WebKit asks this for any tab an
+        // extension only lists, so a yes let one with nothing but `tabs` read every page. A list of tabs (no `tab` here)
+        // shows their titles and addresses while this answer runs, and no longer (`shouldBypassPermissions` below).
+        // With a tab it may be about to run a script or take a picture, so nothing is shown; the compat script takes
+        // tabs.get from the list instead.
+        if tab == nil, extensionContext.hasPermission(.tabs) { listing = extensionContext }
+        completionHandler([], nil)
+        listing = nil
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionMatchPatterns matchPatterns: Set<WKWebExtension.MatchPattern>,
                                 in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<WKWebExtension.MatchPattern>, Date?) -> Void) {
-        completionHandler(ExtensionAccess.mode(catalogID(for: extensionContext)) == .everySite ? matchPatterns : [], nil)
+        Task {
+            let yes = (try? await ask(extensionContext, permissions: [], sites: Set(matchPatterns.map(\.string)), gesture: true)) ?? false
+            completionHandler(yes ? matchPatterns : [], nil)
+        }
     }
 
     // Native messaging. WebKit only routes it to the handler inside an extension's own app, and
@@ -606,7 +609,11 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
                                  host: host, reply: replyHandler)
             return
         }
+        if applicationIdentifier == Self.permissionsBridge { return handlePermissions(message, for: extensionContext, reply: replyHandler) }
         if let name = applicationIdentifier, ExtensionBridges.names.contains(name) {
+            if let needed = ExtensionBridges.permission[name], !holds(needed, catalogID(for: extensionContext)) {
+                return replyHandler(nil, ExtensionBridges.error("This extension doesn't have the \(needed) permission"))
+            }
             ExtensionBridges.handle(name, message: message, extensionID: catalogID(for: extensionContext),
                                     displayName: extensionContext.webExtension.displayName ?? "An extension",
                                     baseURL: extensionContext.baseURL, host: host, reply: replyHandler)
@@ -617,9 +624,9 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
             // Only for an extension whose own manifest asks for `proxy`: every extension can send
             // native messages here, and a proxy sees every page you load.
             let id = catalogID(for: extensionContext)
-            guard asksForProxy.contains(id) else {
+            guard holds("proxy", id) else {
                 replyHandler(nil, NSError(domain: "Browsa.Proxy", code: 7,
-                                          userInfo: [NSLocalizedDescriptionKey: "This extension didn't ask for the proxy permission"]))
+                                          userInfo: [NSLocalizedDescriptionKey: "This extension doesn't have the proxy permission"]))
                 return
             }
             ExtensionProxy.handle(message as? [String: Any] ?? [:], from: id,
@@ -648,7 +655,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// The origin a native messaging host is told, for an extension that may start one: a Chrome Web
     /// Store extension whose own manifest asks for nativeMessaging.
     private func nativeOrigin(for catalogID: String) -> String? {
-        guard asksForNativeMessaging.contains(catalogID) else { return nil }
+        guard holds("nativeMessaging", catalogID) else { return nil }
         return ExtensionAddress.chromeOrigin(for: catalogID)
     }
 
@@ -686,7 +693,7 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
 
     /// Why an extension may not listen to what's playing, or nil if it may.
     private func tabAudioRefusal(_ id: String, uniqueID: String) -> String? {
-        guard asksForTabCapture.contains(id) else { return "This extension didn't ask for the tabCapture permission" }
+        guard holds("tabCapture", id) else { return "This extension doesn't have the tabCapture permission" }
         let justPressed = pressed[id].map { Date().timeIntervalSince($0) < 60 } ?? false
         guard justPressed || ExtensionPopup.shared.isShowing(uniqueID) else {
             return "The extension has not been invoked for the current page"
@@ -826,6 +833,11 @@ extension WebKitPage: WKWebExtensionTab {
     public func title(for context: WKWebExtensionContext) -> String? { webView.title }
     public func url(for context: WKWebExtensionContext) -> URL? { webView.url }
     public func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !webView.isLoading }
+    /// Whether an extension without this site may still see the tab's title and address.
+    public func shouldBypassPermissions(for context: WKWebExtensionContext) -> Bool {
+        guard extensions?.listing === context else { return false }
+        return windowInfo?.isPrivate != true || context.hasAccessToPrivateData
+    }
     public func isSelected(for context: WKWebExtensionContext) -> Bool { windowInfo?.activePage === self }
     public func zoomFactor(for context: WKWebExtensionContext) -> Double { webView.pageZoom }
 
