@@ -28,9 +28,9 @@ struct AppIcon: Identifiable {
         SpaceRGB(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
     }
 
-    /// The whole icon as a PNG, drawn to Apple's grid: an 824-point plate in 1024, with the shadow inside the margin.
-    @MainActor func png(dark: Bool) -> Data? {
-        let renderer = ImageRenderer(content: AppIconPicture(icon: self, isDark: dark))
+    /// The whole icon as a PNG, margin and shadow included. `edge` is for looking at another macOS's.
+    @MainActor func png(dark: Bool, edge: AppIconEdge? = nil) -> Data? {
+        let renderer = ImageRenderer(content: AppIconPicture(icon: self, isDark: dark, edge: edge ?? .current(dark: dark)))
         renderer.scale = 0.5
         guard let image = renderer.cgImage else { return nil }
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
@@ -40,25 +40,22 @@ struct AppIcon: Identifiable {
 private struct AppIconPicture: View {
     let icon: AppIcon
     let isDark: Bool
+    var edge: AppIconEdge
 
     var body: some View {
         // The standard icon's plate (App/Browsa.icon).
         let plate: [Color] = isDark ? [Color(.displayP3, red: 0.080, green: 0.051, blue: 0.010), Color(.displayP3, red: 0.044, green: 0.044, blue: 0.043)]
             : [Color(.displayP3, red: 0.916, green: 0.917, blue: 0.880), Color(.displayP3, red: 0.869, green: 0.839, blue: 0.808)]
-        ZStack {
-            RoundedRectangle(cornerRadius: 185, style: .continuous)
-                .fill(LinearGradient(colors: plate, startPoint: .top, endPoint: .bottom))
-                .frame(width: 824, height: 824)
-                .shadow(color: .black.opacity(0.3), radius: 10, y: 10)
+        AppIconPlate(colors: plate, edge: edge) {
+            // As big as the orb in the standard icon.
             Rectangle()
                 .colorEffect(ShaderLibrary.emptyOrb(
-                    .float2(300, 300), .float(290), .float(icon.turn), .float4(icon.seed.x, icon.seed.y, icon.seed.z, icon.seed.w),
+                    .float2(310, 310), .float(304), .float(icon.turn), .float4(icon.seed.x, icon.seed.y, icon.seed.z, icon.seed.w),
                     .float2(0, 0), .float(0), .float(0), .float(1),
                     .floatArray(icon.ramp.flatMap { [Float($0.red), Float($0.green), Float($0.blue)] })))
-                .frame(width: 600, height: 600)
+                .frame(width: 620, height: 620)
                 .shadow(color: .black.opacity(isDark ? 0.6 : 0.28), radius: 18, y: 14)
         }
-        .frame(width: 1024, height: 1024)
     }
 }
 
@@ -73,9 +70,18 @@ final class AppIconSwitcher {
 
     var current: String? { store.name }
 
+    /// The pictures are kept, so they'd miss an update that draws them better, or a macOS that shapes icons differently.
+    private var drawnBy: String {
+        "\(Bundle.main.infoDictionary?["CFBundleVersion"] ?? "") on macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)"
+    }
+
     func start() {
         observer = SystemIconStyleObserver { [weak self] in self?.show() }
-        show()
+        if let name = store.name, store.drawnBy != drawnBy, let icon = AppIcon.all.first(where: { $0.id == name }) {
+            use(icon)
+        } else {
+            show()
+        }
         #if DEBUG
         // So the trial can be driven from a script: the object is an icon's ID, or "standard".
         DistributedNotificationCenter.default().addObserver(forName: .init("com.orriginal.browsa.dev.pick-icon"), object: nil, queue: .main) { note in
@@ -89,7 +95,7 @@ final class AppIconSwitcher {
     func use(_ icon: AppIcon?) {
         if let icon {
             guard let light = icon.png(dark: false), let dark = icon.png(dark: true) else { return }
-            store.save(name: icon.id, light: light, dark: dark)
+            store.save(name: icon.id, light: light, dark: dark, drawnBy: drawnBy)
             Self.log.notice("saved \(icon.id, privacy: .public): \(light.count + dark.count) bytes")
         } else {
             store.clear()

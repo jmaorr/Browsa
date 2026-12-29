@@ -20,9 +20,13 @@ struct DockIconStore {
         defaults?.data(forKey: dark ? "dark" : "light").flatMap(NSImage.init(data:))
     }
 
-    func save(name: String, light: Data, dark: Data) {
+    /// What drew the pictures (see `AppIconSwitcher`), so they can be drawn again when that's changed.
+    var drawnBy: String? { defaults?.string(forKey: "drawnBy") }
+
+    func save(name: String, light: Data, dark: Data, drawnBy: String) {
         defaults?.set(light, forKey: "light")
         defaults?.set(dark, forKey: "dark")
+        defaults?.set(drawnBy, forKey: "drawnBy")
         defaults?.set(name, forKey: "name")
         announce()
     }
