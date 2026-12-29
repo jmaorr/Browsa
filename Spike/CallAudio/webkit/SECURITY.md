@@ -139,7 +139,7 @@ with only `0001` and `0002`.
 - **Call audio:** two recorded calls replayed silently through the 1.4.x engine and both new ones give identical files.
 
 The macOS 27 build could not be tested with pages here. It calls macOS 27 functions and stops at launch on 26.
-Nobody has run Browsa itself on either build yet.
+Browsa 1.5 runs on the macOS 26 build. Nobody has run it on the macOS 27 one yet.
 
 ## Doing this again
 
