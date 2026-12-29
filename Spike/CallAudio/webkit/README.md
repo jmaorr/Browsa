@@ -14,7 +14,12 @@ update `fixes/`, `WEBKIT_BASE`, `WEBKIT_COMMIT` and `WEBKIT_TREE` together.
 
 | fix | why |
 |---|---|
-| `0001-first-line-max-content-cache.patch` | a crash on pages with `::first-line` styles (telstra.com.au): the cached max-content line kept a style its layout box had freed |
+| `0001-wasm-to-js-restore-stack-pointer.patch` | CVE-2026-145397: a WebAssembly call into JavaScript could come back with the stack pointer moved. Apple's own fix, so far only on its Safari branch |
+| `0002-web-archive-geolocation-permission.patch` | CVE-2026-145406: a web archive could use a location permission given to the site it names. Apple's own fix, so far only on its Safari branch |
+
+Drop each one when the base has it. The earlier `::first-line` crash fix (telstra.com.au) went that way in December
+2026: upstream's `a9c38fef445` (bug 332472) takes the style out of the cached line altogether, so the crash can't happen.
+Which Apple security fixes the base has, and how to check them for the next one: [SECURITY.md](SECURITY.md).
 
 1. Copy `BrowsaCallAudioInternalUnit.h`, `BrowsaSideSpeakers.h`, `../core/AudioTimeline.h` (as `BrowsaAudioTimeline.h`) and
    `../core/CallGuard.h` (as `BrowsaCallGuard.h`) into

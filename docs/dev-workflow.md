@@ -47,7 +47,8 @@ Everything for Browsa is under one folder, `~/Developer/Browsa`:
 | `repo/` | the main checkout, always on `main`. It owns the worktrees; nobody edits in it. |
 | `worktrees/` | one per feature in progress |
 | `dev/` | the integration tree and the one build folder behind Browsa Dev |
-| `webkit/source/`, `webkit/release/` | the WebKit checkout, and its worktree with the engines the release ships |
+| `webkit/source/`, `webkit/release/` | the WebKit checkout, and its worktree with the engines 1.4.x ships |
+| `webkit/update-2026-12/` | a separate WebKit clone with the engines for 1.5 (`Spike/CallAudio/webkit/SECURITY.md`) |
 | `releases/`, `assets/`, `backups/`, `archive/`, `research/`, `outreach/` | what shipped, marketing material, app-data backups, old material, notes |
 
 Nothing Browsa lives beside it in `~/Developer`, and build output never goes anywhere but a worktree's own
