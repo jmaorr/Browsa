@@ -583,6 +583,12 @@ enum SpikeHarness {
         case "library":
             // {"page":"agents"}: that page of the Library. {"id":"agents","on":false}: turns a plugin on or off, as its switch does.
             if let id = j["id"] as? String { LibraryActions.set(id, on: j["on"] as? Bool ?? true, in: browser) }
+            // {"flip":"radar"}: the same through its switch, which asks the first time. "again" forgets it was ever on.
+            if let id = j["flip"] as? String {
+                if j["again"] as? Bool == true { UserDefaults.standard.removeObject(forKey: "libraryAddedPlugins") }
+                if let pack = LibraryCatalog.pack(id) { LibraryActions.flipPack(pack, on: j["on"] as? Bool ?? true, in: browser) }
+                else { LibraryActions.flip(id, on: j["on"] as? Bool ?? true, in: browser) }
+            }
             // {"deleteData":"notes"}: deletes what a plugin has saved, as Delete does once you've said yes.
             if let id = j["deleteData"] as? String { FeatureData.delete(id, in: browser.library) }
             if let page = j["page"] as? String { browser.openLibrary(page) }

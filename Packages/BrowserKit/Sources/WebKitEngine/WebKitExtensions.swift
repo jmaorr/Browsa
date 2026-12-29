@@ -41,6 +41,8 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     /// The question about each extension that's open or waiting, and when one was last answered No (`ask`).
     var asking: [String: Task<Bool, Never>] = [:]
     var refused: [String: Date] = [:]
+    /// The extension being shown its list of tabs, only while WebKit writes that list.
+    var listing: WKWebExtensionContext?
     private(set) var pressed: [String: Date] = [:]
 
     override init() {
@@ -545,7 +547,14 @@ final class WebKitExtensions: NSObject, WKWebExtensionControllerDelegate {
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionToAccess urls: Set<URL>,
                                 in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping (Set<URL>, Date?) -> Void) {
-        completionHandler(ExtensionAccess.mode(catalogID(for: extensionContext)) == .everySite ? urls : [], nil)
+        // Never a yes: the sites an extension may see are granted when it loads, and WebKit asks this for any tab an
+        // extension only lists, so a yes let one with nothing but `tabs` read every page. A list of tabs (no `tab` here)
+        // shows their titles and addresses while this answer runs, and no longer (`shouldBypassPermissions` below).
+        // With a tab it may be about to run a script or take a picture, so nothing is shown; the compat script takes
+        // tabs.get from the list instead.
+        if tab == nil, extensionContext.hasPermission(.tabs) { listing = extensionContext }
+        completionHandler([], nil)
+        listing = nil
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionMatchPatterns matchPatterns: Set<WKWebExtension.MatchPattern>,
@@ -824,6 +833,11 @@ extension WebKitPage: WKWebExtensionTab {
     public func title(for context: WKWebExtensionContext) -> String? { webView.title }
     public func url(for context: WKWebExtensionContext) -> URL? { webView.url }
     public func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !webView.isLoading }
+    /// Whether an extension without this site may still see the tab's title and address.
+    public func shouldBypassPermissions(for context: WKWebExtensionContext) -> Bool {
+        guard extensions?.listing === context else { return false }
+        return windowInfo?.isPrivate != true || context.hasAccessToPrivateData
+    }
     public func isSelected(for context: WKWebExtensionContext) -> Bool { windowInfo?.activePage === self }
     public func zoomFactor(for context: WKWebExtensionContext) -> Double { webView.pageZoom }
 

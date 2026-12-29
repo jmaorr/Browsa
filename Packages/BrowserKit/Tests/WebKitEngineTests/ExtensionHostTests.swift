@@ -101,6 +101,38 @@ import BrowserEngine
         #expect(!context.hasPermission(.cookies) && !context.hasAccess(to: shop) && !extensions.holds("proxy", id))
     }
 
+    /// The `tabs` permission lists your tabs. It never opens a site, though WebKit asks as if it might.
+    @MainActor @Test func listingTabsOpensNoSite() async throws {
+        guard #available(macOS 15.4, *) else { return }
+        for (permissions, listed) in [("\"tabs\",\"scripting\"", true), ("\"scripting\"", false)] {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "ext-tabs-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("{\"manifest_version\":3,\"name\":\"T\",\"version\":\"1\",\"permissions\":[\(permissions)]}".utf8).write(to: folder.appending(path: "manifest.json"))
+            let id = "test-\(UUID().uuidString)"
+            defer { ExtensionAccess.forget(id) }
+            let host = WebKitEngine(), extensions = try #require(host.webExtensions)
+            let context = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
+            context.uniqueIdentifier = id
+            ExtensionAccess.set(id, .everySite)
+            extensions.grant(context, id: id)
+            let page = WebKitPage(configuration: WKWebViewConfiguration(), engine: host, profile: .standard)
+            let site = URL(string: "https://bank.example/")!
+            func ask(tab: (any WKWebExtensionTab)?) -> (given: Set<URL>, shown: Bool) {
+                var given: Set<URL> = [site], shown = false
+                extensions.webExtensionController(WKWebExtensionController(), promptForPermissionToAccess: [site], in: tab, for: context) { urls, _ in
+                    given = urls
+                    shown = page.shouldBypassPermissions(for: context)
+                }
+                return (given, shown)
+            }
+            let list = ask(tab: nil), one = ask(tab: page)
+            #expect(list.given.isEmpty && list.shown == listed)
+            // With a tab, WebKit may be about to run a script in it.
+            #expect(one.given.isEmpty && !one.shown)
+            #expect(!page.shouldBypassPermissions(for: context) && !context.hasAccess(to: site))
+        }
+    }
+
     @MainActor private final class Person: EngineExtensionHost {
         var says = false, asked: [Set<String>] = []
         func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool {

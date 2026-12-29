@@ -14,6 +14,9 @@ enum SpikeInput {
             ?? NSApp.mainWindow
     }
 
+    /// Where clicks and keys go: the window, or the sheet on it.
+    private static var front: NSWindow? { window?.attachedSheet ?? window }
+
     private static var pretends = false
 
     /// SwiftUI ignores taps in a window that isn't key. This answers yes for the browser windows without activating
@@ -65,7 +68,7 @@ enum SpikeInput {
     }
 
     static func click(x: Double, y: Double, count: Int = 1, right: Bool = false, flags: NSEvent.ModifierFlags = []) async {
-        guard let window else { return }
+        guard let window = front else { return }
         let p = point(x, y, in: window)
         for n in 1...max(1, count) {
             if let down = mouse(right ? .rightMouseDown : .leftMouseDown, p, in: window, clicks: n, flags: flags) { NSApp.postEvent(down, atStart: false) }
@@ -187,7 +190,7 @@ enum SpikeInput {
 
     /// One key, by name ("k", "return", "left") with modifiers.
     static func key(_ name: String, flags: NSEvent.ModifierFlags = []) {
-        guard let window else { return }
+        guard let window = front else { return }
         let lower = name.lowercased()
         var chars = name.count == 1 ? name : (specialCharacters[lower].flatMap { UnicodeScalar($0).map { String(Character($0)) } } ?? "")
         let ignoring = chars.lowercased()
@@ -246,7 +249,7 @@ enum SpikeInput {
 
     /// Elements whose label, title, value, identifier or role contains `text`, in tree order.
     static func find(_ text: String, role: String? = nil) -> [Found] {
-        guard let window else { return [] }
+        guard let window = front else { return [] }
         var out: [Found] = []
         let needle = text.lowercased()
         walk(window, depth: 0) { el in

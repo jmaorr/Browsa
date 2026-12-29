@@ -192,6 +192,8 @@ final class Browser {
     var libraryTarget: String?
     /// Bumped with each request, so asking for the same page twice still opens it.
     var libraryRequest = 0
+    /// The plugin or pack a sheet is asking about, so its switch can wait for the answer.
+    var addingToLibrary: String?
     /// When and which way the space last changed, so tab lists cascade in from that side.
     private(set) var lastSpaceSwitch: SpaceSwitch?
     /// How each space was last left. Its tabs can still be sliding out when the next switch goes the other way.

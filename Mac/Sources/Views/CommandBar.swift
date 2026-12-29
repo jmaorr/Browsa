@@ -520,9 +520,9 @@ struct CommandBar: View {
         let on = isOn(item)
         switch item.kind {
         case .pack:
-            if let pack = LibraryCatalog.pack(item.id) { LibraryActions.togglePack(pack, on: !on, in: browser) }
+            if let pack = LibraryCatalog.pack(item.id) { LibraryActions.flipPack(pack, on: !on, in: browser) }
         case .plugin:
-            LibraryActions.set(item.id, on: !on, in: browser)
+            LibraryActions.flip(item.id, on: !on, in: browser)
         case .verified:
             close()
             browser.openLibrary(on ? nil : "add:" + item.id)

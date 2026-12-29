@@ -17,7 +17,7 @@ enum LibraryFilter: String, CaseIterable, Hashable {
     var title: String {
         switch self {
         case .all: String(localized: "All")
-        case .plugins: String(localized: "Browsa Plugins")
+        case .plugins: String(localized: "Plugins")
         case .packs: String(localized: "Packs")
         case .privacy: String(localized: "Privacy and Performance")
         case .extensions: String(localized: "Extensions")
@@ -247,7 +247,7 @@ struct LibraryHero: View {
                             .padding(.horizontal, 14).frame(height: 30)
                             .glassEffect(.regular, in: .capsule)
                     } else {
-                        Button("Turn On \(pack.title)") { LibraryActions.togglePack(pack, on: true, in: browser) }
+                        Button("Turn On \(pack.title)") { LibraryActions.flipPack(pack, on: true, in: browser) }
                             .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
                     }
                     Button("Try the Demo", systemImage: "play.fill") { demo = true }
@@ -337,7 +337,7 @@ private struct LibraryDemoSheet: View {
                 if on {
                     Label("On", systemImage: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
                 } else {
-                    Button("Turn On \(pack.title)") { LibraryActions.togglePack(pack, on: true, in: browser); dismiss() }
+                    Button("Turn On \(pack.title)") { dismiss(); LibraryActions.flipPack(pack, on: true, in: browser) }
                         .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
                         .keyboardShortcut(.defaultAction)
                 }
@@ -373,9 +373,10 @@ struct PluginArtCard: View {
                     Text(plugin.title).font(.system(size: 14, weight: .semibold))
                     Text(plugin.blurb).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text(plugin.byline).font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
                 }
                 Spacer(minLength: 4)
-                LibrarySwitchButton(on: on) { LibraryActions.set(plugin.id, on: $0, in: browser) }
+                LibrarySwitchButton(on: on) { LibraryActions.flip(plugin.id, on: $0, in: browser) }
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
         }

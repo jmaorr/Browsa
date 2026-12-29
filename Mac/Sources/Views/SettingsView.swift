@@ -1185,24 +1185,19 @@ struct AddExtensionSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 6) {
-                ExtensionIcon(image: preview.icon, size: 64)
-                    .padding(.bottom, 4)
-                Text("Add \u{201C}\(preview.item.name)\u{201D} to Browsa?")
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(preview.item.source.label) · Version \(preview.item.version)")
-                    .font(.callout).foregroundStyle(.secondary)
+                AddSheetHeader(title: String(localized: "Add \u{201C}\(preview.item.name)\u{201D} to Browsa?"),
+                               detail: String(localized: "\(preview.item.source.label) · Version \(preview.item.version)")) {
+                    ExtensionIcon(image: preview.icon, size: 64)
+                }
                 if preview.item.source.isFromStore { VerifiedTag(isVerified: preview.isVerified) }
             }
             if !preview.permissions.isEmpty || !preview.optional.isEmpty {
-                // One list that scrolls when it's long, so what it may ask for never pushes out what it gets.
-                ViewThatFits(in: .vertical) {
-                    whatItGets
-                    ScrollView { whatItGets }.scrollIndicators(.visible).frame(minHeight: 180)
+                // One list, so what it may ask for never pushes out what it gets.
+                AddSheetCard {
+                    if !preview.permissions.isEmpty { AbilityList(title: String(localized: "It will be able to"), lines: preview.permissions) }
+                    if !preview.permissions.isEmpty, !preview.optional.isEmpty { Divider().padding(.horizontal, 14) }
+                    if !preview.optional.isEmpty { AbilityList(title: String(localized: "It may ask you later to"), lines: preview.optional) }
                 }
-                .frame(maxHeight: 280)
-                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
             }
             if !preview.manifest.hostPermissions.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1227,51 +1222,10 @@ struct AddExtensionSheet: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 10) {
-                Button(action: cancel) { Text("Not Now").frame(maxWidth: .infinity) }
-                    .buttonStyle(.glass)
-                    .keyboardShortcut(.cancelAction)
-                Button { add(access) } label: { Text("Add Extension").frame(maxWidth: .infinity) }
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .controlSize(.large)
-            .buttonBorderShape(.capsule)
+            AddSheetButtons(no: String(localized: "Not Now"), yes: String(localized: "Add Extension")) { $0 ? add(access) : cancel() }
         }
         .padding(24)
         .frame(width: 400)
-    }
-
-    private var whatItGets: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !preview.permissions.isEmpty { permissionList("It will be able to", preview.permissions) }
-            if !preview.permissions.isEmpty, !preview.optional.isEmpty { Divider().padding(.horizontal, 14) }
-            if !preview.optional.isEmpty { permissionList("It may ask you later to", preview.optional) }
-        }
-    }
-
-    private func permissionList(_ title: LocalizedStringKey, _ lines: [PermissionSummary]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).fontWeight(.medium).foregroundStyle(.secondary)
-            ForEach(lines, id: \.self) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: line.symbol)
-                        .foregroundStyle(.tint)
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(line.text).fixedSize(horizontal: false, vertical: true)
-                        if !line.sites.isEmpty {
-                            Text(line.sites.joined(separator: "\n"))
-                                .font(.caption).foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-            }
-        }
-        .font(.callout)
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -814,6 +814,7 @@ private struct StoreInstallBanner: View {
     let pageURL: URL
     let pageTitle: String
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     @State private var preview: Library.ExtensionPreview?
     @State private var working = false
     @State private var problem: String?
@@ -851,6 +852,7 @@ private struct StoreInstallBanner: View {
                 preview = nil
                 withAnimation(Motion.snappy) { added = p.item }
             } cancel: { preview = nil }
+                .preferredColorScheme(scheme)
         }
         .onChange(of: pageURL) { added = nil; problem = nil }
     }

@@ -64,6 +64,13 @@ struct PluginInfo: Identifiable, Hashable {
     var kind = Kind.tool
     /// For the plugin's page: what it does, a sentence or two more than the blurb.
     var about = ""
+    /// Who made it. Every plugin is part of the app and checked by Browsa, whoever that is.
+    var author = "Browsa"
+    /// What it will do once it's on, for the sheet that asks before adding it.
+    var abilities: [PermissionSummary] = []
+
+    var isByBrowsa: Bool { author == "Browsa" }
+    var byline: String { String(localized: "By \(author)") }
 }
 
 /// A set of plugins switched on together.
@@ -106,39 +113,65 @@ enum LibraryCatalog {
         .init(id: "notes", title: String(localized: "Notes"), symbol: "text.bubble.fill", tint: Color(red: 0.96, green: 0.71, blue: 0.04),
               blurb: String(localized: "Notes on any page, for you and your agents."),
               surfaces: [String(localized: "Panel"), "⌘K", String(localized: "Agent tools")],
-              about: String(localized: "Highlight text or pick anything on a page to leave a note. Notes stay with the page, show as pins while the panel is open, and connected agents can read, reply to and resolve them.")),
+              about: String(localized: "Highlight text or pick anything on a page to leave a note. Notes stay with the page, show as pins while the panel is open, and connected agents can read, reply to and resolve them."),
+              abilities: [.init(symbol: "text.bubble", text: String(localized: "Keep your notes on pages, on this Mac"), sites: []),
+                          .init(symbol: "rectangle.righthalf.inset.filled", text: String(localized: "Add a panel, a right-click command and ⌘K commands"), sites: []),
+                          .init(symbol: "sparkles", text: String(localized: "Let agents you connect read and answer your notes"), sites: [])]),
         .init(id: "agents", title: String(localized: "Agents"), symbol: AgentIdentity.symbol, tint: .orange,
               blurb: String(localized: "Let your coding agents use Browsa."),
               surfaces: [String(localized: "Panel"), "⌘K", "MCP"],
-              about: String(localized: "Turns on Browsa's MCP server on this Mac. Agents open pages in their own Agent space, ask before touching your tabs, and stop when you press Stop.")),
+              about: String(localized: "Turns on Browsa's MCP server on this Mac. Agents open pages in their own Agent space, ask before touching your tabs, and stop when you press Stop."),
+              abilities: [.init(symbol: "globe", text: String(localized: "Let agents on this Mac open pages, read them, click and type, signed in as you"), sites: []),
+                          .init(symbol: "hand.raised", text: String(localized: "Ask you before an agent uses one of your own tabs"), sites: []),
+                          .init(symbol: "network", text: String(localized: "Run a server that only this Mac can reach"), sites: [])]),
         .init(id: "radar", title: String(localized: "Radar"), symbol: "dot.radiowaves.left.and.right", tint: .green,
               blurb: String(localized: "Your local dev servers, one click away."),
               surfaces: [String(localized: "Sidebar"), String(localized: "Panel"), "⌘K"],
-              about: String(localized: "Finds the dev servers running on this Mac, names them by project and branch, and reloads a tab by itself when its server comes back.")),
+              about: String(localized: "Finds the dev servers running on this Mac, names them by project and branch, and reloads a tab by itself when its server comes back."),
+              abilities: [.init(symbol: "dot.radiowaves.left.and.right", text: String(localized: "See which dev servers are running on this Mac, and their projects"), sites: []),
+                          .init(symbol: "arrow.clockwise", text: String(localized: "Reload a tab when its server comes back"), sites: []),
+                          .init(symbol: "stop.circle", text: String(localized: "Restart or stop a server when you ask"), sites: [])]),
         .init(id: "boosts", title: String(localized: "Boosts"), symbol: "paintbrush.pointed.fill", tint: .pink,
               blurb: String(localized: "Make any site look the way you like."),
               surfaces: [String(localized: "Puzzle piece"), String(localized: "Panel"), "⌘K"],
-              about: String(localized: "Turn on Browsa's ready-made Boosts, or make your own for any site: a font, a tint, things zapped away, or your own CSS and script. Boosts change how a site looks, never what it sends, and stay on this Mac.")),
+              about: String(localized: "Turn on Browsa's ready-made Boosts, or make your own for any site: a font, a tint, things zapped away, or your own CSS and script. Boosts change how a site looks, never what it sends, and stay on this Mac."),
+              abilities: [.init(symbol: "paintbrush.pointed", text: String(localized: "Change how the sites you choose look"), sites: []),
+                          .init(symbol: "curlybraces", text: String(localized: "Run scripts you write for those sites"), sites: []),
+                          .init(symbol: "internaldrive", text: String(localized: "Keep your Boosts on this Mac"), sites: [])]),
         .init(id: "space-routing", title: String(localized: "Space Routing"), symbol: "arrow.triangle.branch", tint: .cyan,
               blurb: String(localized: "Sites open in the Space they belong to."),
               surfaces: [String(localized: "New tabs"), String(localized: "Links from other apps"), "⌘K"],
-              about: String(localized: "New tabs for a site, and links to it from other apps, go to its Space: work tools in Work, the rest in Personal. A link can open in a little window instead. Links you follow inside a tab stay put, and private tabs and Favourites never move.")),
+              about: String(localized: "New tabs for a site, and links to it from other apps, go to its Space: work tools in Work, the rest in Personal. A link can open in a little window instead. Links you follow inside a tab stay put, and private tabs and Favourites never move."),
+              abilities: [.init(symbol: "arrow.triangle.branch", text: String(localized: "Open sites you choose in their own Space, from new tabs and other apps"), sites: []),
+                          .init(symbol: "macwindow", text: String(localized: "Open links in a little window when you say so"), sites: []),
+                          .init(symbol: "pin", text: String(localized: "Leave private tabs and Favourites where they are"), sites: [])]),
         .init(id: "live-folders", title: String(localized: "Live Folders"), symbol: "folder.fill.badge.gearshape", tint: .purple,
               blurb: String(localized: "Sidebar folders that keep themselves up to date."),
               surfaces: [String(localized: "Sidebar"), "⌘K", String(localized: "Site menu")],
-              about: String(localized: "Your GitHub pull requests and GitLab merge requests appear in their own folders, read with the account you're signed in to in each Space. Follow a site and its new posts appear in a folder too. Nothing checks while Live Folders is off.")),
+              about: String(localized: "Your GitHub pull requests and GitLab merge requests appear in their own folders, read with the account you're signed in to in each Space. Follow a site and its new posts appear in a folder too. Nothing checks while Live Folders is off."),
+              abilities: [.init(symbol: "folder.badge.gearshape", text: String(localized: "Add folders to your sidebar that fill themselves"), sites: []),
+                          .init(symbol: "arrow.triangle.2.circlepath", text: String(localized: "Check GitHub, GitLab and sites you follow for anything new"), sites: []),
+                          .init(symbol: "person.crop.circle", text: String(localized: "Use the accounts you’re signed in to in each Space"), sites: [])]),
         .init(id: "smart-folders", title: String(localized: "Smart Folders"), symbol: "folder.fill", tint: .mint,
               blurb: String(localized: "Folders that name themselves, and tabs sorted by topic."),
               surfaces: [String(localized: "Sidebar"), "⌘K"],
-              about: String(localized: "Uses Apple Intelligence, on this Mac only: page titles and site names are read here and sent nowhere. New folders get a name and an icon, and Tidy Tabs sorts by topic instead of by site. Browsa doesn't use Apple Intelligence for anything while this is off.")),
+              about: String(localized: "Uses Apple Intelligence, on this Mac only: page titles and site names are read here and sent nowhere. New folders get a name and an icon, and Tidy Tabs sorts by topic instead of by site. Browsa doesn't use Apple Intelligence for anything while this is off."), author: "Leon",
+              abilities: [.init(symbol: "apple.intelligence", text: String(localized: "Read page titles and site names with Apple Intelligence, on this Mac only"), sites: []),
+                          .init(symbol: "folder", text: String(localized: "Give new folders a name and an icon"), sites: []),
+                          .init(symbol: "rectangle.3.group", text: String(localized: "Sort tabs by topic when you use Tidy Tabs"), sites: [])]),
         .init(id: "scratchpad", title: String(localized: "Scratchpad"), symbol: "square.and.pencil", tint: .brown,
               blurb: String(localized: "A blank page to write on, beside what you’re reading."),
               surfaces: [String(localized: "Tabs"), String(localized: "File menu"), "⌘K"],
-              about: String(localized: "Opens a page of plain text as a tab, or next to the page you’re on in Split View, where it offers links to related pages you have open or visited. What you write is saved as you type and stays on this Mac.")),
+              about: String(localized: "Opens a page of plain text as a tab, or next to the page you’re on in Split View, where it offers links to related pages you have open or visited. What you write is saved as you type and stays on this Mac."), author: "Leon",
+              abilities: [.init(symbol: "square.and.pencil", text: String(localized: "Open a page of plain text as a tab"), sites: []),
+                          .init(symbol: "link", text: String(localized: "Suggest links from your open tabs and history"), sites: []),
+                          .init(symbol: "internaldrive", text: String(localized: "Save what you write on this Mac"), sites: [])]),
         .init(id: "performance", title: String(localized: "Performance Monitor"), symbol: "gauge.with.dots.needle.33percent", tint: .red,
               blurb: String(localized: "See which tabs are slowing Browsa down."),
               surfaces: [String(localized: "Panel"), "⌘K"],
-              about: String(localized: "Shows CPU and memory for every tab and the helpers they share over the last five minutes, and points out a tab that's stuck so you can reload or close it.")),
+              about: String(localized: "Shows CPU and memory for every tab and the helpers they share over the last five minutes, and points out a tab that's stuck so you can reload or close it."),
+              abilities: [.init(symbol: "gauge.with.dots.needle.33percent", text: String(localized: "Measure the CPU and memory each tab uses"), sites: []),
+                          .init(symbol: "exclamationmark.triangle", text: String(localized: "Point out a tab that’s stuck"), sites: [])]),
         // Easels
         // Developer
         .init(id: "privacy-blocking", title: String(localized: "Ad & Tracker Blocker"), symbol: "hand.raised.fill", tint: .blue,
@@ -201,7 +234,50 @@ enum LibraryActions {
         }
     }
 
+    // MARK: Asking first
+
+    /// Plugins that have been on, so only the first time asks.
+    private static let addedKey = "libraryAddedPlugins"
+    private static var added: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: addedKey) ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: addedKey) }
+    }
+
+    /// Whether turning it on should say what it does first. Built-in privacy features don't: they start on.
+    private static func asksFirst(_ id: String, in browser: Browser) -> Bool {
+        LibraryCatalog.plugin(id)?.kind == .tool && !added.contains(id) && !isOn(id, in: browser)
+    }
+
+    /// A switch in the Library or ⌘K. The first time a plugin is turned on, a sheet says what it does and asks.
+    static func flip(_ id: String, on: Bool, in browser: Browser) {
+        guard on, asksFirst(id, in: browser), let plugin = LibraryCatalog.plugin(id) else {
+            return withAnimation(Motion.snappy) { set(id, on: on, in: browser) }
+        }
+        ask(id, in: browser) { AddPluginSheet(plugin: plugin, answer: $0) } then: { set(id, on: true, in: browser) }
+    }
+
+    static func flipPack(_ pack: PluginPack, on: Bool, in browser: Browser) {
+        guard on, pack.plugins.contains(where: { asksFirst($0, in: browser) }) else { return togglePack(pack, on: on, in: browser) }
+        ask(pack.id, in: browser) { AddPackSheet(pack: pack, answer: $0) } then: { togglePack(pack, on: true, in: browser) }
+    }
+
+    private static func ask<Sheet: View>(_ id: String, in browser: Browser, @ViewBuilder _ sheet: @escaping (@escaping (Bool) -> Void) -> Sheet,
+                                         then add: @escaping () -> Void) {
+        guard browser.addingToLibrary == nil else { return }
+        browser.addingToLibrary = id
+        Task {
+            let yes = await AskSheet.ask(in: browser.nsWindow, sheet)
+            withAnimation(Motion.snappy) {
+                if yes { add() }
+                browser.addingToLibrary = nil
+            }
+        }
+    }
+
+    // MARK: Switching
+
     static func set(_ id: String, on: Bool, in browser: Browser, announce: Bool = true) {
+        added.insert(id)
         let library = browser.library
         switch id {
         case "privacy-blocking": library.settings.blockContent = on
@@ -258,6 +334,8 @@ enum LibraryItem: Hashable {
 
 struct LibraryView: View {
     @Environment(Browser.self) private var browser
+    /// A Space set to Light or Dark holds the window's content to it. A sheet would follow the Mac instead.
+    @Environment(\.colorScheme) private var scheme
     @State private var search = ""
     @State private var filter: LibraryFilter = .all
     /// The page open over the list: a plugin's or a pack's id.
@@ -402,6 +480,7 @@ struct LibraryView: View {
         }
         .sheet(item: $preview) { p in
             AddExtensionSheet(preview: p) { library.install(p, siteAccess: $0); preview = nil } cancel: { preview = nil }
+                .preferredColorScheme(scheme)
         }
     }
 
@@ -480,7 +559,7 @@ struct LibraryView: View {
     /// Arrows move through the page while you can still type in search, like Raycast. Space and
     /// Return act on the selection; Escape goes back to search.
     private func handle(_ event: NSEvent) -> Bool {
-        guard detail == nil, !addingChrome, preview == nil,
+        guard detail == nil, !addingChrome, preview == nil, browser.addingToLibrary == nil,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch event.keyCode {
         case 125: return move(+1) == .handled                      // down
@@ -528,9 +607,9 @@ struct LibraryView: View {
         case .pack(let id):
             guard let pack = LibraryCatalog.packs.first(where: { $0.id == id }) else { return .ignored }
             let on = LibraryActions.isPackOn(pack, in: browser)
-            LibraryActions.togglePack(pack, on: !on, in: browser)
+            LibraryActions.flipPack(pack, on: !on, in: browser)
         case .plugin(let id):
-            withAnimation(Motion.snappy) { LibraryActions.set(id, on: !LibraryActions.isOn(id, in: browser), in: browser) }
+            LibraryActions.flip(id, on: !LibraryActions.isOn(id, in: browser), in: browser)
         case .installed(let id):
             if let item = library.extensionCatalog.items.first(where: { $0.id == id }) { library.setExtension(id, enabled: !item.isEnabled) }
         case .verified(let id):
@@ -560,7 +639,7 @@ struct LibraryView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(localized: "Library")).font(.system(size: 30, weight: .bold))
-                    Text("Add to Browsa: our own plugins, and extensions from the Chrome Web Store.")
+                    Text("Add to Browsa: plugins, and extensions from the Chrome Web Store.")
                         .font(.system(size: 14)).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -860,6 +939,27 @@ struct CardGrid: Layout {
     }
 }
 
+/// The switch for a plugin or a pack. It stays on while the sheet asks, and goes back if the answer is no.
+struct LibrarySwitch: View {
+    @Environment(Browser.self) private var browser
+    let id: String
+
+    private var isOn: Bool {
+        if browser.addingToLibrary == id { return true }
+        if let pack = LibraryCatalog.pack(id) { return LibraryActions.isPackOn(pack, in: browser) }
+        return LibraryActions.isOn(id, in: browser)
+    }
+
+    var body: some View {
+        Toggle("", isOn: Binding(get: { isOn }, set: { on in
+            if let pack = LibraryCatalog.pack(id) { LibraryActions.flipPack(pack, on: on, in: browser) }
+            else { LibraryActions.flip(id, on: on, in: browser) }
+        }))
+        .toggleStyle(.switch).labelsHidden()
+        .accessibilityLabel(LibraryCatalog.pack(id)?.title ?? LibraryCatalog.plugin(id)?.title ?? "")
+    }
+}
+
 private struct PackCard: View {
     @Environment(Browser.self) private var browser
     let pack: PluginPack
@@ -876,8 +976,7 @@ private struct PackCard: View {
                 Text(pack.blurb).font(.system(size: 13)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Toggle("", isOn: Binding(get: { on }, set: { LibraryActions.togglePack(pack, on: $0, in: browser) }))
-                .toggleStyle(.switch).labelsHidden()
+            LibrarySwitch(id: pack.id)
         }
         .padding(20)
         .background { ZStack { Color(nsColor: .textBackgroundColor); PackGlow(pack: pack) } }
@@ -942,13 +1041,13 @@ private struct PluginCard: View {
             HStack(alignment: .top) {
                 PluginIcon(plugin: plugin)
                 Spacer()
-                Toggle("", isOn: Binding(get: { on }, set: { LibraryActions.set(plugin.id, on: $0, in: browser) }))
-                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                LibrarySwitch(id: plugin.id).controlSize(.small)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(plugin.title).font(.system(size: 15, weight: .semibold))
                 Text(plugin.blurb).font(.system(size: 13)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Text(plugin.byline).font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1183,7 +1282,7 @@ private struct PluginDetail: View {
             Text("A preview of what \(plugin.title) adds. Turn it on to use it.")
                 .font(.callout).foregroundStyle(.secondary)
             Spacer()
-            Button("Turn On") { LibraryActions.set(plugin.id, on: true, in: browser) }
+            Button("Turn On") { LibraryActions.flip(plugin.id, on: true, in: browser) }
                 .buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.small)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -1231,10 +1330,10 @@ private struct PluginDetail: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(plugin.title).font(.system(size: 26, weight: .bold))
                 Text(plugin.blurb).font(.system(size: 14)).foregroundStyle(.secondary)
+                Text(plugin.byline).font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 2)
             }
             Spacer()
-            Toggle("", isOn: Binding(get: { on }, set: { LibraryActions.set(plugin.id, on: $0, in: browser) }))
-                .toggleStyle(.switch).labelsHidden()
+            LibrarySwitch(id: plugin.id)
         }
     }
 
@@ -1379,8 +1478,7 @@ private struct PackDetail: View {
                         Text(pack.blurb).font(.system(size: 14)).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("", isOn: Binding(get: { on }, set: { LibraryActions.togglePack(pack, on: $0, in: browser) }))
-                        .toggleStyle(.switch).labelsHidden()
+                    LibrarySwitch(id: pack.id)
                 }
                 DetailArt(id: pack.id)
                 Text(pack.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
@@ -1419,9 +1517,7 @@ private struct PackRow: View {
             Spacer()
             Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
                 .opacity(hovering ? 1 : 0)
-            Toggle("", isOn: Binding(get: { LibraryActions.isOn(plugin.id, in: browser) },
-                                     set: { LibraryActions.set(plugin.id, on: $0, in: browser) }))
-                .toggleStyle(.switch).labelsHidden().controlSize(.small)
+            LibrarySwitch(id: plugin.id).controlSize(.small)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .contentShape(.rect)

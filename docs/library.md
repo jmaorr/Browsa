@@ -3,7 +3,7 @@
 `browsa://library` is where people add things to Browsa. It lists, in order:
 
 1. **Packs**: sets of plugins switched on together. Today, the Agent Pack (Radar, Notes, Agents) and, once the Developer plugin is in, the Developer Pack (Radar, Developer, Performance Monitor). Turning a pack off leaves on what another pack that's on still uses.
-2. **Browsa Plugins**: our own tools. Off by default for new installs; onboarding (or the Agent Pack) turns them on.
+2. **Plugins**: tools built into Browsa, most by us and some by others, each saying who made it. Off by default for new installs; onboarding (or the Agent Pack) turns them on.
 3. **Privacy**: the ad and tracker blocker, cookie banner decliner and link cleaning. On by default. They're settings under the hood (`BrowserSettings.blockContent`, `declineCookieBanners`, `cleanLinks`); the Library shows each as a plugin with its own switch, so their value is visible.
 4. **Extensions**: verified extensions to add in one click, then everything you've added.
 
@@ -12,6 +12,12 @@ Every plugin, pack and added extension has its own page. Links open them directl
 The Library is the only place to manage extensions: Settings has no Extensions tab, and Manage Extensions in the address bar, the sidebar's config menu and ⌘K all open it.
 
 Code: `Mac/Sources/Library/LibraryPage.swift`. On/off goes through `LibraryActions.set(_:on:in:)`; onboarding should call `LibraryActions.setAgentPack(true, in:)`.
+
+### Adding a plugin
+
+The first time a plugin is turned on, from its card, its page or ⌘K, a sheet says who made it and what it will do, and asks (`AddPluginSheet`, `AddSheet.swift`). A pack's sheet lists the same for each of its plugins. After that its switch works straight away, and so do the privacy features, which start on. Onboarding and announcement buttons don't ask, since they say what they turn on. Switches go through `LibraryActions.flip` and `flipPack`; `set` changes a plugin without asking.
+
+Each plugin says who made it: `PluginInfo.author`, "Browsa" unless set. A plugin by someone else is still part of the app, reviewed like the rest. `PluginInfo.abilities` are the lines on the sheet: keep them true when the plugin changes.
 
 ## Verified extensions
 
