@@ -110,7 +110,7 @@ struct WhatsNewPage: View {
     }
 
     private var security: some View {
-        WhatsNewCard(title: "Tighter security", detail: "Browsa asks before opening a site with no encryption, and new extensions see a site only when you click them there. Its own WebKit has dozens of Apple’s latest security fixes.",
+        WhatsNewCard(title: "Tighter security", detail: "Browsa asks before opening a site with no encryption, and new extensions see a site only when you click them there. Includes the latest security fixes from Safari 27.3.",
                      button: "Privacy Settings", artShape: Self.clip) {
             browser.library.openSettings(pane: "privacy")
         } art: { ClipArt(name: "security") }
