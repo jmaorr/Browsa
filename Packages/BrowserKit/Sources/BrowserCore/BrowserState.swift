@@ -114,6 +114,8 @@ public final class BrowserState {
     /// Layouts picked for sites in private tabs, like `settings.siteFullWidth`. Never saved, and dropped with
     /// the private tabs.
     var privateSiteFullWidth: [String: Bool] = [:]
+    /// Camera, microphone and motion answers given in a private tab: gone when the private tabs close, and never saved.
+    @ObservationIgnored var privateSitePermissions: [String: [String: Bool]] = [:]
     /// The space you were in before going into Private, to go back to when it closes.
     @ObservationIgnored var spaceBeforePrivate: UUID?
 
@@ -243,6 +245,7 @@ public final class BrowserState {
         pool.resetPrivateStore()
         privateCertificateExceptions = [:]
         privateSiteFullWidth = [:]
+        privateSitePermissions = [:]
         fitPrivateSpace()
         scheduleSave()
     }

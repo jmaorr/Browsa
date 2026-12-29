@@ -603,8 +603,8 @@ extension TabSession: WKUIDelegate {
 
     // MARK: Permissions
 
-    public func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-                        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+    public func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                        initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
         guard let browser else { return .deny }
         let kind: SitePermission = switch type {
         case .camera: .camera
@@ -614,10 +614,13 @@ extension TabSession: WKUIDelegate {
         return await browser.decide(kind, host: origin.host, tab: tab)
     }
 
+    /// WebKit has no async version of this one: written as async it compiles, but is never called.
     public func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
-                        initiatedByFrame frame: WKFrameInfo) async -> WKPermissionDecision {
-        guard let browser else { return .deny }
-        return await browser.decide(.motion, host: origin.host, tab: tab)
+                        initiatedByFrame frame: WKFrameInfo,
+                        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        guard let browser else { return decisionHandler(.deny) }
+        let host = origin.host
+        Task { decisionHandler(await browser.decide(.motion, host: host, tab: tab)) }
     }
 
     // MARK: Long-press on links
