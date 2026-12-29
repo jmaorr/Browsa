@@ -1,0 +1,102 @@
+From 6b2d5aabfa691c4fde2e5e6043ed8bb20104a69c Mon Sep 17 00:00:00 2001
+From: Timothy Hatcher <timothy@apple.com>
+Date: Tue, 13 Oct 2026 12:30:46 -0700
+Subject: [PATCH] Give web extensions their own data store by default
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+The TestWebKitAPI tests are left out: main has since rewritten those files in Swift.
+
+Apple's message:
+
+[Web Extensions] Per-Profile Controller Falls Back to Process-Global defaultDataStore in WebExtensionController::websiteDataStore (Cross-Profile Cookie Access).
+https://webkit.org/b/327300
+rdar://182129265
+
+Reviewed by Kiara Rose and Brian Weinstein.
+
+WebExtensionControllerConfiguration::defaultWebsiteDataStore() returned WebsiteDataStore::defaultDataStore() whenever
+no default data store was set explicitly. A controller created with an identifier and a web view configuration that
+uses its own data store therefore resolved cookies.getAll() and cookies.set() calls without a storeId to the
+process-global default store, which the controller never registered.
+
+Prefer the web view configuration's data store when no default is set explicitly, and only fall back to the
+process-global default when the configuration has neither. An explicit default still takes precedence.
+
+Tests: Tools/TestWebKitAPI/Tests/WebKit/WKWebView/WKWebExtensionAPICookies.mm
+       Tools/TestWebKitAPI/Tests/WebKit/WKWebView/WKWebExtensionControllerConfiguration.mm
+
+* Source/WebKit/UIProcess/Extensions/Cocoa/WebExtensionControllerConfigurationCocoa.mm:
+(WebKit::WebExtensionControllerConfiguration::defaultWebsiteDataStore const): Moved here from
+WebExtensionControllerConfiguration.cpp and prefer the web view configuration's data store.
+* Source/WebKit/UIProcess/Extensions/WebExtensionControllerConfiguration.cpp:
+(WebKit::WebExtensionControllerConfiguration::defaultWebsiteDataStore const): Deleted.
+* Tools/TestWebKitAPI/Tests/WebKit/WKWebView/WKWebExtensionControllerConfiguration.mm:
+(TestWebKitAPI::TEST(WKWebExtensionControllerConfiguration, DefaultWebsiteDataStoreWithCopyAndCoding)): Expect resetting the
+default to fall back to the web view configuration's data store.
+* Tools/TestWebKitAPI/Tests/WebKit/WKWebView/WKWebExtensionAPICookies.mm:
+(TestWebKitAPI::allCookies): Added.
+(TestWebKitAPI::setCookie): Added.
+(TestWebKitAPI::deleteCookie): Added.
+(TestWebKitAPI::configurationWithDataStoreOnlyInWebViewConfiguration): Added.
+(TestWebKitAPI::TEST(WKWebExtensionAPICookies, GetAllUsesWebViewConfigurationDataStoreWithoutDefaultDataStore)): Added.
+(TestWebKitAPI::TEST(WKWebExtensionAPICookies, SetUsesWebViewConfigurationDataStoreWithoutDefaultDataStore)): Added.
+
+Identifier: 321067.321@safari-7626-branch
+(cherry picked from commit 071870af5f1f51f7b3d00641d1a33a59bccceaf7)
+---
+ .../WebExtensionControllerConfigurationCocoa.mm    | 14 +++++++++++++-
+ .../WebExtensionControllerConfiguration.cpp        |  7 -------
+ 2 files changed, 13 insertions(+), 8 deletions(-)
+
+diff --git a/Source/WebKit/UIProcess/Extensions/Cocoa/WebExtensionControllerConfigurationCocoa.mm b/Source/WebKit/UIProcess/Extensions/Cocoa/WebExtensionControllerConfigurationCocoa.mm
+index 81fa3685206..fa30a829cdd 100644
+--- a/Source/WebKit/UIProcess/Extensions/Cocoa/WebExtensionControllerConfigurationCocoa.mm
++++ b/Source/WebKit/UIProcess/Extensions/Cocoa/WebExtensionControllerConfigurationCocoa.mm
+@@ -33,7 +33,8 @@
+ #if ENABLE(WK_WEB_EXTENSIONS)
+ 
+ #import "SandboxUtilities.h"
+-#import "WKWebViewConfiguration.h"
++#import "WKWebViewConfigurationPrivate.h"
++#import "WKWebsiteDataStoreInternal.h"
+ #import <wtf/FileSystem.h>
+ #import <wtf/cocoa/TypeCastsCocoa.h>
+ 
+@@ -78,6 +79,17 @@ Ref<WebExtensionControllerConfiguration> WebExtensionControllerConfiguration::co
+     return result.releaseNonNull();
+ }
+ 
++WebsiteDataStore& WebExtensionControllerConfiguration::defaultWebsiteDataStore() const
++{
++    if (m_defaultWebsiteDataStore)
++        return *m_defaultWebsiteDataStore;
++
++    if (RetainPtr dataStore = [m_webViewConfiguration _websiteDataStoreIfExists])
++        return *dataStore.get()->_websiteDataStore.get();
++
++    return WebsiteDataStore::defaultDataStore();
++}
++
+ WKWebViewConfiguration *WebExtensionControllerConfiguration::webViewConfiguration()
+ {
+     if (!m_webViewConfiguration) {
+diff --git a/Source/WebKit/UIProcess/Extensions/WebExtensionControllerConfiguration.cpp b/Source/WebKit/UIProcess/Extensions/WebExtensionControllerConfiguration.cpp
+index ddcfc1880bc..d8513ec10f8 100644
+--- a/Source/WebKit/UIProcess/Extensions/WebExtensionControllerConfiguration.cpp
++++ b/Source/WebKit/UIProcess/Extensions/WebExtensionControllerConfiguration.cpp
+@@ -56,13 +56,6 @@ bool WebExtensionControllerConfiguration::operator==(const WebExtensionControlle
+ }
+ #endif
+ 
+-WebsiteDataStore& WebExtensionControllerConfiguration::defaultWebsiteDataStore() const
+-{
+-    if (m_defaultWebsiteDataStore)
+-        return *m_defaultWebsiteDataStore;
+-    return WebsiteDataStore::defaultDataStore();
+-}
+-
+ } // namespace WebKit
+ 
+ #endif // ENABLE(WK_WEB_EXTENSIONS)
