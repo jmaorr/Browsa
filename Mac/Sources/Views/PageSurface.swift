@@ -116,7 +116,7 @@ struct IntegratedAddressBar: View {
         }
         .padding(.horizontal, 8)
         .frame(height: Self.height)
-        .background(Color(nsColor: surface.color ?? .textBackgroundColor), in: PageCardShape(radii: corners))
+        .background(Color(nsColor: surface.color ?? .textBackgroundColor), in: corners.shape)
         // Text that reads on the page's colour, whatever the window's appearance.
         .environment(\.colorScheme, surface.color.map { _ in surface.isDark ? .dark : .light } ?? windowScheme)
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }

@@ -214,16 +214,16 @@ private struct SplitPane: View {
     @GestureState private var held = false
     /// The pointer is on the controls.
     @State private var overControls = false
-    @State private var radii = PageCardRadii.flat(PageCard.radius)
+    private var radii: PageCardRadii { browser.pageRadii(isFirst: index == 0, isLast: index == count - 1) }
 
     var body: some View {
-        PageCardView(tab: tab, isFront: isFront, inSplit: true)
+        PageCardView(tab: tab, isFront: isFront, inSplit: true, paneRadii: radii)
             // The pane in front gets a quiet outline, so it's clear which one the keys go to.
             .overlay {
-                PageCardShape(radii: radii)
+                radii.shape
                     .stroke(Color.primary.opacity(isFront ? 0.16 : 0), lineWidth: 1)
-                    // Keep the original inside outline; PageCardShape is not an InsettableShape.
-                    .clipShape(PageCardShape(radii: radii))
+                    // Only the inner half of the line shows.
+                    .clipShape(radii.shape)
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .top) {
@@ -249,7 +249,7 @@ private struct SplitPane: View {
             // On a plain shape behind the pane: on the pane itself the live page would be redrawn off screen
             // for it on every frame of the drag.
             .background {
-                PageCardShape(radii: radii)
+                radii.shape
                     .fill(Color(nsColor: .textBackgroundColor))
                     .shadow(color: .black.opacity(0.35), radius: 18, y: 6)
                     .opacity(isMoving ? 1 : 0)

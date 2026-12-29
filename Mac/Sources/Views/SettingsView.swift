@@ -346,6 +346,12 @@ private struct AppearanceSettings: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
                 }
                 LiquidGlassSettingsRow()
+                if PROLEDDisplay.hasPROLEDHardware {
+                    Toggle(isOn: $browser.proledBottomCorners) {
+                        Text("Match the Screen’s Corners")
+                        Text("In a bottom corner of this MacBook’s screen, the page is as round as the screen.")
+                    }
+                }
             }
             if browser.tabLayout == .sidebar, browser.tabDensity == .compact {
                 CollapsedSidebarSettings()

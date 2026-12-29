@@ -35,6 +35,7 @@ final class Browser {
     @ObservationIgnored private var shownChangeDepth = 0
     /// The AppKit window, for focusing and for matching key events to this browser.
     @ObservationIgnored weak var nsWindow: NSWindow?
+    let screenCorners = ScreenCorners()
     /// The window's own traffic lights, hidden while the sidebar shows its copies, and shown in the
     /// title bar that drops down in full screen.
     @ObservationIgnored var titleBarButtons: [NSButton] = []
@@ -113,6 +114,11 @@ final class Browser {
     }
     func liquidGlass(for element: LiquidGlassElement) -> Bool {
         library.liquidGlassConfiguration.isEnabled(element)
+    }
+    /// On a PROLED MacBook: rounder page corners in the screen's bottom corners (`ScreenCorners`).
+    var proledBottomCorners: Bool {
+        get { library.proledBottomCorners }
+        set { library.proledBottomCorners = newValue }
     }
     /// A capsule floating over the page carries the address instead of the sidebar's own pill.
     var floatingAddressBar: Bool {
@@ -1282,6 +1288,12 @@ enum Preferences {
     static var liquidGlassConfiguration: LiquidGlassConfiguration {
         get { LiquidGlassConfiguration.stored(d) }
         set { newValue.store(in: d) }
+    }
+
+    /// On by default. Settings shows it only on a PROLED MacBook.
+    static var proledBottomCorners: Bool {
+        get { d.object(forKey: "proledBottomCorners") as? Bool ?? true }
+        set { d.set(newValue, forKey: "proledBottomCorners") }
     }
 
     /// On by default: asking sites not to sell or share your data costs nothing.

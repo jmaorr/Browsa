@@ -103,21 +103,23 @@ struct PageCardView: View {
     let isFront: Bool
     /// One of several panes in Split View.
     var inSplit = false
-    /// Split View uses the same radii for its front-pane outline.
-    @State private var radii = PageCardRadii.flat(PageCard.radius)
+    /// In Split View, the pane's own corners.
+    var paneRadii: PageCardRadii?
+    private var radii: PageCardRadii { paneRadii ?? browser.pageRadii() }
 
     /// With the integrated address bar the page starts under it, so its top corners are square.
     private var integrated: Bool { browser.displayedUsesIntegratedAddressBar }
     private var pageRadii: PageCardRadii {
-        guard integrated else { return radii }
-        return PageCardRadii(topLeft: 0, topRight: 0, bottomLeft: radii.bottomLeft, bottomRight: radii.bottomRight)
+        var radii = radii
+        if integrated { radii.top = 0 }
+        return radii
     }
 
     var body: some View {
         VStack(spacing: 0) {
             if integrated {
                 IntegratedAddressBar(tab: tab, isFront: isFront,
-                                     corners: PageCardRadii(topLeft: radii.topLeft, topRight: radii.topRight, bottomLeft: 0, bottomRight: 0))
+                                     corners: PageCardRadii(top: radii.top, bottomLeading: 0, bottomTrailing: 0))
                     .transition(.identity)
             }
             page
@@ -125,7 +127,7 @@ struct PageCardView: View {
         // The shadow belongs to a plain shape behind the page. On the page itself it would be
         // redrawn offscreen every frame while the page resizes.
         .background {
-            PageCardShape(radii: radii)
+            radii.shape
                 .fill(Color(nsColor: .textBackgroundColor))
                 .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
         }
@@ -162,9 +164,9 @@ struct PageCardView: View {
                              takesKeys: inSplit && isFront, radii: radii)
                 }
                 if let server = RadarStore.shared.server(for: tab.url), !server.isUp, !reading {
-                    RadarStoppedPage(server: server).clipShape(PageCardShape(radii: radii))
+                    RadarStoppedPage(server: server).clipShape(radii.shape)
                 } else if let error = tab.loadError, !reading {
-                    ErrorPage(error: error).clipShape(PageCardShape(radii: radii))
+                    ErrorPage(error: error).clipShape(radii.shape)
                 }
             } else {
                 EmptyPage()
@@ -172,7 +174,7 @@ struct PageCardView: View {
         }
         // A web page's layer rounds itself (`PageHost`). Uneven corners here would be a mask over it, and the
         // page drawn off screen on every frame, so it only gets a plain rectangle.
-        .clipShape(PageCardShape(radii: isWeb ? .flat(0) : radii))
+        .clipShape((isWeb ? PageCardRadii.flat(0) : radii).shape)
         .overlay(alignment: .top) {
             // Clipped to the card, so the line follows its rounded top corners.
             if let tab {
@@ -180,19 +182,19 @@ struct PageCardView: View {
                     // Each tab's own: going from a loading tab to a loaded one isn't a page finishing.
                     .id(tab.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .clipShape(PageCardShape(radii: radii))
+                    .clipShape(radii.shape)
                     .allowsHitTesting(false)
             }
         }
         .overlay {
-            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab).clipShape(PageCardShape(radii: radii)) }
+            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab).clipShape(radii.shape) }
         }
         .overlay(alignment: .top) { if isFront { AgentPageOverlay() } }
         .overlay {
             // Over everything else on the card, so the whole page can be dragged across.
             if isFront, browser.isSelectingCaptureArea, tab != nil {
                 CaptureAreaOverlay()
-                    .clipShape(PageCardShape(radii: radii))
+                    .clipShape(radii.shape)
                     .transition(.opacity)
             }
         }
@@ -258,6 +260,9 @@ struct PageCardView: View {
 enum PageCard {
     static let radius: CGFloat = 10
     static let inset: CGFloat = 6
+    /// In the bottom corner of a PROLED screen. macOS rounds the window itself by 30 there (measured on a 14-inch
+    /// MacBook Pro, Mac17,11); less the inset, so the gap between the two curves is even.
+    static let screenRadius: CGFloat = 30 - inset
 }
 
 /// Reader's text size and a way out, floating over the article.
@@ -310,12 +315,23 @@ struct PageHost: NSViewRepresentable {
             didSet { if holdsWidth != oldValue { needsLayout = true } }
         }
         private var radii: PageCardRadii
+        /// A layer has one radius, so a corner in the corner of a PROLED screen is clipped by a second one inside this.
+        /// A mask could do both at once, but the page would be drawn off screen on every frame. Other Macs have only
+        /// this view's own layer.
+        private let inner: NSView? = PROLEDDisplay.hasPROLEDHardware ? NSView() : nil
+        /// What the page sits in.
+        private var holder: NSView { inner ?? self }
 
         init(radii: PageCardRadii) {
             self.radii = radii
             super.init(frame: .zero)
             wantsLayer = true
-            updateMask()
+            if let inner {
+                inner.wantsLayer = true
+                inner.autoresizingMask = [.width, .height]
+                addSubview(inner)
+            }
+            roundCorners()
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -325,56 +341,47 @@ struct PageHost: NSViewRepresentable {
         func setRadii(_ newRadii: PageCardRadii) {
             guard radii != newRadii else { return }
             radii = newRadii
-            updateMask()
+            roundCorners()
         }
 
-        private func updateMask() {
-            let all = [radii.topLeft, radii.topRight, radii.bottomLeft, radii.bottomRight]
-            let radius = all.max() ?? 0
-            if all.allSatisfy({ $0 == 0 || $0 == radius }) {
-                // One radius, on all corners or some (square ones under the integrated address bar): the layer clips
-                // that by itself. A mask would have the page drawn off screen on every frame.
-                let top: (left: CACornerMask, right: CACornerMask) = isFlipped ? (.layerMinXMinYCorner, .layerMaxXMinYCorner) : (.layerMinXMaxYCorner, .layerMaxXMaxYCorner)
-                let bottom: (left: CACornerMask, right: CACornerMask) = isFlipped ? (.layerMinXMaxYCorner, .layerMaxXMaxYCorner) : (.layerMinXMinYCorner, .layerMaxXMinYCorner)
-                let corners = zip(all, [top.left, top.right, bottom.left, bottom.right]).filter { $0.0 > 0 }.map(\.1)
-                layer?.mask = nil
-                layer?.cornerRadius = radius
-                layer?.maskedCorners = CACornerMask(corners)
-                layer?.cornerCurve = .continuous
-                layer?.masksToBounds = true
-                return
-            }
-            layer?.cornerRadius = 0
-            layer?.masksToBounds = false
-            let mask = CAShapeLayer()
-            mask.frame = bounds
-            let source = PageCardShape(radii: radii).path(in: bounds).cgPath
-            // PageCardShape uses SwiftUI's top-left coordinates; this NSView is bottom-left.
-            // Flip only the mask path so the independent radii stay on the physical bottom corners.
-            let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: isFlipped ? 1 : -1,
-                                         tx: 0, ty: isFlipped ? 0 : bounds.height)
-            let path = CGMutablePath()
-            path.addPath(source, transform: flip)
-            mask.path = path
-            layer?.mask = mask
+        private func roundCorners() {
+            let rtl = ReadingDirection.isRightToLeft
+            // This view's y runs up, so the top is at the largest one.
+            let corners: [(CGFloat, CACornerMask)] = [
+                (radii.top, .layerMinXMaxYCorner), (radii.top, .layerMaxXMaxYCorner),
+                (rtl ? radii.bottomTrailing : radii.bottomLeading, .layerMinXMinYCorner),
+                (rtl ? radii.bottomLeading : radii.bottomTrailing, .layerMaxXMinYCorner)]
+            let base = corners.map(\.0).filter { $0 > 0 }.min() ?? 0
+            clip(layer, base, CACornerMask(corners.filter { $0.0 > 0 }.map(\.1)))
+            guard let inner else { return }
+            let larger = corners.filter { $0.0 > base }
+            clip(inner.layer, larger.first?.0 ?? 0, CACornerMask(larger.map(\.1)))
+            inner.layer?.masksToBounds = !larger.isEmpty
+        }
+
+        private func clip(_ layer: CALayer?, _ radius: CGFloat, _ corners: CACornerMask) {
+            layer?.cornerRadius = radius
+            layer?.maskedCorners = corners
+            layer?.cornerCurve = .continuous
+            layer?.masksToBounds = true
         }
 
         /// A pane coming to the front in Split View (picked in the sidebar, say) takes the keys from the one before.
         func setTakesKeys(_ takes: Bool) {
             defer { takesKeys = takes }
-            guard takes, !takesKeys, let page = subviews.first, let window else { return }
+            guard takes, !takesKeys, let page = holder.subviews.first, let window else { return }
             var responder = window.firstResponder as? NSView
             while let r = responder, r !== page { responder = r.superview }
             if responder == nil { focusPage(page) }
         }
 
         func show(_ page: NSView, focus: Bool) {
-            if page.superview !== self {
-                subviews.forEach { $0.removeFromSuperview() }
+            if page.superview !== holder {
+                holder.subviews.forEach { $0.removeFromSuperview() }
                 page.removeFromSuperview()
                 page.translatesAutoresizingMaskIntoConstraints = true
                 page.autoresizingMask = []
-                addSubview(page)
+                holder.addSubview(page)
                 catchUp = nil
                 layoutPage()
                 if focus { focusPage(page) }
@@ -384,13 +391,12 @@ struct PageHost: NSViewRepresentable {
         override func layout() {
             super.layout()
             layoutPage()
-            updateMask()
         }
 
         /// Pinned to the leading edge, so the page moves with the card's edge and the far side is
         /// clipped rather than squeezed.
         private func layoutPage() {
-            guard let page = subviews.first else { return }
+            guard let page = holder.subviews.first else { return }
             var width = bounds.width
             if holdsWidth, let window {
                 width = max(width, window.contentLayoutRect.width - PageCard.inset * 2)
@@ -402,7 +408,7 @@ struct PageHost: NSViewRepresentable {
             page.frame = frame
             guard let web = page as? WKWebView, frame.width > 0, web.window != nil else { return }
             // What shows past the page's edge until it catches up: its own background, not the window's.
-            layer?.backgroundColor = web.underPageBackgroundColor.cgColor
+            holder.layer?.backgroundColor = web.underPageBackgroundColor.cgColor
             waitForPage(web)
         }
 

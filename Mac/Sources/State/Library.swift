@@ -172,6 +172,7 @@ final class Library {
     func setLiquidGlass(_ element: LiquidGlassElement, enabled: Bool) {
         liquidGlassConfiguration.setElement(element, enabled: enabled)
     }
+    var proledBottomCorners: Bool { didSet { Preferences.proledBottomCorners = proledBottomCorners } }
     /// Compatibility for older callers; rendering reads `addressBarPlacement` directly.
     var floatingAddressBar: Bool {
         get { addressBarPlacement == .floating }
@@ -414,6 +415,7 @@ final class Library {
         addressBarAutoHide = LayoutPreferences.addressBarAutoHide(in: .standard,
                                                                   placement: layout.addressBarPlacement)
         liquidGlassConfiguration = Preferences.liquidGlassConfiguration
+        proledBottomCorners = Preferences.proledBottomCorners
         sharesPinnedTabs = Preferences.sharesPinnedTabs
         developerTools = Preferences.developerTools
         unloadAfterMinutes = Preferences.unloadAfterMinutes

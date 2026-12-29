@@ -693,6 +693,20 @@ enum SpikeHarness {
             case "light": NSApp.appearance = NSAppearance(named: .aqua)
             default: NSApp.appearance = nil
             }
+        case "corners":
+            // {"frame":[x,y,w,h]} puts the window there, from the screen's bottom left; {"on":false} is the setting.
+            // Answers with what the page's corners came out as, once the window has settled.
+            guard let window = browser.nsWindow else { return .error("No window") }
+            if let on = j["on"] as? Bool { library.proledBottomCorners = on }
+            if let f = j["frame"] as? [Double], f.count == 4 {
+                window.setFrame(CGRect(x: f[0], y: f[1], width: f[2], height: f[3]), display: true, animate: false)
+                // That stops above the Dock; this doesn't.
+                window.setFrameOrigin(CGPoint(x: f[0], y: f[1]))
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            let radii = browser.pageRadii(), at = window.frame, screen = window.screen?.frame ?? .zero
+            return .json(["leading": radii.bottomLeading, "trailing": radii.bottomTrailing,
+                          "window": [at.minX, at.minY, at.width, at.height], "screen": [screen.minX, screen.minY, screen.width, screen.height]])
         case "resize":
             guard let window = SpikeInput.window, let w = j["width"] as? Double, let h = j["height"] as? Double else { return .error("Give width and height") }
             var f = window.frame

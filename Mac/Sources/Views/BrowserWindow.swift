@@ -10,7 +10,7 @@ struct BrowserWindow: View {
     /// Cancelled if the pointer moves on first.
     @State private var peekReveal: Task<Void, Never>?
     /// The floating sidebar's corners.
-    @State private var peekRadii = PageCardRadii.flat(PageCard.radius)
+    private var peekRadii: PageCardRadii { browser.cardRadii(atLeadingEdge: true, atTrailingEdge: false) }
 
     var body: some View {
         @Bindable var browser = browser
@@ -192,8 +192,8 @@ struct BrowserWindow: View {
                     // Let go of while a tab is dragged, so it can be taken out over the page.
                     .clipShape(PeekClip(radii: peekRadii, open: browser.isDraggingTab))
                     // Twice the width, as the clip keeps only its inner half.
-                    .overlay(PageCardShape(radii: peekRadii).stroke(.primary.opacity(0.08), lineWidth: 2)
-                        .clipShape(PageCardShape(radii: peekRadii)).allowsHitTesting(false))
+                    .overlay(peekRadii.shape.stroke(.primary.opacity(0.08), lineWidth: 2)
+                        .clipShape(peekRadii.shape).allowsHitTesting(false))
                     .shadow(color: .black.opacity(0.2), radius: 16, x: 4)
                     .padding(PageCard.inset)
                     .contentShape(.rect)
@@ -248,6 +248,7 @@ struct BrowserWindow: View {
     private func configure(_ window: NSWindow) {
         if browser.nsWindow !== window {
             browser.nsWindow = window
+            browser.screenCorners.follow(window)
             // Each window keeps its own place; SwiftUI restores the frames.
             window.tabbingMode = .disallowed
             // Closing the window is what archives its tabs. SwiftUI's onDisappear can come late or
@@ -386,7 +387,7 @@ private struct PeekClip: Shape {
 
     func path(in rect: CGRect) -> Path {
         open ? Path(rect.insetBy(dx: -10_000, dy: -10_000))
-            : PageCardShape(radii: radii).path(in: rect)
+            : radii.shape.path(in: rect)
     }
 }
 
