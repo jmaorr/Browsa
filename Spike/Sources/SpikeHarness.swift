@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import WebKitEngine
 import ApplicationServices
 import SwiftUI
@@ -392,6 +393,32 @@ enum SpikeHarness {
                                                           outlinesFocus: j["focus"] as? Bool ?? false, tabReachesLinks: j["tab"] as? Bool ?? false,
                                                           reducesMotion: j["motion"] as? Bool ?? false)
             library.defaultZoom = j["zoom"] as? Double ?? 1
+        case "connection":
+            // What the address bar says about the current page, and why. {"url":"…","private":true} loads that in a new tab first.
+            // {"visit":true} presses Visit Anyway. {"data":"example.com"} lists what's stored for sites with that in their name.
+            if let url = (j["url"] as? String).flatMap(URL.init) { browser.newTab(url: url, isPrivate: j["private"] as? Bool ?? false, source: .link) }
+            if j["visit"] != nil { browser.visitAnyway() }
+            // {"lookups":"quad9"}, or anything else for off. {"clear":true} asks to clear this site's data. {"panel":true} opens the certificate.
+            if let name = j["lookups"] as? String { library.lookupService = LookupService(rawValue: name) }
+            // {"blocking":false,"protect":true}: the Settings switches for blocking and for private windows.
+            if let on = j["blocking"] as? Bool { library.settings.blockContent = on; library.applyBlocking(); await library.blockingApplied() }
+            if let on = j["protect"] as? Bool { library.protectsPrivateWindows = on; await library.blockingApplied() }
+            if j["clear"] != nil { browser.run(command: "clear-site") }
+            if j["panel"] != nil, let tab = browser.currentTab, let chain = library.controller(for: tab).page?.state.certificateChain {
+                CertificatePanelPresenter.show(chain: chain, in: browser)
+            }
+            guard let tab = browser.currentTab else { return .error("No tab") }
+            let page = library.controller(for: tab).page
+            var out: [String: Any] = ["url": tab.url?.absoluteString ?? "", "loading": tab.isLoading, "secure": tab.isSecure, "private": tab.isPrivate,
+                                      "status": "\(ConnectionStatus(tab: tab, page: page))", "chain": page?.state.certificateChain?.certificates.count ?? 0,
+                                      "host": page?.state.certificateChain?.host ?? "", "error": tab.loadError.map { "\($0.kind)" } ?? ""]
+            if let name = j["data"] as? String {
+                let stores = [WKWebsiteDataStore.default()]
+                var names: [String] = []
+                for store in stores { names += await store.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()).map(\.displayName).filter { $0.contains(name) } }
+                out["data"] = names
+            }
+            return .json(out)
         case "selectSpace":
             guard let name = j["name"] as? String, let space = library.spaces.first(where: { $0.name.lowercased() == name.lowercased() }) else {
                 return .error("No space named that; spaces: \(library.spaces.map(\.name))")
@@ -636,6 +663,16 @@ enum SpikeHarness {
                 do { library.install(try await library.previewExtension(link: id), siteAccess: .everySite) }
                 catch { return .error("\(id): \(error.localizedDescription)") }
             }
+            // {"folder":"/path","access":"whenClicked"|"everySite"} adds an unpacked one, or changes what it may see. {"press":"id"} clicks its button.
+            if let path = j["folder"] as? String {
+                do {
+                    let preview = try library.previewExtension(folder: URL(filePath: path)), access = ExtensionSiteAccess(rawValue: j["access"] as? String ?? "") ?? .whenClicked
+                    library.install(preview, siteAccess: access)
+                } catch { return .error("\(error)") }
+            }
+            if let id = j["access"] as? String, let mode = ExtensionSiteAccess(rawValue: j["mode"] as? String ?? "") { library.setSiteAccess(id, mode) }
+            if let id = j["press"] as? String { library.engine.performAction(extensionID: id, for: browser.currentController?.page, anchor: browser.nsWindow?.contentView) }
+            if let id = j["drop"] as? String { library.removeExtension(id: id) }
             for id in j["remove"] as? [String] ?? [] { library.removeExtension(id: "chrome:" + id) }
             guard let engine = library.engine as? WebKitEngine else { return .error("Not the WebKit engine") }
             let all = engine.debugExtensionPopups()

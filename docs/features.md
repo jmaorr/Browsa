@@ -89,8 +89,11 @@ from the repository root.
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Puzzle piece with extensions, Capture, Boost, Zap and Notify Me as tiles | No | #169 | `Mac/Sources/Views/PagePanel.swift` |
 | Cross-site cookies blocked and trackers learned on the Mac | Yes, WebKit's own | 1.0 | WebKit's tracking prevention, on by default; `PrivacySwitches.preventCrossSiteTracking` now makes sure of it (#169) |
+| A lock beside the site's icon says how the page is connected; the site menu shows its certificate | No | #169 | `Mac/Sources/Views/ConnectionSecurity.swift`. No lock on a page that failed to load, except for a certificate or encryption problem. |
+| Ask before opening a site that has no encryption | No | #169 | `Mac/Sources/State/UnencryptedSites.swift`, Settings › Privacy. The answer lasts until Browsa quits, or the private Space closes. Sites on your own network aren't asked about. |
+| Encrypted site lookups with Cloudflare, Quad9 or AdGuard, off by default | No | #169 | `LookupRelay.swift`, Settings › Privacy. If the service can't be reached pages fail; they never fall back to ordinary lookups. A network's own filtering (a Pi-hole, a work network) no longer applies. |
 | Private windows always block known trackers and clean links | No | #169 | `Library.protectsPrivateWindows`, Settings › Privacy |
-| New extensions see a site only when you click them there | No | #169 | `ExtensionAccess` in `WebKitExtensions.swift`. Extensions added before keep every site; change it on the extension's page in the Library |
+| New extensions see a site only when you click them there | No | #169 | `ExtensionAccess` in `WebKitExtensions.swift`. The password managers and blockers Browsa has tested start with every site. Extensions added before keep every site; change it on the extension's page in the Library |
 | Hides your IP address from trackers | Partly | | No relay like Apple's. A blocked tracker is never contacted, so it sees nothing; the sites you visit see your address |
 | Change any keyboard shortcut; Arc, Chrome and Safari presets | Yes | 1.0 | `Mac/Sources/State/Shortcuts.swift` |
 | Call audio engine and a floating call window | Yes | 1.1 | `Spike/CallAudio/`, `Mac/Sources/CallPiP.swift` |

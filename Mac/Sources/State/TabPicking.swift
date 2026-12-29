@@ -1,5 +1,6 @@
 import AppKit
 import BrowserCore
+import BrowserEngine
 import Suggest
 import SwiftUI
 
@@ -56,19 +57,39 @@ extension Browser {
     // MARK: Whole site
 
     func clearSiteData(of tab: BrowserTab) {
-        guard let url = tab.url, let host = url.host() else { return }
-        let site = URLNormalizer.displayHost(url)
+        guard let host = tab.url?.host() else { return }
+        let profile = library.profile(for: tab)
+        Task {
+            // Nobody can clear docs.example.com alone: WebKit keeps all of example.com together, so the question names that.
+            guard let site = await library.engine.websiteDataSite(for: profile, host: host) else {
+                showToast(String(localized: "This site hasn’t stored anything"))
+                return
+            }
+            askToClearData(of: site, host: host, profile: profile)
+        }
+    }
+
+    private func askToClearData(of site: String, host: String, profile: BrowsingProfile) {
+        guard let window = nsWindow else { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "Clear cookies and data for \(site)?")
-        alert.informativeText = String(localized: "You’ll be signed out there, and it forgets what it saved in this Space’s profile. This can’t be undone.")
+        alert.informativeText = host == site || host == "www." + site
+            ? String(localized: "You’ll be signed out there, and it forgets what it saved in this Space’s profile. This can’t be undone.")
+            : String(localized: "That’s everything on \(site), not only \(host). You’ll be signed out of all of it in this Space’s profile. This can’t be undone.")
         alert.addButton(withTitle: String(localized: "Clear"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.buttons[0].hasDestructiveAction = true
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task {
-            await library.engine.clearWebsiteData(for: library.profile(for: tab), host: host)
-            library.existingController(for: tab)?.page.reload()
-            showToast(String(localized: "Cleared the data of \(site)"))
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard let self, answer == .alertFirstButtonReturn else { return }
+            Task {
+                await self.library.engine.clearWebsiteData(for: profile, host: host)
+                // Its other open tabs too: they'd still look signed in.
+                for tab in self.library.spaces.flatMap(\.allTabs) where self.library.profile(for: tab) == profile {
+                    guard let other = tab.url?.host()?.lowercased(), other == site || other.hasSuffix("." + site) else { continue }
+                    self.library.existingController(for: tab)?.page.reload()
+                }
+                self.showToast(String(localized: "Cleared the data of \(site)"))
+            }
         }
     }
 }

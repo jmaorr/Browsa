@@ -602,15 +602,21 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     }
 
     public func clearWebsiteData(for profile: BrowsingProfile, host: String) async {
-        let store = configuration(for: profile).websiteDataStore
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        await configuration(for: profile).websiteDataStore
+            .removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: dataRecords(for: profile, host: host))
+    }
+
+    public func websiteDataSite(for profile: BrowsingProfile, host: String) async -> String? {
+        await dataRecords(for: profile, host: host).first?.displayName
+    }
+
+    /// WebKit keeps a site's data under its registrable domain: "example.com" for "app.example.com".
+    private func dataRecords(for profile: BrowsingProfile, host: String) async -> [WKWebsiteDataRecord] {
         let host = host.lowercased()
-        // WebKit keeps a site's data under its registrable domain: "example.com" for "app.example.com".
-        let records = await store.dataRecords(ofTypes: types).filter {
+        return await configuration(for: profile).websiteDataStore.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()).filter {
             let name = $0.displayName.lowercased()
             return host == name || host.hasSuffix("." + name)
         }
-        await store.removeData(ofTypes: types, for: records)
     }
 
     public func cookies(for profile: BrowsingProfile, url: URL) async -> [HTTPCookie] {

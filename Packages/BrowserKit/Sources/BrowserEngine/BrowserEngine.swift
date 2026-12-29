@@ -37,6 +37,9 @@ public protocol BrowserEngine: AnyObject {
     func clearWebsiteData(for profile: BrowsingProfile) async
     /// Only one site's cookies and stored data, its subdomains' too.
     func clearWebsiteData(for profile: BrowsingProfile, host: String) async
+    /// The site those are kept under, "example.com" for "app.example.com": clearing reaches all of it.
+    /// Nil when nothing is stored.
+    func websiteDataSite(for profile: BrowsingProfile, host: String) async -> String?
 
     /// The profile's cookies a request to `url` would carry, so the app can fetch as the signed-in
     /// person (Live Folders read github.com this way, as Arc did).
@@ -94,6 +97,7 @@ public protocol BrowserEngine: AnyObject {
 public extension BrowserEngine {
     func deleteProfile(_ id: UUID) async {}
     func clearWebsiteData(for profile: BrowsingProfile, host: String) async {}
+    func websiteDataSite(for profile: BrowsingProfile, host: String) async -> String? { nil }
     func cookies(for profile: BrowsingProfile, url: URL) async -> [HTTPCookie] { [] }
     var extensions: [EngineExtension] { [] }
     var extensionHost: (any EngineExtensionHost)? { get { nil } set {} }

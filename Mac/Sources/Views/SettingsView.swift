@@ -858,7 +858,7 @@ private struct PrivacySettings: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text("Encrypted site lookups")
-                        Text("Hides the sites you look up from your network. The service you pick sees them instead.")
+                        Text("Your network can’t read or change the lookups, though it still sees which sites you connect to. The service you pick sees them instead.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -866,7 +866,7 @@ private struct PrivacySettings: View {
                     Text("Sites that only open on a work or hotel network may not load. A VPN extension does its own lookups.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                protection(String(localized: "New extensions see nothing until you click them"), String(localized: "Change it for each extension in the Library."))
+                protection(String(localized: "New extensions see nothing until you click them"), String(localized: "Unless you choose otherwise when adding one. Change it in the Library."))
             } header: {
                 Text("Protection")
             } footer: {
@@ -1165,8 +1165,21 @@ struct AddExtensionSheet: View {
     let preview: Library.ExtensionPreview
     let add: (ExtensionSiteAccess) -> Void
     let cancel: () -> Void
-    /// Nothing until you click it, unless you say so here.
-    @State private var access = ExtensionSiteAccess.whenClicked
+    @State private var access: ExtensionSiteAccess
+
+    init(preview: Library.ExtensionPreview, add: @escaping (ExtensionSiteAccess) -> Void, cancel: @escaping () -> Void) {
+        self.preview = preview
+        self.add = add
+        self.cancel = cancel
+        _access = State(initialValue: Self.suggestedAccess(for: preview.item.id))
+    }
+
+    /// Nothing until you click it, unless you say so here. The password managers and blockers Browsa has tested start with
+    /// every site: they do nothing by themselves without it, and would look broken.
+    static func suggestedAccess(for id: String) -> ExtensionSiteAccess {
+        let tested = LibraryCatalog.verified.first { "chrome:" + $0.id == id }
+        return ["Passwords", "Privacy"].contains(tested?.category) ? .everySite : .whenClicked
+    }
 
     var body: some View {
         VStack(spacing: 16) {

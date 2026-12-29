@@ -713,7 +713,7 @@ private struct ErrorPage: View {
     private var note: String? {
         guard error.canVisitAnyway, error.kind == .insecure else { return nil }
         return isLocal
-            ? "Browsa will remember this certificate for \(host ?? String(localized: "this site")). To allow every device on your network, turn on Settings > Privacy > Allow local network sites with certificate errors."
+            ? String(localized: "Browsa will remember this certificate for \(host ?? String(localized: "this site")). To allow every device on your network, turn on Settings › Privacy › Allow local certificate errors.")
             : String(localized: "Browsa will remember this certificate for \(host ?? String(localized: "this site")). If the site shows a different one, you'll be asked again.")
     }
 
