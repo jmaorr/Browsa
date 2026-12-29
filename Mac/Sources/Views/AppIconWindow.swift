@@ -76,7 +76,7 @@ struct AppIconCard: View {
 
 /// An icon as it will look. The plate is a picture, drawn once for each colour; the orb is live, so it keeps up with
 /// a slider. Nil is the standard icon.
-private struct AppIconPreview: View {
+struct AppIconPreview: View {
     let design: AppIconDesign?
     let isDark: Bool
     let side: CGFloat

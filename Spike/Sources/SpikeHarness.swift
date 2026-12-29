@@ -592,6 +592,11 @@ enum SpikeHarness {
             // {"deleteData":"notes"}: deletes what a plugin has saved, as Delete does once you've said yes.
             if let id = j["deleteData"] as? String { FeatureData.delete(id, in: browser.library) }
             if let page = j["page"] as? String { browser.openLibrary(page) }
+        case "whatsNew":
+            // {"moves":true} plays the pictures in a window behind; {"y":600} scrolls.
+            browser.openWhatsNew()
+            if let moves = j["moves"] as? Bool { WhatsNew.Debug.shared.moves = moves }
+            if let y = j["y"] as? Double { WhatsNew.Debug.shared.y = y }
         case "closeTabs":
             // {"title":"…"}: closes the current Space’s tabs with exactly that title, for clearing up after a test.
             for t in browser.orderedTabs where !t.isPinned && t.displayTitle == j["title"] as? String { browser.close(t) }

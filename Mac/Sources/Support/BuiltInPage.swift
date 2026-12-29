@@ -4,9 +4,10 @@ import SwiftUI
 /// Browsa's own pages that live in a tab: the Library, chats, notes and easels. None has a web page behind it.
 enum BuiltInPage {
     private static func kind(_ url: URL?) -> String? { url?.scheme == "browsa" ? url?.host() : nil }
-    static func isOne(_ url: URL?) -> Bool { ["library", "chat", "note", "easel"].contains(kind(url) ?? "") }
+    static func isOne(_ url: URL?) -> Bool { ["library", "whats-new", "chat", "note", "easel"].contains(kind(url) ?? "") }
     static func symbol(_ url: URL?) -> String {
         switch kind(url) {
+        case "whats-new": "sparkle"
         case "chat": "bubble.left.and.text.bubble.right.fill"
         case "note": "note.text"
         case "easel": "scribble.variable"
@@ -15,6 +16,7 @@ enum BuiltInPage {
     }
     static func title(_ url: URL?) -> String {
         switch kind(url) {
+        case "whats-new": String(localized: "What’s New")
         case "chat": String(localized: "Chat")
         case "note": String(localized: "Scratchpad")
         case "easel": String(localized: "Easel")

@@ -272,6 +272,7 @@ struct BrowserCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Welcome to Browsa") { browser?.openWelcome(playingIntro: true) }
                 .disabled(browser == nil)
+            Button("What’s New") { browser?.openWhatsNew() }.disabled(browser == nil)
             Button("Keyboard Shortcuts") { library.openSettings(pane: "shortcuts") }
             #if DEBUG
             Menu("Preview 1Password Card") {

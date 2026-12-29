@@ -38,6 +38,7 @@ extension Browser {
 
     func navigate(to url: URL, replacing: Bool, source: Frecency.VisitSource) {
         if LibraryPage.isLibrary(url) { openLibrary(LibraryPage.target(url)); return }
+        if WhatsNew.isWhatsNew(url) { openWhatsNew(); return }
         if NotePage.isNote(url) { if let t = library.allTabs.first(where: { $0.url == url }) { select(t) } else { openNote(at: url) }; return }
         if replacing, let tab = currentTab {
             if isReaderShowing { closeReader() }
@@ -172,6 +173,7 @@ extension Browser {
         out.append(BrowserCommand(id: "live-folders", title: String(localized: "Live Folders"), subtitle: String(localized: "Library"),
                                   keywords: ["rss", "feed", "follow", "github", "gitlab", "pull requests", "merge requests"]))
         out.append(BrowserCommand(id: "library", title: String(localized: "Library"), keywords: ["extensions", "plugins", "add-ons", "packs", "manage extensions"]))
+        out.append(BrowserCommand(id: "whats-new", title: String(localized: "What’s New"), keywords: ["update", "release", "features"]))
         out.append(BrowserCommand(id: "manage-extensions", title: String(localized: "Manage Extensions"), subtitle: String(localized: "Library"), keywords: ["extensions", "add-ons", "chrome"]))
         out.append(BrowserCommand(id: "settings", title: String(localized: "Settings"), keywords: ["preferences", "search engine"]))
         out.append(BrowserCommand(id: "panel", title: panel == nil ? String(localized: "Show Panel") : String(localized: "Hide Panel"), keywords: ["right", "side", "tools"]))
@@ -209,7 +211,7 @@ extension Browser {
         "zoom-reset": "1.magnifyingglass", "blockers": "shield", "share": "square.and.arrow.up",
         "close-others": "xmark.square", "reopen": "arrow.uturn.backward", "sidebar": "sidebar.leading",
         "panel": "sidebar.trailing", "private": "eye.slash", "close-private": "eye.slash", "new-space": "plus.rectangle.on.rectangle", "export-spaces": "square.and.arrow.up",
-        "downloads": "arrow.down.circle", "archive": "archivebox", "settings": "gearshape", "library": "square.grid.2x2", "manage-extensions": "puzzlepiece.extension", "space": "square.stack",
+        "downloads": "arrow.down.circle", "archive": "archivebox", "settings": "gearshape", "library": "square.grid.2x2", "whats-new": "sparkle", "manage-extensions": "puzzlepiece.extension", "space": "square.stack",
         "move": "arrow.right.square", "restore": "archivebox", "ext": "puzzlepiece.extension",
         "copy-markdown": "link.badge.plus", "split-view": "rectangle.split.2x1", "separate-split": "rectangle", "clear-today": "xmark.circle", "inspector": "hammer",
         "follow-site": "dot.radiowaves.up.forward", "pull-requests": "arrow.triangle.pull", "merge-requests": "arrow.triangle.merge", "live-folders": "folder.badge.gearshape",
@@ -289,6 +291,7 @@ extension Browser {
         case "downloads": showPanel("downloads")
         case "archive": isArchivePresented = true
         case "library": openLibrary()
+        case "whats-new": openWhatsNew()
         case "manage-extensions": openLibrary(LibraryView.extensionsTarget)
         case "settings": library.openSettings()
         default:

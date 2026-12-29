@@ -65,6 +65,15 @@ struct BrowserWindow: View {
                 .modifier(BesideSidebar(docked: docked))
                 .padding(.top, barHeight + PageCard.inset + 12)
         }
+        // With tabs on top or a collapsed sidebar there's no room for the card in the window's own column.
+        .overlay(alignment: .bottomLeading) {
+            if browser.displayedShowsTopTabBar || browser.tabDensity == .compact {
+                AnnouncementCard(isOverPage: true)
+                    .frame(width: 260)
+                    .modifier(BesideSidebar(docked: docked))
+                    .padding(.bottom, PageCard.inset + 12)
+            }
+        }
         .overlay {
             if let mode = browser.commandBar {
                 CommandBar(mode: mode)

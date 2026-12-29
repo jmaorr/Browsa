@@ -18,7 +18,7 @@ struct Announcement: Codable, Identifiable, Equatable {
         var plugins: [String]?
         /// For `library`: a page in the Library (a plugin or pack id); none for the front page.
         var target: String?
-        /// For `open`: a web page.
+        /// For `open`: a web page, or browsa://whats-new.
         var url: URL?
     }
 
@@ -160,8 +160,11 @@ final class Announcements {
     }
 }
 
-/// The card itself, above the sidebar's bottom row. Not shown in private windows.
+/// The card itself, above the sidebar's bottom row, or over the page's corner in the layouts without that row. Not
+/// shown in private windows.
 struct AnnouncementCard: View {
+    /// Over a page, it needs a surface of its own.
+    var isOverPage = false
     @Environment(Browser.self) private var browser
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let model = Announcements.shared
@@ -208,9 +211,12 @@ struct AnnouncementCard: View {
             }
             .padding(10)
         }
-        .background(.primary.opacity(0.05), in: shape)
-        .overlay(shape.strokeBorder(.primary.opacity(0.06)))
+        .background(isOverPage ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.primary.opacity(0.05)), in: shape)
+        .overlay(shape.strokeBorder(.primary.opacity(isOverPage ? 0.12 : 0.06)))
         .clipShape(shape)
+        .background {
+            if isOverPage { shape.fill(.background).shadow(color: .black.opacity(0.22), radius: 18, y: 8) }
+        }
         .overlay(alignment: .topTrailing) {
             Button { model.dismiss(a.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
@@ -271,6 +277,7 @@ struct AnnouncementCard: View {
         case .open:
             guard let url = b.url else { return }
             if LibraryPage.isLibrary(url) { browser.openLibrary(LibraryPage.target(url)) }
+            else if WhatsNew.isWhatsNew(url) { browser.openWhatsNew(); model.dismiss(a.id) }
             else if url.scheme == "https" { browser.newTab(url: url, source: .link) }
         }
     }

@@ -746,6 +746,8 @@ struct SiteMenu: View {
                         Image(systemName: "eye.slash").foregroundStyle(.secondary)
                     } else if let url = tab?.url, url.scheme == "http" || url.scheme == "https" {
                         FaviconView(url: url, size: 16)
+                    } else if BuiltInPage.isOne(tab?.url) {
+                        Image(systemName: BuiltInPage.symbol(tab?.url)).font(.system(size: 12)).foregroundStyle(.secondary)
                     } else {
                         Image(systemName: "globe").foregroundStyle(.secondary)
                     }
