@@ -6,7 +6,7 @@ import Extensibility
 // MARK: - Colour
 
 /// An agent acting live: the live dot, the bar, the cursor of an agent whose own colour we don't know. The
-/// orange of the app icon, like the light over the page (`AgentGlow.metal`); redder than the yellow of notes.
+/// orange of the app icon; redder than the yellow of notes.
 enum AgentLive {
     static let color = Color(red: 0.96, green: 0.40, blue: 0.08)
     /// The same, for small text on dark glass.

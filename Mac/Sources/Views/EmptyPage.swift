@@ -90,7 +90,10 @@ struct OrbView: View {
         }
     }
 
-    private var ramp: [Float] {
+    private var ramp: [Float] { Self.ramp(colors, highlights: highlights, in: environment) }
+
+    /// `OrbColors.ramp` as the shaders take it.
+    static func ramp(_ colors: [Color], highlights: Double = 0.4, in environment: EnvironmentValues) -> [Float] {
         let rgb = colors.map { color in
             let c = color.resolve(in: environment)
             return SpaceRGB(red: Double(c.red), green: Double(c.green), blue: Double(c.blue))

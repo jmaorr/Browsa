@@ -2,7 +2,7 @@ import SwiftUI
 import BrowserCore
 import Suggest
 
-/// Over a page an agent is using: light flowing in over its edges, the agent's own cursor saying what it's doing,
+/// Over a page an agent is using: a thin glow along its edge, the agent's own cursor saying what it's doing,
 /// and a bar with Take Over and Stop. All of it is drawn over the page, never in it, so the page can't
 /// see it and it isn't in the agent's screenshots. Clicks go through to the page, except on the bar.
 struct AgentPresenceView: View {
@@ -16,7 +16,7 @@ struct AgentPresenceView: View {
         let presence = agents.presence[tab.id], hold = agents.holds[tab.id]
         ZStack(alignment: .bottom) {
             if let presence {
-                AgentGlowView(radius: radius).transition(.opacity)
+                AgentGlowView(color: AgentIdentity.color(for: presence.caller), radius: radius).transition(.opacity)
                 AgentCursorView(presence: presence, host: tab.url.map(URLNormalizer.displayHost))
                     .transition(.opacity)
             }
@@ -30,19 +30,22 @@ struct AgentPresenceView: View {
     }
 }
 
-/// The light along the page's edges.
+/// The glow along the page's edge: the orb's liquid, in the colour of the agent's cursor.
 private struct AgentGlowView: View {
+    let color: Color
     let radius: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.self) private var environment
     @State private var start = Date()
     @State private var visible = true
 
     var body: some View {
+        let ramp = OrbView.ramp([color], in: environment)
         GeometryReader { proxy in
             // Keeps moving while another app is in front: that's when you glance over at an agent.
             TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion || !visible)) { context in
                 Rectangle().colorEffect(ShaderLibrary.agentGlow(
-                    .float2(proxy.size), .float(context.date.timeIntervalSince(start)), .float(1), .float(max(radius, 1))))
+                    .float2(proxy.size), .float(context.date.timeIntervalSince(start)), .float(max(radius, 1)), .floatArray(ramp)))
             }
         }
         .background { WindowVisibility { visible = $0 } }
