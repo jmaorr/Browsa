@@ -155,11 +155,12 @@ private struct SavedTagButton: View {
             .contextMenu { Button("Colour and Icon", systemImage: "paintpalette") { customising = true } }
             .popover(isPresented: $customising, arrowEdge: .bottom) {
                 let look = store.tagLooks[tag]
-                LookPicker(name: tag, symbol: look?.symbol, color: look?.color, plain: "tag") { c in
+                LookPicker(symbol: look?.symbol, color: look?.color, plain: "tag") { c in
                     withAnimation(Motion.snappy) { store.changeTag(tag) { $0.color = c } }
                 } setSymbol: { s in
                     withAnimation(Motion.snappy) { store.changeTag(tag) { $0.symbol = s } }
                 }
+                .popoverBacking()
             }
     }
 }
@@ -188,11 +189,12 @@ private struct SavedFolderRow: View {
             .onHover { onIcon = $0 }
             .help("Colour and Icon").accessibilityLabel(Text("Colour and Icon"))
             .popover(isPresented: $customising, arrowEdge: .leading) {
-                LookPicker(name: folder.name, symbol: folder.symbol, color: folder.color, plain: "folder") { c in
+                LookPicker(symbol: folder.symbol, color: folder.color, plain: "folder") { c in
                     withAnimation(Motion.snappy) { store.changeFolder(folder.id) { $0.color = c } }
                 } setSymbol: { s in
                     withAnimation(Motion.snappy) { store.changeFolder(folder.id) { $0.symbol = s } }
                 }
+                .popoverBacking()
             }
             if renaming == folder.id {
                 TextField("Name", text: $name).textFieldStyle(.plain).font(.system(size: 13, weight: .medium)).focused($typing)

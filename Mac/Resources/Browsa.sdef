@@ -10,7 +10,7 @@
       <result type="integer" description="How many there are."/>
     </command>
   </suite>
-  <suite name="Browsa" code="Brws" description="Tabs, Spaces and Chat in Browsa. Private tabs are never listed.">
+  <suite name="Browsa" code="Brws" description="Tabs and Spaces in Browsa. Private tabs are never listed.">
     <class name="application" code="capp" description="Browsa.">
       <cocoa class="NSApplication"/>
       <property name="name" code="pnam" type="text" access="r" description="The name of the app."/>

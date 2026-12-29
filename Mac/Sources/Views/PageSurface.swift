@@ -11,14 +11,25 @@ final class PageSurface {
     private(set) var color: NSColor?
     var isDark: Bool { SpacePalette.luminance(color ?? .textBackgroundColor) < 0.5 }
 
-    /// Follows the page for as long as the task runs: closely while it loads and settles, then with a
-    /// look now and then, so a header that changes colour takes the bar along.
+    /// When a page last scrolled, which is when a settled page's top edge usually changes.
+    private static var lastScroll = ContinuousClock.now
+    static func pageScrolled() { lastScroll = .now }
+
+    /// Follows the page for as long as the task runs: closely while it loads and settles, then after a
+    /// scroll and with a rare look besides, so a header that changes colour takes the bar along. Each look
+    /// is a snapshot of the page, so a page at rest gets few, and none while another app is in front.
     func follow(_ web: WKWebView?) async {
         guard let web else { color = nil; return }
         let start = ContinuousClock.now
         var isFirst = true
+        var lastLook: ContinuousClock.Instant?
         while !Task.isCancelled {
-            if let window = web.window, window.occlusionState.contains(.visible), web.bounds.width > 1 {
+            let settling = ContinuousClock.now - start < .seconds(4)
+            // For a second after a scroll too: a header that fades in is still changing when the scroll ends.
+            let scrolled = ContinuousClock.now - Self.lastScroll < .seconds(1)
+            let due = lastLook.map { settling || scrolled || Self.lastScroll > $0 || (NSApp.isActive && ContinuousClock.now - $0 > .seconds(2)) } ?? true
+            if due, let window = web.window, window.occlusionState.contains(.visible), web.bounds.width > 1 {
+                lastLook = .now
                 if let (found, share) = await Self.topEdge(of: web), !Task.isCancelled {
                     // One colour along most of the edge. A photo scrolling past isn't, and the bar
                     // keeps what it had rather than flicker along with it.
@@ -26,8 +37,7 @@ final class PageSurface {
                     isFirst = false
                 }
             }
-            let settling = ContinuousClock.now - start < .seconds(4)
-            try? await Task.sleep(for: .milliseconds(settling ? 120 : 600))
+            try? await Task.sleep(for: .milliseconds(settling ? 120 : 300))
         }
     }
 

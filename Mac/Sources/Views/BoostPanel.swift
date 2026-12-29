@@ -157,15 +157,15 @@ struct BoostPanel: View {
         section(String(localized: "Zap")) {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    zap(into: draft)
+                    if zapping { ZapPicker.stop() } else { zap(into: draft) }
                 } label: {
-                    Label(zapping ? String(localized: "Click Something on the Page…") : String(localized: "Zap Something"), systemImage: "scope")
+                    Label(zapping ? String(localized: "Stop Zapping") : String(localized: "Zap Something"), systemImage: zapping ? "xmark" : "scope")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
-                .disabled(zapping || browser.currentController == nil)
+                .disabled(!zapping && (browser.currentController == nil || browser.currentTab?.loadError != nil))
                 .help("Hide something on this site for good. Esc stops.")
                 ForEach(draft.wrappedValue.zaps) { z in
                     HStack(spacing: 6) {

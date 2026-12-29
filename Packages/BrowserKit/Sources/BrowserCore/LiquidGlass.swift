@@ -87,10 +87,11 @@ public struct LiquidGlassConfiguration: Equatable, Sendable {
         }
     }
 
+    /// Glass is on, for every element, until it's turned off.
     /// Read the new element sets, falling back to the old single Bool when they are absent. New
     /// elements are included in the default all-on configuration; unknown future raw values are ignored.
     public static func stored(_ defaults: UserDefaults) -> LiquidGlassConfiguration {
-        let master = defaults.object(forKey: legacyPreferencesKey) as? Bool ?? false
+        let master = defaults.object(forKey: legacyPreferencesKey) as? Bool ?? true
         let version = defaults.object(forKey: versionPreferencesKey) as? Int ?? 1
         var selected = readElements(defaults, key: elementsPreferencesKey)
         var last = readElements(defaults, key: lastElementsPreferencesKey)

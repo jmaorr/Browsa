@@ -74,7 +74,7 @@ struct GlassTabs<Option: Hashable>: View {
                                 .shadow(.inner(color: .white.opacity(scheme == .dark ? 0.1 : 0), radius: 1, y: -1))
                         )
                     )
-                    .glassEffect(.regular, in: Capsule())
+                    .liquidGlass(true, in: Capsule())
             }
         }
         .fixedSize()

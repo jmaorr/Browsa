@@ -253,5 +253,10 @@ name and icon.
 
 ## Contributing
 
-Issues and pull requests are welcome. CI builds the app and runs the BrowserKit tests on every pull
-request; run `swift test` in `Packages/BrowserKit` before you open one.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up, test and open one. Before
+you build something, read [how we decide what goes into Browsa](docs/design-principles.md). Run `swift test`
+in `Packages/BrowserKit` before you open a pull request: CI builds the app and runs those tests too, but only when it's
+started by hand.
+
+Report a security problem privately, as the [security policy](SECURITY.md) explains. See also the
+[code of conduct](CODE_OF_CONDUCT.md) and [accessibility](ACCESSIBILITY.md).

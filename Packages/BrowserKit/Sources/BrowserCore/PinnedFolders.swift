@@ -19,6 +19,9 @@ public struct PinnedFolder: Codable, Equatable, Sendable, Identifiable {
     public var symbol: String?
     /// How strong the colour is behind it, 0 to 1. Nil is as it always was, 0.5.
     public var strength: Double?
+    /// For an empty folder in Today: what comes after it, nearest first, tabs and folders. It stands before the first
+    /// of them that's still there; at the end when none is, and at the top when this was never set (a new folder).
+    var before: [UUID]?
 
     public init(id: UUID = UUID(), name: String, isOpen: Bool = true, children: [PinnedNode] = [],
                 live: LiveSource? = nil, color: String? = nil, symbol: String? = nil, strength: Double? = nil) {
@@ -32,7 +35,7 @@ public struct PinnedFolder: Codable, Equatable, Sendable, Identifiable {
         self.live = live
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, isOpen, children, live, color, symbol, strength }
+    private enum CodingKeys: String, CodingKey { case id, name, isOpen, children, live, color, symbol, strength, before }
 
     /// A live source this build can't read (a kind added by a newer Browsa) leaves an ordinary
     /// folder with its tabs, rather than failing the whole saved state: going back a version once
@@ -47,6 +50,7 @@ public struct PinnedFolder: Codable, Equatable, Sendable, Identifiable {
         color = try c.decodeIfPresent(String.self, forKey: .color)
         symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
         strength = ((try? c.decodeIfPresent(Double.self, forKey: .strength)) ?? nil).map { min(max($0, 0), 1) }
+        before = (try? c.decodeIfPresent([UUID].self, forKey: .before)) ?? nil
     }
 }
 

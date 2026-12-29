@@ -13,7 +13,20 @@ enum AgentPageScript {
     /// The library, then `body`. Loading it again in a page that has it costs nothing.
     /// `start` is the first free number: they carry on from one page to the next in a tab, so a number from a
     /// page the tab has left can never mean something else on the new one.
-    static func call(_ body: String, start: Int) -> String { library + "\nconst B = window.__browsa; B.start(\(start));\n" + body }
+    /// `only`: the site the page has to be on, checked in the page itself, as the tab's address can already be
+    /// that of a page still on its way. On any other the script does nothing and answers `{ __browsaElsewhere }`.
+    static func call(_ body: String, start: Int, only site: String? = nil) -> String {
+        guarded(site) + library + "\nconst B = window.__browsa; B.start(\(start));\n" + body
+    }
+
+    static func guarded(_ site: String?) -> String {
+        guard let site else { return "" }
+        return """
+            { const here = location.hostname.toLowerCase().replace(/^\\[|\\]$/g, '').replace(/^www\\./, '');
+              if (here !== \(BrowserAgentTools.jsString(site))) return { __browsaElsewhere: here }; }
+
+            """
+    }
 
     /// Looks at the page without loading anything into it: whether it's a new one, and how quiet it is.
     static let probe = """
@@ -29,8 +42,15 @@ enum AgentPageScript {
       const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','HEAD','META','LINK','CANVAS','VIDEO','AUDIO','OBJECT','EMBED']);
       const squash = s => (s || '').replace(/\s+/g, ' ').trim();
       const clip = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
-      // Never handed to an agent: what's typed in a password or card field.
-      const secret = el => el.type === 'password' || /\bcc-(number|csc)\b/.test(el.autocomplete || '');
+      // Never handed to an agent: what's typed in a password, card or one-time code field. A password being
+      // shown is a plain text field, so its name counts too.
+      const never = /passw|wachtwoord|kennwort|\bcvv|\bcvc|security code|(card|kaart|karten).{0,6}(number|nummer|num\b|no\b)|one.?time|\botp\b/i;
+      const wasPassword = new WeakSet();
+      const secret = el => {
+        if (el.type === 'password') { wasPassword.add(el); return true; }
+        return wasPassword.has(el) || el.tagName !== 'SELECT' && never.test([el.name, el.id, el.autocomplete, el.getAttribute('aria-label'), el.placeholder].join(' '))
+          || /\bcc-(number|csc)\b/.test(el.autocomplete || '');
+      };
       const isField = el => /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
 
       let next = 1;
@@ -249,7 +269,7 @@ enum AgentPageScript {
         const f = find(t); if (f.error) return f;
         const el = f.el; let p = place(el);
         if (p[1] < 60 || p[1] + p[3] > innerHeight - 40 || p[0] < 0 || p[0] + p[2] > innerWidth) { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = place(el); }
-        return { rect: p, label: label(el) || kind(el), kind: kind(el) };
+        return { rect: p, label: label(el) || kind(el), kind: kind(el), secret: isField(el) && secret(el) };
       };
 
       const topAt = (x, y) => { let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const i = e.shadowRoot.elementFromPoint(x, y); if (!i || i === e) break; e = i; } return e; };
@@ -351,7 +371,6 @@ enum AgentPageScript {
         fields: () => {
           if (!document.body) return [];
           read(document.body, {});
-          const never = /passw|wachtwoord|kennwort|\bcvv|\bcvc|security code|(card|kaart|karten).{0,6}(number|nummer|num\b|no\b)|one.?time|\botp\b/i;
           const out = [];
           for (const c of lastControls) {
             const el = c.el.tagName === 'LABEL' && c.el.control ? c.el.control : c.el, t = el.type || '';

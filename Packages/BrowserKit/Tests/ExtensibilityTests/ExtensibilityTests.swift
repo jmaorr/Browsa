@@ -84,6 +84,34 @@ import Testing
         #expect(m.allPermissions.contains("browsa.agentTools"))
     }
 
+    /// What it may ask for later is read apart from what it needs, and doesn't hold up an update.
+    @Test func optionalPermissionsAreKeptApart() throws {
+        func manifest(_ json: String) throws -> ExtensionManifest {
+            try ExtensionManifest(data: Data(#"{"manifest_version":3,"name":"T","version":"1",\#(json)}"#.utf8))
+        }
+        let m = try manifest(#""permissions":["storage"],"optional_permissions":["nativeMessaging","storage"],"optional_host_permissions":["<all_urls>"]"#)
+        #expect(m.allPermissions == ["storage"])
+        #expect(m.optionalPermissions == ["nativeMessaging"])
+        #expect(m.optionalHostPermissions == ["<all_urls>"])
+        #expect(m.permissionSummary.isEmpty)
+        #expect(m.optionalSummary.count == 2)
+        // One that becomes required counts as asking for more, so the update waits for you.
+        let later = try manifest(#""permissions":["storage","nativeMessaging"]"#)
+        #expect(later.allPermissions.subtracting(m.allPermissions) == ["nativeMessaging"])
+    }
+
+    /// The add sheet used to show nothing at all for these.
+    @Test func everyPermissionThatMattersIsShown() {
+        for name in ["proxy", "webRequest", "tabCapture", "management", "identity", "debugger", "nativeMessaging", "cookies", "history",
+                     "privacy", "webRequestAuthProvider", "clipboardRead", "clipboardWrite", "declarativeNetRequest", "geolocation", "userScripts"] {
+            #expect(describePermission(name) != nil, "\(name) isn't described")
+        }
+        #expect(describePermission("storage") == nil)
+        // One Browsa has no words for is shown by name, not dropped.
+        #expect(describePermission("madeUpPermission")?.contains("madeUpPermission") == true)
+        #expect(ExtensionManifest.summary(permissions: ["madeUpPermission"], sites: []).count == 1)
+    }
+
     @Test func pluginRequests() {
         let r = PluginRequest(message: ["method": "badge.set", "params": ["text": "3"]])
         #expect(r?.method == .setBadge)
@@ -305,6 +333,12 @@ import Testing
         #expect(AgentAccess.grants(target: .init(tabID: id, host: "mail.google.com", inAgentSpace: false)) == [.yourTab(id, host: "mail.google.com")])
         // Even your own dev server, when it's your tab.
         #expect(AgentAccess.grants(target: .init(tabID: id, host: "localhost", inAgentSpace: false)) == [.yourTab(id, host: "localhost")])
+    }
+
+    @Test func aGrantIsForOneSite() {
+        #expect(AgentAccess.site("www.Example.com") == "example.com")
+        #expect(AgentAccess.site("[::1]") == AgentAccess.site("::1"))
+        #expect(AgentAccess.site("mail.example.com") != AgentAccess.site("example.com"))
     }
 
     @Test func loopbackIsThisMacOnly() {
