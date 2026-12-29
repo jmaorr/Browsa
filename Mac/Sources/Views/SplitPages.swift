@@ -237,6 +237,7 @@ private struct SplitPane: View {
                         // A drag can end without saying so.
                         .onChange(of: held) { _, now in if !now { onLand() } }
                         .pointerStyle(isMoving ? .grabActive : nil)
+                        .ownCursorOverPage()
                         // They're in the strip along the top that macOS moves the window by. It decides that at the
                         // press, before any gesture, so the window is held still from when the pointer arrives.
                         .onHover { overControls = $0 }
