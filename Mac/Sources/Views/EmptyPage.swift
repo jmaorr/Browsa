@@ -1,11 +1,10 @@
 import SwiftUI
 import BrowserCore
 
-/// Nothing open in this Space: Browsa's orb rising out of the corner of the page, in the Space's colour. The
-/// app icon's liquid heat wakes in it around the pointer, and all over while the command bar is open.
+/// Nothing open in this Space: Browsa's orb rising out of the corner of the page, in the Space's colours. It swells
+/// toward the pointer, and all over while the command bar is open.
 struct EmptyPage: View {
     @Environment(Browser.self) private var browser
-    @Environment(\.colorScheme) private var scheme
     @State private var pointer: CGPoint?
 
     var body: some View {
@@ -14,8 +13,7 @@ struct EmptyPage: View {
             let size = proxy.size
             let narrow = size.width < 560
             ZStack(alignment: narrow ? .topLeading : .bottomLeading) {
-                EmptyOrbView(size: size, pointer: pointer, isAwake: browser.commandBar != nil,
-                             tint: SpacePalette.color(for: space), isDark: scheme == .dark, isPrivate: space.isPrivate)
+                EmptyOrbView(size: size, pointer: pointer, isAwake: browser.commandBar != nil, colors: SpacePalette.swatch(for: space))
                 VStack(alignment: .leading, spacing: 14) {
                     Label {
                         Text(space.name).lineLimit(1)
@@ -53,11 +51,8 @@ struct EmptyOrbView: View {
     let size: CGSize
     let pointer: CGPoint?
     let isAwake: Bool
-    let tint: Color
-    let isDark: Bool
-    let isPrivate: Bool
-    /// Rising along the bottom edge instead of out of the corner, clear of what's in the middle of the page.
-    var isHorizon = false
+    /// The Space's colours, one to three. The first is the orb's body; any others are in its highlights.
+    let colors: [Color]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.self) private var environment
@@ -66,16 +61,15 @@ struct EmptyOrbView: View {
 
     var body: some View {
         // Three quarters of it in view, whatever the shape of the page.
-        let radius = isHorizon ? max(size.width * 0.72, 60) : max(min(size.height * 0.60, size.width * 0.44), 60)
-        let center = isHorizon ? CGPoint(x: size.width / 2, y: size.height + radius - min(size.height * 0.2, radius * 0.4))
-            : CGPoint(x: size.width - radius * 0.42, y: size.height - radius * 0.34)
-        let c = tint.resolve(in: environment)
+        let radius = max(min(size.height * 0.60, size.width * 0.44), 60)
+        let center = CGPoint(x: size.width - radius * 0.42, y: size.height - radius * 0.34)
+        let ramp = ramp
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || isResting || activeState == .inactive)) { context in
-            let now = motion.step(to: context.date, pointer: pointer, home: center, isAwake: isAwake, isStill: reduceMotion || activeState == .inactive)
+            let now = motion.step(to: context.date, pointer: pointer, isAwake: isAwake, isStill: reduceMotion || activeState == .inactive)
             Rectangle().colorEffect(ShaderLibrary.emptyOrb(
-                .float2(CGPoint(x: center.x, y: center.y + radius * 0.30 * (1 - now.shown))), .float(radius), .float(now.time),
-                .float2(now.pointer), .float(now.wake), .float3(c.red, c.green, c.blue),
-                .float(isDark ? 1 : 0), .float(isPrivate ? 0 : 1), .float(now.shown)))
+                .float2(CGPoint(x: center.x, y: center.y + radius * 0.30 * (1 - now.shown))), .float(radius), .float(now.turn),
+                .float4(OrbMotion.shape.0, OrbMotion.shape.1, OrbMotion.shape.2, OrbMotion.shape.3),
+                .float2(now.pointer), .float(now.reach), .float(now.wake), .float(now.shown), .floatArray(ramp)))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -87,44 +81,61 @@ struct EmptyOrbView: View {
         }
     }
 
+    private var ramp: [Float] {
+        let rgb = colors.map { color in
+            let c = color.resolve(in: environment)
+            return SpaceRGB(red: Double(c.red), green: Double(c.green), blue: Double(c.blue))
+        }
+        guard let first = rgb.first else { return [] }
+        return OrbColors.ramp(from: first, blend: Array(rgb.dropFirst())).flatMap { [Float($0.red), Float($0.green), Float($0.blue)] }
+    }
+
     private struct Activity: Equatable { let pointer: CGPoint?; let isAwake: Bool }
 }
 
-/// Where the orb is in its movement. Everything in it eases to where it's going, so the warmth trails the
+/// Where the orb is in its movement. Everything in it eases to where it's going, so the liquid trails the
 /// pointer like something thick. Not observed: it's stepped by the drawing itself.
 @MainActor
 private final class OrbMotion {
     static let restsAfter = 24.0
+    /// Which of the endless orbs this is, and the moment in its movement it's first seen at: the one named Breaker.
+    static let shape: (Double, Double, Double, Double) = (-2.866982, 0.195388, 2.137608, 1.209655)
+    private static let firstTurn = 2 * Double.pi * 28 / 48
+    /// Seconds for the liquid to come back to where it began.
+    private static let period = 96.0
 
-    private(set) var time = Double.random(in: 0...400)
-    private(set) var pointer: CGPoint?
+    private(set) var turn = firstTurn
+    private(set) var pointer = CGPoint.zero
+    private(set) var reach = 0.0
     private(set) var wake = 0.0
     private(set) var shown = 0.0
     private var last: Date?
     private var lastTarget: CGPoint?
     private var quiet = 0.0
 
-    func step(to date: Date, pointer target: CGPoint?, home: CGPoint, isAwake: Bool, isStill: Bool)
-        -> (time: Double, pointer: CGPoint, wake: Double, shown: Double) {
-        // Far off the page when there's no pointer, so its warmth fades by moving away.
-        let aim = target ?? CGPoint(x: home.x * 2.2, y: home.y * 2.4)
+    func step(to date: Date, pointer target: CGPoint?, isAwake: Bool, isStill: Bool)
+        -> (turn: Double, pointer: CGPoint, reach: Double, wake: Double, shown: Double) {
         if isStill {
-            // Reduce Motion, or behind another app (where it's drawn once): no movement, and no warmth following the pointer.
+            // Reduce Motion, or behind another app (where it's drawn once): no movement, and nothing follows the pointer.
             shown = 1
-            return (time, CGPoint(x: home.x * 2.2, y: home.y * 2.4), isAwake ? 0.5 : 0, 1)
+            return (turn, pointer, 0, isAwake ? 1 : 0, 1)
         }
         let dt = min(max(last.map { date.timeIntervalSince($0) } ?? 0, 0), 0.1)
         last = date
         quiet = target == lastTarget && !isAwake ? quiet + dt : 0
         lastTarget = target
         // Slows down before it stops.
-        time += dt * (1 + 1.6 * wake) * min(max((Self.restsAfter - quiet) / 6, 0), 1)
-        let from = pointer ?? aim
-        let follow = 1 - exp(-dt * (target == nil ? 1.2 : 4.5))
-        pointer = CGPoint(x: from.x + (aim.x - from.x) * follow, y: from.y + (aim.y - from.y) * follow)
-        wake += ((isAwake ? 0.85 : 0) - wake) * (1 - exp(-dt * 2.4))
+        let pace = (1 + 1.2 * wake) * min(max((Self.restsAfter - quiet) / 6, 0), 1)
+        turn = (turn + 2 * .pi * dt * pace / Self.period).truncatingRemainder(dividingBy: 2 * .pi)
+        if let target {
+            // The swell starts where the pointer comes in, and follows it from there.
+            let follow = reach < 0.02 ? 1 : 1 - exp(-dt * 4.5)
+            pointer = CGPoint(x: pointer.x + (target.x - pointer.x) * follow, y: pointer.y + (target.y - pointer.y) * follow)
+        }
+        reach += ((target == nil ? 0 : 1) - reach) * (1 - exp(-dt * 2.4))
+        wake += ((isAwake ? 1 : 0) - wake) * (1 - exp(-dt * 2.4))
         shown += (1 - shown) * (1 - exp(-dt * 3.2))
         if shown > 0.999 { shown = 1 }
-        return (time, pointer ?? aim, wake, shown)
+        return (turn, pointer, reach, wake, shown)
     }
 }
