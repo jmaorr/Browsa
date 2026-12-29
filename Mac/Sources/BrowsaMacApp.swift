@@ -200,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var current: AppDelegate?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppIconSwitcher.shared.start()
         Self.current = self
         BrowsaAppearance.apply()
         account.launch()

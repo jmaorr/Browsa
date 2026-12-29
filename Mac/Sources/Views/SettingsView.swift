@@ -350,6 +350,7 @@ private struct AppearanceSettings: View {
             if browser.tabLayout == .sidebar, browser.tabDensity == .compact {
                 CollapsedSidebarSettings()
             }
+            Section { AppIconCard() }
         }
         .formStyle(.grouped)
     }
