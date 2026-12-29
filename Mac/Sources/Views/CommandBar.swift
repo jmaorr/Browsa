@@ -520,9 +520,9 @@ struct CommandBar: View {
         let on = isOn(item)
         switch item.kind {
         case .pack:
-            if let pack = LibraryCatalog.pack(item.id) { LibraryActions.togglePack(pack, on: !on, in: browser) }
+            if let pack = LibraryCatalog.pack(item.id) { LibraryActions.flipPack(pack, on: !on, in: browser) }
         case .plugin:
-            LibraryActions.set(item.id, on: !on, in: browser)
+            LibraryActions.flip(item.id, on: !on, in: browser)
         case .verified:
             close()
             browser.openLibrary(on ? nil : "add:" + item.id)
@@ -839,7 +839,7 @@ struct CommandLibraryItem: Identifiable {
     @MainActor static func all(matching query: String) -> [CommandLibraryItem] {
         let packs = LibraryCatalog.packs.map {
             CommandLibraryItem(id: $0.id, kind: .pack, title: $0.title, blurb: $0.blurb, about: $0.about,
-                               symbol: $0.id == LibraryCatalog.agentPack.id ? AgentIdentity.symbol : $0.id == "developer-pack" ? "hammer.fill" : "hand.raised.fill",
+                               symbol: $0.id == LibraryCatalog.agentPack.id ? AgentIdentity.symbol : "hammer.fill",
                                tint: $0.id == LibraryCatalog.agentPack.id ? .orange : .blue)
         }
         let tools = LibraryCatalog.toolPlugins.map {

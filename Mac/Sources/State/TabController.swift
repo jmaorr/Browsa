@@ -82,6 +82,10 @@ final class TabController: EnginePageDelegate {
             library.swapEngine(of: tab, to: url, source: source)
             return
         }
+        switch source {
+        case .typed, .address, .bookmark: library?.agents?.userLeads(tab)
+        case .link, .reload: break
+        }
         pendingSource = source
         guessedAddress = source == .address ? url : nil
         askedFor = url
@@ -154,11 +158,12 @@ final class TabController: EnginePageDelegate {
     /// past a flick is scroll restoration (back/forward returning to where you were), not a gesture,
     /// so it leaves the bar alone.
     func page(_ page: any EnginePage, didScroll delta: Double) {
+        PageSurface.pageScrolled()
         guard abs(delta) < 8000 else { return }
         window?.notePageScrolled(CGFloat(delta))
     }
 
-    func pageWasPulledPastTop(_ page: any EnginePage) { window?.notePagePulled() }
+    func pageReachedTop(_ page: any EnginePage) { window?.notePageReachedTop() }
 
     func page(_ page: any EnginePage, decide request: NavigationRequest) async -> NavigationDecision {
         guard let library else { return .allow }
@@ -177,6 +182,11 @@ final class TabController: EnginePageDelegate {
         if request.wantsNewTab {
             library.openInNewTab(request.url, from: tab, foreground: request.wantsForeground)
             return .cancel
+        }
+        // Your own click on a link, not an agent's, which comes without the mouse.
+        if request.isMainFrame, request.kind == .link, NSApp.isActive, library.window(showing: tab) != nil,
+           CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp) < 1 {
+            library.agents.userLeads(tab)
         }
         let scheme = request.url.scheme?.lowercased() ?? ""
         guard ["http", "https", "about", "blob", "data", "file", "javascript", "webkit-extension", "chrome-extension"].contains(scheme) else {
@@ -209,6 +219,19 @@ final class TabController: EnginePageDelegate {
         let url = request.url
         let scheme = url.scheme?.lowercased() ?? ""
         guard request.isMainFrame || request.kind == .link else { return }
+        // An agent's click isn't yours: it doesn't start a call or an email, or open an app you always let the site open.
+        if let agents = library?.agents, agents.isWorking(in: tab) {
+            agents.holdBack(tab, "The page wanted to open another app (\(scheme): link). Browsa doesn't open apps for agents. If it's needed, use page_handoff so the user can click it.")
+            return
+        }
+        if scheme == "mailto" {
+            // On the website you picked (in its Space, if it has a rule), or in the app you picked.
+            if let page = EmailLinks.page(for: url), let window {
+                window.newTab(url: page, isPrivate: tab.isPrivate, source: .link)
+                return
+            }
+            if EmailLinks.app != nil { EmailLinks.openInApp(url); return }
+        }
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else {
             window?.showToast(String(localized: "No app on this Mac opens \(scheme): links"))
             return
@@ -322,7 +345,7 @@ final class TabController: EnginePageDelegate {
         tab.loadError = nil
         guessedAddress = nil
         if library?.pageFeeds[tab.id] != nil { library?.pageFeeds[tab.id] = nil }
-        library?.windows.forEach { $0.cancelPrompts(for: tab.id) }
+        library?.windows.forEach { $0.cancelPrompts(for: tab.id); $0.closeReader(for: tab, unlessAt: url) }
         if let library { page.isMuted = library.isMuted(tab) }
         if let host = url?.host() {
             let z = Preferences.zoom(for: host)
@@ -334,7 +357,6 @@ final class TabController: EnginePageDelegate {
         library?.syncCoordinator?.pageFinishedLoading(tabID: tab.id)
         library?.scheduleSave()
         library?.liveFolderPageFinished(url, in: tab)
-        Compatibility.shared.check(page, of: tab, in: window)
         Task { [weak self] in
             guard let self else { return }
             await self.library?.detectPageFeed(page, url: url, in: self.tab)
@@ -366,7 +388,6 @@ final class TabController: EnginePageDelegate {
         if diedRecently {
             tab.loadError = LoadError(url: tab.url, error: NSError(domain: "Browsa", code: 1,
                                                                    userInfo: [NSLocalizedDescriptionKey: String(localized: "This page keeps crashing.")]))
-            if let window, let url = tab.url { Compatibility.shared.offer(tab, url: url, because: String(localized: "This page keeps crashing"), in: window) }
         } else {
             page.reload()
         }
@@ -381,7 +402,8 @@ final class TabController: EnginePageDelegate {
     func page(_ page: any EnginePage, openedPopup popup: any EnginePage, url: URL?,
               features: PopupFeatures) -> (any EnginePageDelegate)? {
         guard let library else { return nil }
-        if features.wantsWindow { return library.openPopupWindow(from: tab, page: popup, features: features) }
+        // An agent works in tabs: a window of its own would land on your screen, and the agent couldn't use it.
+        if features.wantsWindow, !library.agents.isWorking(in: tab) { return library.openPopupWindow(from: tab, page: popup, features: features) }
         return library.openPopup(from: tab, page: popup, url: url)
     }
 
@@ -390,6 +412,16 @@ final class TabController: EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, show dialog: EngineDialog) async -> EngineDialogResponse {
+        // Nobody's looking, so nobody can answer. The agent hears what it said.
+        if let agents = library?.agents, agents.isWorking(in: tab), library?.window(showing: tab) == nil {
+            switch dialog {
+            case .alert(_, let message): agents.holdBack(tab, "The page said: “\(message.prefix(300))”")
+            case .confirm(_, let message), .prompt(_, let message, _):
+                agents.holdBack(tab, "The page asked: “\(message.prefix(300))” It got Cancel, as the user isn't watching this tab. If the answer should be yes, use page_handoff.")
+            case .credentials: agents.holdBack(tab, "The page wants a user name and password. Use page_handoff so the user can sign in.")
+            }
+            return .cancel
+        }
         guard let window else { return .cancel }
         return await window.ask(.dialog(dialog), from: tab)
     }
@@ -448,6 +480,10 @@ final class TabController: EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, chooseFiles request: FileChooserRequest) async -> [URL]? {
+        if let agents = library?.agents, agents.isWorking(in: tab) {
+            agents.holdBack(tab, "The page asked for a file. Browsa doesn't choose files for agents: use page_handoff so the user can.")
+            return nil
+        }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = request.allowsMultiple
         panel.canChooseDirectories = request.allowsDirectories

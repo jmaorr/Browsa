@@ -1,0 +1,52 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/win.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../../library/shared/library.js"></script><script src="../shared/win.js"></script><script src="../shared/orb.js"></script>
+<style>
+  .pair { position:absolute; inset:-1px 0; border-radius:12px; background:rgb(0 0 0 / .09); padding:3px; box-sizing:border-box; display:flex; gap:3px; }
+  .pair span { flex:1; min-width:0; display:flex; align-items:center; gap:7px; padding:0 8px; border-radius:9px; background:rgb(255 255 255 / .82); font-size:13px; white-space:nowrap; overflow:hidden; color:#1d1d1f; box-shadow:0 .5px 2px rgb(0 0 0 / .1); }
+  .pair img, .pair svg { width:16px; height:16px; border-radius:4px; flex:none; } .pair svg { color:var(--soft); }
+  .pad { position:absolute; left:0; top:0; background:#fff; border-radius:10px; overflow:hidden; box-shadow:0 0 0 .5px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .08); }
+  .rel { display:flex; align-items:center; gap:6px; padding:10px 14px 0; font-size:11px; font-weight:600; color:rgb(0 0 0 / .5); white-space:nowrap; }
+  .rel span { display:flex; align-items:center; gap:5px; height:24px; padding:0 9px 0 5px; border-radius:12px; background:rgb(0 0 0 / .07); font-size:10.5px; font-weight:400; color:#1d1d1f; } .rel img { width:14px; height:14px; border-radius:3px; }
+  .txt { padding:22px 28px; font-size:16px; line-height:1.55; white-space:pre-wrap; } .car { display:inline-block; width:2px; height:19px; margin:0 0 -4px 1px; background:#0a84ff; } .ph { color:rgb(0 0 0 / .28); }
+  .pick { position:absolute; inset:0; border-radius:10px; background:rgb(255 255 255 / .42); opacity:0; }
+</style></head><body><div class="stage"><div class="wall"></div><div class="cam" id="cam"></div></div>
+<script>
+// Scratchpad beside an article, a few lines typed. Then three tabs become a folder that names itself.
+const win = new Win($("cam"), { page: wiki(), tabs: [["wikipedia.org", "Lofoten – Wikipedia", 0], ["linear.app", "My issues", 0], ["airbnb.com", "Cabins in Lofoten", 0], ["github.com", "Browsa", 0], [LETTER("F"), "Ferries from Bodø", 0], ["bonappetit.com", "Slow-roast tomatoes", 0], [LETTER("M"), "Midnight sun dates", 0], ["spotify.com", "Focus playlist", 0]] });
+const P = win.place("side"), PICKED = [2, 4, 6], REST = [1, 3, 5, 7], Y = (slot) => 131 + 36 * slot;
+win.k.t0.insertAdjacentHTML("beforeend", `<div class="pair" id="pair"><span>${FAV("wikipedia.org")}Lofoten – W…</span><span>${I.page}<b id="pt" style="font-weight:400"></b></span></div>`);
+PICKED.forEach((i) => win.k["t" + i].querySelector(".fly").insertAdjacentHTML("afterend", `<div class="pick"></div>`));
+win.el.insertAdjacentHTML("beforeend", `<div class="pad" id="pad"><div class="rel" id="rel">Related<span>${FAV("airbnb.com")}Cabins in Lofoten</span><span>${FAV("notion.so")}June trip</span></div><div class="txt" id="txt"></div></div>
+  <div class="a tab" id="fo" style="width:246px;height:34px;z-index:2"><span class="i" id="fi" style="left:16px">${I.folder}</span><span class="i" id="fp" style="left:16px;color:#1d1d1f">${I.plane}</span><span class="l" id="fn" style="left:34px;font-weight:500"></span></div>
+  <div class="ring" id="ring" style="z-index:9"></div><div class="ptr" id="ptr" style="z-index:9">${POINTER("#161513")}</div>`);
+const LINES = "Lofoten, June\n\nFerry from Bodø, then drive west.\nStay near Reine for the walks.\nIt won’t get dark.";
+window.TOTAL = 11.4;
+window.render = (t) => {
+  win.show(P);
+  // The page makes room, and the pad comes in from the right.
+  const s = eio(ph(t, 0.8, 0.7)), full = P.pg[2], w = mix(full, 398, s), pw = full - 398 - 6;
+  win.set("pg", [266, 6, w, 628, 1]);
+  Object.assign($("pad").style, { width: pw + "px", height: "628px", transform: `translate(${mix(W + 10, 266 + 398 + 6, s)}px,6px)`, opacity: ph(s, 0.02, 0.1) });
+  const said = typed(t, 1.9, LINES, 30), done = said.length === LINES.length;
+  $("txt").innerHTML = (said ? said.replace(/^[^\n]*/, (x) => `<b style="font-weight:600">${x}</b>`) : "") + `<i class="car" style="opacity:${done && t % 1 > 0.55 ? 0 : 1}"></i>` + (said ? "" : `<span class="ph">Write something…</span>`);
+  $("rel").style.opacity = ph(t, 1.7, 0.3);
+  const j = ph(t, 1.0, 0.3); $("pair").style.opacity = j; win.k.t0.querySelector(".bg").style.opacity = win.k.t0.querySelector(".l").style.opacity = win.k.t0.querySelector(".i").style.opacity = 1 - j;
+  $("pt").textContent = said.length > 13 ? "Lofoten, June" : "Scratchpad";
+  // Three tabs picked, then gathered under a new folder.
+  PICKED.forEach((i, n) => { win.k["t" + i].querySelector(".pick").style.opacity = ph(t, 6.15 + n * 0.5, 0.12) * (1 - ph(t, 7.9, 0.4)); });
+  const g = eio(ph(t, 7.75, 0.65));
+  PICKED.forEach((i, n) => win.set("t" + i, [10, mix(Y(i), Y(2 + n), eio(ph(t, 7.75 + n * 0.05, 0.6))), 246, 34, 1, mix(16, 30, g), 1]));
+  // Picked tabs lift off the list while they move, so nothing shows through them.
+  const up = Math.min(ph(t, 7.6, 0.15), 1 - ph(t, 8.25, 0.2)); PICKED.forEach((i) => { const e = win.k["t" + i]; e.style.zIndex = up > 0 ? 4 : ""; e.querySelector(".fly").style.opacity = up; });
+  REST.forEach((i, n) => win.set("t" + i, [10, mix(Y(i), Y(5 + n), eio(ph(t, 7.75, 0.6))), 246, 34, 1, 16, 1]));
+  $("fo").style.transform = `translate(10px,${Y(1)}px)`; $("fo").style.opacity = ph(t, 8.0, 0.3);
+  // The name and icon arrive by themselves.
+  const n = ph(t, 9.0, 0.35), out = 1 - ph(t, 8.85, 0.2);
+  $("fn").textContent = n > 0 ? "Lofoten Trip" : "New Folder"; $("fn").style.opacity = n > 0 ? n : out;
+  $("fi").style.opacity = out; $("fp").style.opacity = n; $("fp").style.transform = `scale(${0.4 + 0.6 * eo(n)})`;
+  point(t, [[5.4, 330, 400], [6.1, 120, Y(2) + 18, 1], [6.6, 128, Y(4) + 18, 1, 0.4], [7.1, 122, Y(6) + 18, 1, 0.4], [8.3, 340, Y(5) + 60]], 5.2, 8.4);
+  follow(t, [[0, 520, 320, 1290], [1.9, 700, 232, 860], [5.9, 236, 300, 700], [8.9, 176, 262, 520]]);
+  const lf = loopFade(t, TOTAL); $("cam").style.opacity = lf;
+};
+render(0);
+</script></body></html>

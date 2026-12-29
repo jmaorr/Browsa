@@ -21,6 +21,8 @@ enum ExtensionBridges {
     static let downloads = "browsa.downloads"
     static let speech = "browsa.tts"
     static let names: Set<String> = [notifications, sidePanel, downloads, speech]
+    /// What an extension must have to use one, as in Chrome.
+    static let permission = [notifications: "notifications", downloads: "downloads", speech: "tts"]
 
     static func handle(_ name: String, message: Any, extensionID: String, displayName: String, baseURL: URL? = nil,
                        host: (any EngineExtensionHost)?, reply: @escaping (Any?, (any Error)?) -> Void) {

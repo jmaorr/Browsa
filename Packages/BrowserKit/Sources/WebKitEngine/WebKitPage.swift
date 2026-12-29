@@ -69,13 +69,15 @@ public final class WebKitPage: NSObject, EnginePage {
         state.certificateExceptionGranted = false
     }
 
-    private func isCurrentProvisional(_ navigation: WKNavigation) -> Bool {
-        guard let active = provisionalNavigation else { return true }
+    /// WebKit leaves the navigation out for some loads it starts itself (back and forward from its page cache).
+    /// Those count as the current one.
+    private func isCurrentProvisional(_ navigation: WKNavigation?) -> Bool {
+        guard let navigation, let active = provisionalNavigation else { return true }
         return active === navigation
     }
 
-    private func clearProvisional(_ navigation: WKNavigation) {
-        guard provisionalNavigation === navigation else { return }
+    private func clearProvisional(_ navigation: WKNavigation?) {
+        guard navigation == nil || provisionalNavigation === navigation else { return }
         provisionalNavigation = nil
         provisionalURL = nil
     }
@@ -512,9 +514,11 @@ extension WebKitPage: WKNavigationDelegate {
         case .reload: .reload
         default: .other
         }
-        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        // Whether it loads in this page. A link to a new tab (target="_blank") is asked about here first, with no
+        // target frame, and again in the new tab: nothing about this page changes, and nothing may be loaded in it.
+        let loadsHere = navigationAction.targetFrame?.isMainFrame ?? false
         // The certificate shown for the page follows the main frame's address (see validateCertificateChain).
-        if isMainFrame { noteMainFrameNavigation(url) }
+        if loadsHere { noteMainFrameNavigation(url) }
         let flags = navigationAction.modifierFlags
         let isPopupFirstLoad = isAwaitingPopupLoad && (navigationAction.targetFrame?.isMainFrame ?? true)
         if isPopupFirstLoad { isAwaitingPopupLoad = false }
@@ -524,7 +528,7 @@ extension WebKitPage: WKNavigationDelegate {
         // Click IDs (gclid, fbclid, msclkid…) off a page's address before it loads (PrivacySwitches).
         // Not for a new-tab gesture: the link goes to its own tab, where the cleaning applies to that
         // tab's load instead of navigating this one.
-        if !newTab, navigationAction.targetFrame?.isMainFrame ?? true, (navigationAction.request.httpMethod ?? "GET") == "GET",
+        if !newTab, loadsHere, (navigationAction.request.httpMethod ?? "GET") == "GET",
            let clean = PrivacySwitches.withoutClickIDs(url) {
             var request = navigationAction.request
             request.url = clean
@@ -538,16 +542,16 @@ extension WebKitPage: WKNavigationDelegate {
         if #available(macOS 15.2, *) {
             // WebKit asks again for the https address it made. That's the same attempt, so it gets the same answer:
             // a site that sends https back to http would load unencrypted otherwise.
-            let isSameAttempt = isMainFrame && upgrading != nil && url.scheme?.lowercased() == "https" && url.host() == upgrading?.host()
+            let isSameAttempt = loadsHere && upgrading != nil && url.scheme?.lowercased() == "https" && url.host() == upgrading?.host()
             let policy: HTTPSPolicy = if isSameAttempt { .require }
-                else if isMainFrame, url.scheme?.lowercased() == "http" { delegate?.page(self, httpsPolicyFor: url) ?? .prefer }
+                else if loadsHere, url.scheme?.lowercased() == "http" { delegate?.page(self, httpsPolicyFor: url) ?? .prefer }
                 else { .prefer }
             preferences.preferredHTTPSNavigationPolicy = switch policy {
             case .prefer: .automaticFallbackToHTTP
             case .require: .errorOnFailure
             case .asWritten: .keepAsRequested
             }
-            if isMainFrame, !isSameAttempt { upgrading = policy == .require ? url : nil }
+            if loadsHere, !isSameAttempt { upgrading = policy == .require ? url : nil }
         }
         // Chrome's sign-in redirect for extensions (https://<id>.chromiumapp.org/…), which never loads.
         if #available(macOS 15.4, *), ExtensionAuth.redirectOwner(url) != nil, navigationAction.targetFrame?.isMainFrame ?? true {
@@ -581,6 +585,8 @@ extension WebKitPage: WKNavigationDelegate {
             cancelPendingNavigation(url)
             return (.download, preferences)
         case .redirect(let target):
+            // The new tab asks for itself, and is sent on then.
+            guard loadsHere else { return (.allow, preferences) }
             var r = navigationAction.request
             r.url = target
             noteMainFrameNavigation(target, clearCertificate: true)
@@ -726,13 +732,12 @@ extension WebKitPage: WKNavigationDelegate {
     private func serverTrust(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
         guard let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
-        let chain = Self.certificateChain(of: trust, host: space.host, port: space.port)
         let siteURL = pendingMainFrameURL ?? mainFrameURL ?? webView.url ?? state.url
         let isMainSite = Self.isMainSite(host: space.host, port: space.port, url: siteURL)
         // A page can load ads, trackers and other subresources over HTTPS too. Only the main
         // site's chain belongs in its address bar; exception handling below still sees every challenge.
-        if let chain, isMainSite { state.certificateChain = chain }
-        guard let delegate, let fingerprint = chain?.fingerprint ?? Self.fingerprint(of: trust) else {
+        if isMainSite, let chain = Self.certificateChain(of: trust, host: space.host, port: space.port) { state.certificateChain = chain }
+        guard let delegate, let fingerprint = Self.fingerprint(of: trust) else {
             return (.performDefaultHandling, nil)
         }
         let certificate = ServerCertificate(host: space.host, port: space.port, fingerprint: fingerprint)
@@ -914,6 +919,33 @@ extension WebKitPage: WKUIDelegate {
 @MainActor
 public enum PageMenuItems {
     public static var provider: ((NSView, CGPoint) -> [NSMenuItem])?
+
+    /// A link's items, in the order other browsers have taught people to expect. WebKit starts with Open Link.
+    private static let linkOrder = ["OpenLinkInNewWindow", "OpenLink", "CopyLink", "DownloadLinkedFile"]
+
+    /// Puts a link's items in `linkOrder` and the app's own items after the page's main ones, never first:
+    /// at the end of the link's group, or else in a group of their own after the one with Copy in it.
+    static func arrange(_ menu: NSMenu, adding items: [NSMenuItem]) {
+        func index(_ name: String) -> Int? {
+            menu.items.firstIndex { $0.identifier?.rawValue == "WKMenuItemIdentifier" + name }
+        }
+        func groupEnd(_ start: Int) -> Int {
+            menu.items[start...].firstIndex(where: \.isSeparatorItem) ?? menu.items.count
+        }
+        let links = linkOrder.compactMap { index($0).map { menu.items[$0] } }
+        if let top = links.map({ menu.index(of: $0) }).min() {
+            for item in links { menu.removeItem(item) }
+            for (offset, item) in (links + items).enumerated() { menu.insertItem(item, at: top + offset) }
+            return
+        }
+        guard !items.isEmpty else { return }
+        var at = groupEnd(["Copy", "CopyImage", "CopyMediaLink"].lazy.compactMap(index).first ?? 0)
+        if at > 0 {
+            menu.insertItem(.separator(), at: at)
+            at += 1
+        }
+        for (offset, item) in items.enumerated() { menu.insertItem(item, at: at + offset) }
+    }
 }
 
 /// WKWebView with Browsa's link menu wording: windows are tabs here.
@@ -947,10 +979,7 @@ final class BrowsaWebView: WKWebView {
         var p = convert(event.locationInWindow, from: nil)
         if !isFlipped { p.y = bounds.height - p.y }
         p = CGPoint(x: p.x / pageZoom, y: p.y / pageZoom)
-        if let items = PageMenuItems.provider?(self, p), !items.isEmpty {
-            menu.insertItem(.separator(), at: 0)
-            for item in items.reversed() { menu.insertItem(item, at: 0) }
-        }
+        PageMenuItems.arrange(menu, adding: PageMenuItems.provider?(self, p) ?? [])
         if #available(macOS 15.4, *) { markExtensionItems(in: menu) }
         for item in menu.items {
             switch item.identifier?.rawValue {

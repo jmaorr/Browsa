@@ -38,7 +38,8 @@ extension Browser {
 
     func navigate(to url: URL, replacing: Bool, source: Frecency.VisitSource) {
         if LibraryPage.isLibrary(url) { openLibrary(LibraryPage.target(url)); return }
-        if NotePage.isNote(url) { if let t = library.allTabs.first(where: { $0.url == url }) { select(t) } else { openNote() }; return }
+        if WhatsNew.isWhatsNew(url) { openWhatsNew(); return }
+        if NotePage.isNote(url) { if let t = library.allTabs.first(where: { $0.url == url }) { select(t) } else { openNote(at: url) }; return }
         if replacing, let tab = currentTab {
             if isReaderShowing { closeReader() }
             controller(for: tab).load(url, source: source)
@@ -132,8 +133,10 @@ extension Browser {
         if let last = recentlyClosed.last {
             out.append(BrowserCommand(id: "reopen", title: String(localized: "Reopen Closed Tab"), subtitle: last.displayTitle, keywords: ["undo", "restore"]))
         }
-        out.append(BrowserCommand(id: "new-note", title: String(localized: "New Note"), keywords: ["write", "text", "document"]))
-        if currentTab != nil { out.append(BrowserCommand(id: "note-beside", title: String(localized: "Note Beside This Page"), subtitle: String(localized: "Split View"), keywords: ["write", "split"])) }
+        if Scratchpad.shared.isOn {
+            out.append(BrowserCommand(id: "new-note", title: String(localized: "New Scratchpad"), keywords: ["write", "text", "document", "note"]))
+            if currentTab != nil { out.append(BrowserCommand(id: "note-beside", title: String(localized: "Scratchpad Beside This Page"), subtitle: String(localized: "Split View"), keywords: ["write", "split", "note"])) }
+        }
         if !library.closedWindows.isEmpty { out.append(BrowserCommand(id: "reopen-window", title: String(localized: "Reopen Closed Window"), keywords: ["undo", "restore"])) }
         out.append(BrowserCommand(id: "sidebar", title: isSidebarDocked ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar"), keywords: ["toggle"]))
         for layout in ToolbarLayout.allCases {
@@ -170,6 +173,7 @@ extension Browser {
         out.append(BrowserCommand(id: "live-folders", title: String(localized: "Live Folders"), subtitle: String(localized: "Library"),
                                   keywords: ["rss", "feed", "follow", "github", "gitlab", "pull requests", "merge requests"]))
         out.append(BrowserCommand(id: "library", title: String(localized: "Library"), keywords: ["extensions", "plugins", "add-ons", "packs", "manage extensions"]))
+        out.append(BrowserCommand(id: "whats-new", title: String(localized: "What’s New"), keywords: ["update", "release", "features"]))
         out.append(BrowserCommand(id: "manage-extensions", title: String(localized: "Manage Extensions"), subtitle: String(localized: "Library"), keywords: ["extensions", "add-ons", "chrome"]))
         out.append(BrowserCommand(id: "settings", title: String(localized: "Settings"), keywords: ["preferences", "search engine"]))
         out.append(BrowserCommand(id: "panel", title: panel == nil ? String(localized: "Show Panel") : String(localized: "Hide Panel"), keywords: ["right", "side", "tools"]))
@@ -207,7 +211,7 @@ extension Browser {
         "zoom-reset": "1.magnifyingglass", "blockers": "shield", "share": "square.and.arrow.up",
         "close-others": "xmark.square", "reopen": "arrow.uturn.backward", "sidebar": "sidebar.leading",
         "panel": "sidebar.trailing", "private": "eye.slash", "close-private": "eye.slash", "new-space": "plus.rectangle.on.rectangle", "export-spaces": "square.and.arrow.up",
-        "downloads": "arrow.down.circle", "archive": "archivebox", "settings": "gearshape", "library": "square.grid.2x2", "manage-extensions": "puzzlepiece.extension", "space": "square.stack",
+        "downloads": "arrow.down.circle", "archive": "archivebox", "settings": "gearshape", "library": "square.grid.2x2", "whats-new": "sparkle", "manage-extensions": "puzzlepiece.extension", "space": "square.stack",
         "move": "arrow.right.square", "restore": "archivebox", "ext": "puzzlepiece.extension",
         "copy-markdown": "link.badge.plus", "split-view": "rectangle.split.2x1", "separate-split": "rectangle", "clear-today": "xmark.circle", "inspector": "hammer",
         "follow-site": "dot.radiowaves.up.forward", "pull-requests": "arrow.triangle.pull", "merge-requests": "arrow.triangle.merge", "live-folders": "folder.badge.gearshape",
@@ -251,7 +255,7 @@ extension Browser {
         case "save-pdf": saveCurrentPDF()
         case "mute-site": if let t = currentTab { library.setMuted(!library.isMuted(t), siteOf: t) }
         case "clear-site": if let t = currentTab { clearSiteData(of: t) }
-        case "cast": if let t = currentTab { library.existingController(for: t)?.page.media(.chooseScreen) }
+        case "cast": if let t = currentTab { library.videoPiP.playOnTV(t) }
         case "new-note": openNote()
         case "note-beside": openNote(beside: true)
         case "reopen-window": library.reopenClosedWindow()
@@ -287,6 +291,7 @@ extension Browser {
         case "downloads": showPanel("downloads")
         case "archive": isArchivePresented = true
         case "library": openLibrary()
+        case "whats-new": openWhatsNew()
         case "manage-extensions": openLibrary(LibraryView.extensionsTarget)
         case "settings": library.openSettings()
         default:
@@ -308,9 +313,14 @@ extension Browser {
 
     func goBack() {
         if isReaderShowing { closeReader(); return }
+        if let currentTab { library.agents.userLeads(currentTab) }
         currentController?.page.goBack()
     }
-    func goForward() { currentController?.page.goForward() }
+    func goForward() {
+        if isReaderShowing { closeReader() }
+        if let currentTab { library.agents.userLeads(currentTab) }
+        currentController?.page.goForward()
+    }
 
     func reload() {
         guard let c = currentController else { return }
@@ -475,7 +485,7 @@ extension Browser {
     // MARK: Find
 
     func showFind() {
-        guard currentTab?.url != nil, !isReaderShowing else { return }
+        guard currentTab?.url != nil else { return }
         if find == nil { find = FindState() }
         findFocusRequest = UUID()
     }
@@ -483,7 +493,7 @@ extension Browser {
     func findNext(backwards: Bool = false) {
         // With the bar closed, Find Next opens it; with it open and empty, there's nothing to do.
         guard let text = find?.text else { showFind(); return }
-        guard !text.isEmpty, let page = currentController?.page else { return }
+        guard !text.isEmpty, let page = isReaderShowing ? reader?.page : currentController?.page else { return }
         findPage = page
         Task { @MainActor in
             let found = await page.find(text, backwards: backwards)
@@ -496,7 +506,7 @@ extension Browser {
     }
 
     func closeFind() {
-        currentController?.page.clearFind()
+        findPage?.clearFind()
         find = nil
     }
 

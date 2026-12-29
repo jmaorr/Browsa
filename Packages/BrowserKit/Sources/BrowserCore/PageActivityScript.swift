@@ -74,6 +74,9 @@ public enum PageActivity {
                 script = out == nil ? "enter" : "exit"
             }
             guard let frame = target?.frameInfo else { return }
+            #if os(macOS)
+            if script == "screens" { return PageActivity.showScreens(in: frame, of: webView) }
+            #endif
             PageActivity.run(script, in: frame, of: webView)
         }
     }
@@ -82,6 +85,47 @@ public enum PageActivity {
     @MainActor private static func run(_ action: String, in frame: WKFrameInfo, of webView: WKWebView) {
         webView.evaluateJavaScript("window.__browsaMedia && window.__browsaMedia('\(action)')", in: frame, in: world) { _ in }
     }
+
+    #if os(macOS)
+    /// WebKit opens the list of AirPlay screens where it last saw the mouse in the page. With no mouse there yet
+    /// (the command bar, a tab just restored) that's the page's very corner, and the list never shows. So the page
+    /// is told the mouse is on the video first. Private API, so only where it answers.
+    @MainActor private static func showScreens(in frame: WKFrameInfo, of webView: WKWebView) {
+        // A player in a frame doesn't know where it is on the page: the biggest frame is taken to be it.
+        let place = """
+        (function () {
+          var best = null, most = 0;
+          document.querySelectorAll('\(frame.isMainFrame ? "video" : "iframe")').forEach(function (el) {
+            var r = el.getBoundingClientRect();
+            var x = Math.max(r.left, 0), y = Math.max(r.top, 0), w = Math.min(r.right, innerWidth) - x, h = Math.min(r.bottom, innerHeight) - y;
+            if (w > 0 && h > 0 && w * h > most) { most = w * h; best = [(x + w / 2) / innerWidth, (y + h / 2) / innerHeight]; }
+          });
+          return best || [0.5, 0.5];
+        })()
+        """
+        webView.evaluateJavaScript(place, in: nil, in: world) { result in
+            let move = NSSelectorFromString("_simulateMouseMove:")
+            let part = (try? result.get()) as? [Double] ?? [0.5, 0.5]
+            if part.count == 2, let window = webView.window, webView.responds(to: move) {
+                let point = NSPoint(x: webView.bounds.width * part[0],
+                                    y: webView.bounds.height * (webView.isFlipped ? part[1] : 1 - part[1]))
+                var spot = webView.convert(point, to: nil)
+                // macOS shows the list mirrored top to bottom in a window whose content counts from the top, as
+                // Browsa's does (seen on 26.7), so aim at the mirror image. Not for a frame: the mouse has to be in it.
+                if frame.isMainFrame, let content = window.contentView, content.isFlipped {
+                    let inside = webView.convert(webView.bounds, to: nil).insetBy(dx: 2, dy: 2)
+                    spot.y = min(max(content.bounds.height - spot.y, inside.minY), inside.maxY)
+                }
+                if let event = NSEvent.mouseEvent(with: .mouseMoved, location: spot, modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                    webView.perform(move, with: event)
+                }
+            }
+            run("screens", in: frame, of: webView)
+        }
+    }
+    #endif
 
     @MainActor public static var script: WKUserScript {
         WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
