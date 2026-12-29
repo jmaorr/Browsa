@@ -7,13 +7,14 @@ import Foundation
 public struct Frecency: Sendable {
     public enum VisitSource: Sendable {
         case typed      // user typed or picked from autocomplete
+        case address    // typed without http:// or https://, so the https is a guess (`SuggestionAction.openAddress`)
         case link       // clicked a link on a page
         case bookmark   // opened from a favourite/bookmark
         case reload
 
         var weight: Double {
             switch self {
-            case .typed: 2.0
+            case .typed, .address: 2.0
             case .bookmark: 1.6
             case .link: 1.0
             case .reload: 0.1

@@ -271,7 +271,6 @@ private struct PeekButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .scaleEffect(hovering && !Motion.reduced ? 1.14 : 1)
                 .frame(width: Self.size, height: Self.size)
                 // A see-through shade over the glass. Changing the glass's own tint makes macOS build it anew,
                 // which flickers.

@@ -162,10 +162,6 @@ export const library = `
     <span class="lb-fan">${plug("t-radar", ICON.radar)}${plug("t-notes", ICON.noteFill)}${plug("t-agents", ICON.rays)}</span>
     <span class="lb-pt"><b>Agent Pack</b><em>Build with an AI agent beside you.</em></span><i class="lb-sw on"></i>
   </div>
-  <div class="lb-pack pk-p">
-    <span class="lb-fan">${plug("t-block", ICON.hand)}${plug("t-cookie", ICON.shieldTick)}${plug("t-links", ICON.link)}</span>
-    <span class="lb-pt"><b>Privacy Pack</b><em>Fewer ads, trackers and cookie banners.</em></span><i class="lb-sw on"></i>
-  </div>
   <div class="lb-sect"><span><b>Extensions</b><em>From the Chrome Web Store.</em></span><span class="lb-glass big">${ICON.plus}Add Chrome Extension</span></div>
   <p class="lb-cap">Verified to work in Browsa</p>
   <div class="lb-grid">

@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import WebKitEngine
 import ApplicationServices
 import SwiftUI
@@ -28,6 +29,7 @@ enum SpikeHarness {
 
     /// Before the library loads: honour a reset, swap in mock data, skip the intro.
     static func willMakeLibrary() {
+        crashQuietly()
         let env = ProcessInfo.processInfo.environment
         if defaults.bool(forKey: "spikeResetOnLaunch") || env["SPIKE_RESET"] == "1" {
             if let id = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: id) }
@@ -37,6 +39,16 @@ enum SpikeHarness {
         RadarSample.servers = SpikeMocks.servers
         if env["SPIKE_WELCOME"] != "1" { Preferences.hasSeenWelcome = true }
         if defaults.object(forKey: "agentsEnabled") == nil { defaults.set(true, forKey: "agentsEnabled") }
+    }
+
+    /// A crash here is often the thing being looked for, many times over. It ends the app with the reason on stderr, and
+    /// without macOS's "quit unexpectedly" window or a crash report.
+    private static func crashQuietly() {
+        NSSetUncaughtExceptionHandler { e in
+            FileHandle.standardError.write(Data("SPIKE CRASHED \(e.name.rawValue): \(e.reason ?? "")\n\(e.callStackSymbols.joined(separator: "\n"))\n".utf8))
+            _exit(3)
+        }
+        for number in [SIGABRT, SIGTRAP, SIGSEGV, SIGBUS, SIGILL] { signal(number) { _exit(128 + $0) } }
     }
 
     static func start(delegate: AppDelegate) {
@@ -317,6 +329,9 @@ enum SpikeHarness {
                 w.nsWindow?.close()
             }
             return .json(["windows": library.windows.count])
+        case "pull":
+            // {"by":300}: pulls the page down with two fingers on the trackpad.
+            await SpikeInput.pull(x: j["x"] as? Double ?? 900, y: j["y"] as? Double ?? 400, by: j["by"] as? Double ?? 300)
         case "bar":
             // {"at":"floating"}: where the address bar goes. {"docked":false} hides the sidebar.
             if let p = (j["at"] as? String).flatMap(AddressBarPlacement.init(rawValue:)) { browser.addressBarPlacement = p }
@@ -329,6 +344,27 @@ enum SpikeHarness {
             NSApp.delegate?.application?(NSApp, open: [u])
             return .json(["space": (library.activeWindow ?? browser).currentSpace.name, "littleWindows": library.littleWindows.count,
                           "tab": browser.currentTab?.url?.absoluteString ?? ""])
+        case "routes":
+            // {"set":[["meet.google.com","Work"]]}: Space Routing's custom rules, and turns it on. The last is a Space, "current" or "little".
+            if let rows = j["set"] as? [[String]] {
+                for rule in SpaceRouter.shared.rules { SpaceRouter.shared.remove(rule.id) }
+                for r in rows {
+                    SpaceRouter.shared.add(pattern: r[0], to: r[1] == "little" ? .littleWindow : r[1] == "current" ? .currentSpace
+                        : .space(library.regularSpaces.first { $0.name == r[1] }?.id ?? UUID()))
+                }
+            }
+            // {"arc":"{\"rules\":…}"}: lands Arc's routes file as an import does, with no spaces beside it.
+            if let arc = j["arc"] as? String {
+                let r = await library.land(ImportedData(routes: ArcRoute.read(Data(arc.utf8))), from: ImportSource(id: "arc", name: "Arc", kind: .safari, profiles: []),
+                                           options: ImportOptions(importBookmarks: false, history: false))
+                return .json(["new": r.routes, "on": SpaceRouter.shared.isEnabled, "sets": SpaceRouter.shared.sets.count,
+                              "routes": SpaceRouter.shared.rules.map { "\($0.pattern) \($0.destination)" }])
+            }
+            return .json(["routes": SpaceRouter.shared.rules.map { "\($0.pattern) \($0.destination)" }])
+        case "emailLink":
+            // {"link":"mailto:…"}: the page it would open, for every website.
+            guard let l = (j["link"] as? String).flatMap(URL.init(string:)) else { return .error("Give link") }
+            return .json(["pages": EmailLinks.Site.allCases.map { $0.compose(l)?.absoluteString ?? "" }])
         case "glance":
             // {"url":"…"} opens a Peek; {} closes it.
             if let u = (j["url"] as? String).flatMap(URL.init(string:)) { browser.openGlance(u, isPrivate: false) } else { browser.closeGlance() }
@@ -352,6 +388,9 @@ enum SpikeHarness {
                 space.themeMix = mix
                 if let shade = j["shade"] as? Double { space.themeShade = shade }
             }
+            // "look": "light", "dark" or "" for the Space's own appearance.
+            if let look = j["look"] as? String { space.appearance = look.isEmpty ? nil : look }
+            if let grain = j["grain"] as? Double { space.themeGrain = grain > 0 ? grain : nil }
             if let show = j["editor"] as? Bool {
                 Self.themeWindow?.close()
                 Self.themeWindow = nil
@@ -376,6 +415,36 @@ enum SpikeHarness {
                                                           outlinesFocus: j["focus"] as? Bool ?? false, tabReachesLinks: j["tab"] as? Bool ?? false,
                                                           reducesMotion: j["motion"] as? Bool ?? false)
             library.defaultZoom = j["zoom"] as? Double ?? 1
+        case "connection":
+            // What the address bar says about the current page, and why. {"url":"…","private":true} loads that in a new tab first.
+            // {"visit":true} presses Visit Anyway. {"data":"example.com"} lists what's stored for sites with that in their name.
+            if let url = (j["url"] as? String).flatMap(URL.init) { browser.newTab(url: url, isPrivate: j["private"] as? Bool ?? false, source: .link) }
+            if j["visit"] != nil { browser.visitAnyway() }
+            // {"lookups":"quad9"}, or anything else for off. {"clear":true} asks to clear this site's data. {"panel":true} opens the certificate.
+            if let name = j["lookups"] as? String { library.lookupService = LookupService(rawValue: name) }
+            // {"fail":-1009}: the page for that system error, without having to cause it.
+            if let code = j["fail"] as? Int, let tab = browser.currentTab {
+                tab.loadError = LoadError(url: tab.url, error: URLError(URLError.Code(rawValue: code)) as NSError)
+            }
+            // {"blocking":false,"protect":true}: the Settings switches for blocking and for private windows.
+            if let on = j["blocking"] as? Bool { library.settings.blockContent = on; library.applyBlocking(); await library.blockingApplied() }
+            if let on = j["protect"] as? Bool { library.protectsPrivateWindows = on; await library.blockingApplied() }
+            if j["clear"] != nil { browser.run(command: "clear-site") }
+            if j["panel"] != nil, let tab = browser.currentTab, let chain = library.controller(for: tab).page?.state.certificateChain {
+                CertificatePanelPresenter.show(chain: chain, in: browser)
+            }
+            guard let tab = browser.currentTab else { return .error("No tab") }
+            let page = library.controller(for: tab).page
+            var out: [String: Any] = ["url": tab.url?.absoluteString ?? "", "loading": tab.isLoading, "secure": tab.isSecure, "private": tab.isPrivate,
+                                      "status": "\(ConnectionStatus(tab: tab, page: page))", "chain": page?.state.certificateChain?.certificates.count ?? 0,
+                                      "host": page?.state.certificateChain?.host ?? "", "error": tab.loadError.map { "\($0.kind)" } ?? ""]
+            if let name = j["data"] as? String {
+                let stores = [WKWebsiteDataStore.default()]
+                var names: [String] = []
+                for store in stores { names += await store.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()).map(\.displayName).filter { $0.contains(name) } }
+                out["data"] = names
+            }
+            return .json(out)
         case "selectSpace":
             guard let name = j["name"] as? String, let space = library.spaces.first(where: { $0.name.lowercased() == name.lowercased() }) else {
                 return .error("No space named that; spaces: \(library.spaces.map(\.name))")
@@ -402,6 +471,28 @@ enum SpikeHarness {
             browser.renamingFolderID = nil
             if let f = browser.currentSpace.todayFolders.last { browser.library.editFolder(f.id, in: browser.currentSpace) {
                 $0.name = j["name"] as? String ?? $0.name; $0.color = j["color"] as? String; $0.symbol = j["symbol"] as? String } }
+        case "todayLines":
+            // What Today shows, line by line, with the middle of each in sidebar points (for `spikeDrag`).
+            let frames = SidebarDragging.latest?.rowFrames ?? [:]
+            return .json(["lines": browser.todayLines(in: browser.currentSpace).map { line in
+                let name = switch line { case .folder(let f): "[\(f.name)]"; case .tab(let t, let f): (f == nil ? "" : "    ") + browser.rowTabs(t).map(\.displayTitle).joined(separator: " | ") }
+                return "\(Int(frames[line.id]?.midY ?? -1)) \(name)"
+            }])
+        case "barDrop":
+            // {"from":"Example","on":"Research","pinned":false}: a chip dropped on another in the top bar, by name. No "on": past the last.
+            let space = browser.currentSpace, pinned = j["pinned"] as? Bool ?? false
+            func id(_ name: String?) -> UUID? {
+                guard let name else { return nil }
+                let folders = pinned ? PinnedOutline.folders(space.pinnedTree).map(\.folder) : space.todayFolders
+                return folders.first { "[\($0.name)]" == name }?.id ?? (pinned ? space.pinned : space.today).first { $0.displayTitle == name }?.id
+            }
+            guard let from = id(j["from"] as? String) else { return .error("Nothing by that name") }
+            return .json(["done": browser.dropInTabBar(from, on: id(j["on"] as? String), pinned: pinned, in: space)])
+        case "pinnedLines":
+            let space = browser.currentSpace
+            return .json(["lines": browser.pinnedRows(in: space).map { r in
+                String(repeating: "    ", count: r.depth) + (r.isFolder ? "[\(space.folder(r.id)?.name ?? "?")]" : space.pinned.first { $0.id == r.id }?.displayTitle ?? "?")
+            }])
         case "todayFolderEnd":
             for f in browser.currentSpace.todayFolders where f.name == j["name"] as? String { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
         case "panel":
@@ -409,6 +500,15 @@ enum SpikeHarness {
             if let section = j["section"] as? String { UserDefaults.standard.set(section, forKey: "developerPanelSection") }
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
         case "toastAction": browser.toastActions.first?.run()
+        case "pretendKey":
+            // The window says it's the key one while the app stays in the background, so taps land as they do in front.
+            SpikeInput.pretendKey()
+        case "popoverDrag":
+            // {"from":[x,y],"to":[x,y]}: a drag inside the open popover, in its own points.
+            guard let a = j["from"] as? [Double], let b = j["to"] as? [Double], let w = browser.nsWindow?.childWindows?.last else { return .error("Give from and to, with a popover open") }
+            await SpikeInput.drag(from: (a[0], a[1]), to: (b[0], b[1]), in: w)
+            return .json(["size": [w.frame.width, w.frame.height], "open": w.isVisible,
+                          "strengths": browser.currentSpace.todayFolders.map { "\($0.name) \($0.strength ?? -1)" }])
         case "folderLook":
             // {"name":"Kitchen","out":path}: the colour and icon picker of that folder, drawn to a picture.
             guard let f = browser.currentSpace.todayFolders.first(where: { $0.name == j["name"] as? String }), let out = j["out"] as? String else { return .error("No such folder") }
@@ -424,16 +524,6 @@ enum SpikeHarness {
         case "ungroup":
             // {"names":["Swift"]}: those folders go, their tabs stay.
             for f in browser.currentSpace.todayFolders where (j["names"] as? [String] ?? []).contains(f.name) { browser.library.removePinnedFolder(f.id, in: browser.currentSpace) }
-        case "appPicture":
-            // {"url":"https://…","out":"/path.png"}: what a glance would show, without the card.
-            guard let url = (j["url"] as? String).flatMap(URL.init(string:)), let out = j["out"] as? String else { return .error("Give url and out") }
-            guard let image = await AppPreview.image(url, profile: browser.library.profile(for: browser.currentSpace), engine: browser.engine),
-                  let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return .json(["ok": false]) }
-            try? png.write(to: URL(filePath: out))
-            return .json(["ok": true, "width": image.size.width, "height": image.size.height])
-        case "appGlance":
-            // {"host":"github.com"} opens that favourite's glance; {} closes it.
-            NotificationCenter.default.post(name: .init("AppPreviewForceShow"), object: j["host"] as? String)
         case "downloads":
             return .json(["files": browser.downloads.map(\.filename)])
         case "menuAt":
@@ -455,9 +545,10 @@ enum SpikeHarness {
             let at = v.convert(NSPoint(x: v.bounds.midX + (j["dx"] as? Double ?? 0), y: v.bounds.midY + (j["dy"] as? Double ?? 0)), to: nil)
             guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return .error("No event") }
-            v.mouseMoved(with: e)
+            // Entered, then something else takes the cursor, then moved: the resize cursor has to come back.
+            if j["out"] != nil { v.mouseExited(with: e) } else { v.mouseEntered(with: e); NSCursor.arrow.set(); v.mouseMoved(with: e) }
             return .json(["dividerTakesClick": root.superview?.hitTest(at) === v, "x": at.x, "y": root.bounds.height - at.y,
-                          "shown": v.subviews.first?.alphaValue ?? -1, "lit": (v.subviews.first as? NSGlassEffectView)?.tintColor != nil,
+                          "shown": v.layer?.sublayers?.first?.opacity ?? -1, "resizeCursor": NSCursor.current == .resizeLeftRight, "widths": browser.splitTabs.map { browser.splitWidths($0) } ?? [],
                           "realPointer": "\(w.mouseLocationOutsideOfEventStream)", "windowIsKey": w.isKeyWindow])
         case "menuBar":
             // Every menu in the menu bar with its items; ✓ is ticked, ○ is off.
@@ -476,6 +567,28 @@ enum SpikeHarness {
                let page = all(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
                 page.contentView.scroll(to: NSPoint(x: 0, y: j["y"] as? Double ?? 0)); page.reflectScrolledClipView(page.contentView)
             }
+        case "scrollTrace":
+            // {"dy":40,"steps":60}: scrolls the native page a step a frame (up when negative). Says where it didn't land where it
+            // should, where the page changed height on the way, and how long the main thread took over each step.
+            func scrollers(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(scrollers) }
+            guard let root = browser.nsWindow?.contentView,
+                  let page = scrollers(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return .error("No page") }
+            let dy = j["dy"] as? Double ?? 40, middle = root.convert(NSPoint(x: page.bounds.midX, y: page.bounds.midY), from: page)
+            var jumps: [String] = [], heights: [String] = [], times: [Double] = []
+            var height = page.documentView?.frame.height ?? 0
+            for _ in 0..<(j["steps"] as? Int ?? 60) {
+                let before = page.contentView.bounds.minY, limit = max(0, height - page.contentView.bounds.height)
+                let start = CACurrentMediaTime()
+                SpikeInput.scroll(x: middle.x, y: root.isFlipped ? middle.y : root.bounds.height - middle.y, dx: 0, dy: dy)
+                root.layoutSubtreeIfNeeded(); CATransaction.flush()
+                times.append((CACurrentMediaTime() - start) * 1000)
+                try? await Task.sleep(for: .milliseconds(16))
+                let after = page.contentView.bounds.minY, now = page.documentView?.frame.height ?? 0
+                if abs(after - min(limit, max(0, before + dy))) > 1 { jumps.append("\(Int(before)) to \(Int(after))") }
+                if abs(now - height) > 0.5 { heights.append("at \(Int(after)): \(Int(height)) to \(Int(now))"); height = now }
+            }
+            return .json(["y": page.contentView.bounds.minY, "height": height, "jumps": jumps, "heights": heights,
+                          "slow": times.filter { $0 > 8 }.count, "worst": times.max() ?? 0, "average": times.reduce(0, +) / Double(max(1, times.count))])
         case "aiSettings":
             // {"split":3}: a split pane's open menu, as one of that many panes.
             // {"pane":"appearance"}: Settings, on that page.
@@ -489,6 +602,23 @@ enum SpikeHarness {
             w.center()
             w.orderFrontRegardless()
             return .json(["window": w.windowNumber])
+        case "library":
+            // {"page":"agents"}: that page of the Library. {"id":"agents","on":false}: turns a plugin on or off, as its switch does.
+            if let id = j["id"] as? String { LibraryActions.set(id, on: j["on"] as? Bool ?? true, in: browser) }
+            // {"flip":"radar"}: the same through its switch, which asks the first time. "again" forgets it was ever on.
+            if let id = j["flip"] as? String {
+                if j["again"] as? Bool == true { UserDefaults.standard.removeObject(forKey: "libraryAddedPlugins") }
+                if let pack = LibraryCatalog.pack(id) { LibraryActions.flipPack(pack, on: j["on"] as? Bool ?? true, in: browser) }
+                else { LibraryActions.flip(id, on: j["on"] as? Bool ?? true, in: browser) }
+            }
+            // {"deleteData":"notes"}: deletes what a plugin has saved, as Delete does once you've said yes.
+            if let id = j["deleteData"] as? String { FeatureData.delete(id, in: browser.library) }
+            if let page = j["page"] as? String { browser.openLibrary(page) }
+        case "whatsNew":
+            // {"moves":true} plays the pictures in a window behind; {"y":600} scrolls.
+            browser.openWhatsNew()
+            if let moves = j["moves"] as? Bool { WhatsNew.Debug.shared.moves = moves }
+            if let y = j["y"] as? Double { WhatsNew.Debug.shared.y = y }
         case "closeTabs":
             // {"title":"…"}: closes the current Space’s tabs with exactly that title, for clearing up after a test.
             for t in browser.orderedTabs where !t.isPinned && t.displayTitle == j["title"] as? String { browser.close(t) }
@@ -496,10 +626,22 @@ enum SpikeHarness {
             // {"new":true} opens a window with a tab at "url"; {"close":true} closes the one in front unless it's the last.
             if j["new"] != nil { library.openWindow(.externalLink(URL(string: j["url"] as? String ?? "https://example.com")!)) }
             if j["close"] != nil { guard library.windows.count > 1 else { return .error("The last window") }; browser.nsWindow?.close() }
-        case "pullRequest":
-            guard let path = PullRequestStatus.path((j["url"] as? String).flatMap(URL.init(string:))) else { return .error("Not a pull request") }
-            await PullRequestStatus.shared.refresh(path)
-            return .json(["status": "\(PullRequestStatus.shared.known[path].map { "\($0)" } ?? "unknown")"])
+        case "idle":
+            // {"minutes":61}: unloads idle tabs as if that much time had passed. {"after":5} sets the choice in Settings.
+            // Answers with the tabs whose page is still there.
+            // {"notifies":"localhost"} lets that site send notifications.
+            if let host = j["notifies"] as? String { library.setSitePermission(EnginePermission.notifications.rawValue, true, for: host, isPrivate: false) }
+            if let after = j["after"] as? Double { library.unloadAfterMinutes = after }
+            if let minutes = j["minutes"] as? Double { library.unloadIdleTabs(now: .now.addingTimeInterval(minutes * 60)) }
+            return .json(["after": library.unloadAfterMinutes, "loaded": library.allTabs.filter { library.existingController(for: $0) != nil }
+                .map { "\($0.isPinned ? "pinned " : "")\($0.favoriteID != nil ? "favourite " : "")\($0.url?.absoluteString ?? "")" }])
+        case "applescript":
+            // Runs {"script":"count tabs"} against SpikeBrowsa from the inside, so macOS has no reason to ask first.
+            guard let script = j["script"] as? String, let id = Bundle.main.bundleIdentifier else { return .error("Give script") }
+            var problem: NSDictionary?
+            let answer = NSAppleScript(source: "tell application id \"\(id)\"\n\(script)\nend tell")?.executeAndReturnError(&problem)
+            let items = answer.map { a in a.numberOfItems > 0 ? (1...a.numberOfItems).map { a.atIndex($0)?.stringValue ?? "?" } : [a.stringValue ?? ""] } ?? []
+            return .json(["answer": items, "error": problem?[NSAppleScript.errorMessage] as? String ?? ""])
         case "tabs":
             // Several tabs at once: {"pick":[0,1]}, {"folder":true}, {"command":"id"}, {"state":true}.
             if let n = j["pick"] as? [Int] { browser.pickedTabs = Set(n.compactMap { browser.orderedTabs.indices.contains($0) ? browser.orderedTabs[$0].id : nil }) }
@@ -517,6 +659,9 @@ enum SpikeHarness {
                           "muted": browser.currentTab.map(library.isMuted) ?? false, "tabs": browser.orderedTabs.map(\.displayTitle)])
         case "toggleSidebar":
             browser.toggleSidebar()
+        case "dragHold":
+            // {"ms":800}: how much longer `spikectl drag` (real mouse events) stays down at its end, for a photo of it.
+            SpikeInput.holds = j["ms"] as? Int ?? 0
         case "spikeDrag":
             // {"from":[x,y],"to":[x,y],"duration":0.4,"hold":1.5} — sidebar-space points (origin
             // at the sidebar's top-left); holds before dropping so screenshots catch the lift.
@@ -573,6 +718,16 @@ enum SpikeHarness {
                 do { library.install(try await library.previewExtension(link: id), siteAccess: .everySite) }
                 catch { return .error("\(id): \(error.localizedDescription)") }
             }
+            // {"folder":"/path","access":"whenClicked"|"everySite"} adds an unpacked one, or changes what it may see. {"press":"id"} clicks its button.
+            if let path = j["folder"] as? String {
+                do {
+                    let preview = try library.previewExtension(folder: URL(filePath: path)), access = ExtensionSiteAccess(rawValue: j["access"] as? String ?? "") ?? .whenClicked
+                    library.install(preview, siteAccess: access)
+                } catch { return .error("\(error)") }
+            }
+            if let id = j["access"] as? String, let mode = ExtensionSiteAccess(rawValue: j["mode"] as? String ?? "") { library.setSiteAccess(id, mode) }
+            if let id = j["press"] as? String { library.engine.performAction(extensionID: id, for: browser.currentController?.page, anchor: browser.nsWindow?.contentView) }
+            if let id = j["drop"] as? String { library.removeExtension(id: id) }
             for id in j["remove"] as? [String] ?? [] { library.removeExtension(id: "chrome:" + id) }
             guard let engine = library.engine as? WebKitEngine else { return .error("Not the WebKit engine") }
             let all = engine.debugExtensionPopups()
@@ -699,11 +854,28 @@ enum SpikeHarness {
             // Runs a script body in the current tab (Browsa's notes world unless world says otherwise).
             guard let script = j["script"] as? String, let tab = browser.currentTab else { return .error("Give script") }
             do {
-                let value = try await library.controller(for: tab).page.evaluate(script, inWorld: j["world"] as? String ?? "browsa.margin")
+                let page = j["reader"] as? Bool == true ? browser.reader?.page : library.controller(for: tab).page
+                guard let page else { return .error("Reader isn't open") }
+                let value = try await page.evaluate(script, inWorld: j["world"] as? String ?? "browsa.margin")
                 return .json(["ok": true, "value": value.map { "\($0)" } ?? "null"])
             } catch {
                 return .error("\(error)")
             }
+        case "perform":
+            // One of the shortcut actions by its name ("reader", "find", "picture-in-picture"): menu items
+            // only catch up with the page while SpikeBrowsa is in front.
+            guard let action = (j["name"] as? String).flatMap(ShortcutAction.init(rawValue:)) else { return .error("No such action") }
+            browser.perform(action)
+        case "media":
+            // Without "do", what the current tab's page is playing.
+            guard let tab = browser.currentTab else { return .error("No tab") }
+            switch j["do"] as? String {
+            case "playPause": library.videoPiP.playPause(tab)
+            case "screens": library.videoPiP.playOnTV(tab)
+            default: break
+            }
+            return .json(["tabs": library.allTabs.filter { $0.media.hasVideo || $0.media.isPlaying }.map {
+                ["title": $0.displayTitle, "media": "\($0.media)"] }])
         case "demo":
             library.agents.demo.start(bridge: library.agents, in: browser)
         case "resetToken":
@@ -717,11 +889,26 @@ enum SpikeHarness {
         case "hoverArt":
             // {"id":"chat"} plays that Library card as if the pointer were on it; {} rests them all.
             NotificationCenter.default.post(name: .init("SpikeHoverArt"), object: j["id"] as? String ?? "")
+        case "layout":
+            // {"tabs":"top","density":"compact","address":"floating"}: any of the three, as Settings changes them.
+            if let v = (j["tabs"] as? String).flatMap(TabLayout.init(rawValue:)) { library.tabLayout = v }
+            if let v = (j["density"] as? String).flatMap(TabDensity.init(rawValue:)) { library.tabDensity = v }
+            if let v = (j["address"] as? String).flatMap(AddressBarPlacement.init(rawValue:)) { library.addressBarPlacement = v }
         case "settingsTab":
             // Which Settings pane shows (general, spaces, privacy, extensions, agents, engine).
             defaults.set(j["tab"] as? String ?? "general", forKey: "settingsTab")
         case "closeMenus":
             SpikeInput.closeMenus()
+        // {"allow":true}: answers the oldest thing an agent is asking for. Without "allow": what's waiting.
+        case "agentAsk":
+            let asks = library.agents.requests
+            let list = asks.map { "\($0.caller): \($0.action) \($0.grant)" }
+            if let allow = j["allow"] as? Bool, let first = asks.first { library.agents.answer(first.id, allow: allow) }
+            return .json(["ok": true, "asks": list])
+        case "agentForget":
+            library.agents.forgetGrants()
+        case "agentsEnabled":
+            library.agents.isEnabled = j["on"] as? Bool ?? true
         case "pauseAgents":
             (j["paused"] as? Bool ?? true) ? library.agents.stopAll() : library.agents.resume()
         case "clearActivity":

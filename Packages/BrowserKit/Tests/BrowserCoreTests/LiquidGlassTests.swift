@@ -99,6 +99,18 @@ import Testing
         #expect(defaults.object(forKey: LiquidGlassConfiguration.legacyPreferencesKey) as? Bool == false)
     }
 
+    @Test func glassIsOnUntilItIsTurnedOff() {
+        let defaults = defaults()
+        var configuration = LiquidGlassConfiguration.stored(defaults)
+        for element in LiquidGlassElement.allCases {
+            #expect(configuration.isEnabled(element))
+        }
+
+        configuration.setMaster(false)
+        configuration.store(in: defaults)
+        #expect(!LiquidGlassConfiguration.stored(defaults).isOn)
+    }
+
     @Test func legacyBoolMigratesToTheDefaultAllElementConfiguration() {
         let defaults = defaults()
         defaults.set(true, forKey: LiquidGlassConfiguration.legacyPreferencesKey)

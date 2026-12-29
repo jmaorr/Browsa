@@ -64,7 +64,7 @@ final class PageWatcher {
     private func checkDue() async {
         guard isOn else { return }
         for watch in watches where watch.isDue(at: .now) {
-            // One you described waits while AI is off.
+            // One you described waits while Smart Folders is off.
             if case .asked = watch.condition, !allowsAI { continue }
             guard isOn, !Task.isCancelled else { return }
             await check(watch.id)
@@ -89,7 +89,7 @@ final class PageWatcher {
             var answer: Bool?
             if case .asked(let question) = watch.condition {
                 guard allowsAI else {
-                    change(id) { $0.failed(String(localized: "AI is off. Turn it on in Settings › AI."), at: .now) }
+                    change(id) { $0.failed(String(localized: "Turn on Smart Folders in the Library to use Apple’s model for this."), at: .now) }
                     return
                 }
                 answer = await Self.ask(question, about: PageWatch.tidy(text))
@@ -106,7 +106,8 @@ final class PageWatcher {
         }
     }
 
-    private var allowsAI: Bool { library.map { AIFeature.anyOn(in: $0) } ?? false }
+    /// Smart Folders is the switch for Apple's model on this Mac.
+    private var allowsAI: Bool { SmartFolders.shared.isOn }
 
     static var canAsk: Bool { SystemLanguageModel.default.isAvailable }
 

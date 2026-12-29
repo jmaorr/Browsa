@@ -5,7 +5,8 @@ Three ways in, all free, all running inside WebKit:
 1. **Extensions people already use.** Safari extensions from apps on the Mac (1Password,
    Bitwarden, Proton Pass…), plus Chrome Web Store and Firefox Add-ons links pasted in Settings >
    Extensions. Browsa downloads, unpacks and updates store extensions itself, once a day, and asks
-   again when an update wants more permissions.
+   again when an update wants more permissions, or when an extension wants one it only said it might need
+   (see "Permissions an extension may ask for later" in `docs/web-extensions.md`).
 2. **Browsa plugins.** A normal web extension with a `browsa` block in its manifest, which can add a
    sidebar section, a right-panel page, commands, badges and agent tools. Each part is a
    permission people see before adding it.
@@ -50,7 +51,7 @@ elsewhere.
 
 ## Agents
 
-Turn on Settings > AI, then press Add next to Claude Code, Codex, Cursor or VS Code. Claude
+Turn on Library > Agents, then press Add next to Claude Code, Codex, Cursor or VS Code. Claude
 Code is added with its own `claude mcp add --scope user`; the others get Browsa's entry written
 into their settings file (`~/.codex/config.toml`, `~/.cursor/mcp.json`, VS Code's user `mcp.json`),
 leaving everything else in it as it was. Each row says whether the agent has Browsa, whether its
@@ -70,7 +71,11 @@ other agents, and what to check when one won't connect, is at
 Tools: `tabs_list`, `tab_open`, `tab_close`, `page_navigate`, `page_read`, `page_do`, `page_click`,
 `page_type`, `page_screenshot`, `page_handoff`, `page_eval` (localhost only), `notes_list`, `notes_add`,
 `notes_reply`, `notes_resolve`. Agents open pages in an **Agent** space, and can close only tabs there.
-Acting on a site asks once per site (localhost never asks), every call shows in the Agents panel, and Stop
+Nothing in the Agent space asks first, on any site, signed in as you; using one of your own tabs, or listing them,
+asks once until Browsa quits (`AgentAccess.swift`). A yes follows the agent wherever it takes that tab. If you take
+the tab to another site yourself, it asks again before the agent sees anything there. The page script checks the
+site itself, since a tab's address changes before its page does. After a no, the same thing isn't asked again for
+a minute. Every call shows in the Agents panel, and Stop
 refuses everything that changes a page until resumed. The endpoint listens on 127.0.0.1 only, needs the
 bearer token, and refuses requests that carry a web page's Origin.
 
@@ -84,14 +89,19 @@ bearer token, and refuses requests that carry a web page's Origin.
   first that fails.
 - An action answers with what changed on the page, so there's no need to read it again.
 
-Passwords and card numbers are masked in what an agent reads. Frames from another site can't be read; a
+While an agent works in a tab, its clicks can't start a call or an email, open another app, choose a file, put a
+window on your screen or move you to another tab. The agent is told what was held back, and what a page's dialog
+said when nobody was there to answer it.
+
+Passwords (shown ones too), card numbers and one-time codes are masked in what an agent reads, though not in a
+screenshot, where a shown one is as readable as it is to you. Frames from another site can't be read; a
 screenshot shows them.
 
-**On the page.** While an agent works in a tab, light flows in over the page's edges and the agent has a
+**On the page.** While an agent works in a tab, it has a
 cursor of its own, in its own colour, that says what it's doing. The bar at the bottom has Take Over, which
 keeps the agent off that tab until you press Give Back, and Stop. With `page_handoff` the agent asks you to
 do a step itself, such as signing in, and carries on when you press Done. The drawing is in
-`Mac/Sources/Agents/AgentPresence.swift` and `AgentGlow.metal`, the page script in `AgentPageScript.swift`.
+`Mac/Sources/Agents/AgentPresence.swift`, the page script in `AgentPageScript.swift`.
 
 **Where a note points.** A note on an element stores several ways to find it, and `notes_list` gives
 an agent all of them, to use in this order:

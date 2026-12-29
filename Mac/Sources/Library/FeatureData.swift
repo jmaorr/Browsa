@@ -14,6 +14,7 @@ struct FeatureData {
         case "notes": FeatureData(files: [at("Browser/margin.json")])
         case "notify": FeatureData(files: [at("Browser/page-watches.json")])
         case "boosts": FeatureData(files: [at("Browser/boosts.json")])
+        case Scratchpad.id: FeatureData(files: [NotePage.folder])
         // Easels
         default: nil
         }
@@ -25,6 +26,7 @@ struct FeatureData {
         case "notes": for n in library.margin.notes { library.margin.delete(n.id) }
         case "notify": for w in PageWatcher.shared.watches { PageWatcher.shared.remove(w.id) }
         case "boosts": for b in BoostStore.shared.boosts { BoostStore.shared.remove(b.id) }
+        case Scratchpad.id: Scratchpad.shared.deleteAll(in: library)
         // Easels
         default: break
         }
@@ -36,6 +38,7 @@ struct FeatureData {
         case "notes": library.margin.notes.isEmpty
         case "notify": PageWatcher.shared.watches.isEmpty
         case "boosts": BoostStore.shared.boosts.isEmpty
+        case Scratchpad.id: NotePage.isEmpty
         // Easels
         default: true
         }

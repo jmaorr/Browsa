@@ -55,12 +55,21 @@ enum TabArrangement: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-extension Library {
-    /// Where the address bar can go with the tabs where they are, for Settings and the View menu.
+extension LayoutPreferences {
+    /// Where the address bar can go with the tabs where they are.
     var addressBarPlacements: [AddressBarPlacement] {
         if tabLayout == .top { return [.tabBar, .top, .floating, .integrated] }
         return tabDensity == .compact ? [.top] : [.sidebar, .top, .floating, .integrated]
     }
+}
+
+extension Library {
+    /// The layout as it is now.
+    var layoutPreferences: LayoutPreferences {
+        LayoutPreferences(tabLayout: tabLayout, tabDensity: tabDensity, addressBarPlacement: addressBarPlacement)
+    }
+    /// Where the address bar can go now, for Settings and the View menu.
+    var addressBarPlacements: [AddressBarPlacement] { layoutPreferences.addressBarPlacements }
 
     /// Where the tabs are, as the View menu's one choice.
     var tabArrangement: TabArrangement {
@@ -114,159 +123,75 @@ extension Browser {
 /// The two primary choices. Address placement and sidebar density are separate controls below.
 struct TabPlacementPicker: View {
     @Binding var selection: TabLayout
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 10) {
-            ForEach(Array(TabLayout.allCases), id: \.self) { layout in
-                let selected = selection == layout
-                Button { selection = layout } label: {
-                    VStack(alignment: .leading, spacing: 9) {
-                        TabPlacementPreview(layout: layout, selected: selected)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 62)
-                        Text(layout == .sidebar ? String(localized: "Sidebar Tabs") : String(localized: "Traditional Tabs"))
-                            .font(.callout.weight(selected ? .semibold : .regular))
-                        Text(layout == .sidebar
-                             ? String(localized: "Tabs, spaces and tools in a sidebar that can expand, collapse or hide.")
-                             : String(localized: "Tab chips across the top, with the address bar chosen separately."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
-                    .background {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(selected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.028))
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.09),
-                                          lineWidth: selected ? 1.5 : 0.5)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(layout == .sidebar ? String(localized: "Sidebar Tabs") : String(localized: "Traditional Tabs"))
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-            }
+        HStack(spacing: 12) {
+            TabPlacementCard(title: "Sidebar", detail: "Tabs down the side, with your Spaces and tools.",
+                             layout: .sidebar, selection: $selection)
+            TabPlacementCard(title: "Traditional", detail: "Tabs across the top, and more width for the page.",
+                             layout: .top, selection: $selection)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-private struct TabPlacementPreview: View {
-    @Environment(\.colorScheme) private var colorScheme
+private struct TabPlacementCard: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
     let layout: TabLayout
-    let selected: Bool
+    @Binding var selection: TabLayout
+    @State private var isHovered = false
 
-    private var ink: Color { colorScheme == .dark ? Color.white : Color.black }
-    private var chrome: Color { ink.opacity(0.07) }
-    private var page: Color { ink.opacity(0.025) }
-    private var line: Color { ink.opacity(0.20) }
-    private var row: Color { ink.opacity(0.075) }
-    private var active: Color { selected ? Color.accentColor.opacity(0.75) : ink.opacity(0.20) }
-
-    /// The window outline's corner, and the inset to the window inside it: the window's corner is
-    /// the outline's less the inset, so the two curves run parallel (concentric).
-    private static let outerRadius: CGFloat = 9
-    private static let inset: CGFloat = 4
+    private var isSelected: Bool { selection == layout }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous).fill(page)
-            content
-                .clipShape(RoundedRectangle(cornerRadius: Self.outerRadius - Self.inset, style: .continuous))
-                .padding(Self.inset)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous)
-                .strokeBorder(ink.opacity(0.14), lineWidth: 0.75)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous))
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-
-    @ViewBuilder private var content: some View {
-        if layout == .sidebar {
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 4) {
-                    windowButtons
-                    Capsule().fill(ink.opacity(0.13)).frame(height: 5)
-                    tabRows
-                    Spacer(minLength: 0)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Button { selection = layout } label: {
+            HStack(alignment: .top, spacing: 12) {
+                TabPlacementGlyph(layout: layout).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(4)
-                .frame(width: 38)
-                .background(chrome)
-                pageContent
+                Spacer(minLength: 0)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
             }
-        } else {
-            VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    windowButtons
-                    tabChip(current: true)
-                    tabChip(current: false)
-                    tabChip(current: false)
-                    Spacer(minLength: 0)
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(.primary.opacity(isSelected || isHovered ? 0.06 : 0.03), in: shape)
+            .overlay { shape.strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.08)), lineWidth: isSelected ? 2 : 1) }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(Motion.snappy, value: isSelected)
+        .animation(Motion.snappy, value: isHovered)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// The layout as an icon: a window, with its tabs down the side or along the top.
+private struct TabPlacementGlyph: View {
+    let layout: TabLayout
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .strokeBorder(.primary, lineWidth: 1.5)
+            .frame(width: 36, height: 26)
+            .overlay(alignment: .topLeading) {
+                let stack = layout == .top ? AnyLayout(HStackLayout(spacing: 2.5)) : AnyLayout(VStackLayout(spacing: 2.5))
+                stack {
+                    ForEach(0..<3, id: \.self) { i in
+                        Capsule().fill(.primary.opacity(i == 0 ? 1 : 0.4)).frame(width: layout == .top ? 7 : 9, height: 3)
+                    }
                 }
-                .padding(.horizontal, 4)
-                .frame(height: 17)
-                .background(chrome)
-                pageContent
+                .padding(4.5)
             }
-        }
-    }
-
-    private var windowButtons: some View {
-        HStack(spacing: 2) {
-            Circle().fill(Color.red.opacity(0.75)).frame(width: 3, height: 3)
-            Circle().fill(Color.yellow.opacity(0.75)).frame(width: 3, height: 3)
-            Circle().fill(Color.green.opacity(0.75)).frame(width: 3, height: 3)
-        }
-        .frame(height: 4)
-    }
-
-    private var tabRows: some View {
-        VStack(spacing: 3) {
-            tabRow(current: true)
-            tabRow(current: false)
-            tabRow(current: false)
-        }
-    }
-
-    private func tabRow(current: Bool) -> some View {
-        HStack(spacing: 2) {
-            Circle().fill(line).frame(width: 2, height: 2)
-            Capsule().fill(line.opacity(0.8)).frame(height: 1.5).frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 2)
-        .frame(height: 6)
-        .frame(maxWidth: .infinity)
-        .background(current ? active : row, in: RoundedRectangle(cornerRadius: 2, style: .continuous))
-    }
-
-    private func tabChip(current: Bool) -> some View {
-        HStack(spacing: 2) {
-            Circle().fill(line).frame(width: 2, height: 2)
-            Capsule().fill(line.opacity(0.8)).frame(width: 9, height: 1.5)
-        }
-        .padding(.horizontal, 3)
-        .frame(width: 24, height: 8)
-        .background(current ? active : row, in: Capsule())
-    }
-
-    private var pageContent: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Capsule().fill(line).frame(width: 28, height: 2)
-            Capsule().fill(line.opacity(0.75)).frame(height: 2).frame(maxWidth: .infinity)
-            Capsule().fill(line.opacity(0.75)).frame(width: 38, height: 2)
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(row).frame(height: 12).frame(maxWidth: .infinity)
-        }
-        .padding(6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(page)
+            .accessibilityHidden(true)
     }
 }

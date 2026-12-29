@@ -134,11 +134,14 @@ details and the reasoning are in `Spike/CallAudio/webkit/BUNDLING.md`. (The Chro
    the two headers from `Spike/CallAudio/core` copied in (that folder's README), and **without**
    `BrowsaCallAudioRecording.h`, so no call recording code is compiled in. For example a worktree:
    `git -C ~/Developer/Browsa/webkit/source worktree add --detach ~/Developer/Browsa/webkit/release <commit>`.
+   The tree for 1.5 is `~/Developer/Browsa/webkit/update-2026-12` (a separate clone). `webkit/release` is still the
+   engine 1.4.x ships, and it no longer matches `WEBKIT_COMMIT`: build it only from a 1.4 checkout.
+   Which of Apple's security fixes the base has is in `Spike/CallAudio/webkit/SECURITY.md`.
 2. One release WebKit per macOS major (about an hour and 30 GB each, Apple silicon only):
 
    ```sh
-   Spike/CallAudio/webkit/build-release-webkit.sh ~/Developer/Browsa/webkit/release 26
-   Spike/CallAudio/webkit/build-release-webkit.sh ~/Developer/Browsa/webkit/release 27
+   Spike/CallAudio/webkit/build-release-webkit.sh ~/Developer/Browsa/webkit/update-2026-12 26
+   Spike/CallAudio/webkit/build-release-webkit.sh ~/Developer/Browsa/webkit/update-2026-12 27
    ```
 
    Each lands in `<tree>/WebKitBuild-release-<major>.0/Release`, targets `<major>.0`, is checked for the
@@ -146,7 +149,7 @@ details and the reasoning are in `Spike/CallAudio/webkit/BUNDLING.md`. (The Chro
 3. Release with them:
 
    ```sh
-   BROWSA_BUNDLE_WEBKIT="26=$HOME/Developer/Browsa/webkit/release/WebKitBuild-release-26.0/Release 27=$HOME/Developer/Browsa/webkit/release/WebKitBuild-release-27.0/Release" \
+   BROWSA_BUNDLE_WEBKIT="26=$HOME/Developer/Browsa/webkit/update-2026-12/WebKitBuild-release-26.0/Release 27=$HOME/Developer/Browsa/webkit/update-2026-12/WebKitBuild-release-27.0/Release" \
      tools/release-mac.sh --local 1.1 origin/main     # first: local only, nothing sent to Apple
    BROWSA_BUNDLE_WEBKIT="…same…" tools/release-mac.sh 1.1 origin/main
    ```

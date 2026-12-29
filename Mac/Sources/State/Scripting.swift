@@ -33,12 +33,16 @@ final class ScriptTab: NSObject {
     // MARK: What a script can tell a tab to do
 
     @objc(scriptSwitchTo:) func switchTo(_ command: NSScriptCommand) {
-        guard let browser = scriptLibrary?.activeWindow else { return }
-        if let space = browser.space(containing: tab), space.id != browser.currentSpace.id { browser.selectSpace(space) }
+        guard let library = scriptLibrary, let browser = library.activeWindow else {
+            _ = command.answer("Browsa has no window open.")
+            return
+        }
+        // Another window's tab opens over there, and this one stays on its Space.
         browser.select(tab)
         NSApp.activate()
+        library.window(showing: tab)?.nsWindow?.makeKeyAndOrderFront(nil)
     }
-    @objc(scriptClose:) func close(_ command: NSScriptCommand) { scriptLibrary?.activeWindow?.close(tab) }
+    @objc(scriptClose:) func close(_ command: NSScriptCommand) { scriptLibrary?.close(tab) }
     @objc(scriptReload:) func reload(_ command: NSScriptCommand) { scriptLibrary?.existingController(for: tab)?.page.reload() }
 
     override nonisolated var objectSpecifier: NSScriptObjectSpecifier? {

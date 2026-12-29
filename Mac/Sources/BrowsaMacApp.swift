@@ -200,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var current: AppDelegate?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppIconSwitcher.shared.start()
         Self.current = self
         BrowsaAppearance.apply()
         account.launch()
@@ -371,6 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Choosing an area to capture: Escape calls it off, wherever the keyboard is.
             if browser.isSelectingCaptureArea { browser.isSelectingCaptureArea = false; return true }
+            if browser.commandBar == nil, ZapPicker.stop(in: window) { return true }
             if browser.find != nil { browser.closeFind(); return true }
             if browser.isReaderShowing, browser.commandBar == nil { browser.closeReader(); return true }
             if browser.currentTab?.isLoading == true, browser.commandBar == nil { browser.stopLoading(); return false }
@@ -423,8 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Links from other apps, when Browsa is the default browser. Handled here so they open as
     /// tabs in the window in use rather than in a new window.
     func application(_ application: NSApplication, open urls: [URL]) {
-        // Air Traffic Control's routes come first. With little windows on (Settings › General), the rest open in
-        // one unless a Space Routing rule claims them.
+        // Space Routing's rules come first. With little windows on (Settings › Tabs & Windows), the rest open in one.
         let asTabs = urls.filter { !library.openExternalInLittleWindow($0) }
         guard !asTabs.isEmpty else { return }
         for url in asTabs { library.openExternal(url) }

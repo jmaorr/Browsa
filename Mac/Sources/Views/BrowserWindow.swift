@@ -62,8 +62,17 @@ struct BrowserWindow: View {
         .overlay(alignment: .topLeading) {
             let barHeight = topChromeHeight
             BoostHint()
-                .padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
+                .modifier(BesideSidebar(docked: docked))
                 .padding(.top, barHeight + PageCard.inset + 12)
+        }
+        // With tabs on top or a collapsed sidebar there's no room for the card in the window's own column.
+        .overlay(alignment: .bottomLeading) {
+            if browser.displayedShowsTopTabBar || browser.tabDensity == .compact {
+                AnnouncementCard(isOverPage: true)
+                    .frame(width: 260)
+                    .modifier(BesideSidebar(docked: docked))
+                    .padding(.bottom, PageCard.inset + 12)
+            }
         }
         .overlay {
             if let mode = browser.commandBar {
@@ -132,20 +141,19 @@ struct BrowserWindow: View {
                ? TopTabBar.height(for: browser.displayedAddressBarPlacement) : 0)
     }
 
-    /// The space's colour and shade, or a coloured split's, over the window material. It tints the sidebar and the frame
+    /// The space's colour and shade, over the window material. It tints the sidebar and the frame
     /// around the page, never the icons or the page itself.
     private var surface: (color: NSColor, opacity: Double, isDark: Bool) {
-        browser.windowSurface(dark: colorScheme == .dark)
+        SpacePalette.surface(for: browser.currentSpace, dark: colorScheme == .dark)
     }
 
     private var background: some View {
         ZStack {
             WindowMaterial(material: .sidebar)
             // Neutral until the intro reaches the sidebar, then the tint comes in.
-            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark))
+            SurfaceTint(colours: SpacePalette.surfaceColors(for: browser.currentSpace, dark: colorScheme == .dark))
                 .opacity(browser.isIntroHoldingSidebar ? 0 : surface.opacity)
                 .animation(Motion.spring, value: browser.selectedSpaceID)
-                .animation(Motion.spring, value: browser.tintedSplit?.id)
                 .animation(.easeInOut(duration: 0.5), value: browser.isIntroHoldingSidebar)
             SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
                 .opacity(browser.isIntroHoldingSidebar ? 0 : 1)
@@ -177,7 +185,7 @@ struct BrowserWindow: View {
                     .background {
                         ZStack {
                             WindowMaterial(material: .popover)
-                            SurfaceTint(colours: browser.windowColours(dark: colorScheme == .dark)).opacity(surface.opacity)
+                            SurfaceTint(colours: SpacePalette.surfaceColors(for: browser.currentSpace, dark: colorScheme == .dark)).opacity(surface.opacity)
                             SurfaceGrain(amount: SpacePalette.grain(of: browser.currentSpace))
                         }
                     }
@@ -295,6 +303,17 @@ struct BrowserWindow: View {
     }
 }
 
+/// Keeps something at the page's leading edge. A modifier of its own: the sidebar's width changes on every frame
+/// of a drag, and read in the window's body it would re-render the whole window.
+private struct BesideSidebar: ViewModifier {
+    @Environment(Browser.self) private var browser
+    let docked: Bool
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, (docked ? browser.effectiveSidebarWidth : 0) + PageCard.inset + 12)
+    }
+}
+
 /// The part of the page beam's light above the page edge, drawn in the chrome. Its 40 pt region puts
 /// the page's top edge 28 pt down and the beam's centre line 1 pt below that, as on the page; the
 /// shader draws only what's above the edge, so the two layers meet without a seam.
@@ -308,6 +327,7 @@ private struct WindowProgressGlow: View {
             if !browser.displayedUsesIntegratedAddressBar, let tab = browser.currentTab, let span = browser.singlePageSpan(windowWidth: proxy.size.width) {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress,
                              beamHeight: 40, coreY: 29, upwardOnly: true)
+                    .id(tab.id)
                     .frame(width: span.upperBound - span.lowerBound, height: 40)
                     .offset(x: span.lowerBound, y: topChromeHeight + PageCard.inset - 28)
             }

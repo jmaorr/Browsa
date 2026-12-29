@@ -72,7 +72,7 @@ struct PromptSheet: View {
         case .dialog(.credentials(_, let realm)): realm.map { String(localized: "The site says: “\($0)”") }
         case .permission, .openApp: String(localized: "You can change this later in Settings.")
         case .agent(_, let action, _):
-            String(localized: "It wants to \(AgentAsk.phrase(action)). It works as you, in the Agent space where you can watch. You can take this back in Settings › AI, and Stop pauses every agent.")
+            String(localized: "It wants to \(AgentAsk.phrase(action)). It works as you, in the Agent space where you can watch. You can take this back in Library › Agents, and Stop pauses every agent.")
         }
     }
 

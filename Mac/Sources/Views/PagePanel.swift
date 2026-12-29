@@ -87,20 +87,9 @@ struct PagePanel: View {
                     }
                 }
             }
-            if notify || Compatibility.shared.isOn {
-                HStack(spacing: Self.spacing) {
-                if notify {
-                    WideTile(title: String(localized: "Notify Me"), detail: String(localized: "When it changes"), tint: .blue, symbol: "bell.badge.fill") {
-                        after { browser.showPanel("notify") }
-                    }
-                }
-                if let tab, let url, Compatibility.shared.isOn {
-                    let onChromium = Compatibility.shared.isOnChromium(tab, in: library)
-                    WideTile(title: onChromium ? String(localized: "Use WebKit") : String(localized: "Use Chromium"), detail: onChromium ? String(localized: "Now on Chromium") : String(localized: "If this site misbehaves"),
-                             tint: .teal, symbol: onChromium ? "safari.fill" : "circle.hexagongrid.fill") {
-                        after { Compatibility.shared.move(tab, url: url, toChromium: !onChromium, in: browser) }
-                    }
-                }
+            if notify {
+                WideTile(title: String(localized: "Notify Me"), detail: String(localized: "When it changes"), tint: .blue, symbol: "bell.badge.fill") {
+                    after { browser.showPanel("notify") }
                 }
             }
             if boosts, let url {

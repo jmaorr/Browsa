@@ -26,11 +26,27 @@ public enum URLNormalizer {
            ["http", "https", "about", "file", "browsa"].contains(scheme) {
             return url
         }
-        // "localhost:3000", "github.com", "192.168.1.1/admin"
+        // "localhost:3000", "github.com", "192.168.1.1/admin", "homeassistant:8123"
         let hostPart = text.split(separator: "/", maxSplits: 1).first.map(String.init) ?? text
-        let looksLikeHost = hostPart.contains(".") || hostPart.hasPrefix("localhost")
+        let looksLikeHost = hostPart.contains(".") || hostPart.hasPrefix("localhost") || isNameWithPort(hostPart)
         guard looksLikeHost, !hostPart.hasSuffix("."), !hostPart.hasPrefix(".") else { return nil }
         return URL(string: "https://" + text)
+    }
+
+    /// What opening the typed text does, or nil if it isn't an address (= search).
+    public static func openAction(for raw: String) -> SuggestionAction? {
+        guard let url = urlIfNavigable(raw), let scheme = url.scheme else { return nil }
+        let typed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return typed.hasPrefix(scheme.lowercased() + ":") ? .open(url) : .openAddress(url)
+    }
+
+    /// A device's one-word name with a port. Only ports of four or five digits, which is what devices and
+    /// dev servers use, so "postgres:16" and "john:3" are still searches.
+    private static func isNameWithPort(_ text: String) -> Bool {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, (4...5).contains(parts[1].count), parts[1].allSatisfy({ $0.isASCII && $0.isNumber }),
+              let port = Int(parts[1]), (1000...65535).contains(port) else { return false }
+        return parts[0].contains(where: \.isLetter) && parts[0].allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
     }
 }
 

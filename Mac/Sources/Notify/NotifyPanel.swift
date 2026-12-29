@@ -81,7 +81,7 @@ struct NotifyPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 PanelSectionTitle(String(localized: "Tell me when"))
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
-                    ForEach(Kind.allCases.filter { $0 != .asked || (PageWatcher.canAsk && AIFeature.anyOn(in: browser.library)) }) { k in
+                    ForEach(Kind.allCases.filter { $0 != .asked || (PageWatcher.canAsk && SmartFolders.shared.isOn) }) { k in
                         KindTile(kind: k, isOn: kind == k) { withAnimation(Motion.snappy) { kind = k; words = "" } }
                     }
                 }
