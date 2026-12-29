@@ -140,6 +140,7 @@ struct SpaceTabs: View {
                     }
 
                     NewTabRow(space: space)
+                        .spaceCascade(index: pinned.count, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
                         .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                             dragging.newTabFrame = $0
                         }
@@ -187,7 +188,7 @@ struct SpaceTabs: View {
                 [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
             } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }
             .id(space.id)
-            .transition(.spaceListChange)
+            .transition(.spaceListChange(space))
         }
         // However the space changes (a swipe, a key, a click), the old list slides out as the new one
         // slides in. Swipes and keys change it outside any animation, so the old list used to vanish.

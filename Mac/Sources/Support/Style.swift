@@ -267,23 +267,59 @@ extension AnyTransition {
     /// The direction is read when the list leaves, not when it was shown: a removal transition is
     /// the one the view carried from its last render, so a direction baked in then was the previous
     /// switch's, and switching back the other way slid the old tabs out the wrong side.
-    @MainActor static var spaceListChange: AnyTransition {
+    @MainActor static func spaceListChange(_ space: Space) -> AnyTransition {
         guard !Motion.reduced else { return .opacity }
-        return .asymmetric(insertion: .identity,
-                           removal: .modifier(active: SpaceListLeaving(active: true), identity: SpaceListLeaving(active: false)))
+        return .asymmetric(insertion: .identity, removal: leaving(space, past: 0))
+    }
+
+    /// The top tab strip slides in as one piece too. Its tabs can't come in one by one like the sidebar's rows: a strip
+    /// longer than the window is wide would show its far end over the tabs still leaving.
+    ///
+    /// `past` is the room between the two strips.
+    @MainActor static func spaceStripChange(_ space: Space, past: CGFloat) -> AnyTransition {
+        guard !Motion.reduced else { return .opacity }
+        return .asymmetric(insertion: .modifier(active: SpaceListArriving(active: true, past: past), identity: SpaceListArriving(active: false, past: past)),
+                           removal: leaving(space, past: past))
+    }
+
+    @MainActor private static func leaving(_ space: Space, past: CGFloat) -> AnyTransition {
+        .modifier(active: SpaceListLeaving(active: true, space: space.id, past: past),
+                  identity: SpaceListLeaving(active: false, space: space.id, past: past))
+    }
+}
+
+private struct SpaceListArriving: ViewModifier {
+    let active: Bool
+    let past: CGFloat
+    @Environment(Browser.self) private var browser
+
+    func body(content: Content) -> some View {
+        let forward = browser.lastSpaceSwitch?.forward ?? true
+        let active = active, past = past
+        content.visualEffect { effect, proxy in
+            effect.offset(x: active ? (forward ? 1 : -1) * (proxy.size.width + past) : 0)
+        }
     }
 }
 
 private struct SpaceListLeaving: ViewModifier {
     let active: Bool
+    let space: UUID
+    let past: CGFloat
     @Environment(Browser.self) private var browser
 
     func body(content: Content) -> some View {
-        let forward = browser.lastSpaceSwitch?.forward ?? true
-        let active = active
-        content.visualEffect { effect, proxy in
-            effect.offset(x: active ? (forward ? -proxy.size.width : proxy.size.width) : 0)
-        }
+        let exit = browser.spaceExits[space]
+        let forward = exit?.forward ?? true
+        // Between light and dark the window's cross-fade already takes the old list away. Sliding too, its names showed twice.
+        let gone = active && exit?.crossFades == true
+        let active = active, past = past
+        content
+            .visualEffect { effect, proxy in
+                effect.offset(x: active ? (forward ? -1 : 1) * (proxy.size.width + past) : 0)
+            }
+            .opacity(gone ? 0 : 1)
+            .animation(nil, value: gone)
     }
 }
 

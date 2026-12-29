@@ -24,8 +24,6 @@ struct TopTabBar: View {
     @State private var draggingID: UUID?
     @State private var targetID: UUID?
     @State private var place = ListScroll()
-    /// The strip's width: how far tabs slide when the space changes.
-    @State private var stripWidth: CGFloat = 0
 
     private var space: Space { browser.currentSpace }
 
@@ -81,6 +79,10 @@ struct TopTabBar: View {
         .gesture(WindowDragGesture())
     }
 
+    /// Between the old tabs and the new ones as they slide by. The strip changes width with the Space's name beside
+    /// it, so without room to spare the old tabs stopped short and showed under the new ones.
+    private static let slideGap: CGFloat = 160
+
     private var tabRow: some View {
         let pinned = pinnedChips, today = todayChips
         return HStack(spacing: 8) {
@@ -93,17 +95,16 @@ struct TopTabBar: View {
             ZStack {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
-                        ForEach(pinned) { chip($0, pinned: true).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
+                        ForEach(pinned) { chip($0, pinned: true) }
                         if !pinned.isEmpty, !today.isEmpty {
                             Divider().frame(height: 18).padding(.horizontal, 2)
                         }
-                        ForEach(today) { chip($0, pinned: false).spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch) }
+                        ForEach(today) { chip($0, pinned: false) }
                         TopBarButton(symbol: "plus", help: Shortcuts.shared.help(String(localized: "New Tab"), .newTab)) {
                             browser.showCommandBar(.newTab)
                         }
                         // Past the last tab: to the end of Today, out of any folder.
                         .dropDestination(for: String.self, action: { items, _ in drop(items, on: nil, pinned: false) }, isTargeted: { _ in })
-                        .spaceCascade(index: 0, distance: stripWidth, spaceSwitch: browser.lastSpaceSwitch)
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 3)
@@ -113,12 +114,11 @@ struct TopTabBar: View {
                     [g.contentOffset.x, max(0, g.contentSize.width - g.containerSize.width)]
                 } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }
                 .id(space.id)
-                .transition(.spaceListChange)
+                .transition(.spaceStripChange(space, past: Self.slideGap))
             }
             // As in the sidebar: however the space changes, the old tabs slide out as the new ones slide in.
             .animation(Motion.spring, value: space.id)
             .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
             .clipped()
             .scrollFade(place, axis: .horizontal)
             // A drag that ends anywhere but on a chip doesn't say so, and would leave its chip dimmed.

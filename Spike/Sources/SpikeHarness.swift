@@ -344,6 +344,8 @@ enum SpikeHarness {
                 space.themeMix = mix
                 if let shade = j["shade"] as? Double { space.themeShade = shade }
             }
+            // "look": "light", "dark" or "" for the Space's own appearance.
+            if let look = j["look"] as? String { space.appearance = look.isEmpty ? nil : look }
             if let grain = j["grain"] as? Double { space.themeGrain = grain > 0 ? grain : nil }
             if let show = j["editor"] as? Bool {
                 Self.themeWindow?.close()

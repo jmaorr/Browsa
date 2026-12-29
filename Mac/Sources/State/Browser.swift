@@ -194,6 +194,8 @@ final class Browser {
     var libraryRequest = 0
     /// When and which way the space last changed, so tab lists cascade in from that side.
     private(set) var lastSpaceSwitch: SpaceSwitch?
+    /// How each space was last left. Its tabs can still be sliding out when the next switch goes the other way.
+    private(set) var spaceExits: [UUID: SpaceSwitch] = [:]
     /// The right-hand panel each space last showed. It pushes the page over, never covers it.
     private var panels: [UUID: String] = [:]
     /// Counts changes of `panel`, after each one. SwiftUI hears of a change just before it's stored. When
@@ -627,7 +629,7 @@ final class Browser {
         if space.isPrivate, !currentSpace.isPrivate { spaceBeforePrivate = selectedSpaceID }
         if let from = spaces.firstIndex(where: { $0.id == selectedSpaceID }),
            let to = spaces.firstIndex(where: { $0.id == space.id }) {
-            lastSpaceSwitch = SpaceSwitch(at: .now, forward: to > from)
+            noteSwitch(to: space, forward: to > from)
         }
         changingShownTab {
             selectedSpaceID = space.id
@@ -637,6 +639,13 @@ final class Browser {
         reader = nil
         toast = nil
         scheduleSave()
+    }
+
+    private func noteSwitch(to space: Space, forward: Bool) {
+        let crossFades = SpacePalette.appearance(for: space)?.name != SpacePalette.appearance(for: currentSpace)?.name
+        let change = SpaceSwitch(at: .now, forward: forward, crossFades: crossFades)
+        lastSpaceSwitch = change
+        spaceExits[selectedSpaceID] = change
     }
 
     /// First visit to a space in this window: show the tab the space last had, unless another window has it.
@@ -717,7 +726,7 @@ final class Browser {
     func leaveSpace() {
         let back = regularSpaces.first { $0.id == spaceBeforePrivate && $0.id != selectedSpaceID }
             ?? regularSpaces.first { $0.id != selectedSpaceID } ?? regularSpaces[0]
-        lastSpaceSwitch = SpaceSwitch(at: .now, forward: false)
+        noteSwitch(to: back, forward: false)
         changingShownTab {
             tabSelection[selectedSpaceID] = nil
             selectedSpaceID = back.id
@@ -1175,6 +1184,8 @@ enum CommandBarMode: Equatable {
 struct SpaceSwitch: Equatable {
     let at: Date
     let forward: Bool
+    /// The window goes between light and dark with it, which cross-fades everything in it.
+    var crossFades = false
 }
 
 struct FindState: Equatable {

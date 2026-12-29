@@ -327,6 +327,7 @@ struct CompactSidebarRail: View {
                         // joins Today.
                         railButton("plus", help: Shortcuts.shared.help(String(localized: "New Tab"), .newTab)) { browser.showCommandBar(.newTab) }
                             .padding(.vertical, space.pinned.isEmpty ? 0 : 2)
+                            .spaceCascade(index: pinned.count, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
                             .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                                 dragging.newTabFrame = $0
                             }
@@ -355,7 +356,7 @@ struct CompactSidebarRail: View {
                     dragging.railListTop = $0.minY
                 }
                 .id(space.id)
-                .transition(.spaceListChange)
+                .transition(.spaceListChange(space))
             }
             // However the space changes (a swipe, a key, a click), the old rail slides out as the
             // new one slides in. Swipes and keys change it outside any animation, so the old list
