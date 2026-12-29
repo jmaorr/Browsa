@@ -18,7 +18,7 @@ struct Announcement: Codable, Identifiable, Equatable {
         var plugins: [String]?
         /// For `library`: a page in the Library (a plugin or pack id); none for the front page.
         var target: String?
-        /// For `open`: a web page.
+        /// For `open`: a web page, or browsa://whats-new.
         var url: URL?
     }
 
@@ -62,8 +62,12 @@ final class Announcements {
         guard !started else { return }
         started = true
         if let data = try? Data(contentsOf: Self.saved), let list = Self.decode(data) { all = list }
-        Task { await pick() }
         Task {
+            // Not while the window is still being put back to its saved size. With tabs on top the card is in the window's
+            // own view, and an animation there at that moment made SwiftUI animate the window's size too: it grew by a
+            // point on every layout pass until AppKit ended the app.
+            try? await Task.sleep(for: .seconds(1.5))
+            await pick()
             while !Task.isCancelled {
                 await refresh()
                 try? await Task.sleep(for: .seconds(12 * 3600))
@@ -74,7 +78,8 @@ final class Announcements {
     func dismiss(_ id: String) {
         dismissed.insert(id)
         UserDefaults.standard.set(Array(dismissed).sorted(), forKey: Self.dismissedKey)
-        withAnimation(Motion.snappy) { current = nil; clip = nil }
+        current = nil
+        clip = nil
         Task { await pick() }
     }
 
@@ -126,7 +131,7 @@ final class Announcements {
                 && (a.maxVersion.map { Self.compare(version, $0) <= 0 } ?? true)
         }
         guard let next else {
-            if current != nil { withAnimation(Motion.snappy) { current = nil; clip = nil } }
+            if current != nil { current = nil; clip = nil }
             return
         }
         guard next != current else { return }
@@ -134,7 +139,9 @@ final class Announcements {
         if let video = next.video { file = await Self.download(video) }
         // Something else may have been picked or closed while the clip downloaded.
         guard !dismissed.contains(next.id), next != current else { return }
-        withAnimation(Motion.spring) { clip = file; current = next }
+        // The card animates itself. `withAnimation` here would reach the whole window.
+        clip = file
+        current = next
     }
 
     /// The clip, saved by its file name so it's fetched once. Nil (card without a clip) if it can't be had.
@@ -160,11 +167,16 @@ final class Announcements {
     }
 }
 
-/// The card itself, above the sidebar's bottom row. Not shown in private windows.
+/// The card itself, above the sidebar's bottom row, or over the page's corner in the layouts without that row. Not
+/// shown in private windows.
 struct AnnouncementCard: View {
+    /// Over a page, it needs a surface of its own.
+    var isOverPage = false
     @Environment(Browser.self) private var browser
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let model = Announcements.shared
+    /// Without its film, the card is only words.
+    private var clip: URL? { reduceMotion ? nil : model.clip }
 
     var body: some View {
         ZStack {
@@ -180,22 +192,18 @@ struct AnnouncementCard: View {
     private func card(_ a: Announcement) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
-            if let clip = model.clip {
-                Group {
-                    if reduceMotion {
-                        Color.secondary.opacity(0.1)
-                    } else {
-                        LoopingPlayer(url: clip)
-                    }
-                }
-                .aspectRatio(16 / 10, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .clipped()
+            if let clip {
+                LoopingPlayer(url: clip)
+                    // A player keeps the film it was made with, so a card that replaces another needs a new one.
+                    .id(clip)
+                    .aspectRatio(16 / 10, contentMode: .fit)
+                    // As tall as the card's width asks for. In a full sidebar it was squeezed, and left gaps either side.
+                    .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(a.title)
                     .font(.system(size: 12.5, weight: .semibold))
-                    .padding(.trailing, model.clip == nil ? 22 : 0)
+                    .padding(.trailing, clip == nil ? 22 : 0)
                 Text(a.body)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
@@ -208,9 +216,12 @@ struct AnnouncementCard: View {
             }
             .padding(10)
         }
-        .background(.primary.opacity(0.05), in: shape)
-        .overlay(shape.strokeBorder(.primary.opacity(0.06)))
+        .background(isOverPage ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.primary.opacity(0.05)), in: shape)
+        .overlay(shape.strokeBorder(.primary.opacity(isOverPage ? 0.12 : 0.06)))
         .clipShape(shape)
+        .background {
+            if isOverPage { shape.fill(.background).shadow(color: .black.opacity(0.22), radius: 18, y: 8) }
+        }
         .overlay(alignment: .topTrailing) {
             Button { model.dismiss(a.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
@@ -271,6 +282,7 @@ struct AnnouncementCard: View {
         case .open:
             guard let url = b.url else { return }
             if LibraryPage.isLibrary(url) { browser.openLibrary(LibraryPage.target(url)) }
+            else if WhatsNew.isWhatsNew(url) { browser.openWhatsNew(); model.dismiss(a.id) }
             else if url.scheme == "https" { browser.newTab(url: url, source: .link) }
         }
     }

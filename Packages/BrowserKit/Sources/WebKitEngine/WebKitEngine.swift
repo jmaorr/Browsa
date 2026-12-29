@@ -205,6 +205,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         if !options.allowsJavaScript {
             let page = WebKitPage(configuration: staticConfiguration, engine: self, profile: .ephemeral)
             page.delegate = delegate
+            if pageAccessibility.reducesMotion { AccessibleStyle.moveImages(false, in: page.webView) }
             if let url = options.url { page.load(url) }
             return page
         }
@@ -288,17 +289,22 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         didSet {
             guard pageAccessibility != oldValue else { return }
             let look = pageAccessibility, pages = livePages.values.compactMap { $0.page?.webView }
-            for c in [standardConfiguration, ephemeralConfiguration] + profileConfigurations.values + pages.map(\.configuration) {
+            // Reader's pages share `staticConfiguration`, so an open one follows too.
+            for c in [standardConfiguration, ephemeralConfiguration, staticConfiguration] + profileConfigurations.values + pages.map(\.configuration) {
                 AccessibleStyle.apply(look, to: c.preferences)
             }
             for view in pages {
                 if look.reducesMotion != oldValue.reducesMotion { AccessibleStyle.moveImages(!look.reducesMotion, in: view) }
             }
             guard look.css != oldValue.css else { return }
-            for controller in allContentControllers { install(on: controller, rules: false) }
-            for view in pages { view.evaluateJavaScript(AccessibleStyle.source(look.css), in: nil, in: AccessibleStyle.world) }
+            let old = accessibleSheet
+            accessibleSheet = AccessibleStyle.sheet(look.css)
+            for controller in allContentControllers + [staticConfiguration.userContentController] {
+                AccessibleStyle.swap(old, for: accessibleSheet, on: controller)
+            }
         }
     }
+    private var accessibleSheet: NSObject?
 
     // MARK: Encrypted lookups (LookupRelay)
 
@@ -329,6 +335,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         livePages = livePages.filter { $0.value.page != nil }
         // A popup can bring its own content controller; give it the current rules and scripts.
         install(on: page.webView.configuration.userContentController)
+        if pageAccessibility.reducesMotion { AccessibleStyle.moveImages(false, in: page.webView) }
         if #available(macOS 15.4, *) { webExtensions?.pageOpened(page) }
     }
 
@@ -403,6 +410,12 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     public func setExtension(id: String, siteAccess: ExtensionSiteAccess) {
         ExtensionAccess.set(id, siteAccess)
         if #available(macOS 15.4, *) { webExtensions?.applySiteAccess(id) }
+    }
+
+    public func extensionOptionalAccess(id: String) -> Set<String> { ExtensionGrants.of(id) }
+
+    public func setExtension(id: String, optional items: Set<String>, allowed: Bool) {
+        if #available(macOS 15.4, *) { webExtensions?.setOptional(id, items, allowed: allowed) }
     }
 
     public func performAction(extensionID: String, for page: (any EnginePage)?, anchor: NSView?) {
@@ -490,10 +503,13 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         }, contentWorld: PageActivity.world, name: PageActivity.messageName)
         controller.addUserScript(PageScroll.script)
         controller.removeScriptMessageHandler(forName: PageScroll.messageName, contentWorld: PageScroll.world)
-        controller.add(PageScroll.Handler { [weak self] webView, delta in
+        controller.add(PageScroll.Handler(onScroll: { [weak self] webView, delta in
             guard let page = self?.page(for: webView) else { return }
             page.delegate?.page(page, didScroll: delta)
-        }, contentWorld: PageScroll.world, name: PageScroll.messageName)
+        }, onTop: { [weak self] webView in
+            guard let page = self?.page(for: webView) else { return }
+            page.delegate?.pageReachedTop(page)
+        }), contentWorld: PageScroll.world, name: PageScroll.messageName)
         // Browsa's handlers for page-world scripts live in its own world, behind the relay (PageBridge).
         controller.addUserScript(PageBridge.relay)
         controller.removeScriptMessageHandler(forName: CallAudioHandler.name, contentWorld: .page)
@@ -518,10 +534,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             """
             controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         }
-        if !pageAccessibility.css.isEmpty {
-            controller.addUserScript(WKUserScript(source: AccessibleStyle.source(pageAccessibility.css), injectionTime: .atDocumentStart,
-                                                  forMainFrameOnly: false, in: AccessibleStyle.world))
-        }
+        AccessibleStyle.swap(nil, for: accessibleSheet, on: controller)
         for boost in userBoosts { Self.boostScripts(boost).forEach(controller.addUserScript) }
         controller.addUserScript(WebNotifications.script(saved: notificationPermissions))
         // Added once per controller and never swapped: a page keeps talking to the handler it started with.
@@ -599,15 +612,21 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
     }
 
     public func clearWebsiteData(for profile: BrowsingProfile, host: String) async {
-        let store = configuration(for: profile).websiteDataStore
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        await configuration(for: profile).websiteDataStore
+            .removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: dataRecords(for: profile, host: host))
+    }
+
+    public func websiteDataSite(for profile: BrowsingProfile, host: String) async -> String? {
+        await dataRecords(for: profile, host: host).first?.displayName
+    }
+
+    /// WebKit keeps a site's data under its registrable domain: "example.com" for "app.example.com".
+    private func dataRecords(for profile: BrowsingProfile, host: String) async -> [WKWebsiteDataRecord] {
         let host = host.lowercased()
-        // WebKit keeps a site's data under its registrable domain: "example.com" for "app.example.com".
-        let records = await store.dataRecords(ofTypes: types).filter {
+        return await configuration(for: profile).websiteDataStore.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()).filter {
             let name = $0.displayName.lowercased()
             return host == name || host.hasSuffix("." + name)
         }
-        await store.removeData(ofTypes: types, for: records)
     }
 
     public func cookies(for profile: BrowsingProfile, url: URL) async -> [HTTPCookie] {

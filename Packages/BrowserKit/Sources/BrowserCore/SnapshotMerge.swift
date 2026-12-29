@@ -163,6 +163,9 @@ public enum SnapshotMerge {
                 space.themeGrain = record.themeGrain
                 space.themeMix = record.themeMix
                 space.profileID = record.profileID
+                // Folders in Today aren't synced, so only a Space new here takes them: one joining an account's
+                // Space of the same name brings its own.
+                space.todayFolders = record.todayFolders ?? []
                 result.addedSpaceIDs.insert(record.id)
             }
             let pinned = record.pinned.map(tab)

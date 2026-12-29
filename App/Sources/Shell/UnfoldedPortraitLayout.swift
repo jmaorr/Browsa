@@ -126,8 +126,8 @@ struct NoGutterBar: View {
             Spacer(minLength: 0)
             if !compact {
                 HStack(spacing: 0) {
-                    HistoryButton(forward: false).frame(width: 42, height: BarMetrics.capsuleHeight).contentShape(.rect)
-                    HistoryButton(forward: true).frame(width: 42, height: BarMetrics.capsuleHeight).contentShape(.rect)
+                    HistoryButton(forward: false).tapArea(width: 42, height: BarMetrics.capsuleHeight)
+                    HistoryButton(forward: true).tapArea(width: 42, height: BarMetrics.capsuleHeight)
                 }
                 .labelStyle(.iconOnly)
                 .fontWeight(.medium)

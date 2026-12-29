@@ -90,6 +90,8 @@ struct ImportResult: Equatable, Sendable {
     var history = 0
     var spaces = 0
     var tabs = 0
+    /// Arc's routes that became Space Routing rules.
+    var routes = 0
 }
 
 /// What was read, before it lands in Browsa.
@@ -116,6 +118,8 @@ struct ImportedData: Sendable {
     var bar: [(title: String, url: URL)] = []
     var history: [HistoryStore.ImportedVisit] = []
     var spaces: [Space] = []
+    /// Arc's routes, by Arc's space ids.
+    var routes: [ArcRoute] = []
 
     /// The tabs in pinned folders, in order.
     static func flatten(_ pins: [Pin]) -> [(title: String, url: URL)] {
@@ -220,6 +224,7 @@ enum BrowserImport {
                     let arc = arcSidebar()
                     if options.arcSpaces {
                         out.spaces = arc.spaces
+                        out.routes = (try? Data(contentsOf: support.appending(path: "Arc/StorableLinkRouting.json"))).map(ArcRoute.read) ?? []
                     }
                     // Arc's bookmarks live in its sidebar, not a Bookmarks file: its pinned tabs
                     // and top apps are the closest thing.
@@ -489,8 +494,30 @@ extension Library {
             result.tabs += imported.pinned.count + imported.open.count
         }
         UserDefaults.standard.set(Array(already), forKey: importedKey)
+        result.routes = landRoutes(data, from: source, landed: landed)
         scheduleSave()
         return result
     }
 
+    /// Arc's routes as Space Routing rules, to the Spaces its spaces became: just now, or in an earlier import (found by
+    /// name). A route to a space that didn't come along is left out. Returns how many were new.
+    private func landRoutes(_ data: ImportedData, from source: ImportSource, landed: [String: UUID]) -> Int {
+        var known = landed
+        for space in data.spaces where known[space.sourceID] == nil {
+            known[space.sourceID] = (regularSpaces.first { $0.name == "\(space.name) (\(source.name))" }
+                ?? regularSpaces.first { $0.name == space.name })?.id
+        }
+        let routes = data.routes.compactMap { route -> RouteRule? in
+            let destination: RouteDestination
+            switch route.destination {
+            case .currentSpace: destination = .currentSpace
+            case .littleWindow: destination = .littleWindow
+            case .space(let id):
+                guard let space = known[id] else { return nil }
+                destination = .space(space)
+            }
+            return RouteRule(pattern: route.pattern, destination: destination)
+        }
+        return SpaceRouter.shared.addImported(routes)
+    }
 }

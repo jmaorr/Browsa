@@ -28,6 +28,8 @@ import Suggest
     }
 
     func pick(_ source: ImportSource) {
+        // What the last import brought over, or why it failed, was about the other browser.
+        if source != choice, phase != .importing { phase = .idle }
         choice = source
         options.profile = source.profiles.first?.folder
         options.arcSpaces = source.isArc
@@ -100,6 +102,9 @@ import Suggest
         choice = nil
         preview = nil
     }
+
+    /// The set of keys that matches the picked browser. Chrome's relatives share Chrome's.
+    var shortcuts: ShortcutPreset? { choice.map { ShortcutPreset(rawValue: $0.id) ?? .chrome } }
 
     var result: ImportResult? { if case .done(let r) = phase { r } else { nil } }
 }
@@ -241,7 +246,8 @@ struct ImportPanel: View {
         HStack(spacing: 8) {
             if case .done(let r) = model.phase {
                 Label("Imported", systemImage: "checkmark.circle.fill")
-                    .help("\(r.bookmarks.formatted()) bookmarks, \(r.history.formatted()) pages\(r.spaces > 0 ? String(localized: ", \(r.spaces) spaces") : "")")
+                    .labelStyle(.iconOnly)
+                    .help("\(r.bookmarks.formatted()) bookmarks, \(r.history.formatted()) pages\(r.spaces > 0 ? String(localized: ", \(r.spaces) spaces") : "")\(r.routes > 0 ? String(localized: ", \(r.routes) routing rules") : "")")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.green)
                     .lineLimit(1)
@@ -250,6 +256,14 @@ struct ImportPanel: View {
                 Text("Importing…").font(.system(size: 11.5)).foregroundStyle(.secondary)
             } else if case .failed(let message) = model.phase {
                 Text(message).font(.system(size: 11)).foregroundStyle(.red).lineLimit(2)
+            }
+            if let preset = model.shortcuts, model.phase != .importing {
+                Toggle("Use \(preset.title)’s shortcuts", isOn: Binding(get: { Shortcuts.shared.preset == preset },
+                                                                     set: { Shortcuts.shared.usePreset($0 ? preset : .browsa) }))
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11.5))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Button("Configure", systemImage: "slider.horizontal.3") {

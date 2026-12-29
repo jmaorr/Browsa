@@ -1,0 +1,35 @@
+/* The 1.5 clips' window, in the app's own points, measured from Browsa 1.5 on macOS 26 (December 2026). The camera in
+   win.js scales it, so a clip can be as close as it likes and stay sharp. */
+html, body { background:#222; }
+.stage { font-family:system-ui, -apple-system, sans-serif; letter-spacing:0; overflow:hidden; }
+.wall { position:absolute; inset:0; background:url(../../library/shared/wallpaper.jpg) center 35%/cover; }
+.cam { position:absolute; left:0; top:0; width:0; height:0; transform-origin:0 0; }
+.w15 { position:absolute; left:0; top:0; border-radius:16px; overflow:hidden; background:var(--chrome, #c9cae6); color:#1d1d1f; font-size:13px; --pill:rgb(255 255 255 / .66); --soft:rgb(0 0 0 / .52); }
+.w15sh { position:absolute; left:0; top:0; border-radius:16px; box-shadow:0 0 0 .5px rgb(0 0 0 / .28), 0 30px 60px -14px rgb(0 0 0 / .5), 0 10px 22px -10px rgb(0 0 0 / .3); }
+.w15 .gr { position:absolute; inset:0; mix-blend-mode:overlay; opacity:0; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.w15 .a { position:absolute; left:0; top:0; box-sizing:border-box; }
+.w15 .lt { display:flex; gap:9px; } .w15 .lt i { width:14px; height:14px; border-radius:50%; background:#ec6765; box-shadow:inset 0 0 0 .5px rgb(0 0 0 / .14); } .w15 .lt i:nth-child(2) { background:#f2ca43; } .w15 .lt i:nth-child(3) { background:#65c466; }
+.w15 .ic { width:18px; height:18px; margin:-9px 0 0 -9px; color:var(--soft); } .w15 .ic svg { width:100%; height:100%; display:block; } .w15 .ic.off { opacity:.35; }
+.w15 .pill { background:var(--pill); border-radius:10px; box-shadow:0 .5px 2px rgb(0 0 0 / .1); }
+.w15 .addr { overflow:hidden; } .w15 .addr .u, .w15 .tab .l { position:absolute; top:0; bottom:0; display:flex; align-items:center; white-space:nowrap; overflow:hidden; }
+.w15 .addr .u { left:34px; right:34px; font-size:13.5px; } .w15 .addr img, .w15 .addr .lead { position:absolute; left:10px; top:50%; width:16px; height:16px; margin-top:-8px; border-radius:4px; }
+.w15 .tab { border-radius:10px; font-size:13.5px; } .w15 .tab .bg { position:absolute; inset:0; border-radius:10px; background:var(--pill); box-shadow:0 .5px 2px rgb(0 0 0 / .1); }
+.w15 .fly { position:absolute; inset:0; border-radius:10px; opacity:0; background:color-mix(in srgb, var(--chrome, #c9cae6) 45%, #fff); box-shadow:0 0 0 .5px rgb(0 0 0 / .1), 0 8px 18px -6px rgb(0 0 0 / .35); }
+.w15 .tab .i { position:absolute; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px; color:var(--soft); } .w15 .tab .i img, .w15 .tab .i svg { width:16px; height:16px; border-radius:4px; display:block; }
+.w15 .tab.new { color:var(--soft); }
+.w15 .tab, .w15 .addr { z-index:2; } .w15 .fb { z-index:4; }
+.w15 .cap3 { border-radius:15px; }
+.w15 .pg { background:#fff; border-radius:10px; overflow:hidden; box-shadow:0 0 0 .5px rgb(0 0 0 / .08), 0 1px 3px rgb(0 0 0 / .08); }
+.w15 .fb { display:flex; align-items:center; border-radius:13px; background:rgb(250 250 252 / .8); backdrop-filter:blur(14px) saturate(1.5); box-shadow:0 0 0 .5px rgb(0 0 0 / .12), inset 0 1px 0 rgb(255 255 255 / .8), 0 10px 26px -8px rgb(0 0 0 / .3); }
+.ring { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; border:2px solid rgb(0 0 0 / .4); box-shadow:0 0 0 1px rgb(255 255 255 / .6); opacity:0; }
+.ptr { position:absolute; width:20px; height:20px; filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / .35)); } .ptr svg { width:20px; height:20px; }
+
+/* Pages drawn for these clips, in points. */
+.site { font-family:system-ui, -apple-system, sans-serif; }
+.wk { position:absolute; inset:0; padding:20px 34px; font-size:14px; line-height:1.6; color:#202122; background:#fff; overflow:hidden; }
+.wk .hd { display:flex; align-items:center; gap:9px; margin:0 -34px 20px; padding:0 34px 15px; border-bottom:1px solid #eaecf0; font:17px Georgia, serif; } .wk .hd img { width:24px; height:24px; }
+.wk .hd span { margin-left:auto; width:170px; height:26px; border:1px solid #c8ccd1; border-radius:4px; font:12px/26px system-ui; color:#72777d; padding-left:9px; }
+.wk h1 { font:400 30px Georgia, serif; margin:0 0 4px; } .wk h2 { font:400 21px Georgia, serif; margin:16px 0 7px; padding-bottom:3px; border-bottom:1px solid #c8ccd1; } .wk p { margin:0 0 10px; } .wk a { color:#36c; } .wk .from { color:#54595d; font-size:12px; margin-bottom:12px; }
+.wk .info { float:right; width:214px; margin:0 0 12px 24px; padding:8px; border:1px solid #c8ccd1; background:#f8f9fa; font-size:12px; line-height:1.7; } .wk .info b { display:block; text-align:center; font-size:13px; padding-bottom:5px; } .wk .info .im { height:134px; margin-bottom:6px; background:url(../../library/shared/wallpaper.jpg) 52% 30%/170%; } .wk .info div.r { display:flex; } .wk .info div.r span:first-child { width:70px; font-weight:600; }
+.wk { container-type:inline-size; } @container (max-width:470px) { .wk .hd span { display:none; } .wk .info { float:none; width:auto; margin:0 0 14px; } .wk .info .im { height:150px; } }
+.ltr { display:grid; place-items:center; width:16px; height:16px; border-radius:4px; background:rgb(0 0 0 / .1); color:rgb(0 0 0 / .6); font-size:9.5px; font-weight:700; }

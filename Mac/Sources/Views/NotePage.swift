@@ -3,15 +3,47 @@ import BrowserCore
 import BrowserEngine
 import SwiftUI
 
-/// A page to write on: browsa://note/<its id>. Plain text, kept on this Mac.
+/// The Scratchpad plugin: pages to write on that open as tabs. Off until it's turned on in the Library. Turning it off
+/// takes away the ways to make a page; one already open stays, so nothing written is lost.
+@MainActor @Observable
+final class Scratchpad {
+    static let shared = Scratchpad()
+    static let id = "scratchpad"
+
+    var isOn = UserDefaults.standard.bool(forKey: "scratchpad") {
+        didSet { UserDefaults.standard.set(isOn, forKey: "scratchpad") }
+    }
+
+    /// Pages whose text was just deleted: a view going away doesn't write its page back.
+    @ObservationIgnored fileprivate var deleted: Set<URL> = []
+
+    /// Every page, with the tabs that show them.
+    func deleteAll(in library: Library) {
+        let open = library.allTabs.filter { NotePage.isNote($0.url) }
+        deleted.formUnion(open.compactMap(\.url))
+        for tab in open { library.close(tab, removingPinned: true) }
+        library.archive.removeAll { NotePage.isNote($0.url) }
+        try? FileManager.default.removeItem(at: NotePage.folder)
+        library.scheduleSave()
+    }
+}
+
+/// One of its pages: browsa://note/<its id>. Plain text, kept on this Mac.
 enum NotePage {
+    static var folder: URL { AppFolders.support.appending(path: "Pages", directoryHint: .isDirectory) }
+    static var isEmpty: Bool { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).allSatisfy { !$0.hasSuffix(".md") } }
     static func isNote(_ url: URL?) -> Bool { url?.scheme == "browsa" && url?.host() == "note" }
     static func url(_ id: UUID) -> URL { URL(string: "browsa://note/\(id.uuidString)")! }
     static func file(_ url: URL?) -> URL? {
         guard isNote(url), let id = url.flatMap({ UUID(uuidString: $0.lastPathComponent) }) else { return nil }
-        return AppFolders.support.appending(path: "Pages", directoryHint: .isDirectory).appending(path: id.uuidString + ".md")
+        return folder.appending(path: id.uuidString + ".md")
     }
     static func read(_ url: URL?) -> String { file(url).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
+    /// Its first line, as the tab's name.
+    static func title(of text: String) -> String {
+        let first = text.split(separator: "\n").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) } ?? ""
+        return first.isEmpty ? String(localized: "Scratchpad") : String(first.prefix(80))
+    }
     static func write(_ text: String, _ url: URL?) {
         guard let file = file(url) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -46,7 +78,7 @@ extension Browser {
     }
 }
 
-/// A note filling its tab.
+/// A scratchpad page filling its tab.
 struct NoteTabView: View {
     @Environment(Browser.self) private var browser
     let tab: BrowserTab
@@ -70,18 +102,21 @@ struct NoteTabView: View {
                 }
                 .padding(.horizontal, 28).padding(.vertical, 24)
                 .frame(maxWidth: 760)
-                .accessibilityLabel("Note")
+                .accessibilityLabel("Scratchpad")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { text = NotePage.read(tab.url); isLoaded = true; if text.isEmpty { focused = true } }
-        .onDisappear { if isLoaded { NotePage.write(text, tab.url) } }
+        .onAppear { if let url = tab.url { Scratchpad.shared.deleted.remove(url) }; text = NotePage.read(tab.url); isLoaded = true; if text.isEmpty { focused = true } }
+        .onDisappear { if isLoaded, tab.url.map(Scratchpad.shared.deleted.contains) != true { NotePage.write(text, tab.url) } }
+        // Quitting doesn't take the view away first, so the last words typed are kept here.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            if isLoaded { NotePage.write(text, tab.url) }
+        }
         .task(id: text) {
             guard isLoaded else { return }
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             NotePage.write(text, tab.url)
-            let first = text.split(separator: "\n").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) } ?? ""
-            let title = first.isEmpty ? String(localized: "New Note") : String(first.prefix(80))
+            let title = NotePage.title(of: text)
             if tab.title != title { tab.title = title; browser.library.scheduleSave() }
         }
     }
