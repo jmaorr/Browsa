@@ -58,3 +58,15 @@ go on the website. The page in the app uses the last four, and its own live part
   the WebKit in releases is from 13 November 2026, before Safari 27.3 and 27.3.1. Add the line once a newer one is
   built, checked against Apple's lists and in the release.
 - **Performance.** The page only says what tab unloading does. Any number needs measuring on the release build.
+
+## On release day
+
+The words are written: `docs/release-notes/mac/1.5.md`, eight drafts in `website/whats-new`, the card, and the pages that
+described 1.4 (Mac, developers, privacy, and the Library drawing). The pages describe 1.5 as soon as they're deployed, so
+**don't deploy the website from a branch with these changes until 1.5 is out.** Then, with the steps in
+`docs/mac-releases.md`:
+
+- Date the eight entries and take off `draft: true`.
+- Change "Last updated" on the privacy page to the day it's deployed.
+- Add the WebKit line to the notes, the page in the app and the Tighter security entry, if it's true by then.
+- Handoff isn't in the notes, since nobody has tried it between two devices. The privacy page covers it, because it's on.
