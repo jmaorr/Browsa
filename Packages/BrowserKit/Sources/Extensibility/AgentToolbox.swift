@@ -101,6 +101,8 @@ public final class AgentToolbox {
 
     /// Who the tool that's running now is running for, for a question that comes up halfway.
     @TaskLocal public static var currentCaller: AgentCaller?
+    /// The `AgentActivity` of the call that's running now, to say more about it as it goes.
+    @TaskLocal public static var currentCall: UUID?
 
     /// Asked before every call, reads included. Default: allow.
     public var authorize: @MainActor (AgentTool, JSONValue, AgentCaller) async -> Verdict = { _, _, _ in .allow }
@@ -222,7 +224,7 @@ public final class AgentToolbox {
             return .error(why)
         }
         onActivity(activity)
-        let outcome = await run(tool, args: args, caller: caller)
+        let outcome = await Self.$currentCall.withValue(activity.id) { await run(tool, args: args, caller: caller) }
         switch outcome {
         case .finished(let result):
             activity.outcome = result.isError ? .failed(Self.firstText(result)) : .done

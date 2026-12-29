@@ -46,6 +46,7 @@ enum AgentWords {
         case "page_screenshot": return String(localized: "Took a screenshot of \(page)")
         case "page_click": return String(localized: "Clicked \(target)")
         case "page_type" where f["control"] == "select": return String(localized: "Chose ‘\(f["text"] ?? "")’ in \(target)")
+        case "page_type" where f["text"] == nil: return String(localized: "Typed into \(target)")
         case "page_type": return String(localized: "Typed ‘\(f["text"] ?? "")’ into \(target)")
         case "page_do": return String(localized: "Worked on \(page)")
         case "page_press": return String(localized: "Pressed \(f["label"] ?? String(localized: "a key"))")
@@ -97,9 +98,7 @@ struct AgentDrivingPill: View {
     private var agents: AgentBridge { browser.library.agents }
 
     var body: some View {
-        if agents.isEnabled, agents.isActing || !agents.requests.isEmpty, let step = agents.currentStep ?? agents.requests.first.map({
-            AgentBridge.Step(caller: $0.caller, tabID: nil, text: String(localized: "Waiting for you"), at: $0.at)
-        }) {
+        if let step = agents.card {
             let watching = browser.currentTab.map { tab in step.tabID == tab.id } ?? false
             // The same glass, corners and setting as the Radar card right under it.
             let glass = browser.liquidGlass(for: .radar)
@@ -108,13 +107,13 @@ struct AgentDrivingPill: View {
                 AgentIcon(caller: step.caller, size: 20)
                     .overlay(alignment: .bottomTrailing) { AgentLiveDot() }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(AgentIdentity.displayName(step.caller)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    Text(agents.requests.isEmpty ? step.text : String(localized: "Waiting for you to allow"))
+                    Text(step.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(step.text)
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                         .contentTransition(.opacity)
                 }
                 .accessibilityElement(children: .combine)
-                .help("\(AgentIdentity.displayName(step.caller)) is driving: \(step.text)")
+                .help("\(step.title): \(step.text)")
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
                     if !watching {
@@ -123,7 +122,7 @@ struct AgentDrivingPill: View {
                         }
                     }
                     AgentCardButton(symbol: "stop.fill", help: String(localized: "Stop all agents"), stops: true) {
-                        withAnimation(Motion.snappy) { agents.stopAll() }
+                        withAnimation(Motion.snappy) { agents.stopAll(from: browser) }
                     }
                 }
             }
@@ -261,7 +260,7 @@ enum AgentAsk {
     static func detail(_ r: AgentRequest) -> String {
         switch r.grant {
         case .yourTab(_, let host) where host.isEmpty: String(localized: "It sees what you see here, signed in as you. Allowed for this tab until you quit.")
-        case .yourTab(_, let host): String(localized: "It sees what you see here, signed in as you. Allowed on \(host) in this tab until you quit.")
+        case .yourTab(_, let host): String(localized: "It sees what you see here, signed in as you, until you quit. If you leave \(host) yourself, it asks again.")
         case .yourTabs: String(localized: "Titles and addresses of tabs that aren't private. It still asks before using one.")
         }
     }

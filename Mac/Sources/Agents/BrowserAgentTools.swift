@@ -104,6 +104,7 @@ enum BrowserAgentTools {
                 return .error("Give a web address (http or https) or an action.")
             }
             _ = try? await script("return B.leaving();", tab, bridge)
+            bridge.leads(tab)
             switch action {
             case "back": c.page.goBack()
             case "forward": c.page.goForward()
@@ -369,7 +370,7 @@ enum BrowserAgentTools {
                 let aim = try await script("return B.aim(\(target));", tab, bridge)
                 if let error = aim["error"]?.string { return await report(failure: error) }
                 label = aim["label"]?.string
-                bridge.narrate(tab, caller: caller, tool: name, label: label, text: step["value"]?.string, picks: what == "type" && aim["kind"]?.string == "select")
+                bridge.narrate(tab, caller: caller, tool: name, label: label, text: aim["secret"]?.bool == true ? nil : step["value"]?.string, picks: what == "type" && aim["kind"]?.string == "select")
                 if let r = aim["rect"]?.array?.compactMap(\.double), r.count == 4 {
                     await bridge.point(at: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), in: tab, field: what == "type")
                 }
@@ -387,6 +388,7 @@ enum BrowserAgentTools {
 
             let from = tab.url, wasLoading = tab.isLoading
             if what == "click" { bridge.clicked(in: tab) }
+            bridge.leads(tab)
             // A step that leaves the page can end the script before it answers. That's not a failure.
             let result: JSONValue?
             do { result = try await script("return B.act(\(target));", tab, bridge) }

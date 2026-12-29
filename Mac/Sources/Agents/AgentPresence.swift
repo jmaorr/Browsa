@@ -35,17 +35,40 @@ private struct AgentGlowView: View {
     let radius: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
+    @State private var visible = true
 
     var body: some View {
         GeometryReader { proxy in
             // Keeps moving while another app is in front: that's when you glance over at an agent.
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion || !visible)) { context in
                 Rectangle().colorEffect(ShaderLibrary.agentGlow(
                     .float2(proxy.size), .float(context.date.timeIntervalSince(start)), .float(1), .float(max(radius, 1))))
             }
         }
+        .background { WindowVisibility { visible = $0 } }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Says whether any of the window can be seen, so nothing is drawn for a window that's covered or minimised.
+private struct WindowVisibility: NSViewRepresentable {
+    let changed: (Bool) -> Void
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.changed = changed }
+
+    final class Watcher: NSView {
+        var changed: ((Bool) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(check), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            // Not while SwiftUI is still updating.
+            DispatchQueue.main.async { [weak self] in self?.check() }
+        }
+        @objc private func check() { if let window { changed?(window.occlusionState.contains(.visible)) } }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
@@ -154,6 +177,7 @@ private struct AgentPageBar: View {
 
     var body: some View {
         let caller = hold?.caller ?? presence?.caller ?? ""
+        let asking = agents.requests.contains { if case .yourTab(let id, _) = $0.grant { id == tab.id } else { false } }
         let name = caller.isEmpty ? String(localized: "The agent") : AgentIdentity.displayName(caller)
         HStack(spacing: 10) {
             WorkingIcon(caller: caller, working: hold == nil)
@@ -161,7 +185,7 @@ private struct AgentPageBar: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(hold == nil ? name : hold?.reason == nil ? String(localized: "You have control") : String(localized: "\(name) needs you"))
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(hold == nil ? String(localized: "Running") : hold?.reason ?? String(localized: "\(name) is keeping off this page"))
+                Text(hold == nil ? asking ? String(localized: "Waiting for your answer") : String(localized: "Running") : hold?.reason ?? String(localized: "\(name) is keeping off this page"))
                     .font(.system(size: 11)).lineLimit(1)
                     .foregroundStyle(hold == nil ? AnyShapeStyle(AgentLive.bright) : AnyShapeStyle(.white.opacity(0.65)))
             }
@@ -176,7 +200,7 @@ private struct AgentPageBar: View {
                         withAnimation(Motion.snappy) { agents.takeOver(tab.id) }
                     }
                     BarButton(title: String(localized: "Stop"), help: String(localized: "Stop all agents"), color: Color(red: 1, green: 0.42, blue: 0.4)) {
-                        withAnimation(Motion.snappy) { agents.stopAll() }
+                        withAnimation(Motion.snappy) { agents.stopAll(from: browser) }
                     }
                 }
             }
@@ -217,16 +241,42 @@ private struct AgentPageBar: View {
     }
 
     /// The agent's icon, swelling and shrinking a little while it's at work, and still once it isn't.
+    /// Core Animation does it, so it costs Browsa nothing.
     private struct WorkingIcon: View {
         let caller: String
         let working: Bool
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || !working)) { context in
-                let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                AgentIcon(caller: caller, size: 22)
-                    .scaleEffect(working && !reduceMotion ? 1 + 0.05 * sin(turn * 2 * .pi) : 1)
+            Swelling(on: working && !reduceMotion) { AgentIcon(caller: caller, size: 22) }
+        }
+
+        private struct Swelling<Content: View>: NSViewRepresentable {
+            let on: Bool
+            @ViewBuilder let content: Content
+
+            func makeNSView(context: Context) -> Host { Host(rootView: content) }
+            func updateNSView(_ view: Host, context: Context) { view.rootView = content; view.on = on }
+
+            final class Host: NSHostingView<Content> {
+                var on = false { didSet { if on != oldValue { swell() } } }
+                override func layout() { super.layout(); if on, layer?.animation(forKey: "swell") == nil { swell() } }
+                override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); swell() }
+                private func swell() {
+                    wantsLayer = true
+                    layer?.removeAnimation(forKey: "swell")
+                    guard on, window != nil, bounds.width > 0 else { return }
+                    // About its middle, wherever the layer's own anchor is.
+                    func scaled(_ s: CGFloat) -> CATransform3D {
+                        let x = bounds.width * (0.5 - (layer?.anchorPoint.x ?? 0)), y = bounds.height * (0.5 - (layer?.anchorPoint.y ?? 0))
+                        return CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(x, y, 0), s, s, 1), -x, -y, 0)
+                    }
+                    let a = CABasicAnimation(keyPath: "transform")
+                    a.fromValue = scaled(0.96); a.toValue = scaled(1.05)
+                    a.duration = 0.8; a.autoreverses = true; a.repeatCount = .infinity
+                    a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    layer?.add(a, forKey: "swell")
+                }
             }
         }
     }

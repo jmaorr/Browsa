@@ -2142,10 +2142,7 @@ private struct RailAgentTile: View {
     private var agents: AgentBridge { browser.library.agents }
 
     var body: some View {
-        if shown, agents.isEnabled, agents.isActing || !agents.requests.isEmpty, let step = agents.currentStep ?? agents.requests.first.map({
-            AgentBridge.Step(caller: $0.caller, tabID: nil, text: String(localized: "Waiting for you"), at: $0.at)
-        }) {
-            let text = agents.requests.isEmpty ? step.text : String(localized: "Waiting for you to allow")
+        if shown, let step = agents.card {
             VStack(spacing: 6) {
                 Button { withAnimation(Motion.snappy) { agents.watch(in: browser) } } label: {
                     AgentIcon(caller: step.caller, size: 16)
@@ -2154,9 +2151,9 @@ private struct RailAgentTile: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help("\(AgentIdentity.displayName(step.caller)) is driving: \(text). Click to watch.")
+                .help("\(step.title): \(step.text). Click to watch.")
                 AgentCardButton(symbol: "stop.fill", help: String(localized: "Stop all agents"), stops: true, size: Self.stopSize) {
-                    withAnimation(Motion.snappy) { agents.stopAll() }
+                    withAnimation(Motion.snappy) { agents.stopAll(from: browser) }
                 }
             }
             .padding(.top, 5)

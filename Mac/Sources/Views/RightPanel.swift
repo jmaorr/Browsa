@@ -353,7 +353,7 @@ struct AgentsPanel: View {
     var body: some View {
         if !agents.isEnabled {
             PanelEmptyState(title: String(localized: "Let Agents Use Browsa"), symbol: AgentIdentity.symbol,
-                            message: String(localized: "Claude Code, Codex, Cursor and other MCP agents can read pages, test your localhost in an Agent space you can watch, and work through your notes.")) {
+                            message: String(localized: "Claude Code, Codex, Grok Build and other MCP agents can read pages, test your localhost in an Agent space you can watch, and work through your notes.")) {
                 VStack(spacing: 8) {
                     Button("Turn On Agents") { withAnimation(Motion.snappy) { LibraryActions.set("agents", on: true, in: browser, announce: false); connecting = true } }
                     Button("Watch a Demo") { agents.demo.start(bridge: agents, in: browser) }
@@ -397,7 +397,7 @@ struct AgentsPanel: View {
                     }
                 }
             } message: {
-                Text("Agents using the old token stop working at once. Claude Code, Codex, Cursor and VS Code are updated for you if Browsa is set up in them; anything you set up by hand needs the new token pasted in.")
+                Text("Agents using the old token stop working at once. The agents Browsa can set up are updated for you if they have it; anything you set up by hand needs the new token pasted in.")
             }
         }
     }
@@ -563,7 +563,7 @@ private struct AgentRequestCard: View {
 
     private var detail: String {
         switch request.grant {
-        case .yourTab: String(localized: "It sees what you see there, signed in as you. Allowed for this tab until you quit.")
+        case .yourTab: AgentAsk.detail(request)
         case .yourTabs: String(localized: "Titles and addresses of tabs that aren't private. It still asks before using one.")
         }
     }
@@ -613,6 +613,7 @@ private struct TryItCard: View {
 
 /// An agent's calls, grouped into runs: one agent, close together in time.
 struct AgentRun: Identifiable {
+    /// Its first call's, so a run stays the same one (open or closed, as you left it) as calls are added.
     let id: UUID
     let caller: String
     let entries: [AgentActivity]
@@ -624,12 +625,12 @@ struct AgentRun: Identifiable {
         var current: [AgentActivity] = []
         for e in activity {
             if let last = current.last, last.caller != e.caller || last.at.timeIntervalSince(e.at) > 120 {
-                runs.append(AgentRun(id: current[0].id, caller: current[0].caller, entries: current))
+                runs.append(AgentRun(id: current[current.count - 1].id, caller: current[0].caller, entries: current))
                 current = []
             }
             current.append(e)
         }
-        if !current.isEmpty { runs.append(AgentRun(id: current[0].id, caller: current[0].caller, entries: current)) }
+        if !current.isEmpty { runs.append(AgentRun(id: current[current.count - 1].id, caller: current[0].caller, entries: current)) }
         return runs
     }
 }
@@ -669,6 +670,11 @@ private struct AgentRunView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(texts[e.id] ?? AgentWords.sentence(tool: e.tool, fields: AgentWords.fields(e.summary)))
                                     .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                                if let steps = browser.library.agents.activitySteps[e.id] {
+                                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                                        Text(step).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
                                 if case .failed(let why) = e.outcome { Text(why).font(.caption).foregroundStyle(.red).lineLimit(2) }
                                 if showCalls {
                                     Text("\(e.tool)  \(e.summary)").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)

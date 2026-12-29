@@ -310,10 +310,12 @@ extension Browser {
 
     func goBack() {
         if isReaderShowing { closeReader(); return }
+        if let currentTab { library.agents.userLeads(currentTab) }
         currentController?.page.goBack()
     }
     func goForward() {
         if isReaderShowing { closeReader() }
+        if let currentTab { library.agents.userLeads(currentTab) }
         currentController?.page.goForward()
     }
 

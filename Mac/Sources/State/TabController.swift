@@ -82,6 +82,10 @@ final class TabController: EnginePageDelegate {
             library.swapEngine(of: tab, to: url, source: source)
             return
         }
+        switch source {
+        case .typed, .address, .bookmark: library?.agents?.userLeads(tab)
+        case .link, .reload: break
+        }
         pendingSource = source
         guessedAddress = source == .address ? url : nil
         askedFor = url
@@ -178,6 +182,11 @@ final class TabController: EnginePageDelegate {
         if request.wantsNewTab {
             library.openInNewTab(request.url, from: tab, foreground: request.wantsForeground)
             return .cancel
+        }
+        // Your own click on a link, not an agent's, which comes without the mouse.
+        if request.isMainFrame, request.kind == .link, NSApp.isActive, library.window(showing: tab) != nil,
+           CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp) < 1 {
+            library.agents.userLeads(tab)
         }
         let scheme = request.url.scheme?.lowercased() ?? ""
         guard ["http", "https", "about", "blob", "data", "file", "javascript", "webkit-extension", "chrome-extension"].contains(scheme) else {

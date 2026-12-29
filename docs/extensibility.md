@@ -72,8 +72,8 @@ Tools: `tabs_list`, `tab_open`, `tab_close`, `page_navigate`, `page_read`, `page
 `page_type`, `page_screenshot`, `page_handoff`, `page_eval` (localhost only), `notes_list`, `notes_add`,
 `notes_reply`, `notes_resolve`. Agents open pages in an **Agent** space, and can close only tabs there.
 Nothing in the Agent space asks first, on any site, signed in as you; using one of your own tabs, or listing them,
-asks once until Browsa quits (`AgentAccess.swift`). A yes is for one tab on one site: if the tab goes to another,
-by the agent, a redirect or you, it asks again before the agent sees anything there. The page script checks the
+asks once until Browsa quits (`AgentAccess.swift`). A yes follows the agent wherever it takes that tab. If you take
+the tab to another site yourself, it asks again before the agent sees anything there. The page script checks the
 site itself, since a tab's address changes before its page does. After a no, the same thing isn't asked again for
 a minute. Every call shows in the Agents panel, and Stop
 refuses everything that changes a page until resumed. The endpoint listens on 127.0.0.1 only, needs the

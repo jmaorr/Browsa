@@ -269,7 +269,7 @@ enum AgentPageScript {
         const f = find(t); if (f.error) return f;
         const el = f.el; let p = place(el);
         if (p[1] < 60 || p[1] + p[3] > innerHeight - 40 || p[0] < 0 || p[0] + p[2] > innerWidth) { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); p = place(el); }
-        return { rect: p, label: label(el) || kind(el), kind: kind(el) };
+        return { rect: p, label: label(el) || kind(el), kind: kind(el), secret: isField(el) && secret(el) };
       };
 
       const topAt = (x, y) => { let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const i = e.shadowRoot.elementFromPoint(x, y); if (!i || i === e) break; e = i; } return e; };
