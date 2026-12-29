@@ -3,7 +3,7 @@ title: Improvements in 1.5
 platform: Mac
 version: 1.5
 order: 7
-draft: true
+date: 2026-12-30
 ---
 - Help › What's New shows you around this update.
 - Tabs and the address bar are Liquid Glass, which you can turn off in Settings › Appearance.
