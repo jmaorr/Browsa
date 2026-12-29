@@ -59,6 +59,16 @@ final class GalleryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Done"].exists, "The gallery stayed up behind the new tab sheet")
     }
+
+    func testSettingsOpensFromTabMenu() {
+        app.buttons["tabGridMore"].tap()
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 3))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
+        app.navigationBars["Settings"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["tabGridMore"].waitForExistence(timeout: 3))
+    }
 }
 
 /// The gallery where the buttons are in a bar at the bottom: an iPhone, and a Duo in full width.
