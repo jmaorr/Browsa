@@ -72,7 +72,8 @@ struct SpaceColourWheel: View {
             .overlay {
                 Circle().fill(RadialGradient(colors: [Color(white: 0.58), Color(white: 0.58).opacity(0)], center: .center, startRadius: 0, endRadius: 100))
             }
-            .overlay { SurfaceGrain(amount: grain).clipShape(.circle) }
+            .overlay { SurfaceGrain(amount: grain) }
+            .clipShape(.circle)
             // Light from the top left, as on the orb.
             .overlay { Circle().fill(RadialGradient(colors: [.white.opacity(0.28), .clear], center: UnitPoint(x: 0.3, y: 0.2), startRadius: 0, endRadius: 90)).allowsHitTesting(false) }
             .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
@@ -84,7 +85,6 @@ struct SpaceColourWheel: View {
             .fill(Color(nsColor: SpacePalette.hsl(points[i].hue, points[i].saturation, 0.58)))
             .overlay(Circle().strokeBorder(.white, lineWidth: 3))
             .frame(width: Self.handle, height: Self.handle)
-            .overlay { if i == chosen, points.count > 1 { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.5).padding(-4) } }
             .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
             .accessibilityElement()
             .accessibilityLabel("Colour \(i + 1)")

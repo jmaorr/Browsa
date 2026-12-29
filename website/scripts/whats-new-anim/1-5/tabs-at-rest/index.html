@@ -1,0 +1,78 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/win.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../../library/shared/library.js"></script><script src="../shared/win.js"></script><script src="../shared/orb.js"></script><script src="../shared/glow.js"></script>
+<style>
+  .perf { position:absolute; left:714px; top:0; width:326px; height:640px; font-size:12.5px; }
+  .perf > * { position:absolute; } .perf h3 { left:12px; top:12px; margin:0; font-size:14px; font-weight:600; } .perf .x { right:14px; top:13px; width:16px; height:16px; color:var(--soft); }
+  .stat { left:12px; top:52px; width:302px; height:128px; border-radius:14px; overflow:hidden; color:#fff; } .stat canvas { width:100%; height:100%; display:block; } .stat::after { content:""; position:absolute; inset:0; border-radius:14px; box-shadow:inset 0 0 0 1px rgb(255 255 255 / .12); }
+  .stat div { position:absolute; left:14px; bottom:13px; text-shadow:0 1px 6px rgb(0 0 0 / .18); z-index:1; } .stat b { display:block; font-size:22px; font-weight:600; line-height:26px; } .stat span { font-size:12px; opacity:.82; }
+  .tot { top:192px; width:147px; height:86px; border-radius:12px; background:rgb(0 0 0 / .07); padding:8px 10px; box-sizing:border-box; } .tot small { display:block; font-size:11px; color:rgb(0 0 0 / .52); } .tot b { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; } .tot canvas { position:absolute; left:10px; bottom:8px; width:127px; height:34px; }
+  .most { left:12px; top:301px; font-size:11.5px; font-weight:600; color:rgb(0 0 0 / .52); } .seg3 { right:12px; top:294px; width:118px; height:28px; border-radius:14px; background:rgb(255 255 255 / .42); box-shadow:0 .5px 2px rgb(0 0 0 / .1); font-size:11px; display:flex; align-items:center; } .seg3 span { flex:1; text-align:center; color:rgb(0 0 0 / .5); } .seg3 span:last-child { margin:3px; line-height:22px; border-radius:11px; background:#fff; color:#1d1d1f; font-weight:600; box-shadow:0 1px 2px rgb(0 0 0 / .12); }
+  .prow { left:12px; top:0; width:302px; height:36px; display:flex; align-items:center; gap:8px; padding:0 8px; box-sizing:border-box; border-radius:9px; font-variant-numeric:tabular-nums; }
+  .prow > img, .prow > svg { width:16px; height:16px; border-radius:4px; flex:none; } .prow > svg { color:rgb(0 0 0 / .55); }
+  .prow .m { flex:1; min-width:0; } .prow .n { display:flex; gap:6px; white-space:nowrap; } .prow .n i { font-style:normal; color:rgb(0 0 0 / .45); } .prow .bar { height:4px; border-radius:2px; background:rgb(0 0 0 / .08); margin-top:4px; overflow:hidden; } .prow .bar u { display:block; height:100%; border-radius:2px; background:rgb(0 0 0 / .42); }
+  .prow .c { width:26px; text-align:right; font-size:12px; color:rgb(0 0 0 / .5); } .prow .v { width:54px; text-align:right; font-size:12px; }
+  .tools { left:10px; bottom:8px; width:306px; height:30px; border-radius:15px; background:rgb(255 255 255 / .5); display:flex; align-items:center; justify-content:space-around; color:rgb(0 0 0 / .55); box-shadow:0 .5px 2px rgb(0 0 0 / .1); } .tools span { width:42px; height:24px; border-radius:12px; display:grid; place-items:center; } .tools span.on { background:rgb(0 0 0 / .15); color:#1d1d1f; } .tools svg { width:15px; height:15px; }
+  .beam { position:absolute; left:0; bottom:0; height:2px; border-radius:1px; background:#5856d6; }
+  .stay { position:absolute; inset:0; padding:26px 26px; font-size:14px; background:#fff; } .stay h1 { font-size:24px; margin:0 0 16px; } .stay .im { height:204px; border-radius:14px; background:url(../../library/shared/wallpaper.jpg) var(--p)/220%; } .stay b { display:block; margin-top:8px; } .stay span { display:block; color:#6b6b6b; margin-bottom:18px; }
+</style></head><body><div class="stage"><div class="wall"></div><div class="cam" id="cam"></div></div>
+<script>
+// The Performance panel while an hour goes by. Each tab you haven't looked at reaches the hour, gives its memory back
+// and leaves the panel. Then the whole window: every tab is still in the sidebar, and a click loads one again.
+// The panel is the app's own. Two things in it are drawn for the film: the minutes beside each name, and time itself.
+const stay = `<div class="stay"><h1>Cabins in Lofoten</h1>${[["52% 30%", "Below the mountain", "Reine"], ["6% 42%", "House above the bay", "Hamnøy"]].map(([p, a, b]) => `<div class="im" style="--p:${p}"></div><b>${a}</b><span>${b}</span>`).join("")}</div>`;
+const tabs = [TABS[0], ["airbnb.com", "Cabins in Lofoten", 0], ["figma.com", "Icons", 0], ["youtube.com", "Lofoten by boat", 0], ["linear.app", "My issues", 0], ["notion.so", "June trip", 0]];
+const win = new Win($("cam"), { page: `${wiki()}<div id="p1" style="position:absolute;inset:0;opacity:0">${stay}</div>`, tabs });
+// id: [icon, name, megabytes, when it reaches the hour, its tab].
+const ROWS = [["figma", FAV("figma.com"), "Icons", 742, 1.9], ["yt", FAV("youtube.com"), "Lofoten by boat", 618, 2.75], ["air", FAV("airbnb.com"), "Cabins in Lofoten", 436, 4.35], ["app", I.page, "Browsa", 351], ["lin", FAV("linear.app"), "My issues", 318, 3.55], ["not", FAV("notion.so"), "June trip", 287, 5.05], ["wik", FAV("wikipedia.org"), "Lofoten", 164]];
+const SPAN = 0.6, BACK = 7.75;
+win.el.insertAdjacentHTML("beforeend", `<div class="perf"><h3>Performance</h3><svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>
+  <div class="stat" id="stat"><div><b>All calm</b><span id="count"></span></div></div>
+  <div class="tot" style="left:12px"><small>CPU</small><b id="cpu"></b><canvas id="ch1" width="508" height="136"></canvas></div><div class="tot" style="left:167px"><small>Memory</small><b id="mem"></b><canvas id="ch2" width="508" height="136"></canvas></div>
+  <div class="most">Using the Most</div><div class="seg3"><span>CPU</span><span>Memory</span></div>
+  ${ROWS.map(([id, f, n]) => `<div class="prow" id="r-${id}">${f}<div class="m"><div class="n">${n}<i id="a-${id}"></i></div><div class="bar"><u id="b-${id}"></u></div></div><span class="c" id="c-${id}"></span><span class="v" id="v-${id}"></span></div>`).join("")}
+  <div class="tools">${[I.page, I.down ?? I.reload, I.sliders, I.plus, I.right].map((s) => `<span>${s}</span>`).join("")}<span class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 13l4-5M7 12h.01M9 8h.01"/></svg></span><span>${I.puzzle}</span></div></div>
+  <div class="ring" id="ring" style="z-index:9"></div><div class="ptr" id="ptr" style="z-index:9">${POINTER("#161513")}</div>`);
+win.k.ad.insertAdjacentHTML("beforeend", `<div class="beam" id="beam"></div>`);
+const glow = new Glow(302, 128, 4); $("stat").prepend(glow.canvas);
+const u = win.k.ad.querySelector(".u"), pic = win.k.ad.querySelector("img"), src = pic.src, P = win.place("side"); P.pg = [266, 6, 442, 628, 1]; P.pn = [242, H - 23, 0, 0, 1];
+// Megabytes a row has at a time.
+const has = ([id, , , mb, at], t) => { if (!at) return mb; const gone = 1 - eio(ph(t, at, SPAN)); return id === "air" && t > BACK ? 402 * eo(ph(t, BACK + 0.15, 0.7)) : mb * gone; };
+const total = (t) => ROWS.reduce((a, r) => a + has(r, t), 0), work = (t) => 6 + 1.6 * Math.sin(t * 1.7) + 9 * Math.exp(-(((t - BACK - 0.4) / 0.5) ** 2));
+const size = (mb) => (mb >= 1000 ? (mb / 1000).toFixed(2) + " GB" : Math.round(mb) + " MB");
+// The app's Sparkline.
+const chart = (id, f, t, top, rgb) => {
+  const c = $(id), g = c.getContext("2d"), S0 = 4, w = 127, h = 34, halo = 5, end = w - halo, low = h - halo, N = 90; g.setTransform(S0, 0, 0, S0, 0, 0); g.clearRect(0, 0, w, h);
+  const pts = Array.from({ length: N }, (_, i) => [(i / (N - 1)) * end, low - (low - halo) * Math.min(1, f(t - 7 * (1 - i / (N - 1))) / top)]), fade = (stops) => { const l = g.createLinearGradient(0, 0, end, 0); stops.forEach(([p, a]) => l.addColorStop(p, `rgb(${rgb} / ${a})`)); return l; };
+  g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.lineTo(end, h); g.lineTo(0, h); g.fillStyle = fade([[0, 0], [0.18, 0.17], [0.8, 0.17], [1, 0]]); g.fill();
+  g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.strokeStyle = fade([[0, 0], [0.18, 1], [1, 1]]); g.lineWidth = 1.5; g.lineJoin = "round"; g.stroke();
+  const [x, y] = pts[N - 1]; for (const [r, a] of [[halo, 0.25], [2.5, 1]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = `rgb(${rgb} / ${a})`; g.fill(); }
+};
+window.TOTAL = 10.6;
+window.render = (t) => {
+  win.show(P); glow.draw(20 + t * 2.4);
+  const back = t > BACK; win.select(back ? 1 : 0);
+  // Slots: a row holds its place until it's empty, then the ones under it close up.
+  const left = ([id, , , , at], t) => (at ? (id === "air" && t > BACK ? 1 - eio(ph(t, BACK + 0.1, 0.4)) : eio(ph(t, at + SPAN - 0.12, 0.45))) : 0);
+  // Coming back it goes in by size: above Browsa.
+  let y = 332;
+  ROWS.forEach((r) => {
+    const [id, , , mb, at] = r, e = $("r-" + id), out = left(r, t), now = has(r, t);
+    e.style.transform = `translateY(${y}px)`; e.style.opacity = 1 - ph(out, 0, 0.7); y += 38 * (1 - out);
+    $("b-" + id).style.width = Math.max(1.5, (now / 742) * 100) + "%"; $("v-" + id).textContent = size(now);
+    const busy = at && !(id === "air" && back) ? 0 : id === "app" ? 4 : id === "air" ? Math.round(11 * (1 - ph(t, BACK + 0.8, 0.9)) + 1) : 2; $("c-" + id).textContent = busy + "%";
+    const due = at && t > at; $("b-" + id).style.background = due && !(id === "air" && back) ? "#0a7aff" : "";
+    const age = at ? Math.min(60, 60 - (at - Math.min(t, at)) * 9) : 0; $("a-" + id).textContent = !at || (id === "air" && back) ? "" : age >= 60 ? "1 hr" : Math.floor(age) + " min";
+  });
+  const loaded = ROWS.filter((r) => r[0] !== "app" && has(r, t) > 0).length; $("count").textContent = `${loaded} ${loaded === 1 ? "tab" : "tabs"} loaded, nothing working hard`;
+  $("mem").textContent = size(total(t)); $("cpu").textContent = Math.round(work(t)) + "%";
+  chart("ch1", work, t, 60, "52 199 89"); chart("ch2", total, t, 3300, "10 122 255");
+  // The page loads again.
+  $("p1").style.opacity = back ? 1 : 0; $("p1").firstChild.style.opacity = eo(ph(t, BACK + 0.5, 0.3));
+  u.textContent = back ? "airbnb.com/lofoten/cabins" : "en.wikipedia.org/wiki/Lofoten"; pic.src = back ? src.replace("wikipedia.org", "airbnb.com") : src;
+  $("beam").style.width = (back ? eo(ph(t, BACK + 0.05, 0.6)) * 100 : 0) + "%"; $("beam").style.opacity = back ? 1 - ph(t, BACK + 0.65, 0.25) : 0;
+  point(t, [[6.4, 420, 420], [7.7, 112, 184, 1, 0.9], [9, 330, 330]], 6.5, 9.3);
+  follow(t, [[0, 762, 330, 860], [1.6, 838, 396, 690], [7.0, 520, 320, 1130]], 1.3);
+  $("cam").style.opacity = loopFade(t, TOTAL);
+};
+render(0);
+</script></body></html>

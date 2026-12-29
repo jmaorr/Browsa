@@ -28,14 +28,12 @@ final class SidebarDragging {
         case tab(UUID)
         /// Onto the page, beside what's on screen, in that place from the left.
         case page(Int)
-        /// Back in the thread it was picked up from (see `SplitTabRow`).
-        case thread
 
         var isPinned: Bool { if case .pinned = self { true } else { false } }
         var isFolder: Bool { if case .folder = self { true } else { false } }
         var isToday: Bool { if case .today = self { true } else { false } }
         var isFavourite: Bool { if case .favourite = self { true } else { false } }
-        var index: Int { switch self { case .pinned(let i, _), .today(let i, _), .favourite(let i): i; case .space, .folder, .tab, .page, .thread: 0 } }
+        var index: Int { switch self { case .pinned(let i, _), .today(let i, _), .favourite(let i): i; case .space, .folder, .tab, .page: 0 } }
         var depth: Int { switch self { case .pinned(_, let d): d; case .today(_, let f): f == nil ? 0 : 1; default: 0 } }
     }
 
@@ -47,8 +45,6 @@ final class SidebarDragging {
         let tabID: UUID
         var isFavourite = false
         var isFolder = false
-        /// One tab pulled out of a split's row, which stays where it is.
-        var fromThread = false
         /// Where it came from, for a drag that ends nowhere useful.
         let origin: Target
         /// From the row's top-left corner to the pointer, so the row doesn't jump to the pointer.
@@ -92,8 +88,6 @@ final class SidebarDragging {
 
     // Layout, reported by the views in the sidebar's coordinate space.
     var rowFrames: [UUID: CGRect] = [:]
-    /// Each tab's own line inside a split's row.
-    var threadFrames: [UUID: CGRect] = [:]
     var newTabFrame: CGRect = .zero
     var gapFrame: CGRect = .zero
     /// The favourites grid, or the zone standing in for an empty one. Zero while neither shows.
@@ -142,15 +136,23 @@ final class SidebarDragging {
             ended(fav, in: space, browser: browser)
             return true
         }
+        if let folder = space.todayFolders.first(where: { rowFrames[$0.id]?.contains(a) == true }) {
+            for i in 0...steps {
+                let t = Double(i) / Double(steps)
+                changed(folder: folder.id, from: a, to: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), in: space, browser: browser)
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            try? await Task.sleep(for: .seconds(hold + 0.15))
+            ended(folder: folder.id, in: space, browser: browser)
+            return true
+        }
         let rows = browser.todayRows(in: space).map(\.id) + browser.pinnedRows(in: space).map(\.id)
-        let threaded = space.allTabs.first { threadFrames[$0.id]?.contains(a) == true && browser.rowTabs($0).count > 1 }
-        guard let tab = threaded ?? space.allTabs.first(where: { rows.contains($0.id) && rowFrames[$0.id]?.contains(a) == true }) else { return false }
+        guard let tab = space.allTabs.first(where: { rows.contains($0.id) && rowFrames[$0.id]?.contains(a) == true }) else { return false }
         for i in 0...steps {
             // Ease in and out, like a hand.
             let t = Double(i) / Double(steps)
             let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
-            changed(tab, from: a, to: CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e), in: space, browser: browser,
-                    fromThread: threaded != nil)
+            changed(tab, from: a, to: CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e), in: space, browser: browser)
             try? await Task.sleep(for: .milliseconds(16))
         }
         try? await Task.sleep(for: .seconds(hold))
@@ -160,13 +162,11 @@ final class SidebarDragging {
     }
     #endif
 
-    func isLifted(_ id: UUID) -> Bool { lift.map { !$0.isFavourite && !$0.fromThread && $0.tabID == id } ?? false }
-    /// A tab being pulled out of its split's row.
-    func isPulled(_ id: UUID) -> Bool { lift.map { $0.fromThread && $0.tabID == id } ?? false }
+    func isLifted(_ id: UUID) -> Bool { lift.map { !$0.isFavourite && $0.tabID == id } ?? false }
     /// As tall as what would land in it: a split's row is taller than a tab's.
-    func gapHeight(_ row: CGFloat) -> CGFloat { lift.map { $0.isFavourite || $0.fromThread ? row : max(row, $0.size.height) } ?? row }
+    func gapHeight(_ row: CGFloat) -> CGFloat { lift.map { $0.isFavourite ? row : max(row, $0.size.height) } ?? row }
     /// The tab or folder being dragged, when it's one of those.
-    var liftedID: UUID? { lift.flatMap { $0.isFavourite || $0.fromThread ? nil : $0.tabID } }
+    var liftedID: UUID? { lift.flatMap { $0.isFavourite ? nil : $0.tabID } }
     func isLiftedFavourite(_ id: UUID) -> Bool { lift.map { $0.isFavourite && $0.tabID == id } ?? false }
 
     /// The top-left corner the lifted row is drawn at.
@@ -208,22 +208,22 @@ final class SidebarDragging {
         }
     }
 
-    func changed(_ tab: BrowserTab, _ value: DragGesture.Value, in space: Space, browser: Browser, fromThread: Bool = false) {
-        changed(tab, from: value.startLocation, to: value.location, in: space, browser: browser, fromThread: fromThread)
+    func changed(_ tab: BrowserTab, _ value: DragGesture.Value, in space: Space, browser: Browser) {
+        changed(tab, from: value.startLocation, to: value.location, in: space, browser: browser)
     }
 
-    func changed(_ tab: BrowserTab, from start: CGPoint, to point: CGPoint, in space: Space, browser: Browser, fromThread: Bool = false) {
+    func changed(_ tab: BrowserTab, from start: CGPoint, to point: CGPoint, in space: Space, browser: Browser) {
         guard !settling else { return }
         let start = ReadingDirection.point(start, in: containerSize.width), point = ReadingDirection.point(point, in: containerSize.width)
         self.browser = browser
         if lift == nil {
-            guard let frame = fromThread ? threadFrames[tab.id] : rowFrames[tab.id] else { return }
+            guard let frame = rowFrames[tab.id] else { return }
             favouriteOrder = browser.sortedFavorites.map(\.id)
             favouritesAllowed = canFavourite(tab, browser: browser)
-            let origin = fromThread ? .thread : slot(of: tab, in: space)
+            let origin = slot(of: tab, in: space)
             location = point
             withAnimation(Motion.snappy) {
-                lift = Lift(tabID: tab.id, fromThread: fromThread, origin: origin,
+                lift = Lift(tabID: tab.id, origin: origin,
                             grab: CGSize(width: start.x - frame.minX, height: start.y - frame.minY),
                             size: frame.size)
                 target = origin
@@ -366,13 +366,9 @@ final class SidebarDragging {
 
     // MARK: Today, with its folders
 
-    /// Today's lines as the sidebar shows them. The compact rail has no folder lines: only the tabs, each knowing its folder.
+    /// Today's lines as the sidebar shows them.
     private func todayLines(in space: Space, hiding id: UUID?) -> [TodayLine] {
         guard let browser else { return space.listedToday.map { .tab($0, folder: nil) } }
-        if browser.displayedTabDensity == .compact {
-            return browser.todayRows(in: space).filter { $0.id != id }
-                .map { t in .tab(t, folder: t.todayFolderID.flatMap { space.isTodayFolder($0) ? $0 : nil }) }
-        }
         return browser.todayLines(in: space, hiding: id)
     }
 
@@ -401,30 +397,9 @@ final class SidebarDragging {
         return .today(index, folder: edge >= Self.indent / 2 ? last : nil)
     }
 
-    /// The tab a slot in Today comes before; nil at the end. A folder's line stands for its first tab.
-    private func tab(after index: Int, in lines: [TodayLine], of space: Space) -> BrowserTab? {
-        for line in lines.dropFirst(index) {
-            switch line {
-            case .tab(let t, _): return t
-            case .folder(let f):
-                if let first = f.children.first?.id, let t = space.today.first(where: { $0.id == first }) { return t }
-            }
-        }
-        return nil
-    }
-
     private func drop(_ tab: BrowserTab, at target: Target, lines: [TodayLine], in space: Space, browser: Browser) {
-        var folder: UUID?
-        if case .today(_, let f) = target { folder = f }
-        let row = browser.rowTabs(tab)
-        // Last in a folder: after what's in it, whatever comes next in the list.
-        if let folder, !(target.index < lines.count && lines[target.index].folderID == folder) {
-            browser.put(tab, inTodayFolder: folder, of: space)
-            return
-        }
-        browser.move(tab, before: self.tab(after: target.index, in: lines, of: space), pinned: false)
-        for t in row { t.todayFolderID = folder }
-        browser.scheduleSave()
+        let folder: UUID? = if case .today(_, let f) = target { f } else { nil }
+        browser.place(tab, at: target.index, folder: folder, lines: lines, in: space)
     }
 
     // MARK: Pinned folders
@@ -528,14 +503,12 @@ final class SidebarDragging {
                 else { browser.library.movePinned(id, to: place, in: space) }
                 return
             }
-            let before = tab(after: target.index, in: todayLines(in: space, hiding: id), of: space)
-            if space.isTodayFolder(id) {
-                for tab in space.tabs(inTodayFolder: id) {
-                    browser.library.move(tab, before: before, pinned: false, fallback: space)
-                }
-            } else {
-                browser.library.unpinFolder(id, in: space, before: .some(before))
+            let lines = todayLines(in: space, hiding: id)
+            guard let folder = space.isTodayFolder(id) ? id : browser.library.unpinFolder(id, in: space) else { return }
+            space.placeTodayFolder(folder, at: target.index, lines: lines, isListed: browser.lists) {
+                browser.library.move($0, before: $1, pinned: false, fallback: space)
             }
+            browser.scheduleSave()
         }
     }
 
@@ -567,14 +540,6 @@ final class SidebarDragging {
             return
         }
         DispatchQueue.main.async { [self] in
-            if target == .thread, let home = threadFrames[lift.tabID] {
-                withAnimation(Motion.snappy) {
-                    location = CGPoint(x: home.minX + lift.grab.width, y: home.minY + lift.grab.height)
-                } completion: { [self] in
-                    commit(tab, in: space, browser: browser)
-                }
-                return
-            }
             let firstPin = target?.isPinned == true && browser.pinnedRows(in: space, hiding: lift.tabID).isEmpty
             let landing = firstPin ? pinZoneFrame : gapFrame
             let onto: UUID? = switch target { case .folder(let id)?, .tab(let id)?: id; default: nil }
@@ -614,8 +579,6 @@ final class SidebarDragging {
             withAnimation(Motion.snappy) { browser.openInSplit(tab, at: place) }
             return
         }
-        // Pulled out of its split's row: it's a tab of its own from here on.
-        if lift.fromThread { withAnimation(Motion.snappy) { browser.removeFromSplit(tab) } }
         if case .tab(let id) = target {
             if let other = space.allTabs.first(where: { $0.id == id }) {
                 withAnimation(Motion.snappy) { browser.newFolder(of: other, and: tab, in: space) }
@@ -690,11 +653,6 @@ final class SidebarDragging {
             let panes = browser.shownTabs.count + 1
             let part = (location.x - left) / max(1, (right - left) / CGFloat(panes))
             return .page(min(max(Int(part), 0), panes - 1))
-        }
-        // Still over the thread it's part of.
-        if lift?.fromThread == true, let row = browser?.rowTabs(tab).first, let frame = rowFrames[row.id],
-           location.x > containerSize.width || frame.insetBy(dx: -20, dy: 0).contains(location) {
-            return .thread
         }
         // Up among the favourites: the slot is the number of tiles before the pointer, reading
         // left to right, top to bottom.
@@ -783,13 +741,7 @@ struct LiftedTabRow: View {
                                height: compactCard ? TabDensity.compact.rowHeight : lift.size.height)
                         .opacity(asTile ? 0 : 1)
                 } else {
-                    Group {
-                        if lift.fromThread {
-                            TabRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
-                        } else {
-                            SidebarRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
-                        }
-                    }
+                    SidebarRow(tab: tab, selected: selected || !dragging.settling, isLifted: true)
                         .frame(width: lift.size.width, height: lift.size.height)
                         .opacity(asTile ? 0 : 1)
                 }

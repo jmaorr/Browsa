@@ -39,7 +39,10 @@ final class AgentBridge {
     static let idleAfter: TimeInterval = 10 * 60
 
     var isEnabled: Bool {
-        didSet { Preferences.agentsEnabled = isEnabled; isEnabled ? start() : stop() }
+        didSet {
+            Preferences.agentsEnabled = isEnabled
+            if isEnabled { start() } else { endCalls(); stop() }
+        }
     }
     /// After Stop: every call is refused, reads included, until resumed.
     private(set) var isPaused = false
@@ -83,7 +86,7 @@ final class AgentBridge {
     }
 
     func isConnected(_ client: AgentClient) -> Bool {
-        connectedAgents.contains { $0 != AgentDemo.agentName && client.matches($0) }
+        isEnabled && connectedAgents.contains { $0 != AgentDemo.agentName && client.matches($0) }
     }
 
     func add(_ client: AgentClient) async { await setup.add(client, name: Self.mcpName, url: endpoint, token: token) }
@@ -159,7 +162,7 @@ final class AgentBridge {
     }
 
     /// Takes back everything allowed so far.
-    func forgetGrants() { grants.removeAll() }
+    func forgetGrants() { grants.removeAll(); declined.removeAll() }
 
     // MARK: Stop
 
@@ -167,9 +170,19 @@ final class AgentBridge {
     /// close as "Don't Allow", Agent space pages stop loading, and nothing runs until Resume.
     func stopAll() {
         isPaused = true
+        endCalls()
+    }
+
+    /// Ends what's running and what's waiting on you. Turning agents off does this too.
+    private func endCalls() {
         toolbox.stopAll()
-        withAnimation(.easeInOut(duration: 0.4)) { presence.removeAll() }
+        actingTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.4)) { presence.removeAll(); isActing = false }
         for id in requests.map(\.id) { answer(id, allow: false) }
+        // Nothing's waiting on you any more. A tab you took yourself stays yours.
+        holds = holds.filter { $0.value.reason == nil }
+        // Closed by Stop, not refused by you.
+        declined.removeAll()
         if let space = existingAgentSpace {
             for tab in space.today where tab.isLoading { library.controller(for: tab).page.stopLoading() }
         }
@@ -177,7 +190,15 @@ final class AgentBridge {
 
     func resume() { isPaused = false }
 
-    func clearActivity() { activity.removeAll() }
+    func clearActivity() { activity.removeAll(); activityText.removeAll(); activitySteps.removeAll() }
+
+    /// Stop, from a window: with a way back, since the bars that said Stop go away with it.
+    func stopAll(from window: Browser) {
+        stopAll()
+        window.showToast(String(localized: "Agents stopped"), actions: [
+            ToastAction(title: String(localized: "Resume")) { [weak self] in self?.resume() }
+        ])
+    }
 
     // MARK: The Agent space
 
@@ -252,7 +273,9 @@ final class AgentBridge {
 
     /// Watch: shows the agent's current tab (or the Agent space) in the window you're using.
     func watch(in window: Browser) {
-        let tab = currentStep?.tabID.flatMap { library.tab(id: $0) } ?? agentSpace.today.first
+        let tab = card?.tabID.flatMap { library.tab(id: $0) } ?? agentSpace.today.first
+        // One of your own tabs: it stays in the window it's in.
+        if let tab, !isInAgentSpace(tab) { return AgentAsk.show(tab.id, in: window) }
         // The agent's tabs move to the window watching them.
         for t in agentSpace.today where t.favoriteID == nil { t.windowKey = window.windowKey }
         window.selectSpace(agentSpace)
@@ -291,6 +314,10 @@ final class AgentBridge {
         let tabID: UUID?
         let text: String
         let at: Date
+        /// The agent handed you a tab: `text` is what for.
+        var needsYou = false
+        /// Short, as the sidebar is narrow. The icon beside it says who.
+        @MainActor var title: String { needsYou ? String(localized: "Needs you") : AgentIdentity.displayName(caller) }
     }
 
     /// The last thing an agent did, while it's fresh.
@@ -302,13 +329,28 @@ final class AgentBridge {
     private(set) var lastSeen: [String: Date] = [:]
     @ObservationIgnored private var actingTask: Task<Void, Never>?
 
+    /// What the sidebar's agent card says: first what's waiting on you, for as long as it waits, then what's
+    /// happening now. Nil when there's nothing to say.
+    var card: Step? {
+        guard isEnabled else { return nil }
+        if let ask = requests.first {
+            var tab: UUID?
+            if case .yourTab(let id, _) = ask.grant { tab = id }
+            return Step(caller: ask.caller, tabID: tab, text: String(localized: "Waiting for you to allow"), at: ask.at)
+        }
+        if let (id, hold) = holds.first(where: { $0.value.reason != nil && library.tab(id: $0.key) != nil }) {
+            return Step(caller: hold.caller, tabID: id, text: hold.reason ?? "", at: .distantPast, needsYou: true)
+        }
+        return isActing ? currentStep : nil
+    }
+
     func isIdle(_ agent: String) -> Bool {
         lastSeen[agent].map { Date().timeIntervalSince($0) > Self.idleAfter } ?? true
     }
 
     // MARK: On the page
 
-    /// An agent at work in one tab: what the glow, the cursor and the bar on that page show.
+    /// An agent at work in one tab: what the cursor and the bar on that page show.
     struct Presence: Equatable {
         var caller: String
         /// "Clicking ‘Add to basket’".
@@ -340,6 +382,7 @@ final class AgentBridge {
 
     /// Take Over: agents keep off this tab from their next step on.
     func takeOver(_ tab: UUID, caller: String? = nil, reason: String? = nil) {
+        led[tab] = nil
         holds[tab] = Hold(caller: caller ?? presence[tab]?.caller ?? "", reason: reason)
         presence[tab] = nil
     }
@@ -354,6 +397,9 @@ final class AgentBridge {
         fields["text"] = text
         fields["url"] = url?.absoluteString
         let sentence = AgentWords.sentence(tool: tool, fields: fields, tabTitle: tab.displayTitle)
+        if let call = AgentToolbox.currentCall {
+            if manyStepCalls.contains(call) { activitySteps[call, default: []].append(sentence) } else { activityText[call] = sentence }
+        }
         withAnimation(Motion.snappy) { currentStep = Step(caller: caller, tabID: tab.id, text: sentence, at: Date()) }
         show(tab.id, caller: caller, text: AgentWords.caption(sentence))
     }
@@ -377,6 +423,7 @@ final class AgentBridge {
     func clicked(in tab: BrowserTab) { presence[tab.id]?.clicks += 1 }
 
     private func show(_ id: UUID, caller: String, text: String) {
+        library.noteInUse([id])
         var p = presence[id] ?? Presence(caller: caller, text: text)
         p.caller = caller; p.text = text; p.at = Date()
         if presence[id] == nil { withAnimation(.easeOut(duration: 0.45)) { presence[id] = p } } else { presence[id] = p }
@@ -398,7 +445,7 @@ final class AgentBridge {
 
     /// Closes a tab in the Agent space.
     func close(_ tab: BrowserTab) {
-        presence[tab.id] = nil; holds[tab.id] = nil; nextNumber[tab.id] = nil
+        presence[tab.id] = nil; holds[tab.id] = nil; nextNumber[tab.id] = nil; heldBack[tab.id] = nil
         library.close(tab)
     }
 
@@ -409,7 +456,9 @@ final class AgentBridge {
         let tab = tool.name.hasPrefix("page_") ? self.tab(args["tab"]?.string) : nil
         if let tab { prepare(tab) }
         if let tab, isInAgentSpace(tab) { follow(tab) }
-        let fields = AgentWords.fields(args)
+        var fields = AgentWords.fields(args)
+        // Not until it's known what the field is: it may be a password.
+        if tool.name == "page_type" { fields["text"] = nil }
         let text = AgentWords.sentence(tool: tool.name, fields: fields, tabTitle: tab?.displayTitle)
         withAnimation(Motion.snappy) {
             currentStep = Step(caller: caller, tabID: tab?.id, text: text, at: Date())
@@ -459,7 +508,14 @@ final class AgentBridge {
     /// Agents panel, which opens in the window you're using, so it never takes the keyboard.
     func ask(_ grant: AgentAccess.Grant, caller: String, action: String) async -> Bool {
         if grants.contains(grant) { return true }
-        if isPaused { return false }
+        if isPaused || !isEnabled { return false }
+        // The agent took the tab there itself: your yes goes with it.
+        if case .yourTab(let id, _) = grant, let at = led[id], Date().timeIntervalSince(at) < Self.leadsFor {
+            grants.insert(grant)
+            return true
+        }
+        // An agent that tries again straight away doesn't get to ask you again.
+        if let at = declined[grant], Date().timeIntervalSince(at) < Self.declinedFor { return false }
         let request: AgentRequest
         if let existing = requests.first(where: { $0.grant == grant }) {
             request = existing
@@ -477,9 +533,58 @@ final class AgentBridge {
         guard let i = requests.firstIndex(where: { $0.id == id }) else { return }
         let request = requests.remove(at: i)
         if allow, !isPaused { grants.insert(request.grant) }
+        declined[request.grant] = allow ? nil : Date()
         for cont in waiting.removeValue(forKey: id) ?? [] { cont.resume(returning: allow && !isPaused) }
         updateDriving()
     }
+
+    /// When an agent last did something in a tab that could take it to another page.
+    @ObservationIgnored private var led: [UUID: Date] = [:]
+    /// Long enough for a slow page and the redirects of a sign-in.
+    private static let leadsFor: TimeInterval = 30
+
+    /// An agent is about to act in a tab it may use. Where the tab goes next is its doing.
+    func leads(_ tab: BrowserTab) { if !isInAgentSpace(tab) { led[tab.id] = Date() } }
+    /// You took the tab somewhere yourself, so an agent asks before using it there.
+    func userLeads(_ tab: BrowserTab) { led[tab.id] = nil }
+
+    /// What you said no to, and when.
+    @ObservationIgnored private var declined: [AgentAccess.Grant: Date] = [:]
+    private static let declinedFor: TimeInterval = 60
+
+    /// The site a script may run on in this tab, as the tab's address says now, once you've allowed it. Nil in
+    /// the Agent space, where any site is fine. The script checks it again in the page (`AgentPageScript.call`).
+    func allowedSite(in tab: BrowserTab, host: String? = nil) async throws -> String? {
+        guard !isInAgentSpace(tab) else { return nil }
+        let site = AgentAccess.site(host ?? tab.url?.host() ?? "")
+        let caller = AgentToolbox.currentCaller?.name ?? currentStep?.caller ?? "An agent"
+        guard await ask(.yourTab(tab.id, host: site), caller: caller, action: "Carry on") else {
+            throw Refused(site: site)
+        }
+        return site
+    }
+
+    /// Whether agents can use this tab as it is, without asking you.
+    func maySee(_ tab: BrowserTab) -> Bool {
+        isInAgentSpace(tab) || grants.contains(.yourTab(tab.id, host: AgentAccess.site(tab.url?.host() ?? "")))
+    }
+
+    /// One of your tabs went to a site you haven't let agents use it on.
+    struct Refused: LocalizedError {
+        let site: String
+        var errorDescription: String? { "The tab is on \(site.isEmpty ? "another page" : site) now, and the user declined that in Browsa." }
+    }
+
+    // MARK: What a page tries while an agent works in it
+
+    /// Whether an agent is at work in this tab, so what the page does next is probably the agent's doing.
+    func isWorking(in tab: BrowserTab) -> Bool { isEnabled && presence[tab.id] != nil }
+
+    /// Things Browsa kept a page from doing, to tell the agent with its next answer.
+    @ObservationIgnored private var heldBack: [UUID: [String]] = [:]
+
+    func holdBack(_ tab: BrowserTab, _ what: String) { heldBack[tab.id, default: []].append(what) }
+    func takeHeldBack(_ tab: BrowserTab) -> [String] { heldBack.removeValue(forKey: tab.id) ?? [] }
 
     private func title(of grant: AgentAccess.Grant) -> String? {
         guard case .yourTab(let id, _) = grant else { return nil }
@@ -495,10 +600,14 @@ final class AgentBridge {
     /// The plain sentence for each activity row, written when the call started (with names the
     /// page had then).
     private(set) var activityText: [UUID: String] = [:]
+    /// What a call of several steps (`page_do`) did, one line each.
+    private(set) var activitySteps: [UUID: [String]] = [:]
+    @ObservationIgnored private var manyStepCalls: Set<UUID> = []
 
     private func record(_ entry: AgentActivity) {
-        // Again when it ends: by then a click knows the name of what it clicked.
-        if activityText[entry.id] == nil || ["page_click", "page_type"].contains(entry.tool), let step = currentStep, step.caller == entry.caller, Date().timeIntervalSince(step.at) < 3 {
+        if entry.tool == "page_do", entry.outcome == .running { manyStepCalls.insert(entry.id) } else { manyStepCalls.remove(entry.id) }
+        // A click or typing says more once it has found what it's about (`narrate`).
+        if activityText[entry.id] == nil, let step = currentStep, step.caller == entry.caller, Date().timeIntervalSince(step.at) < 3 {
             activityText[entry.id] = step.text
         }
         var entry = entry
@@ -507,11 +616,17 @@ final class AgentBridge {
            case let id = String(entry.summary[range].dropFirst(5)) {
             entry.summary.replaceSubrange(range, with: "tab: “\(tab(id)?.displayTitle ?? "closed tab")”")
         }
+        // What was typed may be a password. The sentence says it when it isn't.
+        entry.summary.replace(#/\bsteps: .*?(?=, tab: |$)/#, with: "steps: …")
+        if entry.tool == "page_type" { entry.summary.replace(#/\btext: .*$/#, with: "text: …") }
         if let i = activity.firstIndex(where: { $0.id == entry.id }) {
             activity[i] = entry
         } else {
             activity.insert(entry, at: 0)
-            if activity.count > 200 { activity.removeLast() }
+            if activity.count > 200 {
+                let old = activity.removeLast().id
+                activityText[old] = nil; activitySteps[old] = nil
+            }
         }
     }
 }

@@ -141,6 +141,67 @@ import Testing
         #expect((0...50).contains(remaining))
     }
 
+    /// WebKit hides the address and title of a tab on a site the extension can't open, everywhere but in a full list.
+    @Test func hiddenTabsAreFilledInFromTheList() throws {
+        let resource = try #require(Bundle.module.url(forResource: "extension-compat", withExtension: "js"))
+        let context = try #require(JSContext())
+        var failure: String?
+        context.exceptionHandler = { _, e in failure = e?.toString() }
+        context.evaluateScript("""
+        var said = {}, heard = [], fire = null, nothing = () => {};
+        const list = () => [
+          { id: 1, url: 'https://www.example.com/a?b=1', title: 'Example [one]' },
+          { id: 2, url: 'http://other.test/', title: 'Other' },
+        ];
+        const event = (keep) => ({ addListener: (fn) => { if (keep) fire = fn; }, removeListener: nothing, hasListener: () => false });
+        globalThis.setTimeout = nothing;
+        // What a page has and a bare script engine doesn't, as far as this script needs it.
+        globalThis.EventTarget = class {};
+        globalThis.URL = class {
+          constructor(text) {
+            const m = /^([a-z]+:)\\/\\/([^\\/:?#]*)(:\\d+)?([^?#]*)(\\?[^#]*)?/.exec(text);
+            if (!m) throw new TypeError('Invalid URL');
+            Object.assign(this, { href: text, protocol: m[1], hostname: m[2], host: m[2] + (m[3] || ''), pathname: m[4] || '/', search: m[5] || '' });
+          }
+        };
+        globalThis.location = { href: 'chrome-extension://x/page.html' };
+        globalThis.chrome = {
+          runtime: { id: 'x', getManifest: () => ({ manifest_version: 3, permissions: ['tabs'] }), getURL: (p) => 'chrome-extension://x/' + p,
+                     sendNativeMessage: () => Promise.resolve({}), onMessage: event() },
+          tabs: {
+            query: (info, cb) => { const r = Object.keys(info).some((k) => k === 'url' || k === 'title') ? [] : list(); return cb ? cb(r) : Promise.resolve(r); },
+            get: (id, cb) => { const r = id === 9 ? undefined : { id }; return cb ? cb(r) : Promise.resolve(r); },
+            onUpdated: event(true), onCreated: event(),
+          },
+        };
+        """)
+        context.evaluateScript(try String(contentsOf: resource, encoding: .utf8))
+        #expect(failure == nil)
+        context.evaluateScript("""
+        chrome.tabs.get(1).then((t) => { said.get = t.url + ' ' + t.title; });
+        chrome.tabs.get(2, (t) => { said.callback = t.url; });
+        chrome.tabs.get(9, (t) => { said.missing = String(t); });
+        const ask = (name, info) => chrome.tabs.query(info).then((r) => { said[name] = r.map((t) => t.id).join(); });
+        ask('site', { url: '*://*.example.com/*' });
+        ask('path', { url: ['https://www.example.com/a?b=*', 'http://other.test/nope'] });
+        ask('lookalike', { url: '*://*.ple.com/*' });
+        ask('title', { title: 'Example [one]' });
+        ask('all', { url: '<all_urls>' });
+        chrome.tabs.onUpdated.addListener((id, change, tab) => heard.push([id, change.url || '', tab.url].join(' ')));
+        fire(1, { url: '', status: 'loading' }, { id: 1 });
+        fire(2, { status: 'complete' }, { id: 2, url: 'http://other.test/' });
+        """)
+        #expect(failure == nil)
+        func said(_ name: String) -> String? { context.evaluateScript("said.\(name)")?.toString() }
+        #expect(said("get") == "https://www.example.com/a?b=1 Example [one]")
+        #expect(said("callback") == "http://other.test/")
+        #expect(said("missing") == "undefined")
+        #expect(said("site") == "1" && said("path") == "1" && said("lookalike") == "" && said("title") == "1" && said("all") == "1,2")
+        // In the order they came, though only the first had to wait.
+        #expect(context.evaluateScript("heard.join('|')")?.toString()
+                == "1 https://www.example.com/a?b=1 https://www.example.com/a?b=1|2  http://other.test/")
+    }
+
     private func withPreparedExtension(worker: String, type: String? = nil, id: String = "chrome:worker-path-test",
                                        contentScripts: [[String: Any]]? = nil,
                                        _ body: (URL, [String: Any]) throws -> Void) throws {

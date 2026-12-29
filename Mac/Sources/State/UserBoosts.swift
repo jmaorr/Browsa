@@ -337,6 +337,7 @@ enum ZapPicker {
     static let script = picker(String(localized: "Click to zap · Esc to stop"), "255,59,48")
 
     private static func picker(_ tip: String, _ rgb: String) -> String { """
+    window.__browsaStopZap?.();
     return await new Promise((resolve) => {
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid rgb(\(rgb));background:rgba(\(rgb),.12);border-radius:6px;transition:all .06s ease-out;';
@@ -384,8 +385,10 @@ enum ZapPicker {
         removeEventListener('click', click, true);
         removeEventListener('keydown', key, true);
         box.remove(); tip.remove();
+        delete window.__browsaStopZap;
         resolve(value);
       };
+      window.__browsaStopZap = () => finish(null);
       const click = (e) => {
         e.preventDefault(); e.stopPropagation();
         if (!target) return finish(null);
@@ -450,9 +453,31 @@ enum ZapPicker {
     return true;
     """
 
+    /// The page being pointed at now.
+    @MainActor private static var picking: (any EnginePage)?
+    /// Which go this is, so one that was stopped doesn't end the next.
+    @MainActor private static var turn = 0
+
+    /// Calls it off, from Browsa's side: the page only hears Escape while it has the keyboard, and it often hasn't
+    /// (Zap starts from a panel, a menu or the command bar). False if nothing was being zapped, or not in `window`.
+    @MainActor @discardableResult static func stop(in window: NSWindow? = nil) -> Bool {
+        guard let page = picking, window == nil || page.view.window === window else { return false }
+        picking = nil
+        Task { _ = try? await page.evaluate("window.__browsaStopZap?.(); return true;", inWorld: PageBoost.world) }
+        return true
+    }
+
+    /// Asking again while it's on turns it off.
     @MainActor static func pick(on page: any EnginePage) async -> SiteBoost.Zap? {
+        let again = picking === page
+        if stop(), again { return nil }
         ZapDust.prepare()
-        guard let raw = try? await page.evaluate(script, inWorld: PageBoost.world) as? [String: Any],
+        picking = page
+        turn += 1
+        let mine = turn
+        let answer = try? await page.evaluate(script, inWorld: PageBoost.world)
+        if turn == mine { picking = nil }
+        guard let raw = answer as? [String: Any],
               let selector = raw["selector"] as? String, !selector.isEmpty else { return nil }
         await remove(raw, on: page)
         Task {
@@ -484,16 +509,27 @@ enum ZapPicker {
         guard browser.currentTab?.isPrivate != true else {
             browser.showToast(String(localized: "Boosts aren't saved from private tabs")); return
         }
-        guard let url = browser.currentTab?.url, let page = browser.currentController?.page,
+        // Behind an error page there's nothing to point at.
+        guard let url = browser.currentTab?.url, browser.currentTab?.loadError == nil, let page = browser.currentController?.page,
               BoostStore.shared.boostOrNew(for: url) != nil else { return }
         Task {
             guard let zap = await pick(on: page), var boost = BoostStore.shared.boostOrNew(for: url) else { return }
+            let wasOn = boost.isOn
             boost.zaps.append(zap)
             // An imported script still asks before it first runs; the zap is kept either way.
             if BoostStore.approveScript(&boost) { boost.isOn = true }
             BoostStore.shared.save(boost)
             await BoostStore.shared.preview(boost, on: page)
-            browser.showToast(String(localized: "Zapped. It stays hidden on \(boost.host)"))
+            browser.showToast(String(localized: "Zapped. It stays hidden on \(boost.host)"), actions: [
+                ToastAction(title: String(localized: "Undo")) {
+                    // Only this zap: the Boost may have changed since.
+                    guard var now = BoostStore.shared.boosts.first(where: { $0.id == boost.id }) else { return }
+                    now.zaps.removeAll { $0.id == zap.id }
+                    if !wasOn { now.isOn = false }
+                    BoostStore.shared.save(now)
+                    if browser.currentController?.page === page { Task { await BoostStore.shared.preview(now, on: page) } }
+                }
+            ])
         }
     }
 }
