@@ -54,8 +54,10 @@ struct KeyCombo: Codable, Hashable, Sendable {
         if modifiers.contains(.shift) { s += "⇧" }
         if modifiers.contains(.command) { s += "⌘" }
         let glyphs = ["tab": "⇥", "left": "←", "right": "→", "up": "↑", "down": "↓",
-                      "return": "↩", "delete": "⌫", "space": "Space", "escape": "⎋"]
-        return s + (glyphs[key] ?? key.uppercased())
+                      "return": "↩", "delete": "⌫", "space": String(localized: "Space"), "escape": "⎋"]
+        let keys = s + (glyphs[key] ?? key.uppercased())
+        // Kept the same way round in Arabic too: ⌘2, not 2⌘.
+        return ReadingDirection.isRightToLeft ? "\u{2066}\(keys)\u{2069}" : keys
     }
 
     var keyboardShortcut: KeyboardShortcut {
@@ -74,18 +76,18 @@ struct KeyCombo: Codable, Hashable, Sendable {
     /// Kept for macOS and editing everywhere, or fixed in Browsa: never offered to an action.
     static let reserved: [KeyCombo: String] = {
         var r: [KeyCombo: String] = [:]
-        for (k, name) in [("q", "Quit"), ("h", "Hide"), ("m", "Minimise"), (",", "Settings"), ("c", "Copy"),
-                          ("v", "Paste"), ("x", "Cut"), ("z", "Undo"), ("a", "Select All"), ("`", "Cycle Windows"),
-                          ("=", "Zoom In"), ("-", "Zoom Out"), ("0", "Actual Size"), ("tab", "Switch Apps")] {
+        for (k, name) in [("q", String(localized: "Quit")), ("h", String(localized: "Hide")), ("m", String(localized: "Minimise")), (",", String(localized: "Settings")), ("c", String(localized: "Copy")),
+                          ("v", String(localized: "Paste")), ("x", String(localized: "Cut")), ("z", String(localized: "Undo")), ("a", String(localized: "Select All")), ("`", String(localized: "Cycle Windows")),
+                          ("=", String(localized: "Zoom In")), ("-", String(localized: "Zoom Out")), ("0", String(localized: "Actual Size")), ("tab", String(localized: "Switch Apps"))] {
             r[KeyCombo(k)] = name
         }
-        r[KeyCombo("z", [.command, .shift])] = "Redo"
-        r[KeyCombo("=", [.command, .shift])] = "Zoom In"
-        r[KeyCombo("tab", .control)] = "Next Tab"
-        r[KeyCombo("tab", [.control, .shift])] = "Previous Tab"
+        r[KeyCombo("z", [.command, .shift])] = String(localized: "Redo")
+        r[KeyCombo("=", [.command, .shift])] = String(localized: "Zoom In")
+        r[KeyCombo("tab", .control)] = String(localized: "Next Tab")
+        r[KeyCombo("tab", [.control, .shift])] = String(localized: "Previous Tab")
         for n in 1...9 {
-            r[KeyCombo("\(n)")] = n == 9 ? "Last Tab" : "Tab \(n)"
-            r[KeyCombo("\(n)", .control)] = "Space \(n)"
+            r[KeyCombo("\(n)")] = n == 9 ? String(localized: "Last Tab") : String(localized: "Tab \(n)")
+            r[KeyCombo("\(n)", .control)] = String(localized: "Space \(n)")
         }
         return r
     }()
@@ -93,22 +95,31 @@ struct KeyCombo: Codable, Hashable, Sendable {
 
 // MARK: - Actions
 
-/// A preset is a whole set of keys: Arc's (Browsa's own), Chrome's or Safari's.
+/// A preset is a whole set of keys: Browsa's own (close to Arc's), or another browser's. Where that browser
+/// has no key for something, Browsa's stays, unless it's taken.
 enum ShortcutPreset: String, CaseIterable, Identifiable, Sendable {
-    case browsa, chrome, safari
+    case browsa, arc, dia, zen, chrome, firefox, safari
     var id: String { rawValue }
     var title: String {
         switch self {
         case .browsa: "Browsa"
+        case .arc: "Arc"
+        case .dia: "Dia"
+        case .zen: "Zen"
         case .chrome: "Chrome"
+        case .firefox: "Firefox"
         case .safari: "Safari"
         }
     }
     var summary: String {
         switch self {
-        case .browsa: "Arc's keys: ⌘D pins a tab, ⌘S shows the sidebar, ⌥⌘↓ moves down your tabs."
-        case .chrome: "Chrome's keys: ⌘D adds a favourite, ⌥⌘→ moves between tabs, ⇧⌘R reloads without the cache."
-        case .safari: "Safari's keys: ⌘D adds a favourite, ⇧⌘L shows the sidebar, ⌥⌘L opens Downloads."
+        case .browsa: String(localized: "Close to Arc's keys: ⌘D pins a tab, ⌘S shows the sidebar, ⇧⌘R opens Reader.")
+        case .arc: String(localized: "Arc's keys: ⌘D pins a tab, ⌥⌘↓ moves down your tabs, ⇧⌘R reloads without the cache.")
+        case .dia: String(localized: "Dia's keys: ⌘\\ shows the sidebar, ⌘D adds a favourite.")
+        case .zen: String(localized: "Zen's keys: ⇧⌘D pins a tab, ⌥⌘→ moves between Spaces, ⌥⌘V adds a Split View.")
+        case .chrome: String(localized: "Chrome's keys: ⌘D adds a favourite, ⌥⌘→ moves between tabs, ⇧⌘R reloads without the cache.")
+        case .firefox: String(localized: "Firefox's keys: ⇧⌘P opens a private tab, ⌘J opens Downloads, ⇧⌘H opens the archive.")
+        case .safari: String(localized: "Safari's keys: ⌘D adds a favourite, ⇧⌘L shows the sidebar, ⌥⌘L opens Downloads.")
         }
     }
 }
@@ -133,65 +144,76 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case copyLink = "copy-link", copyMarkdown = "copy-markdown"
     case reader, inspector, pictureInPicture = "picture-in-picture"
     case captureArea = "capture-area", captureVisible = "capture-visible", captureFullPage = "capture-full-page"
+    case captureElement = "capture-element"
 
     var id: String { rawValue }
 
     enum Group: String, CaseIterable, Identifiable {
-        case tabs = "Tabs", spaces = "Spaces and Window", page = "Page"
+        case tabs = "Tabs", spaces = "Spaces and Sidebars", page = "Page", tools = "Tools"
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .tabs: String(localized: "Tabs")
+            case .spaces: String(localized: "Spaces and Sidebars")
+            case .page: String(localized: "Page")
+            case .tools: String(localized: "Tools")
+            }
+        }
     }
 
     var group: Group {
         switch self {
         case .newTab, .openLocation, .commands, .newWindow, .privateTab, .littleWindow, .close, .reopen, .closeOthers,
              .clearToday, .nextTab, .previousTab, .pin, .favourite, .archive, .newFolder, .splitView: .tabs
-        case .nextSpace, .previousSpace, .sidebar, .panel, .notes, .comment, .downloads: .spaces
+        case .nextSpace, .previousSpace, .sidebar, .panel: .spaces
+        case .notes, .comment, .downloads, .captureArea, .captureVisible, .captureFullPage, .captureElement: .tools
         default: .page
         }
     }
 
     var title: String {
         switch self {
-        case .newTab: "New Tab"
-        case .openLocation: "Open Location"
-        case .commands: "Commands and Tools"
-        case .newWindow: "New Window"
-        case .littleWindow: "New Little Window"
-        case .privateTab: "New Private Tab"
-        case .close: "Close Tab"
-        case .reopen: "Reopen Closed Tab"
-        case .closeOthers: "Close Other Tabs"
-        case .clearToday: "Clear Today's Tabs"
-        case .nextTab: "Next Tab"
-        case .previousTab: "Previous Tab"
-        case .pin: "Pin Tab"
-        case .favourite: "Add to Favourites"
-        case .archive: "Archived Tabs"
-        case .newFolder: "New Folder"
-        case .splitView: "Add Split View"
-        case .nextSpace: "Next Space"
-        case .previousSpace: "Previous Space"
-        case .sidebar: "Show or Hide Sidebar"
-        case .panel: "Show or Hide Panel"
-        case .notes: "Notes"
-        case .comment: "Comment on Page"
-        case .downloads: "Downloads"
-        case .back: "Back"
-        case .forward: "Forward"
-        case .reload: "Reload Page"
-        case .hardReload: "Reload Without Cache"
-        case .stop: "Stop"
-        case .find: "Find"
-        case .findNext: "Find Next"
-        case .findPrevious: "Find Previous"
-        case .copyLink: "Copy Link"
-        case .copyMarkdown: "Copy Link as Markdown"
-        case .reader: "Show or Hide Reader"
-        case .inspector: "Web Inspector"
-        case .pictureInPicture: "Picture in Picture"
-        case .captureArea: "Capture Area"
-        case .captureVisible: "Capture Visible Page"
-        case .captureFullPage: "Capture Full Page"
+        case .newTab: String(localized: "New Tab")
+        case .openLocation: String(localized: "Open Location")
+        case .commands: String(localized: "Commands and Tools")
+        case .newWindow: String(localized: "New Window")
+        case .littleWindow: String(localized: "New Little Window")
+        case .privateTab: String(localized: "New Private Tab")
+        case .close: String(localized: "Close Tab")
+        case .reopen: String(localized: "Reopen Closed Tab")
+        case .closeOthers: String(localized: "Close Other Tabs")
+        case .clearToday: String(localized: "Clear Today's Tabs")
+        case .nextTab: String(localized: "Next Tab")
+        case .previousTab: String(localized: "Previous Tab")
+        case .pin: String(localized: "Pin Tab")
+        case .favourite: String(localized: "Add to Favourites")
+        case .archive: String(localized: "Archived Tabs")
+        case .newFolder: String(localized: "New Folder")
+        case .splitView: String(localized: "Add Split View")
+        case .nextSpace: String(localized: "Next Space")
+        case .previousSpace: String(localized: "Previous Space")
+        case .sidebar: String(localized: "Show or Hide Sidebar")
+        case .panel: String(localized: "Show or Hide Panel")
+        case .notes: String(localized: "Notes")
+        case .comment: String(localized: "Comment on Page")
+        case .downloads: String(localized: "Downloads")
+        case .back: String(localized: "Back")
+        case .forward: String(localized: "Forward")
+        case .reload: String(localized: "Reload Page")
+        case .hardReload: String(localized: "Reload Without Cache")
+        case .stop: String(localized: "Stop")
+        case .find: String(localized: "Find")
+        case .findNext: String(localized: "Find Next")
+        case .findPrevious: String(localized: "Find Previous")
+        case .copyLink: String(localized: "Copy Link")
+        case .copyMarkdown: String(localized: "Copy Link as Markdown")
+        case .reader: String(localized: "Show or Hide Reader")
+        case .inspector: String(localized: "Web Inspector")
+        case .pictureInPicture: String(localized: "Picture in Picture")
+        case .captureArea: String(localized: "Capture Area")
+        case .captureVisible: String(localized: "Capture Visible Page")
+        case .captureFullPage: String(localized: "Capture Full Page")
+        case .captureElement: String(localized: "Capture Element")
         }
     }
 
@@ -207,57 +229,66 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case (.openLocation, _): return [k("l")]
         case (.commands, _): return [k("k")]
         case (.newWindow, _): return [k("n")]
-        // No key until you give it one: Arc's ⌥⌘N is New Folder here.
-        case (.littleWindow, _): return []
+        // Arc's key for it.
+        case (.littleWindow, _): return [k("n", optCmd)]
+        case (.privateTab, .firefox), (.privateTab, .zen): return [k("p", shiftCmd)]
         case (.privateTab, _): return [k("n", shiftCmd)]
         case (.close, _): return [k("w")]
         case (.reopen, _): return [k("t", shiftCmd)]
         case (.closeOthers, _): return [k("w", optCmd)]
         case (.clearToday, _): return [k("k", shiftCmd)]
-        case (.nextTab, .browsa): return [k("down", optCmd), k("]", shiftCmd)]
-        case (.nextTab, .chrome): return [k("right", optCmd), k("]", shiftCmd)]
-        case (.nextTab, .safari): return [k("]", shiftCmd)]
-        case (.previousTab, .browsa): return [k("up", optCmd), k("[", shiftCmd)]
-        case (.previousTab, .chrome): return [k("left", optCmd), k("[", shiftCmd)]
-        case (.previousTab, .safari): return [k("[", shiftCmd)]
-        case (.pin, .browsa): return [k("d")]
+        case (.nextTab, .browsa), (.nextTab, .arc): return [k("down", optCmd), k("]", shiftCmd)]
+        case (.nextTab, .chrome), (.nextTab, .firefox): return [k("right", optCmd), k("]", shiftCmd)]
+        case (.nextTab, .safari), (.nextTab, .dia), (.nextTab, .zen): return [k("]", shiftCmd)]
+        case (.previousTab, .browsa), (.previousTab, .arc): return [k("up", optCmd), k("[", shiftCmd)]
+        case (.previousTab, .chrome), (.previousTab, .firefox): return [k("left", optCmd), k("[", shiftCmd)]
+        case (.previousTab, .safari), (.previousTab, .dia), (.previousTab, .zen): return [k("[", shiftCmd)]
+        case (.pin, .browsa), (.pin, .arc): return [k("d")]
         case (.pin, _): return [k("d", shiftCmd)]
-        case (.favourite, .browsa): return [k("d", shiftCmd)]
+        case (.favourite, .browsa), (.favourite, .arc): return [k("d", shiftCmd)]
         case (.favourite, _): return [k("d")]
+        case (.archive, .firefox), (.archive, .zen): return [k("h", shiftCmd)]
         case (.archive, _): return [k("y")]
-        case (.newFolder, _): return [k("n", optCmd)]
+        case (.newFolder, _): return [k("n", ctrlCmd)]
+        case (.splitView, .zen): return [k("v", optCmd)]
         // Arc's key for it.
         case (.splitView, _): return [k("=", [.control, .shift])]
-        case (.nextSpace, .chrome): return [k("right", ctrlCmd)]
+        case (.nextSpace, .chrome), (.nextSpace, .firefox): return [k("right", ctrlCmd)]
         case (.nextSpace, _): return [k("right", optCmd)]
-        case (.previousSpace, .chrome): return [k("left", ctrlCmd)]
+        case (.previousSpace, .chrome), (.previousSpace, .firefox): return [k("left", ctrlCmd)]
         case (.previousSpace, _): return [k("left", optCmd)]
         case (.sidebar, .safari): return [k("l", shiftCmd)]
+        case (.sidebar, .dia): return [k("\\"), k("s")]
         case (.sidebar, _): return [k("s")]
         case (.panel, _): return [k("s", optCmd)]
+        // No key of its own elsewhere: ⌘E is what websites use to centre text. Settings can give it one.
         case (.notes, _): return [k("m", shiftCmd)]
         // One hand, and near Figma's C. Option makes characters, so the key monitor leaves it alone while you type.
         case (.comment, _): return [k("c", .option)]
         case (.downloads, .safari): return [k("l", optCmd)]
+        case (.downloads, .firefox), (.downloads, .zen): return [k("j")]
         case (.downloads, _): return [k("j", shiftCmd)]
         case (.back, _): return [k("[")]
         case (.forward, _): return [k("]")]
         case (.reload, _): return [k("r")]
-        case (.hardReload, .chrome): return [k("r", shiftCmd)]
-        case (.hardReload, _): return [k("r", optCmd)]
+        case (.hardReload, .browsa), (.hardReload, .safari): return [k("r", optCmd)]
+        case (.hardReload, _): return [k("r", shiftCmd)]
         case (.stop, _): return [k(".")]
         case (.find, _): return [k("f")]
         case (.findNext, _): return [k("g")]
         case (.findPrevious, _): return [k("g", shiftCmd)]
         case (.copyLink, _): return [k("c", shiftCmd)]
         case (.copyMarkdown, _): return [k("c", [.option, .shift, .command])]
-        case (.reader, .chrome): return [k("r", optCmd)]
-        case (.reader, _): return [k("r", shiftCmd)]
+        case (.reader, .browsa), (.reader, .safari): return [k("r", shiftCmd)]
+        case (.reader, _): return [k("r", optCmd)]
         case (.inspector, _): return [k("i", optCmd)]
         case (.pictureInPicture, _): return [k("p", optCmd)]
-        // Next to the Mac's own ⇧⌘3, 4 and 5 for screenshots. The other two captures have no key until you give them one.
+        // Next to the Mac's own ⇧⌘3, 4 and 5 for screenshots, with ⌥ for the rest of the page and ⌥⇧⌘E
+        // for an element.
         case (.captureArea, _): return [k("2", shiftCmd)]
-        case (.captureVisible, _), (.captureFullPage, _): return []
+        case (.captureVisible, _): return [k("2", [.option, .shift, .command])]
+        case (.captureFullPage, _): return [k("3", [.option, .shift, .command])]
+        case (.captureElement, _): return [k("e", [.option, .shift, .command])]
         }
     }
 }

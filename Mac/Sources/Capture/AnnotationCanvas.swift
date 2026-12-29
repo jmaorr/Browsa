@@ -75,7 +75,7 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         super.init(frame: CGRect(origin: .zero, size: model.pointSize))
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("Capture. Drag to draw on it with the chosen tool.")
+        setAccessibilityLabel(String(localized: "Capture. Drag to draw on it with the chosen tool."))
     }
 
     @available(*, unavailable)
@@ -292,7 +292,7 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.delegate = self
-        field.setAccessibilityLabel("Text for the capture")
+        field.setAccessibilityLabel(String(localized: "Text for the capture"))
         // The field draws its text 2 points in from its edge; shifting it left by that keeps the letters
         // where they'll be drawn once the text is a mark.
         let x = origin.x / model.scale - 2, y = origin.y / model.scale

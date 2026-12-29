@@ -46,7 +46,7 @@ public struct OpenTabsProvider: SuggestionProvider {
             let q = Matcher.quality(query: query, url: tab.url, title: tab.title)
             guard q != .none else { return nil }
             return Suggestion(kind: .openTab, title: tab.title.isEmpty ? URLNormalizer.displayHost(tab.url) : tab.title,
-                              subtitle: "Switch to tab",
+                              subtitle: String(localized: "Switch to tab"),
                               action: .switchToTab(id: tab.id, url: tab.url), score: q.rawValue)
         }
         .prefix(limit).map { $0 }
@@ -124,15 +124,29 @@ public struct SeedProvider: SuggestionProvider {
         let weight: Double
     }
 
-    let entries: [Entry]
-    /// First character of domain / alias / name word -> entry indices (deduplicated, in popularity order).
-    let index: [Character: [Int]]
+    private struct Lists: Sendable {
+        let entries: [Entry]
+        /// First character of domain / alias / name word -> entry indices (deduplicated, in popularity order).
+        let index: [Character: [Int]]
+    }
+
+    /// Nil for the bundled list, which every provider shares.
+    private let own: Lists?
+    private var lists: Lists { own ?? Self.bundledLists }
+    var entries: [Entry] { lists.entries }
+    var index: [Character: [Int]] { lists.index }
 
     /// Sites tagged with the user's region get this much extra popularity, so an Australian
     /// typing "ama" lands on amazon.com.au, not amazon.com.
     static let regionalBoost = 0.3
 
     public init(sites: [SeedSite], region: String? = Locale.current.region?.identifier.lowercased()) {
+        own = Self.lists(sites, region: region)
+    }
+
+    private init() { own = nil }
+
+    private static func lists(_ sites: [SeedSite], region: String?) -> Lists {
         var entries: [Entry] = []
         entries.reserveCapacity(sites.count)
         for site in sites {
@@ -152,23 +166,27 @@ public struct SeedProvider: SuggestionProvider {
             for w in e.nameWords { if let c = w.first { keys.insert(c) } }
             for k in keys { index[k, default: []].append(i) }
         }
-        self.entries = entries
-        self.index = index
+        return Lists(entries: entries, index: index)
     }
 
-    /// Loads the seed list bundled with this package.
-    public static func bundled(region: String? = Locale.current.region?.identifier.lowercased()) -> SeedProvider {
-        guard let url = Bundle.module.url(forResource: "seed-sites", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let sites = try? JSONDecoder().decode([SeedSite].self, from: data)
-        else { return SeedProvider(sites: []) }
-        return SeedProvider(sites: sites, region: region)
+    /// The seed list bundled with this package. It's read once, in the background: thousands of sites took long
+    /// enough to hold up the first window. Typing before it's in waits for it.
+    public static func bundled() -> SeedProvider {
+        Task.detached(priority: .utility) { _ = bundledLists }
+        return SeedProvider()
     }
+
+    private static let bundledLists: Lists = {
+        let sites = Bundle.module.url(forResource: "seed-sites", withExtension: "json")
+            .flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([SeedSite].self, from: $0) } ?? []
+        return lists(sites, region: Locale.current.region?.identifier.lowercased())
+    }()
 
     /// An exact alias ("yt") names a site outright, so Return should open it.
     public func aliasMatch(for query: String) -> Suggestion? {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard let c = q.first, !q.contains(" ") else { return nil }
+        let (entries, index) = (entries, index)
         for i in index[c] ?? [] where entries[i].site.a?.contains(q) == true {
             let e = entries[i]
             return Suggestion(kind: .seed, title: e.site.displayName, subtitle: e.site.d, action: .open(e.url),
@@ -180,6 +198,7 @@ public struct SeedProvider: SuggestionProvider {
     public func suggestions(for query: String, limit: Int) async -> [Suggestion] {
         let q = Matcher.stripForMatching(query.trimmingCharacters(in: .whitespaces))
         guard let c = q.first else { return [] }
+        let (entries, index) = (entries, index)
         let tokens = q.split(separator: " ").map(String.init)
         var out: [Suggestion] = []
         // Candidates are in popularity order, so we can stop once we have plenty of strong hits.

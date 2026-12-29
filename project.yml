@@ -43,6 +43,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Browsa
+        # Handoff: the page you're on, to and from your other devices.
+        NSUserActivityTypes: [NSUserActivityTypeBrowsingWeb]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only uses the system's HTTPS, which is exempt, so uploads skip the export compliance question.
@@ -110,6 +112,9 @@ targets:
     platform: macOS
     sources:
       - Mac/Sources
+      - Mac/IconShared
+      # The art in the picture of a window in Settings, shared with the iPhone app's.
+      - App/Sources/Shell/PageArt.metal
       - Mac/Resources
       - App/Browsa.icon
     dependencies:
@@ -130,6 +135,12 @@ targets:
       - package: BrowserKit
         product: SyncWiring
       - package: Sparkle
+      # Shows a picked app icon in the Dock while Browsa is closed.
+      - target: BrowsaDockTile
+        embed: true
+        link: false
+        copy:
+          destination: plugins
     entitlements:
       path: Mac/Browsa.entitlements
       properties:
@@ -144,10 +155,18 @@ targets:
       path: Mac/Info.plist
       properties:
         CFBundleDisplayName: $(BROWSA_APP_NAME)
+        # Handoff: the page you're on, to and from your other devices.
+        NSUserActivityTypes: [NSUserActivityTypeBrowsingWeb]
+        # AppleScript, Shortcuts and Raycast (Mac/Resources/Browsa.sdef).
+        NSAppleScriptEnabled: true
+        OSAScriptingDefinition: Browsa.sdef
+        NSDockTilePlugIn: BrowsaDockTile.docktileplugin
         CFBundleName: $(BROWSA_APP_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
+        NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
+        NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
         ITSAppUsesNonExemptEncryption: false
         # Sparkle. Only builds from tools/release-mac.sh switch updates on (BROWSA_UPDATES=YES), so
         # Xcode and install-mac.sh builds never replace themselves with a release.
@@ -226,6 +245,28 @@ targets:
             /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$plist" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$plist" 2>/dev/null || true
           fi
+  # The Dock plug-in inside Browsa.app (Contents/PlugIns). The Dock runs it, so it has no dependencies.
+  BrowsaDockTile:
+    type: bundle
+    platform: macOS
+    sources:
+      - Mac/DockTile
+      - Mac/IconShared
+    settings:
+      base:
+        PRODUCT_NAME: BrowsaDockTile
+        WRAPPER_EXTENSION: docktileplugin
+        PRODUCT_BUNDLE_IDENTIFIER: com.orriginal.browsa.docktile
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: BrowsaDockTile
+        INFOPLIST_KEY_CFBundleDisplayName: Browsa Dock Icon
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ENABLE_HARDENED_RUNTIME: true
+        SKIP_INSTALL: true
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.orriginal.browsa.dev.docktile
   # SpikeBrowsa: the Mac UI over mock data, with a control channel Claude drives (see Spike/README.md).
   # Its own bundle ID keeps its data apart from the daily driver; it never registers as a browser.
   SpikeBrowsa:
@@ -233,6 +274,8 @@ targets:
     platform: macOS
     sources:
       - path: Mac/Sources
+      - Mac/IconShared
+      - App/Sources/Shell/PageArt.metal
       - Mac/Resources
       - Spike/SpikeBrowsa.icon
       - Spike/Sources
@@ -265,7 +308,16 @@ targets:
     info:
       path: Spike/Info.plist
       properties:
+        # As in Browsa, or pages without HTTPS never load here.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoadsInWebContent: true
+        NSDesktopFolderUsageDescription: Screenshots you take are saved on the Desktop. Browsa lists new ones in Downloads, ready to drag onto a page.
+        NSAudioCaptureUsageDescription: Extensions you use, such as Shazam, can listen to what's playing in Browsa.
         CFBundleDisplayName: SpikeBrowsa
+        # AppleScript, Shortcuts and Raycast (Mac/Resources/Browsa.sdef).
+        NSAppleScriptEnabled: true
+        OSAScriptingDefinition: Browsa.sdef
         CFBundleName: SpikeBrowsa
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

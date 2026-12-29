@@ -33,10 +33,10 @@ public enum SitePermission: String, Codable, Sendable {
 
     public var title: String {
         switch self {
-        case .camera: "use your camera"
-        case .microphone: "use your microphone"
-        case .cameraAndMicrophone: "use your camera and microphone"
-        case .motion: "access motion and orientation"
+        case .camera: String(localized: "use your camera")
+        case .microphone: String(localized: "use your microphone")
+        case .cameraAndMicrophone: String(localized: "use your camera and microphone")
+        case .motion: String(localized: "access motion and orientation")
         }
     }
 }
@@ -90,7 +90,7 @@ extension BrowserState {
     func decide(_ permission: SitePermission, host: String, tab: BrowserTab) async -> WKPermissionDecision {
         if let saved = settings.sitePermissions[host]?[permission.rawValue] { return saved ? .grant : .deny }
         let answer = await ask(.permission(permission), host: host,
-                               message: "Allow \(host) to \(permission.title)?", from: tab)
+                               message: String(localized: "Allow \(host) to \(permission.title)?"), from: tab)
         guard tab.id == currentTab?.id || answer != .cancel else { return .deny }
         let granted = answer == .ok
         settings.sitePermissions[host, default: [:]][permission.rawValue] = granted

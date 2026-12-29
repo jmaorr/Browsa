@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The pieces of "connect an agent", shared by Settings › Agents, the Agents panel and Welcome:
+// The pieces of "connect an agent", shared by Agents' page in the Library, the Agents panel and Welcome:
 // one Add button per agent that does the setup for you, a line saying where it's at, and the
 // exact text to paste for anyone who'd rather do it by hand.
 
@@ -15,17 +15,17 @@ struct AgentSetupStatus {
         let setup = agents.setup
         switch setup.state(client) {
         case .working:
-            self.init(text: "Adding…", tone: .waiting)
+            self.init(text: String(localized: "Adding…"), tone: .waiting)
         case .notInstalled:
-            self.init(text: "Browsa couldn't find the claude command. Copy the command and paste it into Terminal.", tone: .warning)
+            self.init(text: String(localized: "Browsa couldn't find the claude command. Copy the command and paste it into Terminal."), tone: .warning)
         case .failed(let why):
             self.init(text: why, tone: .bad)
         case .added, .idle:
             if agents.isConnected(client) {
-                self.init(text: "Connected", tone: .good)
+                self.init(text: String(localized: "Connected"), tone: .good)
             } else {
                 switch setup.found(client) {
-                case .oldToken: self.init(text: "Set up with an old token. Press Update to fix it.", tone: .warning)
+                case .oldToken: self.init(text: String(localized: "Set up with an old token. Press Update to fix it."), tone: .warning)
                 case .added: self.init(text: client.nextStep, tone: setup.state(client) == .added ? .waiting : .plain)
                 case .notAdded, .unknown: self.init(text: client.addHint, tone: .plain)
                 }
@@ -50,6 +50,8 @@ struct AgentAddButton: View {
     let client: AgentClient
     let agents: AgentBridge
     var size: ControlSize = .regular
+    /// Just "Add", beside the agent's own name.
+    var short = false
 
     var body: some View {
         let setup = agents.setup
@@ -57,9 +59,9 @@ struct AgentAddButton: View {
         let working = setup.state(client) == .working
         Group {
             if setup.state(client) == .notInstalled {
-                CopyCapsule(title: "Copy Command", text: agents.setupText(for: client), prominent: true)
+                CopyCapsule(title: String(localized: "Copy Command"), text: agents.setupText(for: client), prominent: true)
             } else if found == .added && setup.state(client) != .working {
-                Label(agents.isConnected(client) ? "Connected" : "Added", systemImage: "checkmark")
+                Label(agents.isConnected(client) ? String(localized: "Connected") : String(localized: "Added"), systemImage: "checkmark")
                     .labelStyle(.titleAndIcon)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(agents.isConnected(client) ? Color.green : Color.secondary)
@@ -70,7 +72,8 @@ struct AgentAddButton: View {
                 } label: {
                     HStack(spacing: 6) {
                         if working { ProgressView().controlSize(.small) }
-                        Text(found == .oldToken ? "Update" : "Add to \(client.rawValue)")
+                        Text(found == .oldToken ? "Update" : short ? "Add" : "Add to \(client.rawValue)")
+                            .accessibilityLabel(found == .oldToken ? "Update \(client.rawValue)" : "Add to \(client.rawValue)")
                     }
                 }
                 .buttonStyle(.glassProminent)
@@ -101,8 +104,8 @@ struct AgentManualSetup: View {
                 .padding(8)
                 .background(.primary.opacity(0.05), in: .rect(cornerRadius: 7))
             HStack(spacing: 8) {
-                CopyCapsule(title: "Copy", text: text)
-                Button(revealed ? "Hide Token" : "Show Token") { withAnimation(Motion.snappy) { revealed.toggle() } }
+                CopyCapsule(title: String(localized: "Copy"), text: text)
+                Button(revealed ? String(localized: "Hide Token") : String(localized: "Show Token")) { withAnimation(Motion.snappy) { revealed.toggle() } }
                     .buttonStyle(.glass).buttonBorderShape(.capsule)
             }
             .controlSize(.small)
@@ -110,7 +113,7 @@ struct AgentManualSetup: View {
     }
 }
 
-/// A capsule glass Copy button that says Copied for a moment.
+/// A glass Copy button that says Copied for a moment.
 struct CopyCapsule: View {
     let title: String
     let text: String
@@ -118,18 +121,67 @@ struct CopyCapsule: View {
     @State private var copied = false
 
     var body: some View {
-        let button = Button(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "doc.on.doc") {
+        let button = Button(copied ? String(localized: "Copied") : title, systemImage: copied ? "checkmark" : "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             withAnimation(Motion.snappy) { copied = true }
             Task { try? await Task.sleep(for: .seconds(2)); withAnimation(Motion.snappy) { copied = false } }
         }
         .buttonBorderShape(.capsule)
-        if prominent { button.buttonStyle(.glassProminent) } else { button.buttonStyle(.glass) }
+        if prominent {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.glass)
+        }
     }
 }
 
-/// Settings › Agents: one agent, its app icon, where it's at, and Add.
+/// A compact client picker for surfaces too narrow for six tabs. The menu carries the same logos
+/// as Settings, and the selected client's name and logo stay visible when it's closed.
+struct AgentClientMenu: View {
+    @Binding var selection: AgentClient
+    var size: ControlSize = .regular
+
+    var body: some View {
+        Menu {
+            ForEach(AgentClient.allCases) { client in
+                Button { selection = client } label: {
+                    HStack(spacing: 8) {
+                        AgentIcon(caller: client.caller, size: 16)
+                        Text(client.rawValue)
+                        if client == selection {
+                            Image(systemName: "checkmark").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                AgentIcon(caller: selection.caller, size: 16)
+                Text(selection.rawValue).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(size == .small ? .caption.weight(.medium) : .callout.weight(.medium))
+            .padding(.horizontal, 10)
+            .frame(minWidth: 164)
+            .frame(height: size == .small ? 28 : 34)
+            .background(.primary.opacity(0.06), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Choose agent")
+        .accessibilityLabel("Choose agent")
+        .accessibilityValue(selection.rawValue)
+    }
+}
+
+/// Agents' page in the Library: one agent, its app icon, where it's at, and Add.
 struct AgentSettingsRow: View {
     let client: AgentClient
     let agents: AgentBridge
@@ -150,25 +202,28 @@ struct AgentSettingsRow: View {
                     .textSelection(.enabled)
                 }
                 Spacer(minLength: 8)
-                AgentAddButton(client: client, agents: agents)
+                AgentAddButton(client: client, agents: agents, short: true)
                 Menu {
-                    Button(showManual ? "Hide Setup" : "Set Up by Hand…") { withAnimation(Motion.snappy) { showManual.toggle() } }
+                    Button(showManual ? String(localized: "Hide Setup") : String(localized: "Set Up by Hand…")) { withAnimation(Motion.snappy) { showManual.toggle() } }
                     Button("Copy Setup") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(agents.setupText(for: client), forType: .string)
                     }
                     if agents.setup.found(client) == .added || agents.setup.found(client) == .oldToken {
                         Divider()
-                        Button("Update") { Task { await agents.add(client) } }
+                        Button(String(localized: "Update")) { Task { await agents.add(client) } }
                         Button("Remove from \(client.rawValue)") { Task { await agents.remove(client) } }
                     }
                 } label: {
                     Image(systemName: "ellipsis")
+                        // Glass adds 4 pt per side; a 16 pt square label matches the adjacent 24 pt Add button.
+                        .frame(width: 16, height: 16)
+                        .contentShape(.circle)
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
                 .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
+                .buttonBorderShape(.circle)
                 .fixedSize()
                 .help("More")
             }

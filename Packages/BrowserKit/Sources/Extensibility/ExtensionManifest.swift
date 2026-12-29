@@ -11,6 +11,10 @@ public struct ExtensionManifest: Sendable, Equatable {
     public let permissions: Set<String>
     /// Sites it can read and change ("<all_urls>", "https://*.example.com/*").
     public let hostPermissions: Set<String>
+    /// What it may ask for later. It has none of these until you say yes, so an update that adds one doesn't
+    /// have to wait for you.
+    public let optionalPermissions: Set<String>
+    public let optionalHostPermissions: Set<String>
     /// A page for the right panel: Chrome's `side_panel.default_path` or Firefox's `sidebar_action.default_panel`.
     public let panelPath: String?
     /// Classic background script or module service worker, for the Chrome compatibility layer.
@@ -33,7 +37,7 @@ public struct ExtensionManifest: Sendable, Equatable {
         raw = json
         // "__MSG_appName__" names are localised; the folder's _locales has the text. The caller can
         // replace it with `localizedName(in:)`.
-        name = json["name"]?.string ?? "Untitled extension"
+        name = json["name"]?.string ?? String(localized: "Untitled extension")
         version = json["version"]?.string ?? "0"
         manifestVersion = json["manifest_version"]?.int ?? 2
         let perms = (json["permissions"]?.array ?? []).compactMap(\.string)
@@ -42,6 +46,10 @@ public struct ExtensionManifest: Sendable, Equatable {
         permissions = Set(perms.filter { !isSite($0) })
         let contentMatches = (json["content_scripts"]?.array ?? []).flatMap { ($0["matches"]?.array ?? []).compactMap(\.string) }
         hostPermissions = Set(perms.filter(isSite) + (json["host_permissions"]?.array ?? []).compactMap(\.string) + contentMatches)
+        let later = (json["optional_permissions"]?.array ?? []).compactMap(\.string)
+        optionalPermissions = Set(later.filter { !isSite($0) }).subtracting(permissions)
+        optionalHostPermissions = Set(later.filter(isSite) + (json["optional_host_permissions"]?.array ?? []).compactMap(\.string))
+            .subtracting(hostPermissions)
         panelPath = json["side_panel"]?["default_path"]?.string ?? json["sidebar_action"]?["default_panel"]?.string
         if let bg = json["background"] {
             if let worker = bg["service_worker"]?.string {
@@ -184,23 +192,51 @@ public struct PluginRequest: Sendable, Equatable {
     }
 }
 
-/// Permission names, in plain words, for the add sheet and Settings.
+/// Permissions that give away nothing by themselves, so they aren't listed; Chrome doesn't warn about them either.
+/// Running scripts, blocking and watching requests only work on the sites an extension may see, which are listed.
+private let quietPermissions: Set<String> = [
+    "activeTab", "alarms", "contextMenus", "menus", "cookies.partitioned", "declarativeContent", "favicon", "fontSettings",
+    "gcm", "idle", "offscreen", "power", "scripting", "search", "sidePanel", "storage", "tts", "unlimitedStorage",
+    "declarativeNetRequestWithHostAccess", "declarativeNetRequestFeedback", "theme", "contextualIdentities", "webRequestBlocking",
+]
+
+/// Permission names, in plain words, for the add sheet and Settings. Nil only for one that needs no mention: a
+/// permission Browsa has no words for is shown by its own name, never left out.
 public func describePermission(_ permission: String) -> String? {
     switch permission {
-    case "<all_urls>", "*://*/*", "http://*/*", "https://*/*": "Read and change every website you visit"
-    case "tabs": "See the titles and addresses of your tabs"
-    case "history": "Read and change your browsing history"
-    case "bookmarks": "Read and change your bookmarks"
-    case "nativeMessaging": "Talk to an app on your Mac"
-    case "cookies": "Read and change cookies"
-    case "downloads": "Manage your downloads"
-    case "clipboardRead": "Read what you copy"
-    case "browsa.sidebar": "Add a section to your sidebar"
-    case "browsa.panel": "Add a panel on the right"
-    case "browsa.commands": "Add commands to the command bar"
-    case "browsa.agentTools": "Offer tools to coding agents you've connected"
-    case "browsa.badges": "Put badges on your tabs"
-    default: permission.contains("://") ? "Read and change \(permission)" : nil
+    case "<all_urls>", "*://*/*", "http://*/*", "https://*/*": String(localized: "Read and change every website you visit")
+    case "tabs": String(localized: "See the titles and addresses of your tabs")
+    case "history": String(localized: "Read and change your browsing history")
+    case "bookmarks": String(localized: "Read and change your bookmarks")
+    case "nativeMessaging": String(localized: "Talk to an app on your Mac")
+    case "cookies": String(localized: "Read and change cookies")
+    case "downloads": String(localized: "Manage your downloads")
+    case "clipboardRead": String(localized: "Read what you copy")
+    case "clipboardWrite": String(localized: "Change what you've copied")
+    case "proxy": String(localized: "Route all your web traffic through a server it chooses")
+    case "vpnProvider": String(localized: "Route all your web traffic through a server it chooses")
+    case "webRequest": String(localized: "See every request made by the pages it can read")
+    case "webRequestAuthProvider": String(localized: "Fill in passwords that websites ask the browser for")
+    case "declarativeNetRequest": String(localized: "Block or redirect requests on any page")
+    case "webNavigation": String(localized: "See which pages you go to")
+    case "topSites": String(localized: "See the sites you visit most")
+    case "sessions": String(localized: "See and reopen tabs you closed")
+    case "tabCapture", "audioCapture": String(localized: "Hear what your tabs are playing, when you use it")
+    case "desktopCapture", "videoCapture", "pageCapture": String(localized: "Save a picture or copy of what's on screen")
+    case "management": String(localized: "See and manage your other extensions")
+    case "privacy", "browsingData", "contentSettings": String(localized: "Change your privacy settings and browsing data")
+    case "notifications": String(localized: "Send you notifications")
+    case "identity", "identity.email": String(localized: "Sign in with your accounts, once you agree")
+    case "geolocation": String(localized: "Know where you are")
+    case "userScripts": String(localized: "Run scripts you add to it on the pages it can read")
+    case "debugger": String(localized: "Control pages completely, as developer tools do")
+    case "browsa.sidebar": String(localized: "Add a section to your sidebar")
+    case "browsa.panel": String(localized: "Add a panel on the right")
+    case "browsa.commands": String(localized: "Add commands to the command bar")
+    case "browsa.agentTools": String(localized: "Offer tools to coding agents you've connected")
+    case "browsa.badges": String(localized: "Put badges on your tabs")
+    case _ where quietPermissions.contains(permission): nil
+    default: permission.contains("://") ? String(localized: "Read and change \(permission)") : String(localized: "Use \u{201C}\(permission)\u{201D}")
     }
 }
 
@@ -210,6 +246,12 @@ public struct PermissionSummary: Hashable, Sendable {
     public let text: String
     /// Site names behind a "pages on N sites" line, for a scrolling list.
     public let sites: [String]
+
+    public init(symbol: String, text: String, sites: [String]) {
+        self.symbol = symbol
+        self.text = text
+        self.sites = sites
+    }
 }
 
 extension ExtensionManifest {
@@ -218,19 +260,27 @@ extension ExtensionManifest {
     /// Sites first, folded into one line: every site, one site, or "N sites" with the list. A manifest that
     /// asks for every site and also names dozens (1Password does) shows just the one line.
     public var permissionSummary: [PermissionSummary] {
+        Self.summary(permissions: permissions.union(browsa?.permissions ?? []), sites: hostPermissions)
+    }
+
+    /// The same for what it may ask for later.
+    public var optionalSummary: [PermissionSummary] { Self.summary(permissions: optionalPermissions, sites: optionalHostPermissions) }
+
+    public static func summary(permissions: Set<String>, sites hostPermissions: Set<String>) -> [PermissionSummary] {
         var lines: [PermissionSummary] = []
         if !hostPermissions.isDisjoint(with: Self.everySite) {
-            lines.append(.init(symbol: "globe", text: "Read and change every website you visit", sites: []))
+            lines.append(.init(symbol: "globe", text: String(localized: "Read and change every website you visit"), sites: []))
         } else {
             let sites = Set(hostPermissions.compactMap(Self.siteName)).sorted()
             if sites.count == 1 {
-                lines.append(.init(symbol: "globe", text: "Read and change pages on \(sites[0])", sites: []))
+                lines.append(.init(symbol: "globe", text: String(localized: "Read and change pages on \(sites[0])"), sites: []))
             } else if !sites.isEmpty {
-                lines.append(.init(symbol: "globe", text: "Read and change pages on \(sites.count) sites", sites: sites))
+                lines.append(.init(symbol: "globe", text: String(localized: "Read and change pages on \(sites.count) sites"), sites: sites))
             }
         }
-        for permission in permissions.union(browsa?.permissions ?? []).sorted() where !permission.contains("://") {
-            guard let text = describePermission(permission) else { continue }
+        for permission in permissions.sorted() where !permission.contains("://") {
+            // Several names can mean the same thing: one line for them.
+            guard let text = describePermission(permission), !lines.contains(where: { $0.text == text }) else { continue }
             lines.append(.init(symbol: Self.symbol(for: permission), text: text, sites: []))
         }
         return lines
@@ -246,7 +296,7 @@ extension ExtensionManifest {
         return host.isEmpty || host.contains("*") ? nil : host
     }
 
-    static func symbol(for permission: String) -> String {
+    public static func symbol(for permission: String) -> String {
         switch permission {
         case "tabs": "square.on.square"
         case "history": "clock.arrow.circlepath"
@@ -254,7 +304,16 @@ extension ExtensionManifest {
         case "nativeMessaging": "app.connected.to.app.below.fill"
         case "cookies": "key.horizontal"
         case "downloads": "arrow.down.circle"
-        case "clipboardRead": "doc.on.clipboard"
+        case "clipboardRead", "clipboardWrite": "doc.on.clipboard"
+        case "proxy", "vpnProvider": "network"
+        case "webRequest", "declarativeNetRequest", "webNavigation": "arrow.left.arrow.right"
+        case "tabCapture", "audioCapture": "speaker.wave.2"
+        case "desktopCapture", "videoCapture", "pageCapture": "camera.viewfinder"
+        case "management": "puzzlepiece.extension"
+        case "notifications": "bell"
+        case "identity", "identity.email", "webRequestAuthProvider": "person.badge.key"
+        case "geolocation": "location"
+        case "debugger": "exclamationmark.triangle"
         case "browsa.sidebar": "sidebar.left"
         case "browsa.panel": "sidebar.right"
         case "browsa.commands": "command"

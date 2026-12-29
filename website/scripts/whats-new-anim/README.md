@@ -18,3 +18,8 @@ then encode its frames the same way.
 Picture). They use `library/shared/` for the window on its wallpaper and `1-3/shared/scene.js` for the
 pointer and menus: `node kit/render.cjs 1-3/split-view 30 && kit/encode.sh 1-3/split-view split-view 0200`.
 Live Folders, Boosts and Performance render straight from `library/<name>` at full size the same way.
+
+`1-5/` holds the Mac 1.5 clips. `1-5/shared/win.js` is a window in the app's own points, with a place for every part in
+each layout and a camera that can come in close; `1-5/shared/orb.js` is the app's orb shader for the web, copied from
+`EmptyOrb.metal`. Encode them with `kit/encode.sh 1-5/plugins 1-5-plugins 0290`. The app's What's New page plays three
+of them (plugins, tabs-at-rest, security): `kit/app.sh 1-5/plugins plugins 0290` makes its smaller copies.

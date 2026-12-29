@@ -11,6 +11,10 @@ import WebKit
 /// Ported from Search (Office Commun, MIT, ExtensionExternal.swift): the pattern rules and the page
 /// script are theirs.
 enum ExtensionExternal {
+    /// Google's pages are left out (told this is Chrome, they behave as if it were), except this one: it's
+    /// only a control panel for the Tag Assistant extension and does nothing without it.
+    nonisolated static let googlePages: Set<String> = ["tagassistant.google.com"]
+
     nonisolated static func allowed(_ pattern: String) -> Bool {
         guard let start = pattern.range(of: "://") else { return false }
         let scheme = pattern[..<start.lowerBound]
@@ -26,6 +30,7 @@ enum ExtensionExternal {
         } else if host.contains("*") {
             return false
         }
+        if googlePages.contains(host) { return true }
         let labels = host.split(separator: ".")
         return !labels.dropLast().contains("google")
     }

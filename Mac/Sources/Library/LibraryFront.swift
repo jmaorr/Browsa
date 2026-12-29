@@ -11,14 +11,17 @@ import AVFoundation
 enum LibraryFilter: String, CaseIterable, Hashable {
     case all, plugins, packs, privacy, extensions, on
 
+    /// Packs only gets a tab when there's more than the one at the top of the page.
+    @MainActor static var shown: [LibraryFilter] { allCases.filter { $0 != .packs || LibraryCatalog.packs.count > 1 } }
+
     var title: String {
         switch self {
-        case .all: "All"
-        case .plugins: "Browsa Plugins"
-        case .packs: "Packs"
-        case .privacy: "Privacy and Performance"
-        case .extensions: "Extensions"
-        case .on: "On"
+        case .all: String(localized: "All")
+        case .plugins: String(localized: "Plugins")
+        case .packs: String(localized: "Packs")
+        case .privacy: String(localized: "Privacy and Performance")
+        case .extensions: String(localized: "Extensions")
+        case .on: String(localized: "On")
         }
     }
 }
@@ -40,22 +43,43 @@ enum LibraryArt {
     static var wallpaper: NSImage? { Bundle.main.image(forResource: "library-wallpaper") }
 }
 
-/// A muted loop that fills its frame. With Reduce Motion on, or no clip, it shows the poster.
+/// A plugin's art, filling its frame: a still that rests until the pointer is on it, then its clip from the start.
+/// Off again, it settles back on the still. With Reduce Motion on, or no clip, it stays the still.
 struct LibraryArtView: View {
     let id: String
+    /// Plays by itself, for places that show one clip at a time (a plugin's page, the demo).
+    var plays = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Off screen, a loop pauses, so a long scroll isn't decoding video nobody sees.
     @State private var visible = true
+    @State private var hovering = false
 
     var body: some View {
-        if !reduceMotion, let url = LibraryArt.clip(id) {
-            LoopingPlayer(url: url, playing: visible)
-                .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
-        } else if let poster = LibraryArt.poster(id) {
-            Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
-        } else {
-            Color.secondary.opacity(0.1)
-        }
+        // The still sets no size of its own, so a card is the same with and without one.
+        Color.clear
+            .overlay {
+                if let poster = LibraryArt.poster(id) {
+                    Image(nsImage: poster).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Color.secondary.opacity(0.1)
+                }
+            }
+            .overlay {
+                // Only there while it plays, so a page of cards at rest holds no video at all.
+                if !reduceMotion, plays || hovering, let url = LibraryArt.clip(id) {
+                    LoopingPlayer(url: url, playing: visible).transition(.opacity)
+                }
+            }
+            .clipped()
+            .contentShape(.rect)
+            .onHover { h in if !plays { withAnimation(.easeInOut(duration: 0.3)) { hovering = h } } }
+            .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
+            #if SPIKE
+            // The test harness can't move the real pointer.
+            .onReceive(NotificationCenter.default.publisher(for: .init("SpikeHoverArt"))) { n in
+                withAnimation(.easeInOut(duration: 0.3)) { hovering = n.object as? String == id }
+            }
+            #endif
     }
 }
 
@@ -113,44 +137,59 @@ struct LoopingPlayer: NSViewRepresentable {
     }
 }
 
-/// One player per clip for the life of the app, so cards scrolling in and out (and the hero and its
-/// demo sheet) reuse it instead of making a player on the main thread each time. The clip's file is
-/// opened off the main thread; a loop plays while at least one view on screen shows it.
+/// One player per clip, so cards scrolling in and out (and the hero and its demo sheet) reuse it instead of
+/// making a player on the main thread each time. The clip's file is opened off the main thread; a loop plays while
+/// at least one view on screen shows it, and lets go of its decoded video ten seconds after the last one goes.
 @MainActor
 enum LoopPool {
     @MainActor final class Loop {
         let player = AVQueuePlayer()
+        private let url: URL
         private var looper: AVPlayerLooper?
-        var viewers = 0 { didSet { sync() } }
+        private var loading: Task<Void, Never>?
+        private var letGo: Task<Void, Never>?
+        var viewers = 0 { didSet { if viewers != oldValue { sync() } } }
 
         init(url: URL) {
+            self.url = url
             player.isMuted = true
             player.preventsDisplaySleepDuringVideoPlayback = false
+        }
+
+        private func load() {
+            guard loading == nil else { return }
             let asset = AVURLAsset(url: url)
-            Task { @MainActor [weak self] in
-                _ = try? await asset.load(.isPlayable, .duration)
-                guard let self else { return }
+            loading = Task { @MainActor [weak self] in
+                _ = try? await asset.load(.duration)
+                guard let self, !Task.isCancelled else { return }
                 self.looper = AVPlayerLooper(player: self.player, templateItem: AVPlayerItem(asset: asset))
-                // Each clip starts at its own point, so they don't all restart together.
-                let seconds = (try? await asset.load(.duration))?.seconds ?? 0
-                if seconds > 1 {
-                    let offset = Double(LoopPool.offsets.count % 5) / 5 * seconds
-                    LoopPool.offsets.append(url)
-                    _ = await self.player.seek(to: CMTime(seconds: offset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .positiveInfinity)
-                }
                 self.sync()
             }
         }
 
         private func sync() {
-            if viewers > 0, looper != nil { player.play() } else { player.pause() }
+            letGo?.cancel()
+            guard viewers <= 0 else {
+                guard looper != nil else { return load() }
+                // Always from the start, just past the fade at its loop point: the still covers the beginning.
+                player.seek(to: CMTime(seconds: 0.3, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                player.play()
+                return
+            }
+            player.pause()
+            letGo = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(10))
+                guard let self, !Task.isCancelled else { return }
+                self.loading?.cancel()
+                self.loading = nil
+                self.looper?.disableLooping()
+                self.looper = nil
+                self.player.removeAllItems()
+            }
         }
     }
 
     private static var loops: [URL: Loop] = [:]
-    /// The clips started so far, for spreading their start points.
-    static var offsets: [URL] = []
-
     static func loop(for url: URL) -> Loop {
         if let loop = loops[url] { return loop }
         let loop = Loop(url: url)
@@ -170,9 +209,9 @@ struct DetailArt: View {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             Group {
                 if let height {
-                    LibraryArtView(id: id).frame(height: height).frame(maxWidth: .infinity)
+                    LibraryArtView(id: id, plays: true).frame(height: height).frame(maxWidth: .infinity)
                 } else {
-                    LibraryArtView(id: id).aspectRatio(LibraryArt.aspect(id), contentMode: .fit)
+                    LibraryArtView(id: id, plays: true).aspectRatio(LibraryArt.aspect(id), contentMode: .fit)
                 }
             }
             .clipShape(shape)
@@ -187,6 +226,7 @@ struct DetailArt: View {
 struct LibraryHero: View {
     @Environment(Browser.self) private var browser
     let pack: PluginPack
+    let dismiss: () -> Void
     let open: () -> Void
     @State private var demo = false
     @Environment(\.colorScheme) private var scheme
@@ -207,7 +247,7 @@ struct LibraryHero: View {
                             .padding(.horizontal, 14).frame(height: 30)
                             .glassEffect(.regular, in: .capsule)
                     } else {
-                        Button("Turn On \(pack.title)") { LibraryActions.togglePack(pack, on: true, in: browser) }
+                        Button("Turn On \(pack.title)") { LibraryActions.flipPack(pack, on: true, in: browser) }
                             .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
                     }
                     Button("Try the Demo", systemImage: "play.fill") { demo = true }
@@ -252,6 +292,18 @@ struct LibraryHero: View {
         }
         .contentShape(.rect)
         .onTapGesture(perform: open)
+        .overlay(alignment: .topTrailing) {
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                    .frame(width: 26, height: 26)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .padding(10)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss")
+        }
         .sheet(isPresented: $demo) { LibraryDemoSheet(pack: pack) }
     }
 }
@@ -275,7 +327,7 @@ private struct LibraryDemoSheet: View {
                     .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
                     .keyboardShortcut(.cancelAction)
             }
-            LibraryArtView(id: pack.id)
+            LibraryArtView(id: pack.id, plays: true)
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.1)))
@@ -285,7 +337,7 @@ private struct LibraryDemoSheet: View {
                 if on {
                     Label("On", systemImage: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
                 } else {
-                    Button("Turn On \(pack.title)") { LibraryActions.togglePack(pack, on: true, in: browser); dismiss() }
+                    Button("Turn On \(pack.title)") { dismiss(); LibraryActions.flipPack(pack, on: true, in: browser) }
                         .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
                         .keyboardShortcut(.defaultAction)
                 }
@@ -310,7 +362,7 @@ struct PluginArtCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             art
-                .frame(height: 170)
+                .frame(height: 140)
                 .frame(maxWidth: .infinity)
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
@@ -321,11 +373,12 @@ struct PluginArtCard: View {
                     Text(plugin.title).font(.system(size: 14, weight: .semibold))
                     Text(plugin.blurb).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text(plugin.byline).font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
                 }
                 Spacer(minLength: 4)
-                LibrarySwitchButton(on: on) { LibraryActions.set(plugin.id, on: $0, in: browser) }
+                LibrarySwitchButton(on: on) { LibraryActions.flip(plugin.id, on: $0, in: browser) }
             }
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
+            .padding(.horizontal, 14).padding(.vertical, 11)
         }
         .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.primary.opacity(0.09), lineWidth: 0.5))
@@ -354,28 +407,32 @@ struct PluginArtCard: View {
     }
 }
 
-/// Turn On, or a quiet On that turns it off on click. Same capsule everywhere.
+/// Turn On, or a quiet On that turns it off on click. Same capsule everywhere, and the same width
+/// whatever it says, so the text beside it never re-wraps when you point at it or switch it.
 struct LibrarySwitchButton: View {
     let on: Bool
     let set: (Bool) -> Void
     @State private var hovering = false
 
     var body: some View {
-        if on {
-            Button { set(false) } label: {
-                Label(hovering ? "Turn Off" : "On", systemImage: hovering ? "xmark" : "checkmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .contentTransition(.opacity)
+        Button { set(!on) } label: {
+            ZStack {
+                // Not shown: they only hold the widest label's room.
+                turnOff.hidden().accessibilityHidden(true)
+                turnOn.hidden().accessibilityHidden(true)
+                if !on { turnOn } else if hovering { turnOff } else { Label("On", systemImage: "checkmark") }
             }
-            .buttonStyle(.glass).buttonBorderShape(.capsule)
-            .tint(hovering ? nil : Color.green)
-            .onHover { hovering = $0 }
-            .help("Turn off")
-        } else {
-            Button("Turn On") { set(true) }
-                .buttonStyle(.glass).buttonBorderShape(.capsule)
+            .font(.system(size: 12, weight: .semibold))
         }
+        .buttonStyle(.glass).buttonBorderShape(.capsule)
+        .tint(on && !hovering ? Color.green : nil)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help(on ? Text("Turn off") : Text("Turn on"))
     }
+
+    private var turnOff: some View { Label("Turn Off", systemImage: "xmark") }
+    private var turnOn: some View { Text("Turn On") }
 }
 
 /// The last tile in Extensions: a sunken slot that opens Add Chrome Extension.
@@ -390,8 +447,9 @@ struct AddExtensionSlot: View {
                 Text("Add Extension").font(.system(size: 13, weight: .semibold))
                 Text("Paste a Chrome Web Store link").font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 68)
+            .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
+            .frame(minHeight: LibraryPage.extensionCardHeight)
             .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(.primary.opacity(hovering ? 0.07 : 0.05))

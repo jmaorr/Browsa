@@ -61,7 +61,7 @@ struct SyncSettings: View {
                         }
                     } label: {
                         Text(account.isOffline
-                             ? "Browsa can't reach the server right now. You're still signed in."
+                             ? String(localized: "Browsa can't reach the server right now. You're still signed in.")
                              : account.syncStatus)
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -97,7 +97,7 @@ struct SyncSettings: View {
             }
         } message: {
             if let sync, sync.canSendBeforeSignOut {
-                Text("Sync turns off, and everything stays right here on this Mac. \(sync.pendingChanges == 1 ? "1 change hasn't" : "\(sync.pendingChanges) changes haven't") been sent yet.")
+                Text("Sync turns off, and everything stays right here on this Mac. \(sync.pendingChanges == 1 ? String(localized: "1 change hasn't") : String(localized: "\(sync.pendingChanges) changes haven't")) been sent yet.")
             } else {
                 Text("Sync turns off, and everything stays right here on this Mac.")
             }
@@ -120,7 +120,7 @@ struct SyncSettings: View {
         Task {
             do throws(AccountError) {
                 if try await account.retryDeletion() == .dataDeletedAccountPending {
-                    retryMessage = "We're still closing the account. It finishes on its own."
+                    retryMessage = String(localized: "We're still closing the account. It finishes on its own.")
                 }
             } catch {
                 retryMessage = error.message
@@ -178,7 +178,7 @@ private struct SignInSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             // A returning address signs in and a new one makes an account, so the wording names neither.
             // With an address already known (the sign-in lapsed), it really is signing in again.
-            Text(email.isEmpty ? "Turn On Sync" : "Sign In Again").font(.title2.weight(.semibold))
+            Text(email.isEmpty ? String(localized: "Turn On Sync") : String(localized: "Sign In Again")).font(.title2.weight(.semibold))
             if let flow {
                 SignInForm(flow: flow, dismiss: { dismiss() })
             } else {
@@ -266,7 +266,7 @@ private struct ResendButton: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let wait = Int(ceil((flow.resendAvailableAt ?? .distantPast).timeIntervalSince(context.date)))
-            Button(wait > 0 ? "Send a new code (\(wait))" : "Send a new code") {
+            Button(wait > 0 ? String(localized: "Send a new code (\(wait))") : String(localized: "Send a new code")) {
                 Task { await flow.resendCode() }
             }
             .buttonStyle(.link)
@@ -314,7 +314,7 @@ private struct DeleteAccountForm: View {
                     Button("Done", action: dismiss).keyboardShortcut(.defaultAction)
                 }
             } else {
-                Text("To make sure it's you, enter the code we sent to \(deletion.email ?? "your email address"). Then your account and everything you've synced are deleted. Your tabs stay on this Mac.")
+                Text("To make sure it's you, enter the code we sent to \(deletion.email ?? String(localized: "your email address")). Then your account and everything you've synced are deleted. Your tabs stay on this Mac.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("Code", text: $deletion.code)

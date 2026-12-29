@@ -13,7 +13,7 @@
 const $ = (id) => document.getElementById(id);
 $("side").innerHTML = sidebar({
   addr: `${img("github.com").replace("<img", '<img style="width:18px;height:18px;border-radius:4px"')}github.com/jmaorr/Browsa/pull/88`,
-  body: `<div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear")}${R(img("github.com"), "Mac 1.2 · Pull request #88", "sel")}${R(img("figma.com"), "Library · Figma")}
+  body: `<div class="sect">Pinned</div>${R(img("linear.app"), "My issues · Linear")}${R(img("github.com"), "Mac 1.2 · Pull request #88", "sel")}
     <div class="sect">Today</div>${R(img("stripe.com"), "Payments · Stripe")}${R(img("notion.so"), "Standup notes · Notion")}`,
   foot: {},
 });
@@ -43,7 +43,7 @@ window.render = (t) => {
   $("pin").style.transform = `scale(${0.5 + 0.5 * pinIn})`;
   $("pin").style.background = t > 6.6 ? "linear-gradient(#5fd08f,#2f9e63)" : "linear-gradient(#ffd34d,#f2a900)";
   const nIn = eo(ph(t, 2.3, 0.35));
-  $("note").style.left = Math.min(X0 + W - 120, 560) + "px"; $("note").style.top = Y0 + 34 + "px";
+  $("note").style.left = Math.min(X0 + W - 120, 400) + "px"; $("note").style.top = Y0 + 22 + "px";
   $("note").style.opacity = nIn * (1 - ph(t, 8.3, 0.4));
   $("note").style.transform = `translateY(${(1 - nIn) * 8}px)`;
   const n = Math.min(TEXT.length, Math.max(0, Math.floor((t - 2.7) / 0.055)));
@@ -55,5 +55,6 @@ window.render = (t) => {
   // Only the window's contents fade at the loop point; the desktop and window stay put.
   const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
 };
+camera("#e0a000", [7.5, 690, 365, 590], [[0, 560, 260, 560], [2.8, 740, 350, 440], [5.0, 740, 350, 440], [6.0, 690, 365, 590]]);
 render(0);
 </script></body></html>

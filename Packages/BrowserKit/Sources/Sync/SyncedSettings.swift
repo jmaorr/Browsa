@@ -6,8 +6,8 @@ import Suggest
 /// the key below and whose body is `{ "value": … }`. Everything else in `BrowserSettings` is per device: site
 /// permissions, certificate exceptions, local certificate errors, desktop sites when unfolded, profiles.
 ///
-/// Secrets never sync: `searchEngine` is sent as the engine's name only (`google`, `duckDuckGo`, `brave`); a
-/// Brave API key stays on the device that has it. `archiveAfterHours` is a number of hours, or `"never"`.
+/// Secrets never sync: `searchEngine` is sent as its stable identifier only; a Brave API key stays on the
+/// device that has it. `archiveAfterHours` is a number of hours, or `"never"`.
 public enum SyncedSettings {
     public static let keys = [
         "searchEngine", "remoteSuggestions", "archiveAfterHours", "blockContent", "filterGroups",
@@ -37,11 +37,7 @@ public enum SyncedSettings {
     public static let never = "never"
 
     static func engineName(_ e: SearchEngine) -> String {
-        switch e {
-        case .google: "google"
-        case .duckDuckGo: "duckDuckGo"
-        case .brave: "brave"
-        }
+        e.identifier
     }
 
     /// Writes one synced value into the settings. Returns false when this version can't read the value (a newer
@@ -50,14 +46,10 @@ public enum SyncedSettings {
     public static func apply(_ key: String, _ value: JSONValue, to s: inout BrowserSettings) -> Bool {
         switch key {
         case "searchEngine":
-            switch value.stringValue {
-            case "google": s.searchEngine = .google
-            case "duckDuckGo": s.searchEngine = .duckDuckGo
-            case "brave":
-                // Keep this device's own key, if it has one.
-                if case .brave = s.searchEngine {} else { s.searchEngine = .brave(apiKey: "") }
-            default: return false
-            }
+            guard let identifier = value.stringValue,
+                  let engine = SearchEngine.named(identifier, preserving: s.searchEngine) else { return false }
+            // Keeps this device's own Brave key, and leaves unknown future values untouched.
+            s.searchEngine = engine
         case "remoteSuggestions": guard let v = value.boolValue else { return false }; s.remoteSuggestions = v
         case "archiveAfterHours":
             // Any number of hours is kept and honoured, even one this device's picker doesn't list.

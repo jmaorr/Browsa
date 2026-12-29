@@ -59,7 +59,7 @@ extension BrowserState {
             let raw = try? await webView.callAsyncJavaScript(body, arguments: [:], in: nil,
                                                              contentWorld: .world(name: "duo.reader"))
             guard let dict = raw as? [String: Any], let html = dict["content"] as? String else {
-                showToast("Reader isn't available for this page")
+                showToast(String(localized: "Reader isn't available for this page"))
                 return
             }
             func text(_ key: String) -> String? { (dict[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }

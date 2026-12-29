@@ -16,9 +16,9 @@ enum PrivacySwitches {
     static func withoutClickIDs(_ url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let items = parts.queryItems, items.contains(where: { clickIDs.contains($0.name.lowercased()) }) else { return nil }
+              let items = parts.percentEncodedQueryItems, items.contains(where: { clickIDs.contains($0.name.lowercased()) }) else { return nil }
         let kept = items.filter { !clickIDs.contains($0.name.lowercased()) }
-        parts.queryItems = kept.isEmpty ? nil : kept
+        parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept
         return parts.url
     }
 
@@ -31,6 +31,31 @@ enum PrivacySwitches {
               let flag = all.first(where: { $0.value(forKey: "key") as? String == "FilterLinkDecorationByDefaultEnabled" }) else { return }
         typealias Setter = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
         unsafeBitCast(preferences.method(for: set), to: Setter.self)(preferences, set, on, flag)
+    }
+
+    // MARK: Tracking
+
+    /// WebKit's own tracking prevention (ITP, as in Safari): cookies from other sites are blocked, and it learns on
+    /// this Mac which sites follow you around and clears what they stored. WebKit has it on for web views already;
+    /// this makes sure of it.
+    @MainActor static func preventCrossSiteTracking(in store: WKWebsiteDataStore) {
+        let setter = NSSelectorFromString("_setResourceLoadStatisticsEnabled:")
+        guard store.responds(to: setter) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(store.method(for: setter), to: Setter.self)(store, setter, true)
+    }
+
+    @MainActor static func preventsCrossSiteTracking(_ store: WKWebsiteDataStore) -> Bool? {
+        store.responds(to: NSSelectorFromString("_resourceLoadStatisticsEnabled"))
+            ? store.value(forKey: "_resourceLoadStatisticsEnabled") as? Bool : nil
+    }
+
+    /// WebKit's stricter protections for private pages, which Safari's private windows use too.
+    @MainActor static func protectPrivatePage(_ preferences: WKWebpagePreferences) {
+        let setter = NSSelectorFromString("_setNetworkConnectionIntegrityEnabled:")
+        guard preferences.responds(to: setter) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(preferences.method(for: setter), to: Setter.self)(preferences, setter, true)
     }
 
     // MARK: Global Privacy Control

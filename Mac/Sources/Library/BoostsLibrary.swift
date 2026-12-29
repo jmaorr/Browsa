@@ -18,7 +18,7 @@ struct BoostsSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            LibraryGroup(title: "Ready-Made", detail: "Made by Browsa for sites people use every day.") {
+            LibraryGroup(title: String(localized: "Ready-Made"), detail: String(localized: "Made by Browsa for sites people use every day.")) {
                 LibraryCard {
                     ForEach(Array(Boost.all.enumerated()), id: \.element.id) { i, style in
                         if i > 0 { Divider().padding(.leading, 58) }
@@ -29,7 +29,7 @@ struct BoostsSettings: View {
                     }
                 }
             }
-            LibraryGroup(title: "Your Boosts", detail: "A font, a tint, things zapped away, or your own CSS and script for a site.") {
+            LibraryGroup(title: String(localized: "Your Boosts"), detail: String(localized: "A font, a tint, things zapped away, or your own CSS and script for a site.")) {
                 LibraryCard {
                     ForEach(store.boosts) { boost in
                         BoostRow(boost: boost) { browser.editBoost(host: boost.host) } editCode: { open("boost:" + boost.id.uuidString) }
@@ -47,7 +47,7 @@ struct BoostsSettings: View {
                         if let problem { Text(problem).font(.caption).foregroundStyle(.secondary) }
                         Button { importBoost() } label: { Label("Import Boost…", systemImage: "square.and.arrow.down") }
                             .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.small)
-                        Text("A Boost opens beside its site, so you see each change on the real page. You can also Boost the site you're on from the site icon in the address bar.")
+                        Text("A Boost opens beside its site, so you see each change on the real page. You can also Boost the site you're on from the puzzle piece in the address bar.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(14)
@@ -64,23 +64,23 @@ struct BoostsSettings: View {
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
         guard let boost = BoostStore.importBoost(from: data) else {
-            problem = "That file isn't a Browsa Boost for one site."
+            problem = String(localized: "That file isn't a Browsa Boost for one site.")
             return
         }
         if store.boosts.contains(where: { $0.host == boost.host }) {
             let alert = NSAlert()
-            alert.messageText = "Replace your Boost for \(boost.host)?"
-            alert.informativeText = "The one you're importing takes its place."
-            alert.addButton(withTitle: "Replace")
-            alert.addButton(withTitle: "Keep Mine")
+            alert.messageText = String(localized: "Replace your Boost for \(boost.host)?")
+            alert.informativeText = String(localized: "The one you're importing takes its place.")
+            alert.addButton(withTitle: String(localized: "Replace"))
+            alert.addButton(withTitle: String(localized: "Keep Mine"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         problem = nil
         store.add(imported: boost)
         open("boost:" + boost.id.uuidString)
         browser.showToast(boost.hasScript
-                          ? "Imported with a script. Browsa shows it to you before it runs"
-                          : "Imported. Turn it on when you're ready")
+                          ? String(localized: "Imported with a script. Browsa shows it to you before it runs")
+                          : String(localized: "Imported. Turn it on when you're ready"))
     }
 
     private func newBoost() {
@@ -88,8 +88,8 @@ struct BoostsSettings: View {
             let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = SiteBoost.key(for: URL(string: typed.contains("://") ? typed : "https://" + typed))
             problem = key.map { !SiteBoost.isSiteHost($0) } == true
-                ? "That's a whole domain ending. Pick one site, like example.com."
-                : "That doesn't look like a web address."
+                ? String(localized: "That's a whole domain ending. Pick one site, like example.com.")
+                : String(localized: "That doesn't look like a web address.")
             return
         }
         problem = nil
@@ -114,7 +114,7 @@ private struct BoostRow: View {
                 Text(boost.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
                 .opacity(hovering ? 1 : 0)
             Toggle("", isOn: Binding(get: { boost.isOn }, set: { BoostStore.shared.setOn(boost.id, $0) }))
                 .toggleStyle(.switch).labelsHidden().controlSize(.small)
@@ -125,7 +125,7 @@ private struct BoostRow: View {
         .onTapGesture(perform: open)
         .onHover { hovering = $0 }
         .contextMenu {
-            Button("Open Beside \(boost.host)", systemImage: "sidebar.right", action: open)
+            Button("Open Beside \(boost.host)", systemImage: "sidebar.trailing", action: open)
             Button("Edit CSS and Script…", systemImage: "chevron.left.forwardslash.chevron.right", action: editCode)
             Button("Export…", systemImage: "square.and.arrow.up") { exportBoost(boost) }
         }
@@ -148,14 +148,14 @@ struct BoostEditorPage: View {
     }
 
     var body: some View {
-        ScrollView {
+        SteadyScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                BackButton(title: "Boosts", action: { flush(); back() })
+                BackButton(title: String(localized: "Boosts"), action: { flush(); back() })
                 HStack(spacing: 16) {
                     FaviconView(url: siteURL, size: 40, chip: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(draft.host).font(.system(size: 24, weight: .bold))
-                        Text(draft.isEmpty ? "Nothing changed yet. It's kept once it changes something." : draft.summary)
+                        Text(draft.isEmpty ? String(localized: "Nothing changed yet. It's kept once it changes something.") : draft.summary)
                             .font(.system(size: 13)).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -166,16 +166,16 @@ struct BoostEditorPage: View {
                     })).toggleStyle(.switch).labelsHidden()
                         .disabled(draft.isEmpty)
                 }
-                LibraryGroup(title: "Font", detail: nil) {
+                LibraryGroup(title: String(localized: "Font"), detail: nil) {
                     GlassTabs(selection: $draft.font, options: SiteBoost.Font.allCases, size: .small) { $0.title }
                 }
-                LibraryGroup(title: "Look", detail: "Dark turns the site dark and leaves photos and video as they are. Muted calms its colours.") {
+                LibraryGroup(title: String(localized: "Look"), detail: String(localized: "Dark turns the site dark and leaves photos and video as they are. Muted calms its colours.")) {
                     GlassTabs(selection: $draft.look, options: BoostColour.Look.allCases, size: .small) { $0.title }
                 }
-                LibraryGroup(title: "Accent", detail: "Swaps the site's own brand colour (links, buttons, highlights) for this one. Greys, text and photos stay as they are.") {
+                LibraryGroup(title: String(localized: "Accent"), detail: String(localized: "Swaps the site's own brand colour (links, buttons, highlights) for this one. Greys, text and photos stay as they are.")) {
                     BoostTintPicker(tint: $draft.tint).frame(maxWidth: 420)
                 }
-                LibraryGroup(title: "Zapped", detail: draft.zaps.isEmpty ? "Things you zap away on the page show here." : nil) {
+                LibraryGroup(title: String(localized: "Zapped"), detail: draft.zaps.isEmpty ? String(localized: "Things you zap away on the page show here.") : nil) {
                     if !draft.zaps.isEmpty {
                         LibraryCard {
                             ForEach(Array(draft.zaps.enumerated()), id: \.element.id) { i, z in
@@ -197,12 +197,12 @@ struct BoostEditorPage: View {
                     Button { openSite(zapping: true) } label: { Label("Zap Something on \(draft.host)", systemImage: "scope") }
                         .buttonStyle(.glass).buttonBorderShape(.capsule)
                 }
-                codeGroup(title: "CSS", detail: "Styles go in before the page draws.", text: $draft.css,
+                codeGroup(title: "CSS", detail: String(localized: "Styles go in before the page draws."), text: $draft.css,
                           placeholder: "a { color: hotpink; }", type: UTType(filenameExtension: "css") ?? .plainText)
-                codeGroup(title: "Script", detail: "Runs after the page loads. It can read and change everything on this site, including what you type, but not the site's own JavaScript. Reload the site to run it.",
+                codeGroup(title: String(localized: "Script"), detail: String(localized: "Runs after the page loads. It can read and change everything on this site, including what you type, but not the site's own JavaScript. Reload the site to run it."),
                           text: $draft.script, placeholder: "document.title = 'Focus'", type: .javaScript)
                 HStack(spacing: 10) {
-                    Button { openSite(zapping: false) } label: { Label("Open Beside \(draft.host)", systemImage: "sidebar.right") }
+                    Button { openSite(zapping: false) } label: { Label("Open Beside \(draft.host)", systemImage: "sidebar.trailing") }
                         .buttonStyle(.glass).buttonBorderShape(.capsule)
                     Spacer()
                     if store.boosts.contains(where: { $0.id == draft.id }) {

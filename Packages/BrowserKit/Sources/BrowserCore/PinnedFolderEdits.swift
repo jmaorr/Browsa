@@ -25,7 +25,7 @@ extension Space {
     /// or nil in the Private Space.
     @discardableResult
     public func newPinnedFolder(at place: PinnedPlace? = nil, holding tab: UUID? = nil,
-                                name: String = "New Folder") -> UUID? {
+                                name: String = String(localized: "New Folder")) -> UUID? {
         guard !isPrivate else { return nil }
         var tree = pinnedTree
         var place = place ?? PinnedPlace(parent: nil, index: 0)
@@ -43,17 +43,20 @@ extension Space {
     public func renamePinnedFolder(_ id: UUID, to name: String) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return false }
+        if isTodayFolder(id) { return editFolder(id) { $0.name = name } }
         setPinnedLayout(PinnedOutline.updating(id, in: pinnedTree) { $0.name = name })
         return true
     }
 
     /// Opens or closes a folder. Saved, so it stays that way on both devices.
     public func setPinnedFolder(_ id: UUID, open: Bool) {
+        if isTodayFolder(id) { editFolder(id) { $0.isOpen = open }; return }
         setPinnedLayout(PinnedOutline.updating(id, in: pinnedTree) { $0.isOpen = open })
     }
 
-    /// Takes the folder away. What it held stays pinned, where the folder was.
+    /// Takes the folder away. What it held stays pinned, where the folder was (or in Today, for a folder there).
     public func removePinnedFolder(_ id: UUID) {
+        if isTodayFolder(id) { removeTodayFolder(id); return }
         setPinnedLayout(PinnedOutline.dissolving(id, in: pinnedTree))
     }
 

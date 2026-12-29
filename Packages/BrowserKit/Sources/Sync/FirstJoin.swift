@@ -31,7 +31,7 @@ public enum FirstJoin {
         let accountFavIDs = Set(favourites.map(\.id))
         for fav in FavoriteRulesOrder.sorted(local.favorites) where !accountFavIDs.contains(fav.id) {
             let key = URLNormalizer.key(for: fav.url)
-            if let match = favourites.first(where: { URLNormalizer.key(for: $0.url) == key }) {
+            if let match = favourites.first(where: { URLNormalizer.key(for: $0.url) == key && ($0.spaceID == nil || $0.spaceID == fav.spaceID) }) {
                 remap.favourites[fav.id] = match.id
             } else {
                 favourites.append(fav)
@@ -91,10 +91,16 @@ public enum FirstJoin {
             let tree = accountTree + localTree
             merged.pinnedLayout = tree.contains { $0.folder != nil } ? PinnedOutline.reconciled(tree, tabs: merged.pinned.map(\.id)) : nil
             merged.today += repoint(space.today)
+            merged.todayFolders = space.todayFolders
             spaces[i] = merged
         }
         // Keep the local order among the Spaces added, with excluded ones where they were relative to them.
         spaces += local.spaces.compactMap { l in unmatched.first { $0.id == l.id } }
+
+        // A favourite kept to a Space follows it to the account's Space of the same name.
+        for i in favourites.indices {
+            if let s = favourites[i].spaceID, let to = remap.spaces[s] { favourites[i].spaceID = to }
+        }
 
         // Archives combined, newest first, to the usual limit.
         var seen = Set<UUID>()

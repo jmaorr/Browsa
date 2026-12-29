@@ -15,7 +15,7 @@ enum PatchedWebKit {
     static let defaultFolder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Developer/Browsa/webkit/source/WebKitBuild/Browsa-daily").path
 
-    /// Settings › Audio, "Use Browsa's WebKit". On by default; `BROWSA_PATCHED_WEBKIT=0` switches it off for one run.
+    /// Settings › Advanced, "Use Browsa's WebKit". On by default; `BROWSA_PATCHED_WEBKIT=0` switches it off for one run.
     static var enabled: Bool {
         get {
             if ProcessInfo.processInfo.environment["BROWSA_PATCHED_WEBKIT"] == "0" { return false }
@@ -119,7 +119,7 @@ enum PatchedWebKit {
             && entitlements["com.apple.security.cs.disable-library-validation"] as? Bool == true
     }
 
-    /// Settings › Audio: whether the Browsa Audio Engine can run on this Mac at all (its WebKit is bundled for this
+    /// Settings › Advanced: whether the Browsa Audio Engine can run on this Mac at all (its WebKit is bundled for this
     /// macOS, or a local build is present), so its switch means something.
     static var engineAvailable: Bool {
         if isActive { return true }
@@ -127,16 +127,16 @@ enum PatchedWebKit {
         return buildPresent && signatureAllowsOutsideWebKit()
     }
 
-    /// Settings › Audio: a line under the switch when something needs saying, in plain words.
+    /// Settings › Advanced: a line under the switch when something needs saying, in plain words.
     static func engineNote(wantsOn: Bool) -> String? {
         if !engineAvailable {
             switch bundledChoice {
-            case "old-os": return "Not available on this version of macOS. Calls use WebKit's default audio engine."
-            case "new-os": return "Not available yet on this version of macOS. Calls use WebKit's default audio engine."
-            default: return "Not available on this Mac. Calls use WebKit's default audio engine."
+            case "old-os": return String(localized: "Not available on this version of macOS. Calls use WebKit's default audio engine.")
+            case "new-os": return String(localized: "Not available yet on this version of macOS. Calls use WebKit's default audio engine.")
+            default: return String(localized: "Not available on this Mac. Calls use WebKit's default audio engine.")
             }
         }
-        if wantsOn != isActive { return wantsOn ? "Quit and reopen Browsa to turn it on." : "Quit and reopen Browsa to turn it off." }
+        if wantsOn != isActive { return wantsOn ? String(localized: "Quit and reopen Browsa to turn it on.") : String(localized: "Quit and reopen Browsa to turn it off.") }
         return nil
     }
 

@@ -101,10 +101,10 @@ public final class ExtensionInstaller {
 
         public var errorDescription: String? {
             switch self {
-            case .notAStoreSource: "That extension doesn't come from a store."
-            case .notFound(let id): "The store has no extension \(id)."
-            case .hashMismatch: "The download didn't match what the store said it would be."
-            case .noManifest: "The package has no manifest.json."
+            case .notAStoreSource: String(localized: "That extension doesn't come from a store.")
+            case .notFound(let id): String(localized: "The store has no extension \(id).")
+            case .hashMismatch: String(localized: "The download didn't match what the store said it would be.")
+            case .noManifest: String(localized: "The package has no manifest.json.")
             }
         }
     }

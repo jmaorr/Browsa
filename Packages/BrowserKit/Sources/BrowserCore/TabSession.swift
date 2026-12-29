@@ -423,7 +423,7 @@ extension TabSession: WKNavigationDelegate {
         guard challenge.previousFailureCount < 3 else { return (.cancelAuthenticationChallenge, nil) }
         let host = challenge.protectionSpace.host
         let answer = await browser.ask(.credentials(realm: challenge.protectionSpace.realm), host: host,
-                                       message: "Sign in to \(host)", from: tab)
+                                       message: String(localized: "Sign in to \(host)"), from: tab)
         guard case .credentials(let user, let password) = answer else { return (.cancelAuthenticationChallenge, nil) }
         return (.useCredential, URLCredential(user: user, password: password, persistence: .forSession))
     }
@@ -452,7 +452,7 @@ extension TabSession: WKNavigationDelegate {
         lastTermination = .now
         if diedRecently {
             let error = NSError(domain: "Browsa", code: 1,
-                                userInfo: [NSLocalizedDescriptionKey: "This page keeps crashing."])
+                                userInfo: [NSLocalizedDescriptionKey: String(localized: "This page keeps crashing.")])
             tab.loadError = LoadError(url: tab.url, error: error)
         } else {
             recover()
@@ -581,7 +581,7 @@ extension TabSession: WKUIDelegate {
     // MARK: JavaScript dialogs
 
     private func host(of frame: WKFrameInfo) -> String {
-        frame.securityOrigin.host.isEmpty ? (webView.url.map(URLNormalizer.displayHost) ?? "This page") : frame.securityOrigin.host
+        frame.securityOrigin.host.isEmpty ? (webView.url.map(URLNormalizer.displayHost) ?? String(localized: "This page")) : frame.securityOrigin.host
     }
 
     public func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
@@ -638,27 +638,27 @@ extension TabSession: WKUIDelegate {
         }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { suggested in
             let open = UIMenu(options: .displayInline, children: [
-                UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square.on.square"),
+                UIAction(title: String(localized: "Open in New Tab"), image: UIImage(systemName: "plus.square.on.square"),
                          handler: act { b, _ in b.openLinkInNewTab(url) }),
-                UIAction(title: "Open in Background", image: UIImage(systemName: "square.stack"),
+                UIAction(title: String(localized: "Open in Background"), image: UIImage(systemName: "square.stack"),
                          handler: act { b, _ in b.openInBackground(url, from: tab) }),
             ])
             var more: [UIMenuElement] = [
-                UIAction(title: "Copy Link", image: UIImage(systemName: "link"), handler: act { b, _ in b.copyToPasteboard(url) }),
-                UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up"), handler: act { _, s in s?.share(url) }),
+                UIAction(title: String(localized: "Copy Link"), image: UIImage(systemName: "link"), handler: act { b, _ in b.copyToPasteboard(url) }),
+                UIAction(title: String(localized: "Share…"), image: UIImage(systemName: "square.and.arrow.up"), handler: act { _, s in s?.share(url) }),
             ]
             if PageFile.canDownload(url) {
-                more.insert(UIAction(title: "Download File", image: UIImage(systemName: "arrow.down.circle"),
+                more.insert(UIAction(title: String(localized: "Download File"), image: UIImage(systemName: "arrow.down.circle"),
                                      handler: act { _, s in s?.download(url) }), at: 0)
             }
             if !isFavorite {
-                more.append(UIAction(title: "Add to Favourites", image: UIImage(systemName: "star"), handler: act { b, _ in
+                more.append(UIAction(title: String(localized: "Add to Favourites"), image: UIImage(systemName: "star"), handler: act { b, _ in
                     b.addFavorite(url: url, title: URLNormalizer.displayHost(url))
-                    b.showToast("Added to Favourites")
+                    b.showToast(String(localized: "Added to Favourites"))
                 }))
             }
             // Keep WebKit's extras (image actions), minus duplicates.
-            let ours: Set<String> = ["Open", "Open Link", "Open in New Tab", "Copy Link", "Share…", "Share", "Add to Reading List"]
+            let ours: Set<String> = [String(localized: "Open"), String(localized: "Open Link"), String(localized: "Open in New Tab"), String(localized: "Copy Link"), String(localized: "Share…"), String(localized: "Share"), String(localized: "Add to Reading List")]
             let extras = suggested.filter { !ours.contains(($0 as? UIAction)?.title ?? ($0 as? UIMenu)?.title ?? "") }
             return UIMenu(children: [open, UIMenu(options: .displayInline, children: more)]
                           + (extras.isEmpty ? [] : [UIMenu(options: .displayInline, children: extras)]))

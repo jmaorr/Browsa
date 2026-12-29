@@ -1,0 +1,43 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/library.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../shared/library.js"></script>
+<style>
+  .wall { background-image:url(../shared/wallpaper.jpg); background-position:center 35%; }
+  /* Space Routing: you're at home, you open Linear, and Work comes to the front with it. */
+  .win { --tint:#af52de; } #sideB { opacity:0; }
+  .cmd { position:absolute; left:50%; top:120px; width:520px; margin-left:-260px; border-radius:18px; background:rgb(255 255 255 / .97); box-shadow:0 0 0 1px rgb(0 0 0 / .08), 0 24px 60px -16px rgb(0 0 0 / .5); color:#161513; }
+  .cmd .in { height:54px; display:flex; align-items:center; gap:12px; padding:0 18px; font-size:19px; } .cmd .in svg { width:19px; height:19px; opacity:.55; } .cmd .in i { width:2px; height:22px; margin-left:-10px; background:#2f6fed; } .cmd .in em { margin-left:-10px; font-style:normal; color:#a19d96; }
+  .cmd .hit2 { margin:0 8px 8px; padding:0 12px; height:44px; border-radius:11px; display:flex; align-items:center; gap:12px; font-size:14.5px; background:rgb(0 0 0 / .06); } .cmd .hit2 img { width:20px; height:20px; border-radius:5px; } .cmd .hit2 span { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12.5px; color:#6f6b64; } .cmd .hit2 span svg { width:14px; height:14px; }
+</style></head>
+<body><div class="stage" id="stage">
+  <div class="wall"></div>
+  <div class="win"><div class="side" id="side"></div><div class="side" id="sideB"></div><div class="page" id="page"></div></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const WIN = document.querySelector(".win");
+$("side").innerHTML = sidebar({ addr: address("are.na/slow-cities"), space: 0,
+  body: `<div class="sect">Pinned</div>${R(img("notion.so"), "Reading list · Notion")}<div class="sect">Today</div>${R(img("are.na"), "Slow cities", "sel")}${R(img("airbnb.com"), "Cabin in Lofoten")}` });
+$("sideB").innerHTML = sidebar({ addr: address("linear.app/browsa"),
+  body: `<div class="sect">Pinned</div>${R(img("github.com"), "Pull requests · GitHub")}${R(img("figma.com"), "Library · Figma")}<div class="sect">Today</div>${R(img("linear.app"), "My issues · Linear", "sel")}` });
+$("page").innerHTML = `<div id="home"><div class="art"><small>Are.na / Slow cities</small><h1>Why we walk when we need to think</h1>
+    <p>Writers have always gone out when a sentence wouldn't come. People come up with more ideas on foot, and keep doing so for a while after they sit down.</p>
+    <p>It isn't the view. A slow lap of a street you know well does more than a new trail, which asks you to look where you're going.</p>
+    <p>Nor does it take a whole afternoon. A quarter of an hour is plenty.</p></div></div><div id="work" style="position:absolute;inset:0">${site("linear")}</div>
+  <div class="cmd" id="cmd"><div class="in">${I.search}<span id="typed"></span><i id="caret"></i><em id="hint">Search or enter address</em></div>
+    <div class="hit2" id="hit">${img("linear.app")}My issues · Linear<span>${I.work || ""}Opens in Work</span></div></div>`;
+window.TOTAL = 7.5;
+const Q = "linear", GO = 3.4;
+window.render = (t) => {
+  // The bar comes up (0.6 s), Linear is typed (1.2 s) and opened (3.4 s): the Space changes with it.
+  const n = Math.floor(clamp((t - 1.2) / 0.9) * Q.length), s = eio(ph(t, GO, 0.5)), up = eo(ph(t, 0.6, 0.3)) * (1 - ph(t, GO - 0.1, 0.18));
+  $("typed").textContent = Q.slice(0, n); $("hint").style.display = n ? "none" : ""; $("caret").style.opacity = t % 1 < 0.6 || n && n < Q.length ? 1 : 0;
+  $("cmd").style.opacity = up; $("cmd").style.transform = `scale(${0.96 + 0.04 * up})`;
+  $("hit").style.display = n > 1 ? "flex" : "none";
+  // Purple is home, brown is work.
+  WIN.style.setProperty("--tint", `color-mix(in srgb, #af52de ${100 - s * 100}%, #c0673a)`);
+  $("home").style.opacity = 1 - s; $("work").style.opacity = s;
+  const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf * (1 - s); $("sideB").style.opacity = lf * s; $("page").style.opacity = lf; $("side").style.transform = `translateX(${-24 * s}px)`; $("sideB").style.transform = `translateX(${24 * (1 - s)}px)`;
+};
+camera("#c0673a", [2.7, 634, 200, 720], [[0, 634, 200, 800], [1.6, 634, 200, 640], [3.3, 634, 200, 640], [4.3, 230, 240, 560], [6.0, 230, 240, 560]]);
+render(0);
+</script></body></html>

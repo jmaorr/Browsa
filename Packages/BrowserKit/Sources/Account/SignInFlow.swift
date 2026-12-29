@@ -66,7 +66,7 @@ public final class SignInFlow {
         errorMessage = nil
         notice = nil
         guard emailLooksValid else {
-            errorMessage = "Enter your email address."
+            errorMessage = String(localized: "Enter your email address.")
             return
         }
         let address = AccountUser.normalise(email)
@@ -119,7 +119,7 @@ public final class SignInFlow {
                 errorMessage = AccountError.failed.message
             }
         } else if let other = backend.currentUser?.primaryEmail?.address {
-            errorMessage = "Browsa is already signed in as \(other) on this \(ThisDevice.name)."
+            errorMessage = String(localized: "Browsa is already signed in as \(other) on this \(ThisDevice.name).")
         } else {
             errorMessage = AccountError.wording(code: "session_exists", message: nil)
         }
@@ -140,7 +140,7 @@ public final class SignInFlow {
         notice = nil
         let typed = code.filter { !$0.isWhitespace }
         guard !typed.isEmpty else {
-            errorMessage = "Enter the code from the email."
+            errorMessage = String(localized: "Enter the code from the email.")
             return
         }
         guard let backend = manager.backend else {
@@ -152,7 +152,7 @@ public final class SignInFlow {
         do {
             let finished = isNewAccount ? try await backend.verifySignUpCode(typed) : try await backend.verifySignInCode(typed)
             guard finished else {
-                errorMessage = "Signing in couldn't be finished. Start again with your email address."
+                errorMessage = String(localized: "Signing in couldn't be finished. Start again with your email address.")
                 return
             }
             if await manager.didSignIn() {
@@ -176,7 +176,7 @@ public final class SignInFlow {
             if isNewAccount { try await backend.sendSignUpCode() } else { try await backend.sendSignInCode() }
             code = ""
             resendAvailableAt = now().addingTimeInterval(Self.resendDelay)
-            notice = "A new code is on its way to \(sentTo)."
+            notice = String(localized: "A new code is on its way to \(sentTo).")
         } catch {
             errorMessage = AccountError.from(.from(error)).message
         }

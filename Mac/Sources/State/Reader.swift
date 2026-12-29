@@ -99,15 +99,24 @@ extension Browser {
             let raw = try? await page.evaluate(script, inWorld: "browsa.reader")
             guard currentTab?.id == tab.id else { return }
             guard let article = ReaderArticle(extraction: raw, url: url, fallbackTitle: tab.displayTitle) else {
-                showToast("Reader isn't available for this page")
+                showToast(String(localized: "Reader isn't available for this page"))
                 return
             }
-            find = nil
+            dismissFind()
             reader = ReaderSession(article: article, tabID: tab.id, browser: self)
         }
     }
 
+    /// The tab went to another page, by itself or from outside Reader: the article isn't what the address says any more.
+    func closeReader(for tab: BrowserTab, unlessAt url: URL?) {
+        guard let reader, reader.tabID == tab.id, let url, Self.withoutFragment(url) != Self.withoutFragment(reader.article.url) else { return }
+        closeReader()
+    }
+
+    private static func withoutFragment(_ url: URL) -> String { String(url.absoluteString.prefix { $0 != "#" }) }
+
     func closeReader() {
+        if isReaderShowing { dismissFind() }
         reader?.close()
         reader = nil
     }

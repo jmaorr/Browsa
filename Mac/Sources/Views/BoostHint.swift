@@ -20,7 +20,7 @@ extension Browser {
 }
 
 /// The first time you visit a site that has a Boost, a small glass card offers it. Turning it on, or
-/// closing the card, sends the card flying into the site icon in the address pill, which pulses: that's where
+/// closing the card, sends the card flying into the puzzle piece in the address bar, which pulses: that's where
 /// the style lives from then on. It's suggested once per style.
 struct BoostHint: View {
     @Environment(Browser.self) private var browser
@@ -86,7 +86,7 @@ struct BoostHint: View {
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
             .controlSize(.large)
-            .help("Not now. It stays under the site icon.")
+            .help("Not now. It stays under the puzzle piece.")
             .accessibilityLabel("Dismiss")
         }
         .padding(.leading, 10).padding(.trailing, 10).padding(.vertical, 10)
@@ -98,7 +98,7 @@ struct BoostHint: View {
         .onExitCommand { answer(style, turnOn: false) }
     }
 
-    /// Either way, the card goes into the site icon so you know where to find the style later.
+    /// Either way, the card goes into the puzzle piece so you know where to find the style later.
     private func answer(_ style: Boost, turnOn: Bool) {
         if turnOn { browser.setBoost(style, on: true) }
         browser.library.boostHintsDone.insert(style.id)
@@ -119,8 +119,8 @@ struct BoostHint: View {
             try? await Task.sleep(for: .milliseconds(Motion.reduced ? 200 : 420))
             browser.siteIconPulse += 1
             browser.showToast(turnOn
-                ? "\(style.site) \(style.name) is on. Turn it off from the site icon."
-                : "You can turn on \(style.name) from the site icon.")
+                ? String(localized: "\(style.site) \(style.name) is on. Turn it off under the puzzle piece.")
+                : String(localized: "You can turn on \(style.name) under the puzzle piece."))
             try? await Task.sleep(for: .milliseconds(200))
             shown = nil
             flying = false

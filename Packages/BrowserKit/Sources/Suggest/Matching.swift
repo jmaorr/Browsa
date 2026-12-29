@@ -102,3 +102,40 @@ public enum Matcher {
         return .none
     }
 }
+
+/// One page's words, ready to be searched on every keystroke. `Matcher.quality` lowercases, cuts and joins
+/// strings for each page each time, which took 30 to 40 ms over 6,000 pages; looking through these bytes takes
+/// about a millisecond.
+public struct SearchText: Sendable {
+    private let bytes: [UInt8]
+
+    public init(url: URL, title: String) {
+        // Accents in one form, so "café" typed either way is the same bytes.
+        bytes = Array((title.lowercased() + " " + URLNormalizer.key(for: url)).precomposedStringWithCanonicalMapping.utf8)
+    }
+
+    public struct Query: Sendable {
+        fileprivate let text: String
+        fileprivate let tokens: [[UInt8]]
+
+        /// Nil for a query that matches nothing.
+        public init?(_ query: String) {
+            let q = Matcher.stripForMatching(query.trimmingCharacters(in: .whitespaces))
+            guard !q.isEmpty else { return nil }
+            text = query
+            tokens = q.precomposedStringWithCanonicalMapping.split(separator: " ").map { Array($0.utf8) }
+        }
+    }
+
+    /// Whether `Matcher.quality` would give anything but `.none`. Every kind of match has each typed word
+    /// somewhere in the text. For one word that settles it; for more, the few pages left are checked in full.
+    public func matches(_ query: Query, url: URL, title: String) -> Bool {
+        let hasAll = bytes.withUnsafeBytes { hay in
+            query.tokens.allSatisfy { token in
+                token.withUnsafeBytes { memmem(hay.baseAddress!, hay.count, $0.baseAddress!, $0.count) != nil }
+            }
+        }
+        guard hasAll else { return false }
+        return query.tokens.count == 1 || Matcher.quality(query: query.text, url: url, title: title) != .none
+    }
+}

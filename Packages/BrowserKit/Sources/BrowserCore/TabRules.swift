@@ -22,6 +22,7 @@ public enum TabRules {
         } else {
             space.today.removeAll { $0.id == tab.id }
             space.pinned.append(tab)
+            tab.todayFolderID = nil
         }
         tab.isPinned.toggle()
         return true
@@ -41,6 +42,7 @@ public enum TabRules {
         from.pinned.removeAll { $0.id == tab.id }
         from.today.removeAll { $0.id == tab.id }
         tab.isPinned = pinned
+        if pinned || from.id != to.id { tab.todayFolderID = nil }
         if pinned {
             let i = target.flatMap { t in to.pinned.firstIndex { $0.id == t.id } } ?? to.pinned.endIndex
             to.pinned.insert(tab, at: i)
@@ -65,6 +67,7 @@ public enum TabRules {
         from.today.removeAll { $0.id == tab.id }
         if from.selectedTabID == tab.id { from.selectedTabID = nil }
         tab.isPinned = false
+        tab.todayFolderID = nil
         to.today.insert(tab, at: 0)
         return true
     }

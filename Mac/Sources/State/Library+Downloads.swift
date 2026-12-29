@@ -15,7 +15,7 @@ extension Library {
     /// Lists a download that has just started, and watches it to the end.
     func add(_ download: EngineDownload, from window: Browser?) {
         downloads.insert(download, at: 0)
-        (window ?? activeWindow)?.showToast("Downloading \(download.filename)")
+        (window ?? activeWindow)?.showToast(String(localized: "Downloading \(download.filename)"))
         watch(download, from: window)
     }
 
@@ -41,8 +41,8 @@ extension Library {
         if opensDownloadsWhenFinished, window.panel == nil {
             window.showPanel("downloads")
         } else {
-            window.showToast("Downloaded \(download.filename)",
-                             actions: [ToastAction(title: "Show") { [weak window] in window?.showPanel("downloads") }])
+            window.showToast(String(localized: "Downloaded \(download.filename)"),
+                             actions: [ToastAction(title: String(localized: "Show")) { [weak window] in window?.showPanel("downloads") }])
         }
     }
 
@@ -52,7 +52,7 @@ extension Library {
     @discardableResult
     func saveScreenshot(_ data: Data, fileExtension: String, sourceURL: URL?, in window: Browser?) -> Bool {
         guard let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
-            (window ?? activeWindow)?.showToast("Couldn't save the screenshot")
+            (window ?? activeWindow)?.showToast(String(localized: "Couldn't save the screenshot"))
             return false
         }
         let name = CaptureGeometry.filename(at: Date(), fileExtension: fileExtension) {
@@ -62,7 +62,7 @@ extension Library {
         do {
             try data.write(to: file)
         } catch {
-            (window ?? activeWindow)?.showToast("Couldn't save the screenshot")
+            (window ?? activeWindow)?.showToast(String(localized: "Couldn't save the screenshot"))
             return false
         }
         let item = EngineDownload(filename: name, sourceURL: sourceURL)

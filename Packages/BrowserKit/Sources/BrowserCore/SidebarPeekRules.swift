@@ -9,7 +9,7 @@ import Foundation
 public enum SidebarPeek {
     /// How long the pointer has to rest at the window's edge before the sidebar slides out, so
     /// crossing the edge on the way somewhere else doesn't open it.
-    public static let revealDwell: TimeInterval = 0.08
+    public static let revealDwell: TimeInterval = 0.15
     /// How long the pointer has to be away before the sidebar slides back, so a brief exit (a
     /// tooltip, the full-screen menu bar dropping over it) doesn't snap it away and back.
     public static let hideDelay: TimeInterval = 0.25

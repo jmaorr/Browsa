@@ -96,6 +96,62 @@
       "category": "Productivity",
       "tint": "#e5484d",
       "tested": "2026-12-21"
+    },
+    {
+      "id": "kbfnbcaeplbcioakkpcpgfkobkghlhen",
+      "name": "Grammarly",
+      "blurb": "Checks your writing as you type.",
+      "category": "Productivity",
+      "tint": "#027e6f",
+      "tested": "2026-12-23"
+    },
+    {
+      "id": "cofdbpoegempjloogbagkncekinflcnj",
+      "name": "DeepL",
+      "blurb": "Translate text and whole pages.",
+      "category": "Language",
+      "tint": "#0f2b46",
+      "tested": "2026-12-23"
+    },
+    {
+      "id": "kjchkpkjpiloipaonppkmepcbhcncedo",
+      "name": "Adobe Photoshop",
+      "blurb": "Collect images and edit them online.",
+      "category": "Design",
+      "tint": "#31a8ff",
+      "tested": "2026-12-23"
+    },
+    {
+      "id": "bjegfnhaogjfneindkaobkliokknbnfn",
+      "name": "Canva",
+      "blurb": "Use what you find in your designs.",
+      "category": "Design",
+      "tint": "#7d2ae8",
+      "tested": "2026-12-23"
+    },
+    {
+      "id": "fdjamakpfbbddfjaooikfcpapjohcfmg",
+      "name": "Dashlane",
+      "blurb": "Passwords and forms, filled for you.",
+      "category": "Passwords",
+      "tint": "#09363f",
+      "tested": "2026-12-23"
+    },
+    {
+      "id": "mmioliijnhnoblpgimnlajmefafdfilb",
+      "name": "Shazam",
+      "blurb": "Names the song that's playing.",
+      "category": "Music",
+      "tint": "#0088ff",
+      "tested": "2026-12-23"
+    },
+    {
+      "id": "eiaeiblijfjekdanodkjadfinkhbfgcd",
+      "name": "NordPass",
+      "blurb": "Passwords and passkeys, filled for you.",
+      "category": "Passwords",
+      "tint": "#3ecfa5",
+      "tested": "2026-12-23"
     }
   ]
 }

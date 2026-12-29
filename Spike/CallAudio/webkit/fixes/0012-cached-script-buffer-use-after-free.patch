@@ -1,0 +1,477 @@
+From 2773f109cc0a9cbbeb21bac74452d30ac03c1cb0 Mon Sep 17 00:00:00 2001
+From: Ryosuke Niwa <rniwa@webkit.org>
+Date: Wed, 21 Oct 2026 22:02:50 -0700
+Subject: [PATCH] Lock the buffer of a loaded script while other threads read
+ it
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Adapted to main: withScriptConcurrently() replaced codeBlockHashConcurrently().
+
+Apple's message:
+
+Use-after-free of CachedScript source buffer: JIT compiler thread races DidCacheResource replacement
+https://bugs.webkit.org/show_bug.cgi?id=328345
+rdar://190437812
+
+Reviewed by Yusuke Suzuki.
+
+Avoid the use-after-free by adding a lock to CachedResource. The lock is held whenever we're mutating
+the value of m_data or accessing it resourceBufferConcurrently. resourceBuffer, which does not hold
+the lock, and setResourceBuffer will release-assert that we're in the main thread.
+
+No new tests since there is no reliable way to reproduce this race condition.
+
+Identifier: 321067.496@safari-7626-branch
+(cherry picked from commit 9d18db3ff7ef5a8e5b11a63c6f45baa07b4682a9)
+---
+ .../WebAssemblyCachedScriptSourceProvider.h   |  2 +-
+ .../cache/CachedApplicationManifest.cpp       |  4 +--
+ .../loader/cache/CachedCSSStyleSheet.cpp      |  6 ++--
+ Source/WebCore/loader/cache/CachedFont.cpp    | 14 ++++----
+ Source/WebCore/loader/cache/CachedImage.cpp   | 20 +++++------
+ .../loader/cache/CachedRawResource.cpp        | 10 +++---
+ .../WebCore/loader/cache/CachedResource.cpp   | 36 ++++++++++++++-----
+ Source/WebCore/loader/cache/CachedResource.h  | 15 +++++++-
+ Source/WebCore/loader/cache/CachedSVGFont.cpp |  4 +--
+ Source/WebCore/loader/cache/CachedScript.cpp  | 14 ++++----
+ .../WebCore/loader/cache/CachedTextTrack.cpp  |  2 +-
+ .../loader/cache/CachedXSLStyleSheet.cpp      |  4 +--
+ 12 files changed, 82 insertions(+), 49 deletions(-)
+
+diff --git a/Source/WebCore/bindings/js/WebAssemblyCachedScriptSourceProvider.h b/Source/WebCore/bindings/js/WebAssemblyCachedScriptSourceProvider.h
+index c55401ef38e..9e6cec6aff4 100644
+--- a/Source/WebCore/bindings/js/WebAssemblyCachedScriptSourceProvider.h
++++ b/Source/WebCore/bindings/js/WebAssemblyCachedScriptSourceProvider.h
+@@ -73,7 +73,7 @@ public:
+     void lockUnderlyingBufferImpl() final
+     {
+         ASSERT(!m_buffer);
+-        m_buffer = m_cachedScript->resourceBuffer();
++        m_buffer = m_cachedScript->resourceBufferConcurrently();
+     }
+ 
+     void unlockUnderlyingBufferImpl() final
+diff --git a/Source/WebCore/loader/cache/CachedApplicationManifest.cpp b/Source/WebCore/loader/cache/CachedApplicationManifest.cpp
+index 82642fa373e..8384ace3b8f 100644
+--- a/Source/WebCore/loader/cache/CachedApplicationManifest.cpp
++++ b/Source/WebCore/loader/cache/CachedApplicationManifest.cpp
+@@ -46,9 +46,9 @@ void CachedApplicationManifest::finishLoading(const FragmentedSharedBuffer* data
+         Ref contiguousData = data->makeContiguous();
+         setEncodedSize(data->size());
+         m_text = protect(m_decoder)->decodeAndFlush(contiguousData->span());
+-        m_data = WTF::move(contiguousData);
++        setResourceBuffer(WTF::move(contiguousData));
+     } else {
+-        m_data = nullptr;
++        setResourceBuffer(nullptr);
+         setEncodedSize(0);
+     }
+     CachedResource::finishLoading(data, metrics);
+diff --git a/Source/WebCore/loader/cache/CachedCSSStyleSheet.cpp b/Source/WebCore/loader/cache/CachedCSSStyleSheet.cpp
+index d2203bedae5..f78032da281 100644
+--- a/Source/WebCore/loader/cache/CachedCSSStyleSheet.cpp
++++ b/Source/WebCore/loader/cache/CachedCSSStyleSheet.cpp
+@@ -88,7 +88,7 @@ std::expected<String, CachedCSSStyleSheet::Error> CachedCSSStyleSheet::sheetText
+     if (auto err = canUseSheet(mimeTypeCheckHint))
+         return std::unexpected(*err);
+ 
+-    RefPtr data = m_data;
++    RefPtr data = resourceBuffer();
+     if (!data || data->isEmpty())
+         return String();
+ 
+@@ -125,9 +125,9 @@ void CachedCSSStyleSheet::finishLoading(const FragmentedSharedBuffer* data, cons
+         setEncodedSize(data->size());
+         // Decode the data to find out the encoding and keep the sheet text around during checkNotify()
+         m_decodedSheetText = protect(m_decoder)->decodeAndFlush(contiguousData->span());
+-        m_data = WTF::move(contiguousData);
++        setResourceBuffer(WTF::move(contiguousData));
+     } else {
+-        m_data = nullptr;
++        setResourceBuffer(nullptr);
+         setEncodedSize(0);
+     }
+     setLoading(false);
+diff --git a/Source/WebCore/loader/cache/CachedFont.cpp b/Source/WebCore/loader/cache/CachedFont.cpp
+index a5d27635e1f..8f9b2ecd9e9 100644
+--- a/Source/WebCore/loader/cache/CachedFont.cpp
++++ b/Source/WebCore/loader/cache/CachedFont.cpp
+@@ -97,10 +97,10 @@ void CachedFont::finishLoading(const FragmentedSharedBuffer* data, const Network
+             setErrorAndDeleteData();
+             return;
+         }
+-        m_data = WTF::move(dataContiguous);
+-        setEncodedSize(m_data->size());
++        setResourceBuffer(WTF::move(dataContiguous));
++        setEncodedSize(resourceBuffer()->size());
+     } else {
+-        m_data = nullptr;
++        setResourceBuffer(nullptr);
+         setEncodedSize(0);
+     }
+     setLoading(false);
+@@ -128,11 +128,11 @@ void CachedFont::beginLoadIfNeeded(CachedResourceLoader& loader)
+ 
+ bool CachedFont::ensureCustomFontData()
+ {
+-    if (!m_data)
++    if (!resourceBuffer())
+         return ensureCustomFontData(nullptr);
+-    if (RefPtr data = m_data; !data->isContiguous())
+-        m_data = data->makeContiguous();
+-    return ensureCustomFontData(protect(downcast<SharedBuffer>(m_data)).get());
++    if (RefPtr data = resourceBuffer(); !data->isContiguous())
++        setResourceBuffer(data->makeContiguous());
++    return ensureCustomFontData(protect(downcast<SharedBuffer>(resourceBuffer())).get());
+ }
+ 
+ String CachedFont::calculateItemInCollection() const
+diff --git a/Source/WebCore/loader/cache/CachedImage.cpp b/Source/WebCore/loader/cache/CachedImage.cpp
+index f25394bec3a..7c24d698840 100644
+--- a/Source/WebCore/loader/cache/CachedImage.cpp
++++ b/Source/WebCore/loader/cache/CachedImage.cpp
+@@ -115,9 +115,9 @@ void CachedImage::setBodyDataFrom(const CachedResource& resource)
+ 
+ void CachedImage::didAddClient(CachedResourceClient& client)
+ {
+-    if (m_data && !m_image && !errorOccurred()) {
++    if (resourceBuffer() && !m_image && !errorOccurred()) {
+         createImage();
+-        protect(m_image)->setData(m_data.copyRef(), true);
++        protect(m_image)->setData(resourceBuffer(), true);
+     }
+ 
+     ASSERT(client.resourceClientType() == CachedImageClient::expectedType());
+@@ -376,8 +376,8 @@ inline void CachedImage::clearImage()
+ void CachedImage::updateBufferInternal(const FragmentedSharedBuffer& data)
+ {
+     RefPtr protectedThis { *this };
+-    m_data = const_cast<FragmentedSharedBuffer*>(&data);
+-    setEncodedSize(m_data->size());
++    setResourceBuffer(const_cast<FragmentedSharedBuffer*>(&data));
++    setEncodedSize(resourceBuffer()->size());
+     createImage();
+ 
+     // Don't update the image with the new buffer very often. Changing the decoder
+@@ -436,9 +436,9 @@ void CachedImage::didUpdateImageData()
+ EncodedDataStatus CachedImage::updateImageData(bool allDataReceived)
+ {
+     RefPtr image = m_image;
+-    if (!image || !m_data)
++    if (!image || !resourceBuffer())
+         return EncodedDataStatus::Error;
+-    EncodedDataStatus result = image->setData(m_data.copyRef(), allDataReceived);
++    EncodedDataStatus result = image->setData(resourceBuffer(), allDataReceived);
+     didUpdateImageData();
+     return result;
+ }
+@@ -457,9 +457,9 @@ void CachedImage::updateData(const SharedBuffer& data)
+ 
+ void CachedImage::finishLoading(const FragmentedSharedBuffer* data, const NetworkLoadMetrics& metrics)
+ {
+-    m_data = convertedDataIfNeeded(data);
+-    if (m_data) {
+-        setEncodedSize(m_data->size());
++    setResourceBuffer(convertedDataIfNeeded(data));
++    if (resourceBuffer()) {
++        setEncodedSize(resourceBuffer()->size());
+         createImage();
+     }
+ 
+@@ -485,7 +485,7 @@ void CachedImage::didReplaceSharedBufferContents()
+     if (RefPtr image = m_image) {
+         // Let the Image know that the FragmentedSharedBuffer has been rejigged, so it can let go of any references to the heap-allocated resource buffer.
+         // FIXME(rdar://problem/24275617): It would be better if we could somehow tell the Image's decoder to swap in the new contents without destroying anything.
+-        RefPtr data = m_data;
++        RefPtr data = resourceBuffer();
+         if (!image->tryReplaceData(data.releaseNonNull())) {
+             // If the image doesn't support replacing encoded data and re-decoding, then just
+             // destroy decoded data.
+diff --git a/Source/WebCore/loader/cache/CachedRawResource.cpp b/Source/WebCore/loader/cache/CachedRawResource.cpp
+index d805fbd0e0f..2187b664ec4 100644
+--- a/Source/WebCore/loader/cache/CachedRawResource.cpp
++++ b/Source/WebCore/loader/cache/CachedRawResource.cpp
+@@ -69,8 +69,8 @@ void CachedRawResource::updateBuffer(const FragmentedSharedBuffer& data)
+     Ref protectedData { data };
+ 
+     ASSERT(dataBufferingPolicy() == DataBufferingPolicy::BufferData);
+-    // While m_data is immutable, we need to drop the const, this will be removed in bug 236736.
+-    m_data = const_cast<FragmentedSharedBuffer*>(&data);
++    // While the data buffer is immutable, we need to drop the const, this will be removed in bug 236736.
++    setResourceBuffer(const_cast<FragmentedSharedBuffer*>(&data));
+ 
+     // Notify clients only of the newly appended content since the last run.
+     auto previousDataSize = encodedSize();
+@@ -114,7 +114,7 @@ void CachedRawResource::finishLoading(const FragmentedSharedBuffer* data, const
+     RefPtr protectedThis { this };
+     DataBufferingPolicy dataBufferingPolicy = this->dataBufferingPolicy();
+     if (dataBufferingPolicy == DataBufferingPolicy::BufferData) {
+-        m_data = const_cast<FragmentedSharedBuffer*>(data);
++        setResourceBuffer(const_cast<FragmentedSharedBuffer*>(data));
+         if (data) {
+             if (auto incrementalData = calculateIncrementalDataChunk(*data)) {
+                 setEncodedSize(data->size());
+@@ -177,7 +177,7 @@ void CachedRawResource::didAddClient(CachedResourceClient& c)
+         auto responseProcessedHandler = [this, protectedThis = WTF::move(protectedThis), client] {
+             if (!client || !hasClient(*client))
+                 return;
+-            if (RefPtr data = m_data) {
++            if (RefPtr data = resourceBuffer()) {
+                 data->forEachSegmentAsSharedBuffer([&](auto&& buffer) {
+                     RefPtr protectedClient = client;
+                     if (protectedClient && hasClient(*protectedClient))
+@@ -357,7 +357,7 @@ bool CachedRawResource::canReuse(const ResourceRequest& newRequest) const
+ 
+ void CachedRawResource::clear()
+ {
+-    m_data = nullptr;
++    setResourceBuffer(nullptr);
+     setEncodedSize(0);
+     if (RefPtr loader = m_loader)
+         loader->clearResourceData();
+diff --git a/Source/WebCore/loader/cache/CachedResource.cpp b/Source/WebCore/loader/cache/CachedResource.cpp
+index e815eceeffb..602256e8244 100644
+--- a/Source/WebCore/loader/cache/CachedResource.cpp
++++ b/Source/WebCore/loader/cache/CachedResource.cpp
+@@ -53,6 +53,7 @@
+ #include "SubresourceLoader.h"
+ #include <wtf/Borrow.h>
+ #include <wtf/CompletionHandler.h>
++#include <wtf/MainThread.h>
+ #include <wtf/MathExtras.h>
+ #include <wtf/StdLibExtras.h>
+ #include <wtf/URL.h>
+@@ -289,7 +290,7 @@ void CachedResource::loadFrom(const CachedResource& resource)
+ 
+ void CachedResource::setBodyDataFrom(const CachedResource& resource)
+ {
+-    m_data = resource.m_data;
++    setResourceBuffer(RefPtr { resource.m_data });
+     m_cryptographicDigests = resource.m_cryptographicDigests;
+     mutableResponse() = resource.response();
+     mutableResponse().setTainting(m_responseTainting);
+@@ -328,7 +329,7 @@ void CachedResource::error(CachedResource::Status status)
+ {
+     setStatus(status);
+     ASSERT(errorOccurred());
+-    m_data = nullptr;
++    setResourceBuffer(nullptr);
+ 
+     clearCachedCryptographicDigests();
+     setLoading(false);
+@@ -592,7 +593,7 @@ void CachedResource::removeClient(CachedResourceClient& client)
+             memoryCache->remove(*this);
+             return;
+         }
+-        if (RefPtr data = m_data)
++        if (RefPtr data = resourceBuffer())
+             data->hintMemoryNotNeededSoon();
+     }
+ 
+@@ -954,23 +955,42 @@ inline void CachedResourceCallback::cancel()
+     m_timer.stop();
+ }
+ 
++void CachedResource::setResourceBuffer(RefPtr<FragmentedSharedBuffer>&& buffer)
++{
++    RELEASE_ASSERT(isMainThread());
++
++    RefPtr<FragmentedSharedBuffer> oldBuffer;
++    {
++        Locker locker { m_dataLock };
++        oldBuffer = std::exchange(m_data, WTF::move(buffer));
++    }
++    // oldBuffer is released here, with m_dataLock no longer held, so that a concurrent reader
++    // blocked in resourceBufferConcurrently() is not kept waiting on ~FragmentedSharedBuffer().
++}
++
++RefPtr<FragmentedSharedBuffer> CachedResource::resourceBufferConcurrently() const
++{
++    Locker locker { m_dataLock };
++    return m_data;
++}
++
+ #if ENABLE(SHAREABLE_RESOURCE)
+ 
+ void CachedResource::tryReplaceEncodedData(SharedBuffer& newBuffer)
+ {
+-    if (!m_data)
++    if (!resourceBuffer())
+         return;
+-    
++
+     if (!mayTryReplaceEncodedData())
+         return;
+ 
+     // We have to compare the buffers because we can't tell if the replacement file backed data is for the
+     // same resource or if we made a second request with the same URL which gave us a different resource.
+     // We have seen this happen for cached POST resources.
+-    if (*m_data != newBuffer)
++    if (*resourceBuffer() != newBuffer)
+         return;
+ 
+-    m_data = newBuffer;
++    setResourceBuffer(&newBuffer);
+     didReplaceSharedBufferContents();
+ }
+ 
+@@ -993,7 +1013,7 @@ ResourceCryptographicDigest CachedResource::cryptographicDigest(ResourceCryptogr
+     ASSERT(std::to_underlying(algorithm) == (1 << digestIndex));
+     auto& existingDigest = m_cryptographicDigests[digestIndex];
+     if (!existingDigest)
+-        existingDigest = cryptographicDigestForSharedBuffer(algorithm, protect(m_data).get());
++        existingDigest = cryptographicDigestForSharedBuffer(algorithm, protect(resourceBuffer()).get());
+     return *existingDigest;
+ }
+ 
+diff --git a/Source/WebCore/loader/cache/CachedResource.h b/Source/WebCore/loader/cache/CachedResource.h
+index ad3cae451d3..5283763fd40 100644
+--- a/Source/WebCore/loader/cache/CachedResource.h
++++ b/Source/WebCore/loader/cache/CachedResource.h
+@@ -39,6 +39,7 @@
+ #include <wtf/CompletionHandler.h>
+ #include <wtf/HashCountedSet.h>
+ #include <wtf/HashSet.h>
++#include <wtf/Lock.h>
+ #include <wtf/RefCountedAndCanMakeWeakPtr.h>
+ #include <wtf/TypeCasts.h>
+ #include <wtf/Vector.h>
+@@ -230,7 +231,8 @@ public:
+ 
+     void clearLoader();
+ 
+-    FragmentedSharedBuffer* resourceBuffer() const LIFETIME_BOUND { return m_data.get(); }
++    FragmentedSharedBuffer* resourceBuffer() const LIFETIME_BOUND;
++    RefPtr<FragmentedSharedBuffer> resourceBufferConcurrently() const;
+ 
+     virtual void redirectReceived(ResourceRequest&&, const ResourceResponse&, CompletionHandler<void(ResourceRequest&&)>&&);
+     virtual void responseReceived(ResourceResponse&&);
+@@ -330,6 +332,8 @@ protected:
+ 
+     void clearCachedCryptographicDigests();
+ 
++    void setResourceBuffer(RefPtr<FragmentedSharedBuffer>&&);
++
+ private:
+     using Callback = CachedResourceCallback;
+     template<typename T> friend class CachedResourceClientWalker;
+@@ -359,6 +363,9 @@ protected:
+     SingleThreadWeakHashCountedSet<CachedResourceClient> m_clients;
+     std::unique_ptr<ResourceRequest> m_originalRequest; // Used by SubresourceLoader::originalHeaders() for CORS checks.
+     RefPtr<SubresourceLoader> m_loader;
++
++private:
++    mutable Lock m_dataLock;
+     RefPtr<FragmentedSharedBuffer> m_data;
+ 
+ private:
+@@ -462,6 +469,12 @@ inline bool CachedResource::isMainOrMediaOrIconOrRawResource() const
+         || type() == Type::Ping;
+ }
+ 
++inline FragmentedSharedBuffer* CachedResource::resourceBuffer() const
++{
++    RELEASE_ASSERT(isMainThread());
++    return m_data.get();
++}
++
+ } // namespace WebCore
+ 
+ #define SPECIALIZE_TYPE_TRAITS_CACHED_RESOURCE(ToClassName, CachedResourceType) \
+diff --git a/Source/WebCore/loader/cache/CachedSVGFont.cpp b/Source/WebCore/loader/cache/CachedSVGFont.cpp
+index 7a61bfb52d4..cceea3c634d 100644
+--- a/Source/WebCore/loader/cache/CachedSVGFont.cpp
++++ b/Source/WebCore/loader/cache/CachedSVGFont.cpp
+@@ -79,7 +79,7 @@ bool CachedSVGFont::ensureCustomFontData()
+     if (m_settings->downloadableBinaryFontTrustedTypes() == DownloadableBinaryFontTrustedTypes::SafeFontParser)
+         return false;
+ 
+-    if (!m_externalSVGDocument && !errorOccurred() && !isLoading() && m_data) {
++    if (!m_externalSVGDocument && !errorOccurred() && !isLoading() && resourceBuffer()) {
+         bool sawError = false;
+         {
+             // We may get here during render tree updates when events are forbidden.
+@@ -89,7 +89,7 @@ bool CachedSVGFont::ensureCustomFontData()
+ 
+             ScriptDisallowedScope::DisableAssertionsInScope disabledScope;
+ 
+-            externalSVGDocument->setMarkupUnsafe(decoder->decodeAndFlush(protect(m_data)->makeContiguous()->span()), { ParserContentPolicy::AllowDeclarativeShadowRoots });
++            externalSVGDocument->setMarkupUnsafe(decoder->decodeAndFlush(protect(resourceBuffer())->makeContiguous()->span()), { ParserContentPolicy::AllowDeclarativeShadowRoots });
+             sawError = decoder->sawError();
+             m_externalSVGDocument = WTF::move(externalSVGDocument);
+         }
+diff --git a/Source/WebCore/loader/cache/CachedScript.cpp b/Source/WebCore/loader/cache/CachedScript.cpp
+index b9843430527..829a34f2dee 100644
+--- a/Source/WebCore/loader/cache/CachedScript.cpp
++++ b/Source/WebCore/loader/cache/CachedScript.cpp
+@@ -62,13 +62,13 @@ StringView CachedScript::script(ShouldDecodeAsUTF8Only shouldDecodeAsUTF8Only)
+ {
+     assertIsOwnerThread();
+ 
+-    if (!m_data)
++    if (!resourceBuffer())
+         return emptyString();
+ 
+-    if (RefPtr data = m_data; !data->isContiguous())
+-        m_data = data->makeContiguous();
++    if (RefPtr data = resourceBuffer(); !data->isContiguous())
++        setResourceBuffer(data->makeContiguous());
+ 
+-    Ref contiguousData = downcast<SharedBuffer>(*m_data);
++    Ref contiguousData = downcast<SharedBuffer>(*resourceBuffer());
+     if (m_decodingState == NeverDecoded
+         && PAL::TextEncoding(encoding()).isByteBasedEncoding()
+         && contiguousData->size()
+@@ -123,7 +123,7 @@ StringView CachedScript::script(ShouldDecodeAsUTF8Only shouldDecodeAsUTF8Only)
+ void CachedScript::withScriptConcurrently(ShouldDecodeAsUTF8Only shouldDecodeAsUTF8Only, NOESCAPE const ScopedLambda<void(StringView)>& function)
+ {
+     Locker locker { m_lock };
+-    auto data = m_data;
++    auto data = resourceBufferConcurrently();
+     if (!data) {
+         function(emptyString());
+         return;
+@@ -177,10 +177,10 @@ unsigned CachedScript::scriptHash(ShouldDecodeAsUTF8Only shouldDecodeAsUTF8Only)
+ void CachedScript::finishLoading(const FragmentedSharedBuffer* data, const NetworkLoadMetrics& metrics)
+ {
+     if (data) {
+-        m_data = data->makeContiguous();
++        setResourceBuffer(data->makeContiguous());
+         setEncodedSize(data->size());
+     } else {
+-        m_data = nullptr;
++        setResourceBuffer(nullptr);
+         setEncodedSize(0);
+     }
+     CachedResource::finishLoading(data, metrics);
+diff --git a/Source/WebCore/loader/cache/CachedTextTrack.cpp b/Source/WebCore/loader/cache/CachedTextTrack.cpp
+index 63426e4a503..526af803ac5 100644
+--- a/Source/WebCore/loader/cache/CachedTextTrack.cpp
++++ b/Source/WebCore/loader/cache/CachedTextTrack.cpp
+@@ -45,7 +45,7 @@ CachedTextTrack::CachedTextTrack(CachedResourceRequest&& request, PAL::SessionID
+ void CachedTextTrack::doUpdateBuffer(const FragmentedSharedBuffer* data)
+ {
+     ASSERT(dataBufferingPolicy() == DataBufferingPolicy::BufferData);
+-    m_data = data ? data->makeContiguous() : RefPtr<SharedBuffer>();
++    setResourceBuffer(data ? data->makeContiguous() : RefPtr<SharedBuffer>());
+     setEncodedSize(data ? data->size() : 0);
+ 
+     CachedResourceClientWalker<CachedResourceClient> walker(*this);
+diff --git a/Source/WebCore/loader/cache/CachedXSLStyleSheet.cpp b/Source/WebCore/loader/cache/CachedXSLStyleSheet.cpp
+index a6c80e21fa2..ebf9d2f2169 100644
+--- a/Source/WebCore/loader/cache/CachedXSLStyleSheet.cpp
++++ b/Source/WebCore/loader/cache/CachedXSLStyleSheet.cpp
+@@ -67,9 +67,9 @@ void CachedXSLStyleSheet::finishLoading(const FragmentedSharedBuffer* data, cons
+         Ref contiguousData = data->makeContiguous();
+         setEncodedSize(data->size());
+         m_sheet = m_decoder->decodeAndFlush(contiguousData->span());
+-        m_data = WTF::move(contiguousData);
++        setResourceBuffer(WTF::move(contiguousData));
+     } else {
+-        m_data = nullptr;
++        setResourceBuffer(nullptr);
+         setEncodedSize(0);
+     }
+     setLoading(false);

@@ -152,13 +152,20 @@ public enum SnapshotMerge {
                 if space.themeHue != record.themeHue { space.themeHue = record.themeHue }
                 if space.themeShade != record.themeShade { space.themeShade = record.themeShade }
                 if space.appearance != record.appearance { space.appearance = record.appearance }
+                if space.themeGrain != record.themeGrain { space.themeGrain = record.themeGrain }
+                if space.themeMix != record.themeMix { space.themeMix = record.themeMix }
             } else {
                 space = Space(id: record.id, name: record.name, symbol: record.symbol, colorIndex: record.colorIndex,
                               selectedTabID: record.selectedTabID, isSidebarOpen: record.isSidebarOpen)
                 space.themeHue = record.themeHue
                 space.themeShade = record.themeShade
                 space.appearance = record.appearance
+                space.themeGrain = record.themeGrain
+                space.themeMix = record.themeMix
                 space.profileID = record.profileID
+                // Folders in Today aren't synced, so only a Space new here takes them: one joining an account's
+                // Space of the same name brings its own.
+                space.todayFolders = record.todayFolders ?? []
                 result.addedSpaceIDs.insert(record.id)
             }
             let pinned = record.pinned.map(tab)

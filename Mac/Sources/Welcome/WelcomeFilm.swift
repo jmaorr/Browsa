@@ -11,6 +11,8 @@ final class WelcomeFilm {
     static let shared = WelcomeFilm()
 
     let player: AVPlayer?
+    /// A still from the film, shown until it first plays: it opens on black.
+    private(set) var poster: CGImage?
     private(set) var isPlaying = false
     private(set) var progress: Double = 0
     var isMuted = false {
@@ -24,6 +26,7 @@ final class WelcomeFilm {
         let player = AVPlayer(url: url)
         player.actionAtItemEnd = .pause
         self.player = player
+        Task { [weak self] in self?.poster = await Self.still(from: url) }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, let item = player.currentItem, item.duration.seconds.isFinite, item.duration.seconds > 0 else { return }
@@ -37,6 +40,15 @@ final class WelcomeFilm {
                 self.onFinish?()
             }
         }
+    }
+
+    nonisolated private static func still(from url: URL) async -> CGImage? {
+        let stills = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        stills.maximumSize = CGSize(width: 1000, height: 1000)
+        // The exact frame, not the nearest keyframe, which is mid-move.
+        stills.requestedTimeToleranceBefore = .zero
+        stills.requestedTimeToleranceAfter = .zero
+        return try? await stills.image(at: CMTime(seconds: 7.5, preferredTimescale: 600)).image
     }
 
     /// Plays from where it was (from the start once it has finished), calling `finished` at the end.
@@ -67,6 +79,11 @@ struct FilmPanel: View {
             if let player = film.player {
                 FilmView(player: player)
                     .allowsHitTesting(false)
+                if film.progress == 0, !film.isPlaying, let poster = film.poster {
+                    Image(decorative: poster, scale: 1).resizable().scaledToFit()
+                        .frame(maxHeight: .infinity)
+                        .transition(.opacity)
+                }
             } else {
                 Label("The film isn't in this build", systemImage: "film")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
@@ -91,7 +108,7 @@ struct FilmPanel: View {
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(film.isMuted ? "Unmute the film" : "Mute the film")
+            .accessibilityLabel(film.isMuted ? String(localized: "Unmute the film") : String(localized: "Mute the film"))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(10)
             GeometryReader { geo in

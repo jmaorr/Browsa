@@ -32,8 +32,8 @@ public struct AnnotationColor: Hashable, Sendable {
 
     /// The colours offered in the editor, with the names VoiceOver reads. Red comes first and is the default.
     public static let palette: [(name: String, color: AnnotationColor)] = [
-        ("Red", .red), ("Orange", .orange), ("Yellow", .yellow), ("Green", .green),
-        ("Blue", .blue), ("Black", .black), ("White", .white),
+        (String(localized: "Red"), .red), (String(localized: "Orange"), .orange), (String(localized: "Yellow"), .yellow), (String(localized: "Green"), .green),
+        (String(localized: "Blue"), .blue), (String(localized: "Black"), .black), (String(localized: "White"), .white),
     ]
 }
 

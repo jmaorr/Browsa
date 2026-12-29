@@ -45,7 +45,7 @@ public final class AccountManager {
         case dataDeletedAccountPending
     }
 
-    public static let notConnectedStatus = "Signed in. Sync is not connected in this build yet."
+    public static let notConnectedStatus = String(localized: "Signed in. Sync is not connected in this build yet.")
 
     /// Nil when this build can't sign in.
     public let configuration: AccountConfiguration?
@@ -326,7 +326,7 @@ public final class AccountManager {
         } catch {
             throw mapped(error)
         }
-        guard verified else { throw .provider(code: "verification_incomplete", message: "That code didn't finish the check. Send a new one.") }
+        guard verified else { throw .provider(code: "verification_incomplete", message: String(localized: "That code didn't finish the check. Send a new one.")) }
 
         // The server allows no clock tolerance here, so skip Clerk's cache for a token with a full minute.
         let token = try await self.token(minimumLifetime: 60, bypassCache: true)

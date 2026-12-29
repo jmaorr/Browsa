@@ -55,30 +55,40 @@ public final class ContentBlocker {
     /// Compiled lists for the chosen groups, with `allowlist` hosts exempt. Falls back to the
     /// bundled starter list when nothing has been downloaded yet.
     public func lists(for groups: Set<FilterGroup>, allowlist: Set<String>) async -> [WKContentRuleList] {
-        var out: [WKContentRuleList] = []
+        await lists(byGroup: groups, allowlist: allowlist).map(\.list)
+    }
+
+    /// The same, saying which group each list is for. The starter list covers ads and trackers, so it has none.
+    public func lists(byGroup groups: Set<FilterGroup>, allowlist: Set<String>) async -> [(group: FilterGroup?, list: WKContentRuleList)] {
+        var out: [(group: FilterGroup?, list: WKContentRuleList)] = []
         var wanted: Set<String> = []
         for group in FilterGroup.allCases where groups.contains(group) {
-            guard let json = try? String(contentsOf: jsonURL(group), encoding: .utf8) else { continue }
+            let file = jsonURL(group)
+            guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { continue }
             let ads = group == .ads
             let id = identifier("filters.\(group.rawValue)" + (ads ? ".yt\(YouTubeAdRules.version)" : ""), allowlist: allowlist)
             wanted.insert(id)
-            if let list = await compiled(id: id, json: ads ? YouTubeAdRules.appending(to: json) : json, allowlist: allowlist) {
-                out.append(list)
+            if let list = await compiled(id: id, allowlist: allowlist, json: {
+                (try? String(contentsOf: file, encoding: .utf8)).map { ads ? YouTubeAdRules.appending(to: $0) : $0 }
+            }) {
+                out.append((group, list))
             }
         }
         if out.isEmpty, !groups.isEmpty,
-           let url = Bundle.module.url(forResource: "blocklist", withExtension: "json"),
-           let json = try? String(contentsOf: url, encoding: .utf8) {
+           let url = Bundle.module.url(forResource: "blocklist", withExtension: "json") {
             let id = identifier("starter", allowlist: allowlist)
             wanted.insert(id)
-            if let list = await compiled(id: id, json: json, allowlist: allowlist) { out.append(list) }
+            if let list = await compiled(id: id, allowlist: allowlist, json: { try? String(contentsOf: url, encoding: .utf8) }) { out.append((nil, list)) }
         }
         await removeStale(keeping: wanted)
         return out
     }
 
-    private func compiled(id: String, json: String, allowlist: Set<String>) async -> WKContentRuleList? {
+    /// The rules themselves are some 24 MB of text, so they're only read when WebKit has no compiled copy: reading
+    /// them at every launch took hundreds of MB for a moment, and left the app holding on to much of it.
+    private func compiled(id: String, allowlist: Set<String>, json: () -> String?) async -> WKContentRuleList? {
         if let existing = try? await store.contentRuleList(forIdentifier: id) { return existing }
+        guard let json = json() else { return nil }
         do {
             return try await store.compileContentRuleList(forIdentifier: id,
                                                           encodedContentRuleList: Self.appendingAllowlist(allowlist, to: json))
@@ -226,7 +236,7 @@ extension BrowserState {
         do {
             _ = try await ContentBlocker.shared.update(groups: Set(FilterGroup.allCases))
         } catch {
-            filterStatus.error = "Couldn't update filters. \(error.localizedDescription)"
+            filterStatus.error = String(localized: "Couldn't update filters. \(error.localizedDescription)")
         }
         filterStatus.isUpdating = false
         refreshFilterStatus()
@@ -245,10 +255,10 @@ extension BrowserState {
         let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         if settings.blockingDisabled(for: host) {
             settings.blockingDisabledHosts = settings.blockingDisabledHosts.filter { host != $0 && !host.hasSuffix("." + $0) }
-            showToast("Blockers on for \(site)")
+            showToast(String(localized: "Blockers on for \(site)"))
         } else {
             settings.blockingDisabledHosts.insert(site)
-            showToast("Blockers off for \(site)")
+            showToast(String(localized: "Blockers off for \(site)"))
         }
         // Reload once the new lists are in place.
         Task { @MainActor in

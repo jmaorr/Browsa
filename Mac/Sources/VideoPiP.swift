@@ -12,7 +12,7 @@ private let videoPiPLog = Logger(subsystem: "com.orriginal.browsa", category: "v
 /// - ⌥⌘P, the command bar and the sidebar's button pop the video out or back in by hand, whatever tab it's in.
 /// - The video window's "back to tab" button brings its tab forward.
 ///
-/// Sites that switch picture in picture off for their player get it anyway. Settings › Media & Calls can turn the
+/// Sites that switch picture in picture off for their player get it anyway. Settings › Tabs can turn the
 /// popping out on tab switches off (`videoPiPOnTabSwitch`), or only when the switch is to another space
 /// (`videoPiPOnSpaceSwitch`): the sidebar still shows what's playing there, with its picture in picture button.
 @MainActor
@@ -65,6 +65,18 @@ final class VideoPiP {
 
     func playPause(_ tab: BrowserTab) {
         library.existingController(for: tab)?.page.media(.playPause)
+    }
+
+    /// The Mac's list of AirPlay screens, for a tab's video. It opens over the page, so the tab is shown first.
+    func playOnTV(_ tab: BrowserTab) {
+        guard let page = library.existingController(for: tab)?.page else { return }
+        guard page.view.window == nil || library.window(showing: tab) == nil else { return page.media(.chooseScreen) }
+        bringBack(tab)
+        Task { @MainActor in
+            // Until the page is in the window, for up to a second.
+            for _ in 0..<20 where page.view.window == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            page.media(.chooseScreen)
+        }
     }
 
     // MARK: The video window's own buttons

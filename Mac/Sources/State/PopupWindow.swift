@@ -57,7 +57,7 @@ final class PopupWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         guard let window, !didClose else { return }
         withObservationTracking {
             let title = page.state.title
-            window.title = title.isEmpty ? "Loading…" : title
+            window.title = title.isEmpty ? String(localized: "Loading…") : title
             window.subtitle = page.state.url?.host() ?? ""
         } onChange: { [weak self] in
             DispatchQueue.main.async { self?.updateTitle() }
@@ -97,6 +97,14 @@ final class PopupWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         return library.openPopup(from: opener, page: popup, url: url)
     }
 
+    func page(_ page: any EnginePage, httpsPolicyFor url: URL) -> HTTPSPolicy {
+        library?.httpsPolicy(for: url, isPrivate: isPrivate) ?? .prefer
+    }
+
+    func page(_ page: any EnginePage, didFailWith error: NSError) {
+        library?.askAboutUnencrypted(error, in: page, isPrivate: isPrivate)
+    }
+
     func pageDidRequestClose(_ page: any EnginePage) { close() }
 
     func page(_ page: any EnginePage, show dialog: EngineDialog) async -> EngineDialogResponse {
@@ -107,12 +115,12 @@ final class PopupWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
         case .alert(let host, let message):
             alert.messageText = host
             alert.informativeText = message
-            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: String(localized: "OK"))
         case .confirm(let host, let message):
             alert.messageText = host
             alert.informativeText = message
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "OK"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
         case .prompt(let host, let message, let defaultText):
             alert.messageText = host
             alert.informativeText = message
@@ -120,8 +128,8 @@ final class PopupWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
             f.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
             alert.accessoryView = f
             field = f
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "OK"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
         case .credentials:
             return .cancel
         }

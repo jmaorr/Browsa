@@ -14,7 +14,7 @@ extension Library {
     /// Returns its id so the sidebar can start renaming it.
     @discardableResult
     func newPinnedFolder(in space: Space, at place: PinnedPlace? = nil, holding tab: BrowserTab? = nil,
-                         name: String = "New Folder") -> UUID? {
+                         name: String = String(localized: "New Folder")) -> UUID? {
         guard !space.isPrivate else { return nil }
         if let tab, !tab.isPinned || self.space(containing: tab)?.id != space.id {
             pin(tab, in: space, at: PinnedPlace(parent: nil, index: 0))
@@ -38,6 +38,44 @@ extension Library {
     func removePinnedFolder(_ id: UUID, in space: Space) {
         space.removePinnedFolder(id)
         pinnedLayoutChanged()
+    }
+
+    /// Changes a folder's name, colour or icon, pinned or in Today.
+    func editFolder(_ id: UUID, in space: Space, _ change: (inout PinnedFolder) -> Void) {
+        guard space.editFolder(id, change) else { return }
+        pinnedLayoutChanged()
+    }
+
+    /// Pins a folder that's in Today, with what's in it.
+    func pinFolder(_ id: UUID, in space: Space, at place: PinnedPlace? = nil) {
+        guard let old = space.folder(id), space.isTodayFolder(id) else { return }
+        let tabs = space.tabs(inTodayFolder: id)
+        guard let new = space.newPinnedFolder(at: place ?? PinnedPlace(parent: nil, index: .max), name: old.name) else { return }
+        space.editFolder(new) { $0.color = old.color; $0.symbol = old.symbol; $0.strength = old.strength }
+        space.removeTodayFolder(id)
+        for tab in tabs { pin(tab, in: space, at: PinnedPlace(parent: new, index: .max)) }
+        space.setPinnedFolder(new, open: old.isOpen)
+        pinnedLayoutChanged()
+    }
+
+    /// Takes a pinned folder down into Today, first, and gives its new id. Folders inside it dissolve into it:
+    /// Today's folders are one level deep.
+    @discardableResult
+    func unpinFolder(_ id: UUID, in space: Space) -> UUID? {
+        guard let old = PinnedOutline.folder(id, in: space.pinnedTree), old.live == nil else { return nil }
+        let ids = PinnedOutline.tabIDs(old.children)
+        let tabs = ids.compactMap { id in space.pinned.first { $0.id == id } }
+        let before = space.today.first
+        guard let new = space.newTodayFolder(name: old.name, color: old.color, symbol: old.symbol) else { return nil }
+        for tab in tabs {
+            move(tab, before: before, pinned: false, fallback: space)
+            tab.todayFolderID = new
+        }
+        space.editFolder(new) { $0.isOpen = old.isOpen }
+        for entry in PinnedOutline.folders(old.children) { space.removePinnedFolder(entry.folder.id) }
+        space.removePinnedFolder(id)
+        pinnedLayoutChanged()
+        return new
     }
 
     /// Moves a pinned tab or folder that's already in `space` to `place`.

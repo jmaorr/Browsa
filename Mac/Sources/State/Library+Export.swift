@@ -11,7 +11,7 @@ extension Library {
         var nodes: [BookmarksExport.Node] = []
         let favourites = favorites.sorted { $0.order < $1.order }
             .map { BookmarksExport.Node.link(title: $0.customName ?? $0.title, url: $0.url) }
-        if !favourites.isEmpty { nodes.append(.folder(name: "Favourites", children: favourites)) }
+        if !favourites.isEmpty { nodes.append(.folder(name: String(localized: "Favourites"), children: favourites)) }
         for space in regularSpaces {
             let pinned = Dictionary(space.pinned.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             func converted(_ tree: [PinnedNode]) -> [BookmarksExport.Node] {
@@ -29,7 +29,7 @@ extension Library {
             let today = space.listedToday.filter { !$0.isPrivate }.compactMap { tab in
                 tab.url.map { BookmarksExport.Node.link(title: tab.displayTitle, url: $0) }
             }
-            if !today.isEmpty { children.append(.folder(name: "Today", children: today)) }
+            if !today.isEmpty { children.append(.folder(name: String(localized: "Today"), children: today)) }
             nodes.append(.folder(name: space.name, children: children))
         }
         return nodes
@@ -40,13 +40,13 @@ extension Library {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Browsa Spaces.html"
         panel.allowedContentTypes = [.html]
-        panel.message = "Saves your Favourites and every Space as a bookmarks file that any browser can import."
+        panel.message = String(localized: "Saves your Favourites and every Space as a bookmarks file that any browser can import.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let html = BookmarksExport.html(spacesAsBookmarks(), title: "Browsa Spaces")
         do {
             try Data(html.utf8).write(to: url, options: .atomic)
         } catch {
-            activeWindow?.showToast("Couldn't save the file")
+            activeWindow?.showToast(String(localized: "Couldn't save the file"))
         }
     }
 }

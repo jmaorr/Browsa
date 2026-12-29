@@ -10,6 +10,8 @@ struct Prompt: Identifiable, Equatable {
         case permission(EnginePermission, host: String)
         /// A site wants to hand a link to another app (Zoom, FaceTime, the App Store).
         case openApp(app: String, appURL: URL, host: String)
+        /// The same from a page with no address, so there's no site to remember an answer for.
+        static let noSite = String(localized: "This page")
         /// A connected coding agent wants to act on a site for the first time.
         case agent(caller: String, action: String, host: String)
     }

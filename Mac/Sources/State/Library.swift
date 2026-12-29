@@ -38,9 +38,36 @@ final class Library {
     }
     /// Sends the Global Privacy Control signal (`navigator.globalPrivacyControl`) to every site.
     var globalPrivacyControl: Bool { didSet { Preferences.globalPrivacyControl = globalPrivacyControl; applyBlocking() } }
+    /// Private windows always block known trackers and clean links, whatever the other switches say.
+    var protectsPrivateWindows: Bool { didSet { Preferences.protectsPrivateWindows = protectsPrivateWindows; applyBlocking() } }
+    /// Ask before a page loads unencrypted. See UnencryptedSites.
+    var asksBeforeHTTP: Bool { didSet { Preferences.asksBeforeHTTP = asksBeforeHTTP } }
+    /// Settings › Accessibility.
+    var pageAccessibility: PageAccessibility {
+        didSet {
+            Preferences.pageAccessibility = pageAccessibility
+            (engine as? PageAccessibilityConfigurable)?.pageAccessibility = pageAccessibility
+        }
+    }
+    var defaultZoom: Double {
+        didSet {
+            Preferences.defaultZoom = defaultZoom
+            for controller in controllers.values { controller.applySavedZoom() }
+        }
+    }
+    /// Sites you chose to open unencrypted, until Browsa quits (or the private space closes).
+    @ObservationIgnored var unencryptedSites: Set<String> = []
+    @ObservationIgnored var privateUnencryptedSites: Set<String> = []
+    /// Who looks up sites' addresses over an encrypted connection. Nil: the Mac does, as set in System Settings.
+    var lookupService: LookupService? {
+        didSet {
+            Preferences.lookupService = lookupService
+            (engine as? LookupConfigurable)?.lookupService = lookupService
+        }
+    }
     /// Forget history, cookies and site data when Browsa quits.
     var clearDataOnQuit: Bool { didSet { Preferences.clearDataOnQuit = clearDataOnQuit } }
-    /// Settings › Tabs & Windows › "Share tabs across windows". Off, each window keeps its own Today tabs.
+    /// Settings › Tabs › "Share tabs across windows". Off, each window keeps its own Today tabs.
     /// On, every window lists them all, and a tab picked in two windows shows its page in the one that
     /// picked it last (see `window(showing:)`).
     var windowsShareTabs: Bool {
@@ -51,7 +78,120 @@ final class Library {
             if !windowsShareTabs { for w in windows { w.tabsStoppedBeingShared() } }
         }
     }
-    /// Settings › Tabs & Windows › "Share pinned tabs across Spaces". On, every Space has the same pinned tabs
+    /// Tab placement, address placement, and sidebar density are independent preferences. The
+    /// old four-layout enum remains as a command/presets compatibility API below.
+    @ObservationIgnored private var applyingLayout = false
+    var tabLayout: TabLayout { didSet { updateLayout() } }
+    var tabDensity: TabDensity { didSet { updateLayout() } }
+    var addressBarPlacement: AddressBarPlacement { didSet { updateLayout() } }
+
+    var toolbarLayout: ToolbarLayout {
+        get {
+            if tabLayout == .top { return .tabBarOnly }
+            if tabDensity == .compact { return .collapsed }
+            return addressBarPlacement == .top ? .multiple : .single
+        }
+        set {
+            updateLayout {
+                switch newValue {
+                case .single:
+                    tabLayout = .sidebar
+                    tabDensity = .comfortable
+                    if addressBarPlacement != .floating, addressBarPlacement != .integrated { addressBarPlacement = .sidebar }
+                case .multiple:
+                    tabLayout = .sidebar
+                    tabDensity = .comfortable
+                    addressBarPlacement = .top
+                case .collapsed:
+                    tabLayout = .sidebar
+                    tabDensity = .compact
+                    addressBarPlacement = .top
+                case .tabBarOnly:
+                    tabLayout = .top
+                    tabDensity = .comfortable
+                    addressBarPlacement = .tabBar
+                }
+            }
+        }
+    }
+
+    /// Resting the pointer on a tab shows a preview. Compact and top tabs default to on until the
+    /// reader chooses an explicit override in Settings › Appearance.
+    var tabHoverPreviews: Bool {
+        didSet {
+            guard !applyingLayout else { return }
+            LayoutPreferences.setTabHoverPreviews(tabHoverPreviews, in: .standard)
+        }
+    }
+
+    /// Apply a complete layout without validating intermediate density/address combinations.
+    /// Divider snaps use this to restore the exact layout that preceded the compact rail.
+    func applyLayoutPreferences(_ layout: LayoutPreferences) {
+        updateLayout {
+            tabLayout = layout.tabLayout
+            tabDensity = layout.tabDensity
+            addressBarPlacement = layout.addressBarPlacement
+        }
+    }
+
+    private func updateLayout(_ changes: () -> Void = {}) {
+        guard !applyingLayout else { return }
+        applyingLayout = true
+        defer { applyingLayout = false }
+        changes()
+        let valid = LayoutPreferences(tabLayout: tabLayout, tabDensity: tabDensity,
+                                      addressBarPlacement: addressBarPlacement).validated()
+        tabLayout = valid.tabLayout
+        tabDensity = valid.tabDensity
+        addressBarPlacement = valid.addressBarPlacement
+        if LayoutPreferences.tabHoverPreviewsOverride(in: .standard) == nil {
+            tabHoverPreviews = LayoutPreferences.tabHoverPreviews(in: .standard,
+                                                                  tabLayout: valid.tabLayout,
+                                                                  tabDensity: valid.tabDensity)
+        }
+        if LayoutPreferences.addressBarAutoHideOverride(in: .standard) == nil {
+            addressBarAutoHide = LayoutPreferences.addressBarAutoHide(in: .standard,
+                                                                      placement: valid.addressBarPlacement)
+        }
+        valid.store(in: .standard)
+        ToolbarLayout.store(toolbarLayout, in: .standard)
+        applyToolbarLayout()
+    }
+    /// Liquid Glass master switch and per-element configuration, shared by every window.
+    var liquidGlassConfiguration: LiquidGlassConfiguration {
+        didSet { Preferences.liquidGlassConfiguration = liquidGlassConfiguration }
+    }
+    /// The master switch. The selected element set is retained while this is off.
+    var liquidGlass: Bool {
+        get { liquidGlassConfiguration.isOn }
+        set { setLiquidGlassMaster(newValue) }
+    }
+    func setLiquidGlassMaster(_ enabled: Bool) {
+        liquidGlassConfiguration.setMaster(enabled)
+    }
+    func setLiquidGlass(_ element: LiquidGlassElement, enabled: Bool) {
+        liquidGlassConfiguration.setElement(element, enabled: enabled)
+    }
+    /// Compatibility for older callers; rendering reads `addressBarPlacement` directly.
+    var floatingAddressBar: Bool {
+        get { addressBarPlacement == .floating }
+        set {
+            guard newValue != floatingAddressBar else { return }
+            if newValue {
+                addressBarPlacement = .floating
+            } else {
+                addressBarPlacement = tabLayout == .top ? .tabBar : (tabDensity == .compact ? .top : .sidebar)
+            }
+        }
+    }
+    /// Auto-hide defaults on for a floating bar until the reader chooses an explicit override.
+    var addressBarAutoHide: Bool {
+        didSet {
+            guard !applyingLayout else { return }
+            LayoutPreferences.setAddressBarAutoHide(addressBarAutoHide, in: .standard)
+        }
+    }
+    /// Settings › Spaces › "Share pinned tabs across Spaces". On, every Space has the same pinned tabs
     /// and folders; each Space keeps its own copy of each pin, which uses that Space's profile (see `SharedPins`).
     var sharesPinnedTabs: Bool {
         didSet {
@@ -76,7 +216,7 @@ final class Library {
     var useSafariExtensions: Bool {
         didSet { Preferences.useSafariExtensions = useSafariExtensions; reloadExtensions() }
     }
-    /// Settings › Audio. Live: pages in a call pick changes up within a second.
+    /// Settings › Advanced. Live: pages in a call pick changes up within a second.
     var callAudio: CallAudioTuning {
         didSet { Preferences.callAudio = callAudio; (engine as? CallAudioConfigurable)?.callAudio = callAudio }
     }
@@ -121,6 +261,10 @@ final class Library {
     /// Tabs closed this session, newest last, with where each sat, for Shift-Cmd-T (`RecentlyClosed`,
     /// shared with iOS). Never private tabs.
     private(set) var closedTabs = RecentlyClosed()
+    /// Windows closed since launch, the last one last; their tabs are in the archive.
+    private(set) var closedWindows: [ClosedWindow] = []
+    /// Whether the last thing closed was a window, so Reopen Closed Tab brings that back.
+    private(set) var lastClosedIsWindow = false
     var recentlyClosed: [BrowserTab] { closedTabs.tabs }
     /// Where tabs opened from links go, and the run of links being opened (`TabPlacement`, shared
     /// with iOS). A run is forgotten once you move to another tab, as in Chrome and Firefox.
@@ -139,6 +283,11 @@ final class Library {
     /// Pinned tabs a live folder filled in that haven't been opened yet: they show a dot.
     var liveUnread: Set<UUID> = []
     @ObservationIgnored var liveTask: Task<Void, Never>?
+    /// The periodic check that unloads idle tabs' pages (`startTabUnloader`).
+    @ObservationIgnored private var unloadLoop: Task<Void, Never>?
+    /// When each tab was last on screen or used by an agent. `lastActive` is only set when a tab is picked, so
+    /// without this a page read for two hours would count as two hours idle the moment you left it.
+    @ObservationIgnored private var lastInUse: [UUID: Date] = [:]
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
     @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
@@ -192,7 +341,7 @@ final class Library {
         return made
     }
     @ObservationIgnored private var madeVideoPiP: VideoPiP?
-    /// The tab `close` is taking away right now, so leaving it doesn't pop its video out.
+    /// The tab `close` or `offload` is taking off screen, so leaving it doesn't pop its video out.
     @ObservationIgnored private(set) var closingTabID: UUID?
     let history: HistoryStore
     @ObservationIgnored private(set) var suggest: SuggestEngine!
@@ -232,6 +381,8 @@ final class Library {
     @ObservationIgnored var remoteLoads = RemoteLoadsInFlight()
     /// False for a library that keeps nothing (the debug tours): Sync is never set up for one.
     var savesState: Bool { snapshotURL != nil }
+    /// Where Browsa keeps this library's files. Nil when nothing is saved.
+    var supportDirectory: URL? { snapshotURL?.deletingLastPathComponent() }
 
     /// - archivesAtLaunch: false when this Mac is signed in to Sync: archiving then waits until sync has caught up
     ///   (`SyncCoordinator.whenCaughtUp`), so it works from the account's last-active times.
@@ -243,10 +394,29 @@ final class Library {
         self.history = history
         self.snapshotURL = snapshotURL
         globalPrivacyControl = Preferences.globalPrivacyControl
+        protectsPrivateWindows = Preferences.protectsPrivateWindows
+        asksBeforeHTTP = Preferences.asksBeforeHTTP
+        pageAccessibility = Preferences.pageAccessibility
+        defaultZoom = Preferences.defaultZoom
+        (engine as? PageAccessibilityConfigurable)?.pageAccessibility = Preferences.pageAccessibility
+        lookupService = Preferences.lookupService
+        // Before any page is made, or the first ones would be looked up the old way.
+        (engine as? LookupConfigurable)?.lookupService = Preferences.lookupService
         clearDataOnQuit = Preferences.clearDataOnQuit
         windowsShareTabs = Preferences.windowsShareTabs
+        let layout = LayoutPreferences.stored(.standard)
+        tabLayout = layout.tabLayout
+        tabDensity = layout.tabDensity
+        addressBarPlacement = layout.addressBarPlacement
+        tabHoverPreviews = LayoutPreferences.tabHoverPreviews(in: .standard,
+                                                              tabLayout: layout.tabLayout,
+                                                              tabDensity: layout.tabDensity)
+        addressBarAutoHide = LayoutPreferences.addressBarAutoHide(in: .standard,
+                                                                  placement: layout.addressBarPlacement)
+        liquidGlassConfiguration = Preferences.liquidGlassConfiguration
         sharesPinnedTabs = Preferences.sharesPinnedTabs
         developerTools = Preferences.developerTools
+        unloadAfterMinutes = Preferences.unloadAfterMinutes
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
         boosts = Preferences.boosts
@@ -266,8 +436,8 @@ final class Library {
             savedSites = snap.saved ?? []
             if let s = snap.settings { settings = s }
         } else {
-            let personal = Space(name: "Personal", symbol: "house.fill", colorIndex: 0)
-            spaces = [personal, Space(name: "Work", symbol: "briefcase.fill", colorIndex: 1)]
+            let personal = Space(name: String(localized: "Personal"), symbol: "house.fill", colorIndex: 0)
+            spaces = [personal, Space(name: String(localized: "Work"), symbol: "briefcase.fill", colorIndex: 1)]
             launchSpaceID = personal.id
             favorites = Self.starterFavorites
             // A file that's there but didn't load is not a new install: keep a copy of it before the next save
@@ -294,8 +464,12 @@ final class Library {
         BuiltInTools.register(in: workbench)
         PerformanceMonitor.shared.start(library: self)
         SpaceRouter.register(in: workbench, library: self)
+        // Agents turned on in Settings, before their switch was only in the Library: the panel comes with them.
+        if agents.isEnabled, !workbench.isEnabled("agents") { workbench.setEnabled("agents", true) }
+        startTabUnloader()
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
+        SystemScreenshots.shared.start(library: self)
         sharePinnedTabs()
         #if !SPIKE
         // SpikeBrowsa sets mock servers instead. Radar only looks at this Mac's ports while it's on
@@ -325,10 +499,11 @@ final class Library {
     }
     #endif
 
-    func reloadExtensions() {
-        engine.unloadExtensions()
-        extensions = []
-        BuiltInTools.sync(extensions: [], in: workbench)
+    /// Starts every extension again, or only the ones named: the others keep running, unlocked vaults and all.
+    func reloadExtensions(only ids: Set<String>? = nil) {
+        if let ids { ids.forEach(engine.unloadExtension(id:)) } else { engine.unloadExtensions() }
+        extensions = engine.extensions
+        BuiltInTools.sync(extensions: extensions, in: workbench)
         guard engine.info.capabilities.contains(.webExtensions) else { return }
         let folders = extensionFolders()
         guard useSafariExtensions || !folders.isEmpty else { return }
@@ -362,6 +537,7 @@ final class Library {
     func unregister(_ window: Browser) {
         // AppKit's close and SwiftUI's onDisappear both land here; the first one counts.
         guard windowsByAge.contains(where: { $0 === window }) else { return }
+        noteInUse(window.shownTabIDs)
         windows.removeAll { $0 === window }
         windowsByAge.removeAll { $0 === window }
         if let observer = window.closeObserver { NotificationCenter.default.removeObserver(observer) }
@@ -370,6 +546,9 @@ final class Library {
         // and every window's when quitting, stay put for the next window to pick up.
         // Not when windows share tabs: the tabs are still in the windows left open.
         if !windows.isEmpty, !isTerminating, !windowsShareTabs {
+            closedWindows.append(contentsOf: closedWindow(window).map { [$0] } ?? [])
+            closedWindows = closedWindows.suffix(10)
+            lastClosedIsWindow = !closedWindows.isEmpty
             let count = archiveTabs(of: window)
             windowLog.debug("Closed a window: \(count) tabs to the archive")
         }
@@ -389,6 +568,52 @@ final class Library {
         return windowsByAge.contains { $0.windowKey == key }
     }
 
+    private func closedWindow(_ window: Browser) -> ClosedWindow? {
+        let tabs = spaces.filter { !$0.isPrivate }.flatMap { $0.today.filter { $0.favoriteID == nil && $0.windowKey == window.windowKey && $0.url != nil } }
+        guard !tabs.isEmpty, let space = tabs.first(where: { $0.id == window.currentTab?.id }).flatMap(space(containing:)) ?? space(containing: tabs[0]) else { return nil }
+        let homes = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, self.space(containing: $0)?.id ?? space.id) })
+        let ids = Set(tabs.map(\.id))
+        return ClosedWindow(tabIDs: tabs.map(\.id), homes: homes,
+                            folders: Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, $0.todayFolders) }),
+                            folderOf: Dictionary(uniqueKeysWithValues: tabs.compactMap { t in t.todayFolderID.map { (t.id, $0) } }),
+                            splits: splits.groups.filter { $0.tabIDs.allSatisfy(ids.contains) },
+                            spaceID: space.id, selected: window.currentTab?.id)
+    }
+
+    /// Opens the last closed window again, with the tabs that are still in the archive.
+    func reopenClosedWindow() {
+        guard let closed = closedWindows.popLast() else { return }
+        lastClosedIsWindow = false
+        openWindow(.reopened(closed))
+    }
+
+    /// Moves Today tabs to the archive.
+    func archive(_ tabs: [BrowserTab]) {
+        for tab in tabs where !tab.isPinned && !tab.isPrivate {
+            guard let space = space(containing: tab) else { continue }
+            for w in windows where w.currentTab?.id == tab.id { w.moveOff(tab, in: space) }
+            space.today.removeAll { $0.id == tab.id }
+            unload(tab.id)
+            tab.todayFolderID = nil
+            archive.insert(tab, at: 0)
+        }
+        archive = Array(archive.prefix(500))
+        spaces.forEach { $0.removeEmptyTodayFolders() }
+        syncCoordinator?.userRemovesManyAtOnce()
+        scheduleSave()
+    }
+
+    /// A site keeps quiet until it's switched back on. Kept with the site's other answers.
+    static let soundKey = "sound"
+    func isMuted(_ tab: BrowserTab) -> Bool {
+        tab.url?.host().map { sitePermissions(for: $0, isPrivate: tab.isPrivate)[Self.soundKey] == false } ?? false
+    }
+    func setMuted(_ muted: Bool, siteOf tab: BrowserTab) {
+        guard let host = tab.url?.host() else { return }
+        setSitePermission(Self.soundKey, muted ? false : nil, for: host, isPrivate: tab.isPrivate)
+        for c in controllers.values where c.tab.url?.host() == host && c.tab.isPrivate == tab.isPrivate { c.page.isMuted = muted }
+    }
+
     /// A closed window's Today tabs go to the archive (private ones just close).
     @discardableResult
     private func archiveTabs(of window: Browser) -> Int {
@@ -400,9 +625,13 @@ final class Library {
             let kept = leaving.filter { !$0.isPrivate }
             space.today.removeAll { t in kept.contains { $0.id == t.id } }
             if let id = space.selectedTabID, kept.contains(where: { $0.id == id }) { space.selectedTabID = nil }
+            // Folders only this window's tabs were in go with it. Others that were empty already stay.
+            let left = Set(space.today.compactMap(\.todayFolderID)), theirs = Set(kept.compactMap(\.todayFolderID)).subtracting(left)
+            if !theirs.isEmpty { space.todayFolders.removeAll { theirs.contains($0.id) } }
             for tab in kept {
                 unload(tab.id)
                 tab.windowKey = nil
+                tab.todayFolderID = nil
             }
             archive.insert(contentsOf: kept.filter { $0.url != nil }, at: 0)
             count += kept.count
@@ -446,7 +675,7 @@ final class Library {
     /// Opens (or brings forward) the Settings window. Set by the first browser window.
     @ObservationIgnored var openSettingsAction: (() -> Void)?
 
-    /// Opens Settings, on a given pane ("spaces", "agents"…) if asked.
+    /// Opens Settings, on a given pane ("spaces", "privacy"…) if asked.
     func openSettings(pane: String? = nil) {
         if let pane { UserDefaults.standard.set(pane, forKey: "settingsTab") }
         openSettingsAction?()
@@ -472,7 +701,7 @@ final class Library {
             NSApp.activate()
             window.nsWindow?.makeKeyAndOrderFront(nil)
         } else {
-            openWindow(.url(url))
+            openWindow(.externalLink(url))
         }
     }
 
@@ -517,12 +746,12 @@ final class Library {
             tab.takePage(page)
             syncCoordinator?.remoteLoadStarted(tabID: tab.id)
         }
-        let native = Welcome.isWelcome(tab.url) || LibraryPage.isLibrary(tab.url)
+        let native = Welcome.isWelcome(tab.url) || BuiltInPage.isOne(tab.url)
         let pageEngine = native ? engine : engine(for: tab, url: tab.url)
         let c = TabController(tab: tab, library: self, engineID: pageEngine.info.id) { delegate in
             pageEngine.makePage(options: PageOptions(profile: profile,
                                                  // The welcome tab is native; its page starts blank.
-                                                 url: Welcome.isWelcome(tab.url) || LibraryPage.isLibrary(tab.url) ? nil : tab.url,
+                                                 url: Welcome.isWelcome(tab.url) || BuiltInPage.isOne(tab.url) ? nil : tab.url,
                                                  sessionState: tab.interactionState),
                             delegate: delegate)
         }
@@ -533,6 +762,41 @@ final class Library {
     }
 
     func existingController(for tab: BrowserTab) -> TabController? { controllers[tab.id] }
+
+    /// Whether the tab menu can let this page go. Every window's shown tabs count as on screen:
+    /// even a window waiting for a shared page must not unexpectedly reload it. Pinned and favourite
+    /// tabs can move off first; an ordinary visible tab would only load straight back.
+    func offloadStatus(for tab: BrowserTab) -> TabOffloadStatus {
+        let controller = controllers[tab.id]
+        return TabOffloadRules.status(
+            isLoaded: controller != nil,
+            isOnScreen: windows.contains { $0.shownTabIDs.contains(tab.id) },
+            isPictureInPicture: (controller?.page.state.media.isPictureInPicture ?? false) || tab.media.isPictureInPicture,
+            usesDefaultEngine: controller.map { $0.engineID == engine.info.id } ?? false,
+            isBusy: controller?.page.state.isBusy ?? false,
+            allowsOnScreen: tab.isPinned || tab.favoriteID != nil)
+    }
+
+    /// Releases a page but keeps its tab and saved interaction state. Pinned and favourite tabs move
+    /// off any showing window first. This is not a close: no recently-closed entry or sync deletion.
+    @discardableResult
+    func offload(_ tab: BrowserTab) -> Bool {
+        guard offloadStatus(for: tab) == .ready else { return false }
+        let space = space(containing: tab)
+        let movesOff = tab.isPinned || tab.favoriteID != nil
+        guard !movesOff || space != nil else { return false }
+        for window in windows { window.cancelPrompts(for: tab.id) }
+        if movesOff, let space {
+            closingTabID = tab.id
+            // A front split pane picks its successor before the offloaded tab leaves the split.
+            for window in windows where window.currentTab?.id == tab.id { window.moveOff(tab, in: space) }
+            closingTabID = nil
+            splits.remove(tab.id)
+        }
+        unload(tab.id)
+        scheduleSave()
+        return true
+    }
 
     func engine(for tab: BrowserTab, url: URL?) -> any BrowserEngine { engineChooser?(tab, url) ?? engine }
 
@@ -605,6 +869,63 @@ final class Library {
         lru.removeAll { $0 == id }
     }
 
+    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
+    /// page is unloaded to free memory (`UnloadRules`, in minutes). Never (0) turns automatic
+    /// unloading off. An hour to start, like the archive's 12 hours: long enough that a tab you
+    /// left for lunch comes back as it was.
+    var unloadAfterMinutes: Double {
+        didSet {
+            guard unloadAfterMinutes != oldValue else { return }
+            Preferences.unloadAfterMinutes = unloadAfterMinutes
+        }
+    }
+
+    /// Unloads the pages of tabs left alone for longer than `unloadAfterMinutes`. The back/forward list and scroll
+    /// position stay on the tab, and the page loads again when you go back to it.
+    func unloadIdleTabs(now: Date = .now) {
+        // Kept up while unloading is off too, so turning it on doesn't unload what you've just read.
+        lastInUse = lastInUse.filter { controllers[$0.key] != nil }
+        noteInUse(Set(windows.flatMap { $0.shownTabIDs }), at: now)
+        guard unloadAfterMinutes > UnloadRules.never else { return }
+        let idle = controllers.values.map(\.tab).filter { tab in
+            UnloadRules.isIdle(lastActive: max(tab.lastActive, lastInUse[tab.id] ?? .distantPast), now: now, afterMinutes: unloadAfterMinutes)
+                && !staysLoaded(tab)
+        }
+        guard !idle.isEmpty else { return }
+        for tab in idle {
+            for window in windows { window.cancelPrompts(for: tab.id) }
+            unload(tab.id)
+        }
+        scheduleSave()
+    }
+
+    /// Tabs whose page is there on purpose, or would lose something: pinned tabs and favourites, one an agent
+    /// handed you, a site you let send notifications (they stop with its page), and whatever offloading by hand
+    /// refuses too (on screen, in a call, playing, half-written).
+    private func staysLoaded(_ tab: BrowserTab) -> Bool {
+        tab.isPinned || tab.favoriteID != nil || agents.holds[tab.id] != nil
+            || tab.url?.host().map { sitePermissions(for: $0, isPrivate: tab.isPrivate)[EnginePermission.notifications.rawValue] == true } == true
+            || offloadStatus(for: tab) != .ready
+    }
+
+    /// On screen, or an agent is working in it.
+    func noteInUse(_ ids: Set<UUID>, at now: Date = .now) {
+        for id in ids { lastInUse[id] = now }
+    }
+
+    /// Looks for idle tabs once a minute. The first look comes a minute after launch, so pages
+    /// restored at launch are never unloaded the moment they open, and while Browsa sleeps so
+    /// does the check: the first look after waking catches up.
+    private func startTabUnloader() {
+        unloadLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10))
+                guard let self, !Task.isCancelled else { return }
+                self.unloadIdleTabs()
+            }
+        }
+    }
+
     // MARK: Opening tabs
 
     /// A new today tab at the top of a space, or at `index`. Opening into Private makes the Private space.
@@ -651,7 +972,7 @@ final class Library {
         let tab = insertTab(url: url, in: space, isPrivate: opener.isPrivate, source: .link,
                             at: indexForChild(of: opener, in: space), opener: opener,
                             for: window ?? owner(of: opener))
-        if foreground { window?.select(tab) } else { window?.showToast("Opened in background") }
+        if foreground { window?.select(tab) } else { window?.showToast(String(localized: "Opened in background")) }
     }
 
     /// A page opened a window. It becomes a tab right after its opener, in front.
@@ -672,12 +993,14 @@ final class Library {
     func openPopup(from opener: BrowserTab, page: any EnginePage, url: URL?) -> TabController {
         let space = space(containing: opener) ?? regularSpaces[0]
         let tab = BrowserTab(url: url, isPrivate: opener.isPrivate)
-        let window = window(showing: opener) ?? activeWindow
+        let showing = window(showing: opener)
+        let window = showing ?? activeWindow
         tab.windowKey = window?.windowKey
         place(tab, in: space, at: indexForChild(of: opener, in: space), opener: opener)
         let c = TabController(tab: tab, library: self) { _ in page }
         adopt(c)
-        window?.select(tab)
+        // An agent's tab nobody is watching doesn't take you away from yours.
+        if showing != nil || !agents.isWorking(in: opener) { window?.select(tab) }
         scheduleSave()
         return c
     }
@@ -701,20 +1024,27 @@ final class Library {
 
     // MARK: Closing
 
-    func close(_ tab: BrowserTab) {
+    /// Closes a tab. A pinned tab is only unloaded (like Arc) unless `removingPinned` asks to
+    /// take it out of the pinned section altogether.
+    func close(_ tab: BrowserTab, removingPinned: Bool = false) {
         if let closeGuard, !closeGuard(tab) { return }
         for w in windows { w.cancelPrompts(for: tab.id) }
         let space = space(containing: tab)
         if RecentlyClosed.shouldRemember(tab) { controllers[tab.id]?.freeze() }
         closedTabs.remember(tab, in: space)
+        lastClosedIsWindow = false
         guard let space else { return }
         // Windows showing it move on first, while it's still in the list to measure from.
         closingTabID = tab.id
         for w in windows where w.currentTab?.id == tab.id { w.moveOff(tab, in: space) }
         closingTabID = nil
         space.today.removeAll { $0.id == tab.id }
+        if removingPinned, tab.isPinned {
+            space.pinned.removeAll { $0.id == tab.id }
+            tab.isPinned = false
+        }
         if space.selectedTabID == tab.id { space.selectedTabID = nil }
-        // Closing a pinned tab only unloads it, like Arc.
+        // Closing a pinned tab only unloads it, like Arc, unless it was asked to remove it.
         unload(tab.id)
         syncCoordinator?.tabClosed(tabID: tab.id)
         if let p = privateSpace, p.allTabs.isEmpty { closePrivateSpace() }
@@ -768,9 +1098,17 @@ final class Library {
 
     func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: favorites) }
 
-    func addFavorite(url: URL, title: String) {
-        guard FavoriteRules.add(url: url, title: title, to: &favorites) != nil else { return }
+    /// Added from `space`: it shows only there when "New favourites" is set to that.
+    func addFavorite(url: URL, title: String, in space: Space? = nil) {
+        guard FavoriteRules.add(url: url, title: title, to: &favorites, in: space?.id,
+                                onlyThere: space != nil && Preferences.keepsFavouritesToSpace) != nil else { return }
         Task { await history.setBookmarked(url, true) }
+        scheduleSave()
+    }
+
+    /// Shows a favourite only in `space`, or with nil in every Space.
+    func keepFavorite(_ fav: Favorite, to space: Space?) {
+        FavoriteRules.keep(fav.id, to: space, in: &favorites, spaces: spaces)
         scheduleSave()
     }
 
@@ -816,6 +1154,7 @@ final class Library {
         space.allTabs.forEach { unload($0.id) }
         syncCoordinator?.userRemovesManyAtOnce()
         SpaceRules.delete(space, from: &spaces, settings: &settings)
+        favorites.removeAll { $0.spaceID == space.id }
         for w in windows where w.selectedSpaceID == space.id { w.leaveSpace() }
         scheduleSave()
     }
@@ -860,7 +1199,7 @@ final class Library {
 
     /// The profile's name, for Settings and the sidebar. Nil id is the default profile.
     func profileName(_ id: UUID?) -> String {
-        id.flatMap { id in settings.profiles.first { $0.id == id }?.name } ?? "Default"
+        id.flatMap { id in settings.profiles.first { $0.id == id }?.name } ?? String(localized: "Default")
     }
 
     /// A profile just added from Settings, whose name field should take focus with the name selected.
@@ -869,7 +1208,7 @@ final class Library {
 
     @discardableResult
     func addProfile(named name: String? = nil) -> SpaceProfile {
-        let profile = SpaceProfile(name: name ?? "Profile \(settings.profiles.count + 2)")
+        let profile = SpaceProfile(name: name ?? String(localized: "Profile \(settings.profiles.count + 2)"))
         settings.profiles.append(profile)
         scheduleSave()
         return profile
@@ -916,7 +1255,7 @@ final class Library {
 
     func openPrivateSpace() -> Space {
         if let privateSpace { return privateSpace }
-        let space = Space(name: "Private", symbol: "eye.slash", colorIndex: 0, isPrivate: true)
+        let space = Space(name: String(localized: "Private"), symbol: "eye.slash", colorIndex: 0, isPrivate: true)
         spaces.append(space)
         return space
     }
@@ -932,6 +1271,7 @@ final class Library {
         spaces.removeAll { $0.id == space.id }
         privatePermissions = [:]
         privateCertificateExceptions = [:]
+        privateUnencryptedSites = []
         engine.resetEphemeralProfile()
         scheduleSave()
     }
@@ -974,7 +1314,7 @@ final class Library {
         let s = settings
         let config = BlockingConfiguration(isEnabled: s.blockContent, ruleGroups: Set(s.filterGroups.map(\.rawValue)),
                                            allowlist: s.blockingDisabledHosts, declineCookieBanners: s.declineCookieBanners,
-                                           globalPrivacyControl: globalPrivacyControl)
+                                           globalPrivacyControl: globalPrivacyControl, protectsPrivatePages: protectsPrivateWindows)
         blockingTask?.cancel()
         blockingTask = Task { [weak self] in
             guard let self else { return }
@@ -994,7 +1334,7 @@ final class Library {
         do {
             _ = try await engine.updateBlockingRules(force: force)
         } catch {
-            filterStatus.error = "Couldn't update filters. \(error.localizedDescription)"
+            filterStatus.error = String(localized: "Couldn't update filters. \(error.localizedDescription)")
         }
         filterStatus.isUpdating = false
         refreshFilterStatus()
@@ -1022,6 +1362,7 @@ final class Library {
         if plan.clearArchive { archive.removeAll() }
         if plan.markBulkDelete { syncCoordinator?.userRemovesManyAtOnce() }
         closedTabs.removeAll()
+        closedWindows = []
         scheduleSave()
     }
 
@@ -1070,12 +1411,43 @@ final class Library {
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            self?.saveNow()
+            self?.saveInBackground()
         }
     }
 
+    /// Saves and returns once it's on disk: for quitting. Everything else saves in the background.
     func saveNow() {
         write(notifying: true)
+    }
+
+    /// Writes one save at a time, in the order they were made.
+    private nonisolated static let disk = DispatchQueue(label: "browsa.state", qos: .utility)
+
+    /// Only collecting the state happens on the main thread. Turning it into a file took long enough with a few hundred
+    /// tabs to drop frames, and this runs a second after almost every click.
+    func saveInBackground() {
+        guard let snapshotURL else { return }
+        let snap = collect(freezing: true)
+        Self.disk.async { [weak self] in
+            guard Self.store(snap, at: snapshotURL) else { return }
+            Task { @MainActor in self?.syncCoordinator?.localStateSaved() }
+        }
+        Task { await history.saveNow() }
+    }
+
+    private nonisolated static func store(_ snap: BrowserSnapshot, at url: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode(snap) else { return false }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+
+    private func collect(freezing: Bool) -> BrowserSnapshot {
+        pruneSplits()
+        if freezing { for c in controllers.values { c.freeze() } }
+        // Next launch opens on the space the active window shows (never Private).
+        let snap = currentSnapshot()
+        launchSpaceID = snap.selectedSpaceID ?? launchSpaceID
+        return snap
     }
 
     /// Saves `state.json` now, cancelling the delayed save, and returns once it's on disk (true if written). For
@@ -1100,14 +1472,9 @@ final class Library {
     @discardableResult
     private func write(notifying: Bool, freezing: Bool = true) -> Bool {
         guard let snapshotURL else { return false }
-        pruneSplits()
-        if freezing { for c in controllers.values { c.freeze() } }
-        // Next launch opens on the space the active window shows (never Private).
-        let snap = currentSnapshot()
-        launchSpaceID = snap.selectedSpaceID ?? launchSpaceID
-        guard let data = try? JSONEncoder().encode(snap) else { return false }
-        try? FileManager.default.createDirectory(at: snapshotURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let written = (try? data.write(to: snapshotURL, options: .atomic)) != nil
+        let snap = collect(freezing: freezing)
+        // After any save still being written, so an older one can't land on top of this.
+        let written = Self.disk.sync { Self.store(snap, at: snapshotURL) }
         Task { await history.saveNow() }
         if written, notifying { syncCoordinator?.localStateSaved() }
         return written
@@ -1135,6 +1502,17 @@ extension Library: EngineExtensionHost {
     func extensionAppAnswered(extensionID: String, app: String, trusted: Bool) {
         guard extensionID == OnePasswordSetup.catalogID else { return }
         OnePasswordSetup.shared.heard(trusted: trusted)
+    }
+
+    /// An extension asks for something it wasn't added with. What it gets is listed as on the add sheet; permissions
+    /// that need no mention there need no question here.
+    func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool {
+        var lines = ExtensionManifest.summary(permissions: permissions, sites: sites)
+        guard !lines.isEmpty || !sites.isEmpty else { return true }
+        // Addresses with no name of their own (a pattern for part of a site) are shown as they are.
+        if lines.isEmpty { lines = [.init(symbol: "globe", text: String(localized: "Read and change pages on these sites"), sites: sites.sorted())] }
+        let icon = extensions.first { $0.id == id }?.icon.map { NSImage(cgImage: $0, size: .zero) }
+        return await AskSheet.ask(in: activeWindow?.nsWindow) { AllowMoreSheet(name: name, icon: icon, lines: lines, answer: $0) }
     }
 
     /// chrome.sidePanel.open, or a toolbar click on an extension that asked for its panel instead.

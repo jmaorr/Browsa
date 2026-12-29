@@ -13,6 +13,8 @@ extension Library {
         let manifest: ExtensionManifest
         /// Plain-language lines for the add sheet, sites folded into one.
         var permissions: [PermissionSummary] { manifest.permissionSummary }
+        /// What it may ask for once it's added. It has none of it until you say yes.
+        var optional: [PermissionSummary] { manifest.optionalSummary }
         var isVerified: Bool { VerifiedExtensions.contains(item.source) }
 
         /// The manifest's largest icon, from the downloaded or picked folder.
@@ -84,9 +86,10 @@ extension Library {
         return ExtensionPreview(item: item, manifest: manifest)
     }
 
-    func install(_ preview: ExtensionPreview) {
+    func install(_ preview: ExtensionPreview, siteAccess: ExtensionSiteAccess) {
+        engine.setExtension(id: preview.item.id, siteAccess: siteAccess)
         extensionCatalog.upsert(preview.item)
-        reloadExtensions()
+        reloadExtensions(only: [preview.item.id])
     }
 
     func removeExtension(id: String) {
@@ -96,7 +99,7 @@ extension Library {
         }
         extensionCatalog.remove(id: id)
         engine.forgetExtension(id: id)
-        reloadExtensions()
+        reloadExtensions(only: [id])
     }
 
     /// Onto Chrome's extension address (see OnePasswordSetup): every extension restarts, and this one
@@ -110,27 +113,37 @@ extension Library {
 
     func setAllowedInPrivate(_ id: String, _ allowed: Bool) { engine.setExtension(id: id, allowedInPrivate: allowed) }
 
+    func siteAccess(_ id: String) -> ExtensionSiteAccess { engine.extensionSiteAccess(id: id) }
+
+    func setSiteAccess(_ id: String, _ access: ExtensionSiteAccess) { engine.setExtension(id: id, siteAccess: access) }
+
+    /// What you allowed it after adding it: permission names and site patterns.
+    func optionalAccess(_ id: String) -> Set<String> { engine.extensionOptionalAccess(id: id) }
+
+    func setOptionalAccess(_ id: String, _ items: Set<String>, allowed: Bool) { engine.setExtension(id: id, optional: items, allowed: allowed) }
+
     func setExtension(_ id: String, enabled: Bool) {
         extensionCatalog.setEnabled(enabled, id: id)
-        reloadExtensions()
+        reloadExtensions(only: [id])
     }
 
     func approveUpdate(id: String) {
         extensionInstaller.approvePendingUpdate(id: id, in: extensionCatalog)
-        reloadExtensions()
+        reloadExtensions(only: [id])
     }
 
     /// Daily, from the app's timer. Updates that ask for nothing new apply quietly; the rest wait in
     /// Settings for a yes.
     func updateExtensions(force: Bool = false) async {
         let outcomes = await extensionInstaller.updateAll(in: extensionCatalog, olderThan: force ? 0 : 20 * 3600)
-        if outcomes.values.contains(where: { if case .updated = $0 { true } else { false } }) { reloadExtensions() }
+        let updated = outcomes.filter { if case .updated = $0.value { true } else { false } }
+        if !updated.isEmpty { reloadExtensions(only: Set(updated.keys)) }
     }
 
     enum AddError: LocalizedError {
         case notALink
         var errorDescription: String? {
-            "Paste a link from the Chrome Web Store or Firefox Add-ons, or an extension's ID."
+            String(localized: "Paste a link from the Chrome Web Store or Firefox Add-ons, or an extension's ID.")
         }
     }
 }

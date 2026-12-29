@@ -203,6 +203,33 @@
       return p;
     }, getRedirectURL: (p = '') => `https://${chrome.runtime.id}.chromiumapp.org/${p}`, onSignInChanged: event() }),
     contentSettings: () => ({}),
+    // Reading text aloud with the Mac's voices, through Browsa (ExtensionBridges.swift). DeepL's speaker
+    // button uses it from its background, where there's no speechSynthesis.
+    tts: () => ({
+      speak: (text, options, cb) => {
+        const o = (typeof options === 'object' && options) || {};
+        const done = typeof options === 'function' ? options : cb;
+        const tell = (e) => { try { if (typeof o.onEvent === 'function') o.onEvent(e); } catch (x) {} };
+        const body = { action: 'speak', text: String(text || ''), lang: String(o.lang || ''), voice: String(o.voiceName || ''), enqueue: !!o.enqueue };
+        for (const k of ['rate', 'pitch', 'volume']) if (typeof o[k] === 'number') body[k] = o[k];
+        tell({ type: 'start', charIndex: 0 });
+        // Browsa answers when it has finished, or was stopped.
+        bridge('browsa.tts', body).then((how) => tell({ type: how === 'end' ? 'end' : 'interrupted', charIndex: how === 'end' ? body.text.length : 0 }),
+          (e) => tell({ type: 'error', errorMessage: String((e && e.message) || e) }));
+        if (done) setTimeout(done);
+        return Promise.resolve();
+      },
+      stop: () => { bridge('browsa.tts', { action: 'stop' }).catch(() => {}); },
+      pause: () => { bridge('browsa.tts', { action: 'pause' }).catch(() => {}); },
+      resume: () => { bridge('browsa.tts', { action: 'resume' }).catch(() => {}); },
+      isSpeaking: (cb) => { const p = bridge('browsa.tts', { action: 'speaking' }).then((x) => !!x, () => false); if (cb) p.then(cb); return p; },
+      getVoices: (cb) => {
+        const p = bridge('browsa.tts', { action: 'voices' }).then((all) => (all || []).map((v) => ({ voiceName: v.name, lang: v.lang, remote: false, eventTypes: ['start', 'end', 'interrupted', 'error'] })), () => []);
+        if (cb) p.then(cb);
+        return p;
+      },
+      onVoicesChanged: event(),
+    }),
     // chrome.proxy, bridged for real: Browsa applies the configuration to its website data stores'
     // proxyConfigurations (ExtensionProxy.swift), so a VPN extension genuinely routes traffic.
     // WebKit never fires webRequest.onAuthRequired, so after a fixed_servers set we replay the
@@ -255,9 +282,18 @@
       memory: { getInfo: (cb) => { const p = Promise.resolve({}); if (cb) p.then(cb); return p; } },
       storage: { getInfo: (cb) => { const p = Promise.resolve([]); if (cb) p.then(cb); return p; }, onChange: event() },
     }),
-    // Screen/tab capture, for meeting recorders. WebKit has none; refuse rather than hang.
+    // Tab capture is sound only, and all of Browsa's rather than one tab's (ExtensionTabAudio.swift).
+    // Recording the picture isn't possible: refuse rather than hang.
     tabCapture: () => ({
-      capture: unsupported('tabCapture.capture'), getCapturedTabs: resolves([]),
+      capture: (options, cb) => {
+        const p = tabAudio(options);
+        if (typeof cb !== 'function') return p;
+        p.then((stream) => cb(stream), (e) => {
+          try { chrome.runtime.lastError = { message: String((e && e.message) || e) }; } catch (x) {}
+          try { cb(null); } finally { try { chrome.runtime.lastError = undefined; } catch (x) {} }
+        });
+      },
+      getCapturedTabs: resolves([]),
       getMediaStreamId: unsupported('tabCapture.getMediaStreamId'), onStatusChanged: event(),
     }),
     desktopCapture: () => ({
@@ -286,6 +322,64 @@
     permissions: ['onAdded', 'onRemoved'],
     commands: ['onCommand'],
   };
+  // The sound that's playing, as a MediaStream (a page only: a worker has no Web Audio, as in Chrome).
+  const tabStreams = new WeakSet();
+  const tabAudio = (options) => new Promise((resolve, reject) => {
+    if (!options || !options.audio || options.video) throw new Error('Browsa can capture a tab\'s sound, not its picture');
+    if (typeof AudioContext !== 'function') throw new Error('tabCapture.capture needs a page');
+    const context = new AudioContext();
+    const out = context.createMediaStreamDestination();
+    const port = chrome.runtime.connectNative('browsa.tabaudio');
+    let rate = 48000, next = 0, over = false;
+    const stop = () => {
+      if (over) return;
+      over = true;
+      try { port.disconnect(); } catch (e) {}
+      context.close().catch(() => {});
+    };
+    const refuse = (why) => { stop(); reject(new Error(why || 'Browsa couldn\'t listen to this tab')); };
+    port.onDisconnect.addListener(() => refuse(port.error && port.error.message));
+    port.onMessage.addListener((m) => {
+      if (over || !m) return;
+      if (m.type === 'error') refuse(m.reason);
+      else if (m.type === 'started') {
+        rate = m.rate;
+        context.resume().catch(() => {});
+        const track = out.stream.getAudioTracks()[0];
+        const end = track.stop.bind(track);
+        track.stop = () => { end(); stop(); };
+        tabStreams.add(out.stream);
+        resolve(out.stream);
+      } else if (m.type === 'audio') {
+        const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+        const samples = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+        const buffer = context.createBuffer(1, samples.length, rate);
+        const channel = buffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+        const piece = context.createBufferSource();
+        piece.buffer = buffer;
+        piece.connect(out);
+        // One after the other, a little behind so there are no gaps, and never far behind.
+        if (next < context.currentTime || next > context.currentTime + 1) next = context.currentTime + 0.15;
+        piece.start(next);
+        next += buffer.duration;
+      }
+    });
+    addEventListener('pagehide', stop, { once: true });
+  });
+  // Chrome silences a tab while it's captured, so extensions play the stream back. Browsa's keeps playing:
+  // the stream connected straight to the speakers would be heard twice, and captured again.
+  if (typeof AudioContext === 'function' && AudioContext.prototype.createMediaStreamSource) {
+    const original = AudioContext.prototype.createMediaStreamSource;
+    AudioContext.prototype.createMediaStreamSource = function (stream) {
+      const node = original.call(this, stream);
+      if (tabStreams.has(stream)) {
+        const connect = node.connect.bind(node);
+        node.connect = (to, ...rest) => (to === this.destination ? to : connect(to, ...rest));
+      }
+      return node;
+    };
+  }
   const offscreenCall = (action, url) => chrome.runtime.sendNativeMessage('browsa.offscreen', { action, url });
   const bridge = (name, body) => chrome.runtime.sendNativeMessage(name, body);
   const offscreenReasons = Object.fromEntries(['TESTING', 'AUDIO_PLAYBACK', 'IFRAME_SCRIPTING', 'DOM_SCRAPING', 'BLOBS', 'DOM_PARSER',
@@ -445,36 +539,140 @@
       } catch (e) {}
     }
   }
-  // Permissions Browsa provides itself (above) aren't ones WebKit knows: asking about them throws
-  // ("'downloads' is not a valid permission"), which stopped FireShot saving. Answer yes for them,
-  // and pass the rest to WebKit.
-  const bridged = ['downloads', 'notifications', 'sidePanel'];
-  // An extension given <all_urls> holds it as every website, *://*/* (WebKitExtensions.everyWebsite),
-  // so other extensions' pages stay out of reach as in Chrome. Asking about <all_urls> asks about that.
-  const websites = (origins) => origins.map((o) => (o === '<all_urls>' ? '*://*/*' : o));
+  // chrome.permissions is answered by Browsa (ExtensionPermissions.swift), which asks you before an extension
+  // gets anything it wasn't added with. WebKit's own throws for permissions it doesn't know ("'downloads' is not
+  // a valid permission"), which stopped FireShot saving and Proton Pass keeping its clipboard answer.
   for (const root of roots) {
     const perms = root.permissions;
     if (!perms) continue;
-    for (const fn of ['contains', 'request']) {
-      const original = typeof perms[fn] === 'function' ? perms[fn].bind(perms) : null;
-      if (!original) continue;
-      const wrapped = (p = {}, cb) => {
-        const asked = Array.isArray(p.permissions) ? p.permissions : [];
-        const rest = asked.filter((x) => !bridged.includes(x));
-        const origins = websites(Array.isArray(p.origins) ? p.origins : []);
+    for (const fn of ['contains', 'request', 'remove', 'getAll']) {
+      const wrapped = (...args) => {
+        const cb = args.find((a) => typeof a === 'function');
+        const p = args.find((a) => a && typeof a === 'object') || {};
+        const body = { action: fn, permissions: Array.isArray(p.permissions) ? p.permissions : [], origins: Array.isArray(p.origins) ? p.origins : [] };
+        // Chrome only lets a click ask. A worker can't tell; Browsa knows whether the button was just pressed.
+        if (fn === 'request') body.gesture = !!(globalThis.navigator && navigator.userActivation && navigator.userActivation.isActive);
         let result;
-        if (!rest.length && !origins.length) result = Promise.resolve(true);
-        else {
-          const ask = origins.length ? { ...p, permissions: rest, origins } : { ...p, permissions: rest };
-          try { result = Promise.resolve(original(ask)); } catch (e) { result = Promise.reject(e); }
-        }
-        if (cb) { result.then((v) => cb(!!v), () => cb(false)); return undefined; }
+        try { result = Promise.resolve(chrome.runtime.sendNativeMessage('browsa.permissions', body)); } catch (e) { result = Promise.reject(e); }
+        if (cb) { result.then((v) => cb(v), () => cb(fn === 'getAll' ? { permissions: [], origins: [] } : false)); return undefined; }
         return result;
       };
       try { Object.defineProperty(perms, fn, { value: wrapped, configurable: true, writable: true }); }
       catch (e) { try { perms[fn] = wrapped; } catch (e2) {} }
     }
     try { keep(perms); } catch (e) {}
+  }
+  // The `tabs` permission shows titles and addresses, not pages. WebKit has no such middle ground: it hides them on
+  // sites the extension can't open. Browsa shows them in a list of tabs (WebKitExtensions, `listing`), so whatever
+  // hands over a tab without them is filled in from that list.
+  const manifest0 = (() => { try { return chrome.runtime.getManifest(); } catch (e) { return {}; } })();
+  if ([].concat(manifest0.permissions || [], manifest0.optional_permissions || []).includes('tabs')) {
+    // `*` is anything; `?` is any one character in a title, and itself in an address.
+    const glob = (text, one = '\\?') => new RegExp('^' + text.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, one).replace(/\*/g, '[\\s\\S]*') + '$');
+    // A match pattern as a test for an address; null if it isn't one.
+    const matcher = (pattern) => {
+      if (pattern === '<all_urls>') return (url) => /^(https?|file|ftp):/i.test(url);
+      const m = /^(\*|[a-z][a-z0-9+.-]*):\/\/([^/]*)(\/.*)$/i.exec(String(pattern));
+      if (!m) return null;
+      const path = glob(m[3]), host = m[2].toLowerCase();
+      return (address) => {
+        let url;
+        try { url = new URL(address); } catch (e) { return false; }
+        const scheme = url.protocol.slice(0, -1);
+        if (m[1] === '*' ? !/^https?$/.test(scheme) : scheme !== m[1].toLowerCase()) return false;
+        const at = host.includes(':') ? url.host : url.hostname;
+        const hostOK = host === '*' || (host.startsWith('*.') ? at === host.slice(2) || at.endsWith(host.slice(1)) : at === host);
+        return hostOK && path.test(url.pathname + url.search);
+      };
+    };
+    for (const root of roots) {
+      const tabs = root.tabs;
+      if (!tabs || typeof tabs.query !== 'function') continue;
+      const query = tabs.query.bind(tabs);
+      const bare = (t) => !!t && typeof t === 'object' && typeof t.id === 'number' && !t.url;
+      let list = null;   // one list for everything that needs it in the same turn
+      const fill = async (value) => {
+        const need = (Array.isArray(value) ? value : [value]).filter(bare);
+        if (!need.length) return value;
+        try {
+          if (!list) {
+            list = Promise.resolve(query({})).then((all) => new Map(all.map((t) => [t.id, t])));
+            setTimeout(() => { list = null; });
+          }
+          const all = await list;
+          for (const t of need) {
+            const known = all.get(t.id);
+            if (known && known.url) { t.url = known.url; t.title = known.title; }
+          }
+        } catch (e) {}
+        return value;
+      };
+      const replace = (name, wrapped) => {
+        try { Object.defineProperty(tabs, name, { value: wrapped, configurable: true, writable: true }); }
+        catch (e) { try { tabs[name] = wrapped; } catch (e2) {} }
+      };
+      for (const name of ['get', 'getCurrent', 'create', 'update', 'duplicate', 'move']) {
+        if (typeof tabs[name] !== 'function') continue;
+        const original = tabs[name].bind(tabs);
+        replace(name, (...args) => {
+          const cb = typeof args[args.length - 1] === 'function' ? args.pop() : null;
+          if (!cb) return Promise.resolve(original(...args)).then(fill);
+          // Nothing to fill in (an error too) is passed straight on, while runtime.lastError is still set.
+          original(...args, (value) => {
+            if ((Array.isArray(value) ? value : [value]).some(bare)) fill(value).then(cb); else cb(value);
+          });
+          return undefined;
+        });
+      }
+      // WebKit leaves hidden addresses out of a search by address or title, so those are searched here.
+      replace('query', (info, cb) => {
+        const { url, title, ...rest } = info || {};
+        const urls = url === undefined || url === null ? null : [].concat(url).map(matcher);
+        const named = typeof title === 'string' ? glob(title, '[\\s\\S]') : null;
+        if ((!urls && !named) || (urls && urls.includes(null))) return cb ? query(info || {}, cb) : query(info || {});
+        const wanted = (all) => (Array.isArray(all) ? all.filter((t) => (!urls || urls.some((m) => m(t.url || ''))) && (!named || named.test(t.title || ''))) : all);
+        if (cb) { query(rest, (all) => cb(wanted(all))); return undefined; }
+        return Promise.resolve(query(rest)).then(wanted);
+      });
+      for (const [name, at] of [['onCreated', 0], ['onUpdated', 2]]) {
+        const ev = tabs[name];
+        if (!ev || typeof ev.addListener !== 'function' || ev.__browsaTitles) continue;
+        const add = ev.addListener.bind(ev), remove = ev.removeListener.bind(ev);
+        const wrapped = new Map();
+        const wrap = (fn) => {
+          let waiting = 0, last = Promise.resolve();
+          return function (...args) {
+            const tab = args[at];
+            // Kept in order: an event that needs nothing still waits for one before it that does.
+            if (!waiting && !bare(tab)) return fn.apply(this, args);
+            const hidden = bare(tab);
+            waiting += 1;
+            last = last.then(() => fill(tab)).then(() => {
+              waiting -= 1;
+              const change = at === 2 ? args[1] : null;
+              if (hidden && change && tab.url) {
+                if ('url' in change && !change.url) change.url = tab.url;
+                if ('title' in change && !change.title) change.title = tab.title;
+              }
+              try { fn.apply(this, args); } catch (e) { setTimeout(() => { throw e; }); }
+            });
+            return undefined;
+          };
+        };
+        try {
+          ev.addListener = function (fn, ...rest) {
+            if (typeof fn !== 'function') return add(fn, ...rest);
+            if (!wrapped.has(fn)) wrapped.set(fn, wrap(fn));
+            return add(wrapped.get(fn), ...rest);
+          };
+          ev.removeListener = function (fn) { const w = wrapped.get(fn); wrapped.delete(fn); return remove(w || fn); };
+          ev.hasListener = function (fn) { return wrapped.has(fn); };
+          ev.__browsaTitles = true;
+          keep(ev);
+        } catch (e) {}
+      }
+      keep(tabs);
+    }
   }
   // Request rules whose regexFilter has alternatives ("a|b"). WebKit compiles rule patterns into its content
   // blocker, which has no alternation, and refuses the whole rule ("not a supported regular expression").
@@ -586,6 +784,13 @@
     const chromeUA = ua.replace(/ Version\/[\d.]+/, '').replace(/ Safari\/[\d.]+/, '') + ' Chrome/156.0.0.0 Safari/537.36';
     try { Object.defineProperty(Object.getPrototypeOf(navigator), 'userAgent', { get: () => chromeUA, configurable: true }); } catch (e) {}
     try { Object.defineProperty(Object.getPrototypeOf(navigator), 'vendor', { get: () => 'Google Inc.', configurable: true }); } catch (e) {}
+  }
+
+  // navigator.connection, which WebKit doesn't have. Photoshop's background adds a listener to it and
+  // stopped there. Says what a good connection would; it never changes.
+  if (globalThis.navigator && navigator.connection === undefined && typeof EventTarget === 'function') {
+    const connection = keep(Object.assign(new EventTarget(), { effectiveType: '4g', downlink: 10, rtt: 50, saveData: false, onchange: null }));
+    try { Object.defineProperty(Object.getPrototypeOf(navigator), 'connection', { get: () => connection, configurable: true }); } catch (e) {}
   }
 
   // Copying from an extension page without a click (Chrome allows it with the clipboardWrite

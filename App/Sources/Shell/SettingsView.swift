@@ -51,11 +51,6 @@ struct SettingsView: View {
         }
     }
 
-    private enum EngineChoice: String, CaseIterable, Identifiable {
-        case google = "Google", duckDuckGo = "DuckDuckGo", brave = "Brave"
-        var id: String { rawValue }
-    }
-
     private static var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -77,7 +72,7 @@ struct SettingsView: View {
 
                 Section {
                     Picker("Search engine", selection: engineBinding) {
-                        ForEach(EngineChoice.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(SearchEngine.allCases, id: \.identifier) { Text($0.name).tag($0.identifier) }
                     }
                     if case .brave = browser.settings.searchEngine {
                         SecureField("Brave Search API key", text: $braveKey)
@@ -208,19 +203,11 @@ struct SettingsView: View {
         }
     }
 
-    private var engineBinding: Binding<EngineChoice> {
-        Binding {
-            switch browser.settings.searchEngine {
-            case .google: .google
-            case .duckDuckGo: .duckDuckGo
-            case .brave: .brave
-            }
-        } set: { choice in
-            switch choice {
-            case .google: browser.settings.searchEngine = .google
-            case .duckDuckGo: browser.settings.searchEngine = .duckDuckGo
-            case .brave: browser.settings.searchEngine = .brave(apiKey: braveKey)
-            }
+    /// By identifier, so the picker keeps a Brave key that's already there.
+    private var engineBinding: Binding<String> {
+        Binding { browser.settings.searchEngine.identifier } set: { id in
+            guard let engine = SearchEngine.named(id, preserving: browser.settings.searchEngine) else { return }
+            if case .brave("") = engine { browser.settings.searchEngine = .brave(apiKey: braveKey) } else { browser.settings.searchEngine = engine }
         }
     }
 }

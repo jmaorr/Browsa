@@ -26,9 +26,9 @@ public enum LiveSourceKind: Codable, Equatable, Hashable, Sendable {
 
     /// The GitHub searches offered when making a folder.
     public static let githubPresets: [(name: String, query: String)] = [
-        ("Review requests", "is:open is:pr review-requested:@me archived:false"),
-        ("My pull requests", "is:open is:pr author:@me archived:false"),
-        ("Assigned to me", "is:open is:pr assignee:@me archived:false"),
+        (String(localized: "Review requests"), "is:open is:pr review-requested:@me archived:false"),
+        (String(localized: "My pull requests"), "is:open is:pr author:@me archived:false"),
+        (String(localized: "Assigned to me"), "is:open is:pr assignee:@me archived:false"),
     ]
 
     /// Read with the space's github.com login.
@@ -66,10 +66,10 @@ public enum LiveSourceKind: Codable, Equatable, Hashable, Sendable {
     public var summary: String {
         switch self {
         case .feed(let url): url.host() ?? url.absoluteString
-        case .githubPullRequests: "GitHub · your pull requests and review requests"
-        case .gitlabMergeRequests: "GitLab · your merge requests and review requests"
+        case .githubPullRequests: String(localized: "GitHub · your pull requests and review requests")
+        case .gitlabMergeRequests: String(localized: "GitLab · your merge requests and review requests")
         case .github(let query):
-            Self.githubPresets.first { $0.query == query }.map { "GitHub · \($0.name)" } ?? "GitHub · \(query)"
+            Self.githubPresets.first { $0.query == query }.map { String(localized: "GitHub · \($0.name)") } ?? String(localized: "GitHub · \(query)")
         }
     }
 }
@@ -453,9 +453,9 @@ public enum GitHubPulls {
         case notSignedIn, rateLimited, unexpectedPage
         public var message: String {
             switch self {
-            case .notSignedIn: "Sign in to GitHub in this space to fill this folder."
-            case .rateLimited: "GitHub asked Browsa to slow down. It'll try again shortly."
-            case .unexpectedPage: "GitHub answered in a way Browsa didn't understand."
+            case .notSignedIn: String(localized: "Sign in to GitHub in this space to fill this folder.")
+            case .rateLimited: String(localized: "GitHub asked Browsa to slow down. It'll try again shortly.")
+            case .unexpectedPage: String(localized: "GitHub answered in a way Browsa didn't understand.")
             }
         }
     }
@@ -466,9 +466,9 @@ public enum GitHubPulls {
 
         public var title: String {
             switch self {
-            case .createdByMe: "Created by Me"
-            case .reviewRequests: "Review Requests"
-            case .teamReviewRequests: "Team Review Requests"
+            case .createdByMe: String(localized: "Created by Me")
+            case .reviewRequests: String(localized: "Review Requests")
+            case .teamReviewRequests: String(localized: "Team Review Requests")
             }
         }
 

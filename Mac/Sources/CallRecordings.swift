@@ -1,7 +1,7 @@
 #if DEBUG || BROWSA_CALL_RECORDING
 import AppKit
 
-/// Settings › Audio › "Record calls for tuning": Browsa's WebKit writes each call's audio (the microphone, what the
+/// Settings › Advanced › "Record calls for tuning": Browsa's WebKit writes each call's audio (the microphone, what the
 /// speakers played, and what was sent) to a folder on this Mac, so tools/audio-bench/aftercall.mjs can score a call
 /// and tune Browsa's call audio. Off by default; never leaves the Mac. Only on Browsa's WebKit (its capture unit).
 @MainActor

@@ -37,9 +37,9 @@ struct ImportOptions: Hashable, Sendable {
         case searchAndFavourites, searchOnly, skip
         var label: String {
             switch self {
-            case .searchAndFavourites: "Find them with ⌘T, and pin the top few as Favourites"
-            case .searchOnly: "Just find them with ⌘T"
-            case .skip: "Don't import bookmarks"
+            case .searchAndFavourites: String(localized: "Find them with ⌘T, and pin the top few as Favourites")
+            case .searchOnly: String(localized: "Just find them with ⌘T")
+            case .skip: String(localized: "Don't import bookmarks")
             }
         }
     }
@@ -48,9 +48,9 @@ struct ImportOptions: Hashable, Sendable {
         case threeMonths, year, all
         var label: String {
             switch self {
-            case .threeMonths: "Last 3 months"
-            case .year: "Last year"
-            case .all: "Everything"
+            case .threeMonths: String(localized: "Last 3 months")
+            case .year: String(localized: "Last year")
+            case .all: String(localized: "Everything")
             }
         }
         var since: Date? {
@@ -90,6 +90,8 @@ struct ImportResult: Equatable, Sendable {
     var history = 0
     var spaces = 0
     var tabs = 0
+    /// Arc's routes that became Space Routing rules.
+    var routes = 0
 }
 
 /// What was read, before it lands in Browsa.
@@ -116,6 +118,8 @@ struct ImportedData: Sendable {
     var bar: [(title: String, url: URL)] = []
     var history: [HistoryStore.ImportedVisit] = []
     var spaces: [Space] = []
+    /// Arc's routes, by Arc's space ids.
+    var routes: [ArcRoute] = []
 
     /// The tabs in pinned folders, in order.
     static func flatten(_ pins: [Pin]) -> [(title: String, url: URL)] {
@@ -134,8 +138,8 @@ enum ImportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .needsFullDiskAccess: "Browsa needs Full Disk Access to read Safari's bookmarks and history."
-        case .unreadable(let what): "Couldn't read \(what)."
+        case .needsFullDiskAccess: String(localized: "Browsa needs Full Disk Access to read Safari's bookmarks and history.")
+        case .unreadable(let what): String(localized: "Couldn't read \(what).")
         }
     }
 }
@@ -180,7 +184,7 @@ enum BrowserImport {
             }
         }
         if profiles.isEmpty, fm.fileExists(atPath: dir.appending(path: "Default").path) {
-            profiles = [.init(folder: "Default", name: "Default")]
+            profiles = [.init(folder: "Default", name: String(localized: "Default"))]
         }
         return profiles
             .filter { p in ["Bookmarks", "History"].contains { fm.fileExists(atPath: dir.appending(path: p.folder).appending(path: $0).path) } }
@@ -218,7 +222,10 @@ enum BrowserImport {
                 }
                 if source.isArc {
                     let arc = arcSidebar()
-                    if options.arcSpaces { out.spaces = arc.spaces }
+                    if options.arcSpaces {
+                        out.spaces = arc.spaces
+                        out.routes = (try? Data(contentsOf: support.appending(path: "Arc/StorableLinkRouting.json"))).map(ArcRoute.read) ?? []
+                    }
                     // Arc's bookmarks live in its sidebar, not a Bookmarks file: its pinned tabs
                     // and top apps are the closest thing.
                     if options.bookmarks != .skip {
@@ -320,7 +327,7 @@ enum BrowserImport {
                 if data?["tab"] != nil { return tabs(under: child).map { ImportedData.Pin.tab(title: $0.title, url: $0.url) } }
                 let inner = pins(under: child, depth: depth + 1)
                 guard data?["list"] != nil else { return inner }
-                let name = (node["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Folder"
+                let name = (node["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Folder")
                 return [.folder(name: name, isOpen: node["isExpanded"] as? Bool ?? false, children: inner)]
             }
         }
@@ -337,7 +344,7 @@ enum BrowserImport {
                 i += 2
             }
             let pinned = ImportedData.flatten(tree)
-            let name = (s["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Space"
+            let name = (s["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Space")
             guard !pinned.isEmpty || !open.isEmpty else { return nil }
             return ImportedData.Space(sourceID: s["id"] as? String ?? name, name: name, pinned: pinned, open: open, pinnedTree: tree)
         }
@@ -452,6 +459,7 @@ extension Library {
             result.history = data.history.count
         }
         let importedKey = "importedSpaces"
+        var landed: [String: UUID] = [:]
         var already = Set(UserDefaults.standard.stringArray(forKey: importedKey) ?? [])
         for imported in data.spaces where options.includes(imported.sourceID) && !already.contains("\(source.id):\(imported.sourceID)") {
             already.insert("\(source.id):\(imported.sourceID)")
@@ -481,11 +489,35 @@ extension Library {
                 space.pinnedLayout = layout
             }
             space.today = imported.open.map { BrowserTab(url: $0.url, title: $0.title) }
+            landed[imported.sourceID] = space.id
             result.spaces += 1
             result.tabs += imported.pinned.count + imported.open.count
         }
         UserDefaults.standard.set(Array(already), forKey: importedKey)
+        result.routes = landRoutes(data, from: source, landed: landed)
         scheduleSave()
         return result
+    }
+
+    /// Arc's routes as Space Routing rules, to the Spaces its spaces became: just now, or in an earlier import (found by
+    /// name). A route to a space that didn't come along is left out. Returns how many were new.
+    private func landRoutes(_ data: ImportedData, from source: ImportSource, landed: [String: UUID]) -> Int {
+        var known = landed
+        for space in data.spaces where known[space.sourceID] == nil {
+            known[space.sourceID] = (regularSpaces.first { $0.name == "\(space.name) (\(source.name))" }
+                ?? regularSpaces.first { $0.name == space.name })?.id
+        }
+        let routes = data.routes.compactMap { route -> RouteRule? in
+            let destination: RouteDestination
+            switch route.destination {
+            case .currentSpace: destination = .currentSpace
+            case .littleWindow: destination = .littleWindow
+            case .space(let id):
+                guard let space = known[id] else { return nil }
+                destination = .space(space)
+            }
+            return RouteRule(pattern: route.pattern, destination: destination)
+        }
+        return SpaceRouter.shared.addImported(routes)
     }
 }
