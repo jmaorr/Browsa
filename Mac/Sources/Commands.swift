@@ -23,16 +23,6 @@ struct BrowserCommands: Commands {
         }
 
         // Browsa › Settings… (⌘,) is the Settings scene's own menu item.
-        #if DEBUG
-        // Trial only, until there's a picker in Settings.
-        CommandGroup(after: .appSettings) {
-            Menu("App Icon") {
-                Button("Standard") { AppIconSwitcher.shared.use(nil) }
-                Divider()
-                ForEach(AppIcon.all) { icon in Button(icon.name) { AppIconSwitcher.shared.use(icon) } }
-            }
-        }
-        #endif
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { newTab(.newTab) }
                 .keyboardShortcut(keys.shortcut(.newTab))

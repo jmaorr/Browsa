@@ -13,7 +13,7 @@ struct DockIconStore {
     /// Sent to every process when the pictures change. Its object is `appID`.
     static let changed = Notification.Name("com.orriginal.browsa.dock-icon-changed")
 
-    /// Nil for the standard icon.
+    /// The picked icon's design, as text. Nil for the standard icon.
     var name: String? { defaults?.string(forKey: "name") }
 
     func picture(dark: Bool) -> NSImage? {

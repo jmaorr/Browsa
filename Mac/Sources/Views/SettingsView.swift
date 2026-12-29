@@ -299,6 +299,7 @@ private struct AppearanceSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
+            Section { AppIconCard() }
             Section {
                 LayoutPictureRow()
                 TabPlacementPicker(selection: $browser.tabLayout)

@@ -36,7 +36,7 @@ final class BrowsaDockTile: NSObject, @preconcurrency NSDockTilePlugIn {
             view.image = picture
             view.imageScaling = .scaleProportionallyUpOrDown
             tile.contentView = view
-            Self.log.notice("showing \(store.name ?? "", privacy: .public), \(String(describing: style), privacy: .public)")
+            Self.log.notice("showing the picked icon, \(String(describing: style), privacy: .public)")
         } else {
             guard tile.contentView != nil else {
                 Self.log.notice("left alone, \(String(describing: style), privacy: .public)")
