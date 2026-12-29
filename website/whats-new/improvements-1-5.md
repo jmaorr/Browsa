@@ -14,6 +14,7 @@ draft: true
 - Space Routing also sends links from other apps to the right Space.
 - Open email links in the app or website you use, chosen in Settings › General.
 - Capture any one element of a page, or save the page as a PDF.
+- Right-clicking a link starts with Open Link in New Tab.
 - Mute a site or clear its data from the site menu.
 - Reopen a closed window with its tabs.
 - Shortcuts can match Dia, Zen or Firefox, as well as Arc, Chrome and Safari.
