@@ -1,10 +1,22 @@
 import SwiftUI
 import AppKit
 import BrowserCore
+import Metal
+import QuartzCore
 
 /// The Performance panel: how hard Browsa is working right now, the tabs and helpers doing the work,
 /// and a way out when a tab gets stuck.
 struct PerformancePanel: View {
+    @Environment(Browser.self) private var browser
+    /// A closed panel keeps its last tool, but this one would go on measuring and drawing where nobody sees it.
+    @Environment(\.isPanelShown) private var isShown
+
+    var body: some View {
+        if isShown { PerformanceReadout() }
+    }
+}
+
+private struct PerformanceReadout: View {
     @Environment(Browser.self) private var browser
     /// What you picked in Sort by, until the panel closes. Nil follows the load: memory, which is
     /// steadier, unless Browsa is busy or a tab is stuck, then CPU.
@@ -147,38 +159,16 @@ enum PerformanceFormat {
 
 /// The status card: the Velaris living gradient, drawn by a Metal shader (PerformanceGlow.metal) in the
 /// status colour, green at rest, amber when busy, red when a tab is stuck.
-struct PerformanceStatusCard: View, @MainActor Animatable {
-    /// 0 green, 1 amber, 2 red; animates, so the colours blend across a change.
+struct PerformanceStatusCard: View {
+    /// 0 green, 1 amber, 2 red.
     var level: Double
     let speed: Double
     let title: String
     let detail: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Behind another window, or the app in the background: the glow holds still.
-    @Environment(\.controlActiveState) private var activeState
-    @State private var clock = GlowClock()
-
-    var animatableData: Double {
-        get { level }
-        set { level = newValue }
-    }
 
     var body: some View {
-        let palette = Self.palette(level)
         ZStack(alignment: .bottomLeading) {
-            GeometryReader { proxy in
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || activeState == .inactive)) { context in
-                    let t = clock.advance(to: context.date, speed: reduceMotion ? 0 : speed)
-                    Rectangle()
-                        .colorEffect(ShaderLibrary.performanceGlow(
-                            .float2(proxy.size), .float(t * 2), .float(0.3),
-                            .float3(palette[0].x, palette[0].y, palette[0].z),
-                            .float3(palette[1].x, palette[1].y, palette[1].z),
-                            .float3(palette[2].x, palette[2].y, palette[2].z),
-                            .float3(palette[3].x, palette[3].y, palette[3].z),
-                            .float3(0, 0, 0)))
-                }
-            }
+            PerformanceGlow(level: level, speed: speed).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 22, weight: .semibold))
@@ -196,6 +186,198 @@ struct PerformanceStatusCard: View, @MainActor Animatable {
         .clipShape(.rect(cornerRadius: 14, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)) }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The moving gradient, drawn straight into a Metal layer. As a SwiftUI effect, every frame had SwiftUI measure the
+/// whole panel again, 30 times a second; here a frame costs only the gradient.
+///
+/// It moves only while there's someone to see it: Browsa in front, this window the one in use and not covered.
+/// And with nothing going on it comes to rest after a while, until something changes or the pointer comes over it.
+private struct PerformanceGlow: NSViewRepresentable {
+    let level: Double
+    let speed: Double
+
+    func makeNSView(context: Context) -> GlowView { GlowView() }
+
+    func updateNSView(_ view: GlowView, context: Context) {
+        view.show(level: level, speed: speed)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: GlowView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+
+    /// The same fields in the same order as PerformanceGlowUniforms in PerformanceGlow.metal.
+    struct Uniforms {
+        var c0, c1, c2, c3: SIMD4<Float>
+        var size: SIMD2<Float>
+        var scale: Float
+        var time: Float
+    }
+
+    final class GlowView: NSView {
+        private static let restsAfter: TimeInterval = 24
+        private static let device = MTLCreateSystemDefaultDevice()
+        private static let queue = device?.makeCommandQueue()
+        private static let pipeline: (any MTLRenderPipelineState)? = {
+            guard let device, let library = device.makeDefaultLibrary() else { return nil }
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = library.makeFunction(name: "performanceGlowVertex")
+            d.fragmentFunction = library.makeFunction(name: "performanceGlowFragment")
+            d.colorAttachments[0].pixelFormat = .bgra8Unorm
+            return try? device.makeRenderPipelineState(descriptor: d)
+        }()
+
+        /// 0 green, 1 amber, 2 red, and the level on the card while it blends there.
+        private var level = 0.0
+        private var shownLevel: Double?
+        private var speed = 1.0
+        private let clock = GlowClock()
+        private var isMoving = false
+        private var link: CADisplayLink?
+        private var observers: [any NSObjectProtocol] = []
+        private var rest: Timer?
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            layerContentsRedrawPolicy = .never
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        isolated deinit { stopWatching(); link?.invalidate() }
+
+        override func makeBackingLayer() -> CALayer {
+            let layer = CAMetalLayer()
+            layer.device = Self.device
+            layer.pixelFormat = .bgra8Unorm
+            layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+            layer.isOpaque = true
+            layer.maximumDrawableCount = 2
+            return layer
+        }
+
+        func show(level: Double, speed: Double) {
+            self.speed = speed
+            guard shownLevel != nil else { self.level = level; shownLevel = level; draw(); return }
+            guard self.level != level else { return }
+            self.level = level
+            wake()
+        }
+
+        // MARK: When it moves
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopWatching()
+            link?.invalidate()
+            link = nil
+            guard let window else { return }
+            let link = displayLink(target: self, selector: #selector(tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 30, preferred: 30)
+            link.isPaused = true
+            link.add(to: .main, forMode: .common)
+            self.link = link
+            let center = NotificationCenter.default
+            func on(_ name: Notification.Name, _ object: Any?, _ center: NotificationCenter = center) {
+                observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.wake() }
+                })
+            }
+            on(NSWindow.didBecomeKeyNotification, window)
+            on(NSWindow.didResignKeyNotification, window)
+            on(NSWindow.didChangeOcclusionStateNotification, window)
+            on(NSApplication.didBecomeActiveNotification, NSApp)
+            on(NSApplication.didResignActiveNotification, NSApp)
+            on(NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, nil, NSWorkspace.shared.notificationCenter)
+            wake()
+        }
+
+        private func stopWatching() {
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer)
+                NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            }
+            observers = []
+            rest?.invalidate()
+            rest = nil
+        }
+
+        private var isSeen: Bool {
+            guard let window else { return false }
+            return NSApp.isActive && window.isKeyWindow && window.occlusionState.contains(.visible)
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+
+        private func wake() {
+            rest?.invalidate()
+            rest = nil
+            isMoving = isSeen
+            // A new colour still blends in when the rest holds still.
+            link?.isPaused = !isMoving && shownLevel == level
+            // Amber and red keep moving: they're there to be noticed.
+            guard isMoving, level == 0 else { return }
+            rest = Timer.scheduledTimer(withTimeInterval: Self.restsAfter, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.isMoving = false }
+            }
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        }
+
+        override func mouseEntered(with event: NSEvent) { wake() }
+
+        // MARK: Drawing
+
+        @objc private func tick(_ link: CADisplayLink) {
+            if let shown = shownLevel, shown != level {
+                // About 0.8 seconds from one status to the next.
+                let step = 1.25 / 30
+                shownLevel = abs(level - shown) <= step ? level : shown + (level > shown ? step : -step)
+            }
+            draw()
+            if !isMoving, shownLevel == level { link.isPaused = true }
+        }
+
+        override func layout() {
+            super.layout()
+            draw()
+        }
+
+        override func viewDidChangeBackingProperties() {
+            super.viewDidChangeBackingProperties()
+            draw()
+        }
+
+        private func draw() {
+            guard let layer = layer as? CAMetalLayer, let window, let pipeline = Self.pipeline,
+                  bounds.width > 0, bounds.height > 0 else { return }
+            let scale = window.backingScaleFactor
+            let pixels = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+            if layer.contentsScale != scale { layer.contentsScale = scale }
+            if layer.drawableSize != pixels { layer.drawableSize = pixels }
+            guard let drawable = layer.nextDrawable(), let commands = Self.queue?.makeCommandBuffer() else { return }
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = drawable.texture
+            pass.colorAttachments[0].loadAction = .dontCare
+            pass.colorAttachments[0].storeAction = .store
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+            let c = PerformanceGlow.palette(shownLevel ?? level).map { SIMD4($0, 1) }
+            let time = clock.advance(to: .now, speed: isMoving ? speed : 0)
+            var uniforms = Uniforms(c0: c[0], c1: c[1], c2: c[2], c3: c[3],
+                                    size: SIMD2(Float(bounds.width), Float(bounds.height)), scale: Float(scale), time: Float(time * 2))
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            commands.present(drawable)
+            commands.commit()
+        }
     }
 
     /// Velaris's four colours for each status, light to dark, over black. Green is Velaris's own
