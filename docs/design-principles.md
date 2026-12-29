@@ -53,8 +53,7 @@ judge a change, and when it's finished.
 Use it for a day in your own browsing. Most problems show up in ordinary use, not in a quick look. Then try:
 
 - light and dark, and a Space with a strong colour
-- Liquid Glass on and off
-- tabs in the sidebar, collapsed, and across the top
+- every layout, and Liquid Glass on and off where there's a choice
 - a narrow window, and a full-screen one
 - no tabs, and far too many
 - with Reduce Motion on, and with only the keyboard
