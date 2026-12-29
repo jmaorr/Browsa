@@ -63,5 +63,6 @@ When you change the interface, please:
 - don't use colour as the only way to show something
 - check it in light and dark, and with larger text on iPhone and iPad
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the rest. Keep this page honest: if your change fixes a limitation listed
-here, or adds one, update it in the same pull request.
+[CONTRIBUTING.md](CONTRIBUTING.md) and [how we decide what goes into Browsa](docs/design-principles.md) cover the
+rest. Keep this page honest: if your change fixes a limitation listed here, or adds one, update it in the same pull
+request.

@@ -21,7 +21,9 @@ accessibility problems, see [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ## What we care about
 
-These are the things we weigh when we decide what goes into Browsa, and how it should look and work.
+These are the things we weigh when we decide what goes into Browsa, and how it should look and work. Before you build
+something, read [how we decide what goes into Browsa](docs/design-principles.md) too: it says what makes a plugin, how
+things should look and move, and what to try before you ask for a review.
 
 - **Speed.** Opening the app, switching tabs and typing an address should feel instant. New work shouldn't make them slower, and nothing should hold up the interface while it loads.
 - **A small footprint.** Browsa should be light on memory, battery and disk space. Use what the system and WebKit already offer before adding a dependency, and don't run anything in the background that isn't needed. A feature that's turned off should cost next to nothing.
@@ -115,7 +117,9 @@ The sync server:
 cd sync && npm install && npm run typecheck && npm test
 ```
 
-Then try the change in the app itself. The [README](README.md#ui-tests) covers the iPhone app's UI tests.
+Then try the change in the app itself, going through
+[what to try before a review](docs/design-principles.md#before-you-ask-for-a-review). The
+[README](README.md#ui-tests) covers the iPhone app's UI tests.
 
 ## Opening a pull request
 
