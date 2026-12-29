@@ -39,7 +39,7 @@ public enum OrbColors {
     }
 
     /// A grey with a little of `color` in it, as light as it was. A colour that's nearly grey itself gives less.
-    static func tinted(grey: Double, toward color: SpaceRGB, by chroma: Double) -> SpaceRGB {
+    public static func tinted(grey: Double, toward color: SpaceRGB, by chroma: Double) -> SpaceRGB {
         let color = Lab(color)
         return fitted(Lab(SpaceRGB(red: grey, green: grey, blue: grey)).light, min(chroma, color.chroma * 0.15), color.hue)
     }

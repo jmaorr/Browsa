@@ -41,6 +41,12 @@ enum AppIconWindow {
         }
 
         override func cancelOperation(_ sender: Any?) { performClose(sender) }
+
+        /// Whatever was playing stops.
+        override func close() {
+            super.close()
+            contentView = NSView()
+        }
     }
 }
 
@@ -72,6 +78,7 @@ private struct AppIconPreview: View {
     let design: AppIconDesign?
     let isDark: Bool
     let side: CGFloat
+    var player: OrbPlayer?
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -80,7 +87,7 @@ private struct AppIconPreview: View {
                 if let plate = AppIconPlates.shared.picture(for: design, dark: isDark, pixels: side * scale) {
                     Image(decorative: plate, scale: scale).resizable()
                 }
-                OrbPicture(design: design)
+                Group { if let player { PlayedOrb(design: design, player: player) } else { OrbPicture(design: design) } }
                     .frame(width: side * 609 / 1024, height: side * 609 / 1024)
                     .shadow(color: .black.opacity(isDark ? 0.5 : 0.28), radius: side * 18 / 1024, y: side * 14 / 1024)
             } else {
@@ -121,6 +128,9 @@ private struct AppIconEditor: View {
     @State private var isStandard: Bool
     @State private var isCustomising = false
     @State private var isDark = AppIconSwitcher.shared.systemStyle == .dark
+    @State private var player = OrbPlayer()
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init() {
         let current = AppIconSwitcher.shared.current
@@ -129,10 +139,12 @@ private struct AppIconEditor: View {
     }
 
     private var picked: AppIconDesign? { isStandard ? nil : design }
+    private var isInUse: Bool { !player.isPlaying && picked == switcher.current }
 
     var body: some View {
+        let mould = Mould(design: picked, scheme: scheme, contrast: contrast)
         HStack(spacing: 0) {
-            AppIconStage(design: picked, isDark: $isDark)
+            AppIconStage(design: picked, isDark: $isDark, player: player)
                 .frame(width: 300)
             Divider()
             VStack(spacing: 0) {
@@ -141,16 +153,17 @@ private struct AppIconEditor: View {
                     .padding(.bottom, 12)
                 Group {
                     if isCustomising {
-                        AppIconCustomiser(design: $design)
+                        AppIconCustomiser(design: $design, player: player, mould: mould)
                     } else {
                         AppIconPatterns(design: $design, isStandard: $isStandard, isDark: isDark)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
-                Divider()
+                Divider().opacity(isCustomising ? 0 : 1)
                 footer
             }
             .frame(width: 479)
+            .background(mould.surface)
         }
         .frame(width: 780, height: 576)
     }
@@ -159,23 +172,35 @@ private struct AppIconEditor: View {
         HStack(spacing: 12) {
             Button(isCustomising ? "All Patterns" : "Customise") {
                 // Kept whether or not it's used, so picking another pattern doesn't lose it.
+                player.pause(&design)
                 if isCustomising { switcher.keep(design) }
                 withAnimation(Motion.snappy) { isCustomising.toggle() }
             }
             .controlSize(.large)
             // There's nothing to change in the standard icon.
             .disabled(isStandard)
+            if isCustomising {
+                Button("Reset") {
+                    player.pause(&design)
+                    withAnimation(Motion.snappy) { design = AppIconDesign(shape: design.shape, color: design.color, highlights: design.highlights) }
+                }
+                .controlSize(.large)
+                .disabled(!player.isPlaying && design.pattern == AppIconDesign(shape: design.shape, color: .flame))
+            }
             if switcher.systemStyle == .drawnBySystem {
                 Text("Your Mac shows icons Clear or Tinted, which only the standard one can be.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Button(picked == switcher.current ? "In Use" : "Use This Icon") { switcher.use(picked) }
+            Button(isInUse ? "In Use" : "Use This Icon") {
+                player.pause(&design)
+                switcher.use(picked)
+            }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
-                .disabled(picked == switcher.current)
+                .disabled(isInUse)
         }
         .padding(.horizontal, 20)
         .frame(height: 60)
@@ -186,10 +211,11 @@ private struct AppIconEditor: View {
 private struct AppIconStage: View {
     let design: AppIconDesign?
     @Binding var isDark: Bool
+    let player: OrbPlayer
 
     var body: some View {
         VStack(spacing: 28) {
-            AppIconPreview(design: design, isDark: isDark, side: 260)
+            AppIconPreview(design: design, isDark: isDark, side: 260, player: player)
                 .accessibilityElement()
                 .accessibilityLabel("Preview")
             GlassTabs(selection: $isDark, options: [false, true], size: .small) {
@@ -329,76 +355,5 @@ private struct AppIconColorButton: View {
         .help(name)
         .accessibilityLabel(name)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
-    }
-}
-
-// MARK: Customise
-
-/// Changes the picked pattern: its highlights, its moment, and how its liquid lies.
-private struct AppIconCustomiser: View {
-    @Binding var design: AppIconDesign
-
-    var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Button("New Pattern", systemImage: "shuffle") {
-                    design = AppIconDesign(shape: OrbShape.found(.random(in: 0...OrbShape.mostNumber)).id, color: design.color, highlights: design.highlights)
-                }
-                Spacer()
-                Button("Reset") { design = AppIconDesign(shape: design.shape, color: design.color, highlights: design.highlights) }
-                    .disabled(design.pattern == AppIconDesign(shape: design.shape, color: .flame))
-            }
-            .padding(.bottom, 6)
-            row("Flow", $design.moment, -AppIconDesign.mostMoment...AppIconDesign.mostMoment)
-            row("Folds", value(\.folds, 0), AppIconDesign.foldsRange)
-            row("Swirl", value(\.swirl, 1), AppIconDesign.swirlRange)
-            row("Glow", value(\.glow, 2), AppIconDesign.glowRange)
-            row("Brightness", value(\.light, 5), AppIconDesign.lightRange)
-            Divider().padding(.vertical, 4)
-            LabeledSlider(title: "Highlights", value: $design.highlights, range: -1...1, ends: (crest(-1), crest(1)))
-                .disabled(!hasHighlights)
-                .opacity(hasHighlights ? 1 : 0.4)
-        }
-        .padding(.horizontal, 32)
-        .padding(.top, 10)
-    }
-
-    /// Flame and Gold come with theirs.
-    private var hasHighlights: Bool { if case .rgb = design.color { true } else { false } }
-
-    /// What the crests turn to at each end of the slider. In the middle they stay the one colour.
-    private func crest(_ highlights: Double) -> Color {
-        Color(AppIconDesign(shape: design.shape, color: design.color, highlights: highlights).ramp[8])
-    }
-
-    private func row(_ title: LocalizedStringKey, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        LabeledSlider(title: title, value: value, range: range, ends: nil)
-    }
-
-    /// A part of the form: the pattern's own until it's moved.
-    private func value(_ change: WritableKeyPath<AppIconDesign, Double?>, _ place: Int) -> Binding<Double> {
-        Binding { design[keyPath: change] ?? design.orb?.form[place] ?? 0 } set: { design[keyPath: change] = $0 }
-    }
-}
-
-private struct LabeledSlider: View {
-    let title: LocalizedStringKey
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    /// The colours at the ends, if they say something.
-    let ends: (Color, Color)?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(title).frame(width: 84, alignment: .leading)
-            dot(ends?.0)
-            Slider(value: $value, in: range) { Text(title) }.labelsHidden()
-            dot(ends?.1)
-        }
-        .frame(height: 24)
-    }
-
-    private func dot(_ color: Color?) -> some View {
-        Circle().fill(color ?? .clear).frame(width: 12, height: 12).accessibilityHidden(true)
     }
 }

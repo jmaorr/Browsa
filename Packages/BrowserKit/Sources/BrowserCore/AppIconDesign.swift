@@ -10,14 +10,12 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
     public var highlights: Double
     /// Seconds before or after the shape's own best moment, up to half a turn each way.
     public var moment: Double
-    /// How many folds, how stirred, how bright the crests and how light it is all over, where that's been changed from
-    /// the shape's own. See `OrbShape.form`.
+    /// How many folds, how stirred and how light it is all over, where that's been changed from the shape's own. See `OrbShape.form`.
     public var folds: Double?
     public var swirl: Double?
-    public var glow: Double?
     public var light: Double?
 
-    public static let foldsRange = 0.6...4.0, swirlRange = 0.0...0.85, glowRange = 0.0...1.2, lightRange = 0.4...1.0
+    public static let foldsRange = 0.6...4.0, swirlRange = 0.0...0.85, lightRange = 0.4...1.0
     public static let mostMoment = OrbShape.period / 2
 
     public enum Color: Hashable, Sendable {
@@ -47,7 +45,6 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
         }
         change(0, folds, Self.foldsRange)
         change(1, swirl, Self.swirlRange)
-        change(2, glow, Self.glowRange)
         change(5, light, Self.lightRange)
         return form
     }
@@ -69,6 +66,17 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
         design.color = other.color
         design.highlights = other.highlights
         return design
+    }
+
+    /// Where its moment gets to when it's played from here. Shapes that loop go round and round. The simple ones don't
+    /// meet up again, so they go to one end and back, slowing as they turn.
+    public func moment(afterPlaying seconds: Double) -> Double {
+        let most = Self.mostMoment, run = seconds * 2
+        guard let orb, orb.form[7] < 0.5 else {
+            let place = (moment + most + run).truncatingRemainder(dividingBy: 2 * most)
+            return place - most
+        }
+        return most * sin(asin(min(max(moment / most, -1), 1)) + run / most)
     }
 
     /// Where the orb is in its movement, as an angle. It isn't brought into 0 to 2π: the simple shapes don't loop.

@@ -90,4 +90,17 @@ struct AppIconDesignTests {
         #expect(gold.colored(like: pink) == pink)
         #expect(!AppIconDesign(shape: "sail", color: .gold).isCustomised)
     }
+
+    @Test func playingStartsWhereItIsAndStaysInRange() {
+        for shape in OrbShape.all.map(\.id) + ["n12"] {
+            let design = AppIconDesign(shape: shape, color: .gold, moment: 7)
+            #expect(abs(design.moment(afterPlaying: 0) - 7) < 0.0001)
+            #expect(design.moment(afterPlaying: 0.5) > 7)
+            for t in stride(from: 0.0, through: 200, by: 0.25) {
+                #expect(abs(design.moment(afterPlaying: t)) <= AppIconDesign.mostMoment)
+            }
+        }
+        // A shape that loops is back where it started after one time round.
+        #expect(abs(AppIconDesign(shape: "breaker", color: .gold, moment: 7).moment(afterPlaying: OrbShape.period / 2) - 7) < 0.0001)
+    }
 }
