@@ -198,14 +198,14 @@ struct PageCardView: View {
             if let url = tab?.url, !reading { StoreInstallBanner(pageURL: url, pageTitle: tab?.title ?? "").padding(.top, 10) }
         }
         .overlay(alignment: .topTrailing) {
-            if reading {
-                ReaderControls()
-                    .padding(10)
-                    .transition(.opacity)
-            } else if isFront, browser.find != nil {
+            if isFront, browser.find != nil {
                 FindBar()
                     .padding(10)
                     .transition(.move(edge: .top).combined(with: .opacity))
+            } else if reading {
+                ReaderControls()
+                    .padding(10)
+                    .transition(.opacity)
             }
         }
         .task(id: captureID) {

@@ -253,7 +253,7 @@ extension Browser {
         case "save-pdf": saveCurrentPDF()
         case "mute-site": if let t = currentTab { library.setMuted(!library.isMuted(t), siteOf: t) }
         case "clear-site": if let t = currentTab { clearSiteData(of: t) }
-        case "cast": if let t = currentTab { library.existingController(for: t)?.page.media(.chooseScreen) }
+        case "cast": if let t = currentTab { library.videoPiP.playOnTV(t) }
         case "new-note": openNote()
         case "note-beside": openNote(beside: true)
         case "reopen-window": library.reopenClosedWindow()
@@ -312,7 +312,10 @@ extension Browser {
         if isReaderShowing { closeReader(); return }
         currentController?.page.goBack()
     }
-    func goForward() { currentController?.page.goForward() }
+    func goForward() {
+        if isReaderShowing { closeReader() }
+        currentController?.page.goForward()
+    }
 
     func reload() {
         guard let c = currentController else { return }
@@ -477,7 +480,7 @@ extension Browser {
     // MARK: Find
 
     func showFind() {
-        guard currentTab?.url != nil, !isReaderShowing else { return }
+        guard currentTab?.url != nil else { return }
         if find == nil { find = FindState() }
         findFocusRequest = UUID()
     }
@@ -485,7 +488,7 @@ extension Browser {
     func findNext(backwards: Bool = false) {
         // With the bar closed, Find Next opens it; with it open and empty, there's nothing to do.
         guard let text = find?.text else { showFind(); return }
-        guard !text.isEmpty, let page = currentController?.page else { return }
+        guard !text.isEmpty, let page = isReaderShowing ? reader?.page : currentController?.page else { return }
         findPage = page
         Task { @MainActor in
             let found = await page.find(text, backwards: backwards)
@@ -498,7 +501,7 @@ extension Browser {
     }
 
     func closeFind() {
-        currentController?.page.clearFind()
+        findPage?.clearFind()
         find = nil
     }
 

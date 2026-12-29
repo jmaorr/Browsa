@@ -1248,7 +1248,7 @@ struct TabMenu: View {
             Button(muted ? String(localized: "Unmute Site") : String(localized: "Mute Site"), systemImage: muted ? "speaker.wave.2" : "speaker.slash") { browser.library.setMuted(!muted, siteOf: tab) }
         }
         if tab.media.hasVideo {
-            Button("Play Video on a TV…", systemImage: "airplay.video") { browser.library.existingController(for: tab)?.page.media(.chooseScreen) }
+            Button("Play Video on a TV…", systemImage: "airplay.video") { browser.library.videoPiP.playOnTV(tab) }
         }
         Button("Offload Tab", systemImage: "moon.zzz") {
             withAnimation(Motion.snappy) { browser.offload(tab) }

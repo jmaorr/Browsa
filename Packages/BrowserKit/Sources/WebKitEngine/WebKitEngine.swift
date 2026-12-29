@@ -205,6 +205,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         if !options.allowsJavaScript {
             let page = WebKitPage(configuration: staticConfiguration, engine: self, profile: .ephemeral)
             page.delegate = delegate
+            if pageAccessibility.reducesMotion { AccessibleStyle.moveImages(false, in: page.webView) }
             if let url = options.url { page.load(url) }
             return page
         }
@@ -288,17 +289,22 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         didSet {
             guard pageAccessibility != oldValue else { return }
             let look = pageAccessibility, pages = livePages.values.compactMap { $0.page?.webView }
-            for c in [standardConfiguration, ephemeralConfiguration] + profileConfigurations.values + pages.map(\.configuration) {
+            // Reader's pages share `staticConfiguration`, so an open one follows too.
+            for c in [standardConfiguration, ephemeralConfiguration, staticConfiguration] + profileConfigurations.values + pages.map(\.configuration) {
                 AccessibleStyle.apply(look, to: c.preferences)
             }
             for view in pages {
                 if look.reducesMotion != oldValue.reducesMotion { AccessibleStyle.moveImages(!look.reducesMotion, in: view) }
             }
             guard look.css != oldValue.css else { return }
-            for controller in allContentControllers { install(on: controller, rules: false) }
-            for view in pages { view.evaluateJavaScript(AccessibleStyle.source(look.css), in: nil, in: AccessibleStyle.world) }
+            let old = accessibleSheet
+            accessibleSheet = AccessibleStyle.sheet(look.css)
+            for controller in allContentControllers + [staticConfiguration.userContentController] {
+                AccessibleStyle.swap(old, for: accessibleSheet, on: controller)
+            }
         }
     }
+    private var accessibleSheet: NSObject?
 
     // MARK: Encrypted lookups (LookupRelay)
 
@@ -329,6 +335,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         livePages = livePages.filter { $0.value.page != nil }
         // A popup can bring its own content controller; give it the current rules and scripts.
         install(on: page.webView.configuration.userContentController)
+        if pageAccessibility.reducesMotion { AccessibleStyle.moveImages(false, in: page.webView) }
         if #available(macOS 15.4, *) { webExtensions?.pageOpened(page) }
     }
 
@@ -527,10 +534,7 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
             """
             controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         }
-        if !pageAccessibility.css.isEmpty {
-            controller.addUserScript(WKUserScript(source: AccessibleStyle.source(pageAccessibility.css), injectionTime: .atDocumentStart,
-                                                  forMainFrameOnly: false, in: AccessibleStyle.world))
-        }
+        AccessibleStyle.swap(nil, for: accessibleSheet, on: controller)
         for boost in userBoosts { Self.boostScripts(boost).forEach(controller.addUserScript) }
         controller.addUserScript(WebNotifications.script(saved: notificationPermissions))
         // Added once per controller and never swapped: a page keeps talking to the handler it started with.

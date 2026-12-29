@@ -218,7 +218,7 @@ struct TabPreviewCard: View {
                     }
                     if tab.media.hasVideo {
                         MediaButton(symbol: "pip.enter", help: String(localized: "Picture in Picture"), size: 28) { browser.library.videoPiP.toggle(tab) }
-                        MediaButton(symbol: "airplay.video", help: String(localized: "Play on a TV"), size: 28) { browser.library.existingController(for: tab)?.page.media(.chooseScreen) }
+                        MediaButton(symbol: "airplay.video", help: String(localized: "Play on a TV"), size: 28) { browser.library.videoPiP.playOnTV(tab) }
                     }
                     let muted = browser.library.isMuted(tab)
                     MediaButton(symbol: muted ? "speaker.slash.fill" : "speaker.wave.2.fill", help: muted ? String(localized: "Unmute Site") : String(localized: "Mute Site"), size: 28) {

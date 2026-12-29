@@ -811,11 +811,28 @@ enum SpikeHarness {
             // Runs a script body in the current tab (Browsa's notes world unless world says otherwise).
             guard let script = j["script"] as? String, let tab = browser.currentTab else { return .error("Give script") }
             do {
-                let value = try await library.controller(for: tab).page.evaluate(script, inWorld: j["world"] as? String ?? "browsa.margin")
+                let page = j["reader"] as? Bool == true ? browser.reader?.page : library.controller(for: tab).page
+                guard let page else { return .error("Reader isn't open") }
+                let value = try await page.evaluate(script, inWorld: j["world"] as? String ?? "browsa.margin")
                 return .json(["ok": true, "value": value.map { "\($0)" } ?? "null"])
             } catch {
                 return .error("\(error)")
             }
+        case "perform":
+            // One of the shortcut actions by its name ("reader", "find", "picture-in-picture"): menu items
+            // only catch up with the page while SpikeBrowsa is in front.
+            guard let action = (j["name"] as? String).flatMap(ShortcutAction.init(rawValue:)) else { return .error("No such action") }
+            browser.perform(action)
+        case "media":
+            // Without "do", what the current tab's page is playing.
+            guard let tab = browser.currentTab else { return .error("No tab") }
+            switch j["do"] as? String {
+            case "playPause": library.videoPiP.playPause(tab)
+            case "screens": library.videoPiP.playOnTV(tab)
+            default: break
+            }
+            return .json(["tabs": library.allTabs.filter { $0.media.hasVideo || $0.media.isPlaying }.map {
+                ["title": $0.displayTitle, "media": "\($0.media)"] }])
         case "demo":
             library.agents.demo.start(bridge: library.agents, in: browser)
         case "resetToken":

@@ -331,7 +331,7 @@ final class TabController: EnginePageDelegate {
         tab.loadError = nil
         guessedAddress = nil
         if library?.pageFeeds[tab.id] != nil { library?.pageFeeds[tab.id] = nil }
-        library?.windows.forEach { $0.cancelPrompts(for: tab.id) }
+        library?.windows.forEach { $0.cancelPrompts(for: tab.id); $0.closeReader(for: tab, unlessAt: url) }
         if let library { page.isMuted = library.isMuted(tab) }
         if let host = url?.host() {
             let z = Preferences.zoom(for: host)
