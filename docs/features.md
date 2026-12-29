@@ -89,7 +89,7 @@ from the repository root.
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Puzzle piece with extensions, Capture, Boost, Zap and Notify Me as tiles | No | #169 | `Mac/Sources/Views/PagePanel.swift` |
 | Cross-site cookies blocked and trackers learned on the Mac | Yes, WebKit's own | 1.0 | WebKit's tracking prevention, on by default; `PrivacySwitches.preventCrossSiteTracking` now makes sure of it (#169) |
-| A lock beside the site's icon says how the page is connected; the site menu shows its certificate | No | #169 | `Mac/Sources/Views/ConnectionSecurity.swift`. No lock on a page that failed to load, except for a certificate or encryption problem. |
+| A lock beside the site's icon when a page's connection isn't secure; the site menu always says how it's connected and shows the certificate | No | #169 | `Mac/Sources/Views/ConnectionSecurity.swift`. |
 | Ask before opening a site that has no encryption | No | #169 | `Mac/Sources/State/UnencryptedSites.swift`, Settings › Privacy. The answer lasts until Browsa quits, or the private Space closes. Sites on your own network aren't asked about. |
 | Encrypted site lookups with Cloudflare, Quad9 or AdGuard, off by default | No | #169 | `LookupRelay.swift`, Settings › Privacy. If the service can't be reached pages fail; they never fall back to ordinary lookups. A network's own filtering (a Pi-hole, a work network) no longer applies. |
 | Private windows always block known trackers and clean links | No | #169 | `Library.protectsPrivateWindows`, Settings › Privacy |

@@ -1207,12 +1207,19 @@ struct AddExtensionSheet: View {
             }
             if !preview.manifest.hostPermissions.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent("Sites it can see") { SiteAccessPicker(access: $access) }
+                    HStack {
+                        Text("Sites it can see")
+                        Spacer(minLength: 8)
+                        SiteAccessPicker(access: $access)
+                    }
                     Text(access.detail + (access == .whenClicked ? String(localized: " Password managers and blockers need every site to work by themselves.") : ""))
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.callout)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
             }
             if preview.item.id == OnePasswordSetup.catalogID { OnePasswordTip() }
             if preview.item.source.isFromStore {

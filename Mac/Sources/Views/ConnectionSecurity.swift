@@ -44,6 +44,15 @@ enum ConnectionStatus: Equatable {
         }
     }
 
+    /// Whether the address bar shows a lock. Nearly every site is encrypted, so a lock on each says nothing, and a green
+    /// one reads as "you can trust this site". Only a problem gets one; the site menu always says how it's connected.
+    var isProblem: Bool {
+        switch self {
+        case .none, .unknown, .checking, .secure: false
+        case .certificateAccepted, .insecure, .mixedContent, .certificateError: true
+        }
+    }
+
     var title: String {
         switch self {
         case .none: ""
@@ -81,15 +90,14 @@ enum ConnectionStatus: Equatable {
 
     var color: Color {
         switch self {
-        case .none, .unknown, .checking: .primary.opacity(0.55)
-        case .secure: .green
+        case .none, .unknown, .checking, .secure: .primary.opacity(0.55)
         case .certificateAccepted, .insecure, .mixedContent: .orange
         case .certificateError: .red
         }
     }
 }
 
-/// A small, always-visible lock beside the favicon. The whole site icon remains the button that
+/// A small lock beside the favicon when something is wrong. The whole site icon remains the button that
 /// opens Site Menu, where the same status is written out and the native certificate panel lives.
 struct ConnectionStatusIcon: View {
     let status: ConnectionStatus

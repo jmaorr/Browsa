@@ -740,7 +740,7 @@ struct SiteMenu: View {
         Button(action: showMenu) {
             HStack(spacing: 6) {
                 // "Not secure" says nothing about a site on this Mac.
-                if connection != .none, !(LocalSites.isOn && LocalSites.isLocal(tab?.url)) { ConnectionStatusIcon(status: connection) }
+                if connection.isProblem, !(LocalSites.isOn && LocalSites.isLocal(tab?.url)) { ConnectionStatusIcon(status: connection) }
                 Group {
                     if tab?.isPrivate == true {
                         Image(systemName: "eye.slash").foregroundStyle(.secondary)
