@@ -50,6 +50,7 @@ from the repository root.
 | Tab previews with play and pause | Yes | **1.5** | `Mac/Sources/Views/TabPreview.swift`. |
 | Mute a site; clear one site's cookies and data; save a page as PDF; play a video over AirPlay | Yes | **1.5** | Site menu, tab menu and command bar. Chromecast isn't supported. |
 | Handoff to and from iPhone, iPad and other Macs | Yes | **1.5** | Both apps. The receiving device needs Browsa as its default browser. Not yet tried between two devices. |
+| Websites as apps in the Dock | No | #169 | File › Install Page as App…. `Mac/Sources/WebApps/`, `Mac/WebApp/main.swift`. Each has its own sign-ins, runs no extensions or Boosts, and is signed for this Mac only |
 | AppleScript, and Raycast script commands | Yes | **1.5** | `Mac/Resources/Browsa.sdef`, `Mac/Sources/State/Scripting.swift`, [`tools/raycast`](../tools/raycast/README.md). Private tabs are never listed. |
 | Address bar in the page, in the page's own colour (Integrated) | Yes | **1.5** | `Mac/Sources/Views/PageSurface.swift`, Settings › Appearance › Address bar |
 | Grain in a Space's theme | Yes | **1.5** | `themeGrain` in `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `SurfaceGrain` in `Mac/Sources/Support/Style.swift`; synced |

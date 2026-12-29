@@ -120,6 +120,7 @@ struct BrowserWindow: View {
             PromptSheet(prompt: prompt)
                 .environment(browser)
         }
+        .sheet(item: $browser.installingApp) { InstallAppSheet(request: $0) }
         .sheet(isPresented: $browser.isArchivePresented) {
             ArchiveSheet().environment(browser)
         }

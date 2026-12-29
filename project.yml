@@ -135,6 +135,13 @@ targets:
       - package: BrowserKit
         product: SyncWiring
       - package: Sparkle
+      - target: BrowsaWebApp
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
       # Shows a picked app icon in the Dock while Browsa is closed.
       - target: BrowsaDockTile
         embed: true
@@ -245,6 +252,18 @@ targets:
             /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$plist" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Delete :CFBundleDocumentTypes" "$plist" 2>/dev/null || true
           fi
+  # The program inside every app made with File > Install Page as App (Mac/Sources/WebApps). It ships inside
+  # Browsa, in Contents/Helpers, and is copied from there: not an app of its own, so it has no bundle ID.
+  BrowsaWebApp:
+    type: tool
+    platform: macOS
+    sources:
+      - Mac/WebApp
+    settings:
+      base:
+        PRODUCT_NAME: BrowsaWebApp
+        ENABLE_HARDENED_RUNTIME: true
+        SKIP_INSTALL: true
   # The Dock plug-in inside Browsa.app (Contents/PlugIns). The Dock runs it, so it has no dependencies.
   BrowsaDockTile:
     type: bundle
@@ -298,6 +317,13 @@ targets:
       - package: BrowserKit
         product: SyncWiring
       - package: Sparkle
+      - target: BrowsaWebApp
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
     entitlements:
       path: Spike/SpikeBrowsa.entitlements
       properties:
