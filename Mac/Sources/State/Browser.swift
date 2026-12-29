@@ -1278,11 +1278,6 @@ enum Preferences {
         set { d.set(Double(newValue), forKey: "sidebarWidth") }
     }
 
-    /// Legacy master key, retained so older builds see the current on/off state.
-    static var liquidGlass: Bool {
-        get { d.object(forKey: LiquidGlassConfiguration.legacyPreferencesKey) as? Bool ?? false }
-        set { d.set(newValue, forKey: LiquidGlassConfiguration.legacyPreferencesKey) }
-    }
     /// The master switch plus the independently selected elements and their last configuration.
     static var liquidGlassConfiguration: LiquidGlassConfiguration {
         get { LiquidGlassConfiguration.stored(d) }

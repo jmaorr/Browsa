@@ -55,7 +55,7 @@ from the repository root.
 | Grain in a Space's theme | No | #169 | `themeGrain` in `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `SurfaceGrain` in `Mac/Sources/Support/Style.swift`; synced |
 | Arc, Dia, Zen and Firefox shortcut presets | No | #169 | `Mac/Sources/State/Shortcuts.swift` |
 | Turn features on and off during onboarding, AI included and never needed; an add-on asks one question at most | No | #169 | `Mac/Sources/Welcome/WelcomeLibrary.swift`, `WelcomeQuestions.swift` |
-| Pick a look during onboarding: tab layout, colour, light or dark, Liquid Glass on or off | No | #169 | `Mac/Sources/Welcome/WelcomeLook.swift` |
+| Pick a layout during onboarding: tabs, address bar and sidebar, tried in a picture and then applied | No | #169 | `Mac/Sources/Welcome/WelcomeLook.swift` |
 | Command bar (⌘T, ⌘K) with sums and !bangs | Yes | 1.0, bangs 1.1 | `Mac/Sources/Views/CommandBar.swift`, `Packages/BrowserKit/Sources/Suggest/Bangs.swift`; tests `BangsAndCalculatorTests.swift` |
 | Rules that send links to a Space (Space Routing) | Yes | 1.1 | `Mac/Sources/State/SpaceRouting.swift`, [`docs/space-routing.md`](space-routing.md) |
 | Space Routing for links from other apps: to the current Space or a little window too; Arc's routes come along on import | No | #168 | `Packages/BrowserKit/Sources/BrowserCore/SpaceRoutes.swift`, [`docs/space-routing.md`](space-routing.md); tests `SpaceRoutesTests.swift` |
