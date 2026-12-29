@@ -1438,6 +1438,23 @@ extension Library: EngineExtensionHost {
         OnePasswordSetup.shared.heard(trusted: trusted)
     }
 
+    /// An extension asks for something it wasn't added with. What it gets is listed as on the add sheet; permissions
+    /// that need no mention there need no question here.
+    func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool {
+        let lines = ExtensionManifest.summary(permissions: permissions, sites: sites)
+        guard !lines.isEmpty || !sites.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Allow \u{201C}\(name)\u{201D} to do more?")
+        let wants = lines.flatMap { ["• " + $0.text] + ($0.sites.isEmpty ? [] : ["   " + $0.sites.joined(separator: ", ")]) }
+        alert.informativeText = String(localized: "It wants to:") + "\n" + wants.joined(separator: "\n") + "\n\n"
+            + String(localized: "You can turn this off on its page in the Library.")
+        // Return says no: a question that appears while you're typing shouldn't be answered yes by accident.
+        alert.addButton(withTitle: String(localized: "Don’t Allow"))
+        alert.addButton(withTitle: String(localized: "Allow"))
+        guard let window = activeWindow?.nsWindow else { return alert.runModal() == .alertSecondButtonReturn }
+        return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
+    }
+
     /// chrome.sidePanel.open, or a toolbar click on an extension that asked for its panel instead.
     func showExtensionPanel(extensionID: String, url: URL?) -> Bool {
         let id = "ext:" + extensionID

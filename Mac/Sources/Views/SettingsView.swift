@@ -1195,16 +1195,14 @@ struct AddExtensionSheet: View {
                     .font(.callout).foregroundStyle(.secondary)
                 if preview.item.source.isFromStore { VerifiedTag(isVerified: preview.isVerified) }
             }
-            if !preview.permissions.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("It will be able to").font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                    ViewThatFits(in: .vertical) {
-                        permissionList
-                        ScrollView { permissionList }.scrollIndicators(.automatic)
-                    }
-                    .frame(maxHeight: 240)
-                    .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
+            if !preview.permissions.isEmpty || !preview.optional.isEmpty {
+                // One list that scrolls when it's long, so what it may ask for never pushes out what it gets.
+                ViewThatFits(in: .vertical) {
+                    whatItGets
+                    ScrollView { whatItGets }.scrollIndicators(.visible).frame(minHeight: 180)
                 }
+                .frame(maxHeight: 280)
+                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
             }
             if !preview.manifest.hostPermissions.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1244,9 +1242,18 @@ struct AddExtensionSheet: View {
         .frame(width: 400)
     }
 
-    private var permissionList: some View {
+    private var whatItGets: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !preview.permissions.isEmpty { permissionList("It will be able to", preview.permissions) }
+            if !preview.permissions.isEmpty, !preview.optional.isEmpty { Divider().padding(.horizontal, 14) }
+            if !preview.optional.isEmpty { permissionList("It may ask you later to", preview.optional) }
+        }
+    }
+
+    private func permissionList(_ title: LocalizedStringKey, _ lines: [PermissionSummary]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(preview.permissions, id: \.self) { line in
+            Text(title).fontWeight(.medium).foregroundStyle(.secondary)
+            ForEach(lines, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: line.symbol)
                         .foregroundStyle(.tint)

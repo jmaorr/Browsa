@@ -86,6 +86,9 @@ public protocol BrowserEngine: AnyObject {
     /// Which sites an extension may see. Takes effect on pages loaded from then on.
     func extensionSiteAccess(id: String) -> ExtensionSiteAccess
     func setExtension(id: String, siteAccess: ExtensionSiteAccess)
+    /// What you allowed an extension after adding it: permission names and site patterns.
+    func extensionOptionalAccess(id: String) -> Set<String>
+    func setExtension(id: String, optional items: Set<String>, allowed: Bool)
     /// The extension's toolbar button was clicked. Its popup, if it has one, appears at `anchor`.
     func performAction(extensionID: String, for page: (any EnginePage)?, anchor: PlatformView?)
     /// An extension's toolbar action as it stands for `page`: its label, badge and icon there.
@@ -115,6 +118,8 @@ public extension BrowserEngine {
     func setExtension(id: String, allowedInPrivate: Bool) {}
     func extensionSiteAccess(id: String) -> ExtensionSiteAccess { .everySite }
     func setExtension(id: String, siteAccess: ExtensionSiteAccess) {}
+    func extensionOptionalAccess(id: String) -> Set<String> { [] }
+    func setExtension(id: String, optional items: Set<String>, allowed: Bool) {}
     func performAction(extensionID: String, for page: (any EnginePage)?, anchor: PlatformView?) {}
     func extensionActionState(extensionID: String, for page: (any EnginePage)?) -> EngineActionState? { nil }
     func pageDidBecomeActive(_ page: any EnginePage) {}
@@ -210,6 +215,8 @@ public protocol EngineExtensionHost: AnyObject {
     /// An app on the Mac that an extension talks to (1Password's, for its extension) refused Browsa
     /// (`trusted` false: it doesn't know Browsa as a browser yet) or accepted it.
     func extensionAppAnswered(extensionID: String, app: String, trusted: Bool)
+    /// A running extension asks for more than it was added with (`chrome.permissions.request`). True if you allow it.
+    func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool
 }
 
 public extension EngineExtensionHost {
@@ -217,6 +224,7 @@ public extension EngineExtensionHost {
     func showExtensionPanel(extensionID: String, url: URL?) -> Bool { false }
     func openExtensionPanels(extensionID: String) -> [URL] { [] }
     func extensionAppAnswered(extensionID: String, app: String, trusted: Bool) {}
+    func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool { false }
     func showExtensionPanel(extensionID: String) -> Bool { showExtensionPanel(extensionID: extensionID, url: nil) }
 }
 

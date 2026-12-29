@@ -240,7 +240,7 @@ keep their old connections, so reload them; proxy credentials live in memory onl
 
 Because a proxy sees every page you load, the bridge keeps Chrome's rules (`ExtensionProxy.swift`):
 
-- Only an extension whose own manifest asks for the `proxy` permission may use it. Browsa's prepared
+- Only an extension that has the `proxy` permission may use it: its own manifest needs it, or you allowed it later. Browsa's prepared
   copy gives every extension `nativeMessaging` for its own bridges, so that can't be the test.
 - One extension controls the proxy: the one that set it. Another's `set` or `clear` is refused, and
   `proxy.settings.get` answers Chrome's `levelOfControl` so an extension can tell.
@@ -284,8 +284,26 @@ Three stand-ins now do the real thing, through native messages answered in-proce
 - **`chrome.downloads.download({ url, filename })`** downloads through the tab in front with WebKit's own
   download machinery (cookies, progress, the Downloads panel). `blob:` URLs are read by the compat script
   and sent as `data:` (up to 50 MB). `filename` is honoured (its last part; no subfolders).
-- **`chrome.permissions.contains/request`** answer yes for the permissions Browsa bridges (`downloads`,
-  `notifications`, `sidePanel`). WebKit throws on them as unknown, which stopped FireShot saving.
+- **`chrome.permissions`** (`contains`, `request`, `remove`, `getAll`) is answered by Browsa
+  (`ExtensionPermissions.swift`, `browsa.permissions`), not WebKit. WebKit throws on permissions it doesn't
+  know (`downloads`, `proxy`), which stopped FireShot saving, and it always counts `nativeMessaging` as granted
+  because Browsa's prepared copy adds it.
+
+## Permissions an extension may ask for later
+
+`optional_permissions` and `optional_host_permissions` are listed on the add sheet but not given. When the
+extension calls `chrome.permissions.request`, Browsa asks you, in the same words as the add sheet:
+
+- Only what the manifest names can be asked for, and only from a click (in the extension's page, or its toolbar
+  button within the last minute). After a No it can't ask again for 30 seconds.
+- A Yes is kept per extension (`ExtensionGrants`) until you turn it off on the extension's page in the Library,
+  the extension gives it back, or you remove the extension.
+- Browsa's own bridges (`proxy`, `tabCapture`, native messaging, `downloads`, `notifications`, `tts`) check that
+  the extension has the permission now, not only that its manifest mentions it.
+- Up to 1.4 Browsa gave optional permissions without asking. Those aren't carried over, since you never agreed to
+  them: an extension that used one asks the next time it needs it.
+- An update that adds an optional permission installs by itself. One that needs a new permission from the start,
+  including one that was optional before, waits for you and lists what's new.
 
 ## Not supported
 

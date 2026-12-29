@@ -405,6 +405,12 @@ public final class WebKitEngine: BrowserEngine, CallAudioConfigurable, BoostsCon
         if #available(macOS 15.4, *) { webExtensions?.applySiteAccess(id) }
     }
 
+    public func extensionOptionalAccess(id: String) -> Set<String> { ExtensionGrants.of(id) }
+
+    public func setExtension(id: String, optional items: Set<String>, allowed: Bool) {
+        if #available(macOS 15.4, *) { webExtensions?.setOptional(id, items, allowed: allowed) }
+    }
+
     public func performAction(extensionID: String, for page: (any EnginePage)?, anchor: NSView?) {
         if #available(macOS 15.4, *) { webExtensions?.performAction(extensionID: extensionID, for: page as? WebKitPage, anchor: anchor) }
     }

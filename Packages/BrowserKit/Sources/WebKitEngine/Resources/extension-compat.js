@@ -539,32 +539,22 @@
       } catch (e) {}
     }
   }
-  // Permissions Browsa provides itself (above) aren't ones WebKit knows: asking about them throws
-  // ("'downloads' is not a valid permission"), which stopped FireShot saving. Answer yes for them,
-  // and pass the rest to WebKit. clipboardRead is one WebKit doesn't know either: Proton Pass asks for
-  // it when you agree to have the clipboard cleared after copying a password, and the throw kept its
-  // answer from being saved, so it asked again on every copy.
-  const bridged = ['downloads', 'notifications', 'sidePanel', 'clipboardRead', 'tts'];
-  // An extension given <all_urls> holds it as every website, *://*/* (WebKitExtensions.everyWebsite),
-  // so other extensions' pages stay out of reach as in Chrome. Asking about <all_urls> asks about that.
-  const websites = (origins) => origins.map((o) => (o === '<all_urls>' ? '*://*/*' : o));
+  // chrome.permissions is answered by Browsa (ExtensionPermissions.swift), which asks you before an extension
+  // gets anything it wasn't added with. WebKit's own throws for permissions it doesn't know ("'downloads' is not
+  // a valid permission"), which stopped FireShot saving and Proton Pass keeping its clipboard answer.
   for (const root of roots) {
     const perms = root.permissions;
     if (!perms) continue;
-    for (const fn of ['contains', 'request']) {
-      const original = typeof perms[fn] === 'function' ? perms[fn].bind(perms) : null;
-      if (!original) continue;
-      const wrapped = (p = {}, cb) => {
-        const asked = Array.isArray(p.permissions) ? p.permissions : [];
-        const rest = asked.filter((x) => !bridged.includes(x));
-        const origins = websites(Array.isArray(p.origins) ? p.origins : []);
+    for (const fn of ['contains', 'request', 'remove', 'getAll']) {
+      const wrapped = (...args) => {
+        const cb = args.find((a) => typeof a === 'function');
+        const p = args.find((a) => a && typeof a === 'object') || {};
+        const body = { action: fn, permissions: Array.isArray(p.permissions) ? p.permissions : [], origins: Array.isArray(p.origins) ? p.origins : [] };
+        // Chrome only lets a click ask. A worker can't tell; Browsa knows whether the button was just pressed.
+        if (fn === 'request') body.gesture = !!(globalThis.navigator && navigator.userActivation && navigator.userActivation.isActive);
         let result;
-        if (!rest.length && !origins.length) result = Promise.resolve(true);
-        else {
-          const ask = origins.length ? { ...p, permissions: rest, origins } : { ...p, permissions: rest };
-          try { result = Promise.resolve(original(ask)); } catch (e) { result = Promise.reject(e); }
-        }
-        if (cb) { result.then((v) => cb(!!v), () => cb(false)); return undefined; }
+        try { result = Promise.resolve(chrome.runtime.sendNativeMessage('browsa.permissions', body)); } catch (e) { result = Promise.reject(e); }
+        if (cb) { result.then((v) => cb(v), () => cb(fn === 'getAll' ? { permissions: [], origins: [] } : false)); return undefined; }
         return result;
       };
       try { Object.defineProperty(perms, fn, { value: wrapped, configurable: true, writable: true }); }

@@ -96,6 +96,7 @@ from the repository root.
 | Encrypted site lookups with Cloudflare, Quad9 or AdGuard, off by default | No | #169 | `LookupRelay.swift`, Settings › Privacy. If the service can't be reached pages fail; they never fall back to ordinary lookups. A network's own filtering (a Pi-hole, a work network) no longer applies. |
 | Private windows always block known trackers and clean links | No | #169 | `Library.protectsPrivateWindows`, Settings › Privacy |
 | New extensions see a site only when you click them there | No | #169 | `ExtensionAccess` in `WebKitExtensions.swift`. The password managers and blockers Browsa has tested start with every site. Extensions added before keep every site; change it on the extension's page in the Library |
+| Extensions ask before using a permission they only said they might need | No | | `ExtensionPermissions.swift`; the add sheet lists them, the extension's page has a switch for each. See [`docs/web-extensions.md`](web-extensions.md) |
 | Hides your IP address from trackers | Partly | | No relay like Apple's. A blocked tracker is never contacted, so it sees nothing; the sites you visit see your address |
 | Change any keyboard shortcut; Arc, Chrome and Safari presets | Yes | 1.0 | `Mac/Sources/State/Shortcuts.swift` |
 | Call audio engine and a floating call window | Yes | 1.1 | `Spike/CallAudio/`, `Mac/Sources/CallPiP.swift` |

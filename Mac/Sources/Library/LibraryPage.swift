@@ -1042,7 +1042,7 @@ private struct AddedExtensionCard: View {
                     .font(.system(size: 13)).foregroundStyle(.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 if let pending = item.pendingUpdate {
-                    Button("Update to \(pending.version): it asks for more") { library.approveUpdate(id: item.id) }
+                    Button("Update to \(pending.version): it asks for more") { open() }
                         .buttonStyle(.link).font(.caption)
                 }
             }
@@ -1441,12 +1441,23 @@ private struct ExtensionDetail: View {
     @State private var confirmingRemove = false
     @State private var inPrivate: Bool?
     @State private var siteAccess: ExtensionSiteAccess?
+    @State private var allowed: Set<String>?
+
+    /// What an update adds, in words; by name when Browsa wouldn't usually mention it, so the list is never empty.
+    private static func added(_ new: Set<String>) -> [PermissionSummary] {
+        let sites = new.filter { $0 == "<all_urls>" || $0.contains("://") }
+        let lines = ExtensionManifest.summary(permissions: new.subtracting(sites), sites: sites)
+        return lines.isEmpty ? new.sorted().map { .init(symbol: "checkmark.shield", text: $0, sites: []) } : lines
+    }
 
     private var library: Library { browser.library }
     private var running: EngineExtension? { library.extensions.first { $0.id == item.id } }
     private var manifest: ExtensionManifest? {
-        guard let folder = item.folderPath else { return nil }
-        return (try? Data(contentsOf: URL(filePath: folder).appending(path: "manifest.json"))).flatMap { try? ExtensionManifest(data: $0) }
+        // An unpacked extension is remembered by a bookmark to its folder.
+        var stale = false
+        let unpacked = item.folderBookmark.flatMap { try? URL(resolvingBookmarkData: $0, options: .withSecurityScope, bookmarkDataIsStale: &stale) }
+        guard let folder = unpacked ?? item.folderPath.map({ URL(filePath: $0) }) else { return nil }
+        return (try? Data(contentsOf: folder.appending(path: "manifest.json"))).flatMap { try? ExtensionManifest(data: $0) }
     }
     private var storeURL: URL? {
         if case .chromeWebStore(let id) = item.source { return URL(string: "https://chromewebstore.google.com/detail/\(id)") }
@@ -1470,10 +1481,16 @@ private struct ExtensionDetail: View {
                         .toggleStyle(.switch).labelsHidden()
                 }
                 if let pending = item.pendingUpdate {
-                    HStack {
-                        Text("Version \(pending.version) asks for more access.").font(.system(size: 13))
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Version \(pending.version) also wants to:").font(.system(size: 13, weight: .medium))
+                            ForEach(Self.added(pending.newPermissions), id: \.self) { line in
+                                Label(line.text, systemImage: line.symbol).font(.system(size: 13))
+                                if !line.sites.isEmpty { Text(line.sites.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
                         Spacer()
-                        Button("Review and Update") { library.approveUpdate(id: item.id) }
+                        Button("Allow and Update") { library.approveUpdate(id: item.id) }
                             .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
                     }
                     .padding(12)
@@ -1557,6 +1574,7 @@ private struct ExtensionDetail: View {
                         .background(.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
                     }
                 }
+                optionalRows
             }
             .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, 40)
@@ -1569,6 +1587,52 @@ private struct ExtensionDetail: View {
                 back()
             }
         } message: { Text("Browsa deletes its copy. You can add it again from the Library.") }
+    }
+
+    /// What it may ask for, and sites you let it see since: each with a switch, so a Yes can be taken back.
+    @ViewBuilder private var optionalRows: some View {
+        let manifest = manifest
+        let on = allowed ?? library.optionalAccess(item.id)
+        let permissions = (manifest?.optionalPermissions ?? []).sorted().filter { describePermission($0) != nil }
+        let sites = on.filter { $0 == "<all_urls>" || $0.contains("://") }.sorted()
+        if !permissions.isEmpty || !sites.isEmpty || !(manifest?.optionalHostPermissions ?? []).isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Only if you allow it").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    ForEach(Array((permissions + sites).enumerated()), id: \.element) { i, name in
+                        if i > 0 { Divider().padding(.leading, 44) }
+                        optionalRow(name, isOn: on.contains(name))
+                    }
+                    if sites.isEmpty, let line = ExtensionManifest.summary(permissions: [], sites: manifest?.optionalHostPermissions ?? []).first {
+                        if !permissions.isEmpty { Divider().padding(.leading, 44) }
+                        HStack(spacing: 12) {
+                            Image(systemName: line.symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20)
+                            Text(line.text).font(.system(size: 13))
+                            Spacer()
+                            Text("Not allowed").font(.caption).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                    }
+                }
+                .background(.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
+            }
+        }
+    }
+
+    private func optionalRow(_ name: String, isOn: Bool) -> some View {
+        let site = name == "<all_urls>" || name.contains("://")
+        let line = ExtensionManifest.summary(permissions: site ? [] : [name], sites: site ? [name] : []).first
+        return HStack(spacing: 12) {
+            Image(systemName: line?.symbol ?? "globe").font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20)
+            Text(line?.text ?? name).font(.system(size: 13))
+            Spacer()
+            Toggle(line?.text ?? name, isOn: Binding(get: { isOn }, set: {
+                library.setOptionalAccess(item.id, [name], allowed: $0)
+                allowed = library.optionalAccess(item.id)
+            }))
+            .toggleStyle(.switch).labelsHidden().controlSize(.small)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
     }
 }
 

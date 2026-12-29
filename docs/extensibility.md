@@ -5,7 +5,8 @@ Three ways in, all free, all running inside WebKit:
 1. **Extensions people already use.** Safari extensions from apps on the Mac (1Password,
    Bitwarden, Proton Pass…), plus Chrome Web Store and Firefox Add-ons links pasted in Settings >
    Extensions. Browsa downloads, unpacks and updates store extensions itself, once a day, and asks
-   again when an update wants more permissions.
+   again when an update wants more permissions, or when an extension wants one it only said it might need
+   (see "Permissions an extension may ask for later" in `docs/web-extensions.md`).
 2. **Browsa plugins.** A normal web extension with a `browsa` block in its manifest, which can add a
    sidebar section, a right-panel page, commands, badges and agent tools. Each part is a
    permission people see before adding it.
