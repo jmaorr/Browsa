@@ -294,7 +294,8 @@ private struct MouldedDial: View {
     }
 }
 
-/// What the crests turn to, along every colour they can be. In the middle they stay the one colour.
+/// What the crests turn to, along every colour they can be. In the middle they stay the one colour. Flame and Gold
+/// come with theirs, so there it only shows them.
 private struct HighlightsTrack: View {
     @Binding var design: AppIconDesign
     let mould: Mould
@@ -309,11 +310,13 @@ private struct HighlightsTrack: View {
                 ZStack(alignment: .leading) {
                     mould.sunken(Capsule(), by: 4)
                     Capsule().inset(by: 5)
-                        .fill(LinearGradient(colors: stride(from: -1.0, through: 1, by: 0.25).map(crest), startPoint: .leading, endPoint: .trailing))
-                    mould.raised(Circle(), by: 5)
-                        .overlay { Circle().inset(by: 10).fill(crest(design.highlights)) }
-                        .frame(width: Self.thumb, height: Self.thumb)
-                        .offset(x: run * Self.range.fraction(of: design.highlights))
+                        .fill(LinearGradient(colors: hasHighlights ? stride(from: -1.0, through: 1, by: 0.25).map(crest) : design.ramp[3...8].map { Color($0) }, startPoint: .leading, endPoint: .trailing))
+                    if hasHighlights {
+                        mould.raised(Circle(), by: 5)
+                            .overlay { Circle().inset(by: 10).fill(crest(design.highlights)) }
+                            .frame(width: Self.thumb, height: Self.thumb)
+                            .offset(x: run * Self.range.fraction(of: design.highlights))
+                    }
                 }
                 .contentShape(.capsule)
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
@@ -321,15 +324,13 @@ private struct HighlightsTrack: View {
                 })
             }
             .frame(height: Self.thumb)
-            Text("Highlights").font(.callout.weight(.medium))
+            Text("Highlights").font(.callout.weight(.medium)).foregroundStyle(hasHighlights ? .primary : .secondary)
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
         .background { mould.raised(.rect(cornerRadius: 34, style: .continuous), by: 9) }
         .modifier(Adjustable(title: "Highlights", value: $design.highlights, range: Self.range))
-        // Flame and Gold come with theirs.
         .disabled(!hasHighlights)
-        .opacity(hasHighlights ? 1 : 0.45)
     }
 
     private var hasHighlights: Bool { if case .rgb = design.color { true } else { false } }
