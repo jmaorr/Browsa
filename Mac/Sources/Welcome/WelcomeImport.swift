@@ -28,6 +28,8 @@ import Suggest
     }
 
     func pick(_ source: ImportSource) {
+        // What the last import brought over, or why it failed, was about the other browser.
+        if source != choice, phase != .importing { phase = .idle }
         choice = source
         options.profile = source.profiles.first?.folder
         options.arcSpaces = source.isArc

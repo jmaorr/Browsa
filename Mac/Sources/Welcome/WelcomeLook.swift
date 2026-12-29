@@ -67,6 +67,11 @@ struct LookPanel: View {
         .padding(.trailing, 20)
         .onChange(of: appearance) {
             let value = appearance
+            // A Space can keep a look of its own, which would hide this one.
+            if space.appearance != nil {
+                space.appearance = nil
+                browser.scheduleSave()
+            }
             // After the control has moved: every window redraws at once.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
             complete()
