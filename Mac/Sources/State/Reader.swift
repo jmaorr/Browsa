@@ -102,12 +102,21 @@ extension Browser {
                 showToast(String(localized: "Reader isn't available for this page"))
                 return
             }
-            find = nil
+            dismissFind()
             reader = ReaderSession(article: article, tabID: tab.id, browser: self)
         }
     }
 
+    /// The tab went to another page, by itself or from outside Reader: the article isn't what the address says any more.
+    func closeReader(for tab: BrowserTab, unlessAt url: URL?) {
+        guard let reader, reader.tabID == tab.id, let url, Self.withoutFragment(url) != Self.withoutFragment(reader.article.url) else { return }
+        closeReader()
+    }
+
+    private static func withoutFragment(_ url: URL) -> String { String(url.absoluteString.prefix { $0 != "#" }) }
+
     func closeReader() {
+        if isReaderShowing { dismissFind() }
         reader?.close()
         reader = nil
     }

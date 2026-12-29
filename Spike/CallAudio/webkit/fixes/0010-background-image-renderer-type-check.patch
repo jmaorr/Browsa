@@ -1,0 +1,55 @@
+From a9f371274567bc928cbaaa0239c61b3575fd1a7a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Fr=C3=A9d=C3=A9ric=20Wang=20N=C3=A9lar?= <fwang@igalia.com>
+Date: Wed, 4 Nov 2026 13:00:44 -0800
+Subject: [PATCH] Check the renderer is a box before compositing its background
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Adapted to main: setContentsToNativeImage() replaced setContentsToImage(). Probably CVE-2026-132514 (type confusion, credited to Apple), but Apple doesn't say so.
+
+Apple's message:
+
+Cherry-pick 321067.2@webkit-2026.9-embargoed (43b6382aa515). rdar://149689148
+
+    Type-check renderer in RenderLayerBacking::updateDirectlyCompositedBackgroundImage
+    https://bugs.webkit.org/show_bug.cgi?id=291846
+    rdar://149689148
+
+    Reviewed by Simon Fraser.
+
+    RenderLayerBacking::updateDirectlyCompositedBackgroundImage assumes
+    renderBox() is non-null in order to calculate the geometry, but this
+    is only true if if the associated renderer is a RenderBox. This is not
+    always the case, so make sure to check the type as it is done in other
+    class methods.
+
+    No new tests, this was manually verified with the test cases attached to
+    the bug but they only reproduce in a flaky way with minibrowser GTK
+    (neither testrunner nor macos). Some minor change (e.g. adding a script
+    tag with testRunner stuff) can make the crash disappear.
+
+    * Source/WebCore/rendering/RenderLayerBacking.cpp:
+    (WebCore::RenderLayerBacking::updateDirectlyCompositedBackgroundImage): Early exit if content is not a RenderBox.
+
+    Canonical link: https://commits.webkit.org/321067.2@webkit-2026.9-embargoed
+
+Identifier: 321067.721@safari-7626-branch
+(cherry picked from commit 1bd288821669dc040f3fb708c056e2bc4398fa02)
+---
+ Source/WebCore/rendering/RenderLayerBacking.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/Source/WebCore/rendering/RenderLayerBacking.cpp b/Source/WebCore/rendering/RenderLayerBacking.cpp
+index f48b1d402f4..e5f7efd0369 100644
+--- a/Source/WebCore/rendering/RenderLayerBacking.cpp
++++ b/Source/WebCore/rendering/RenderLayerBacking.cpp
+@@ -4138,7 +4138,7 @@ void RenderLayerBacking::updateDirectlyCompositedBackgroundImage(PaintedContents
+         return;
+ 
+     Ref graphicsLayer = *m_graphicsLayer;
+-    if (!contentsInfo.isSimpleContainer()) {
++    if (!contentsInfo.isSimpleContainer() || !is<RenderBox>(renderer())) {
+         graphicsLayer->setContentsToNativeImage(nullptr);
+         return;
+     }

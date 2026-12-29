@@ -13,6 +13,12 @@ import Foundation
         #expect(LinkCleaner.clean(url)?.absoluteString == "https://example.com/a#top")
     }
 
+    /// "%2B" is a plus sign and "+" is a space, so writing one as the other breaks signed links.
+    @Test func keepsTheRestExactlyAsWritten() {
+        let url = URL(string: "https://example.com/?sig=a%2Bb%2Fc%3D&q=x+y&flag&utm_source=mail&%75tm_medium=email")!
+        #expect(LinkCleaner.clean(url)?.absoluteString == "https://example.com/?sig=a%2Bb%2Fc%3D&q=x+y&flag")
+    }
+
     @Test func leavesCleanLinksAlone() {
         #expect(LinkCleaner.clean(URL(string: "https://example.com/search?q=utm")!) == nil)
         #expect(LinkCleaner.clean(URL(string: "https://example.com/")!) == nil)

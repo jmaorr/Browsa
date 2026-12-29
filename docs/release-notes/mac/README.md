@@ -17,6 +17,7 @@ Sparkle shows it in the update window, so every Mac user who updates reads it.
 | 1.4.1 | 776 | `5857005` (main, PR #159) | 2026-12-04 |
 | 1.4.2 | 781 | `80239bb` (main, PR #165) | 2026-12-04 |
 | 1.4.3 | 793 | `6c75ded` (main, PR #199) | 2026-12-21 |
+| 1.5 | 947 | `18a07c2` (main, PR #243) | 2026-12-30 |
 
 Add a row when a release ships. The build number is the commit count of the ref it was built from
 (`release-mac.sh`), so `git rev-list --count <ref>` on the release Mac finds it again. A full clone is needed:

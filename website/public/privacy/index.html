@@ -26,7 +26,7 @@
 
 <main class="policy">
   <h1>Privacy Policy</h1>
-  <p class="updated">Last updated 3 December 2026</p>
+  <p class="updated">Last updated 30 December 2026</p>
 
   <p class="lead">Browsa doesn't collect your personal data unless you turn on Sync. It has no analytics and no advertising. Without Sync there is no account, we can't see what you browse, and your browsing data stays on your device. <a href="#sync">Sync</a> is optional and changes that for the things it syncs.</p>
 
@@ -177,6 +177,18 @@
           <td>Turn off automatic checks in Settings &gt; General</td>
         </tr>
         <tr>
+          <th scope="row">browsa.app, for the card that says what's new</th>
+          <td>A request for the current announcements, and for a card's short film, with your IP address. No cookies, and nothing about you.</td>
+          <td>When Browsa opens, then every 12 hours</td>
+          <td>Always on</td>
+        </tr>
+        <tr>
+          <th scope="row">Encrypted site lookups: <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>, <a href="https://www.quad9.net/privacy/policy/">Quad9</a> or <a href="https://adguard-dns.io/en/privacy.html">AdGuard</a></th>
+          <td>The names of the sites you open, such as example.com, and your IP address. Without this, your network's own lookup service gets those names instead.</td>
+          <td>When a page or anything on it loads, if you've turned this on</td>
+          <td>Off until you pick a service in Settings &gt; Privacy</td>
+        </tr>
+        <tr>
           <th scope="row"><a href="https://policies.google.com/privacy">Chrome Web Store</a> or <a href="https://www.mozilla.org/privacy/websites/">Firefox Add-ons</a></th>
           <td>The ID of an extension you've added, to download it and check for a newer version, with your IP address. Nothing about the pages you visit.</td>
           <td>When you add an extension, then at most once a day</td>
@@ -192,11 +204,17 @@
     </table>
   </div>
 
-  <h3>The Privacy Pack</h3>
-  <p>The ad and tracker blocker, the cookie banner decliner and Clean Links make up the Privacy Pack in the Library. It's on from the start, works on your Mac as described in <a href="#blocking">Blocking and link cleaning</a>, and each part can be turned off in the Library or in Settings. The Mac app also sends <a href="https://globalprivacycontrol.org">Global Privacy Control</a> to every site, asking it not to sell or share your data. That's on by default too, and you can turn it off in Settings &gt; Privacy.</p>
+  <h3>Privacy plugins</h3>
+  <p>The ad and tracker blocker, the cookie banner decliner and Clean Links are plugins in the Library. They're on from the start, work on your Mac as described in <a href="#blocking">Blocking and link cleaning</a>, and each one can be turned off in the Library or in Settings. The Mac app also sends <a href="https://globalprivacycontrol.org">Global Privacy Control</a> to every site, asking it not to sell or share your data. That's on by default too, and you can turn it off in Settings &gt; Privacy.</p>
+
+  <h3>Smart Folders and Scratchpad</h3>
+  <p>Both are plugins that are off until you turn them on. Smart Folders uses Apple Intelligence on your Mac to name folders and sort tabs. It reads page titles and site names there, and sends them nowhere. What you write in Scratchpad is kept on your Mac.</p>
+
+  <h3>Handoff</h3>
+  <p>If Handoff is on in macOS, Browsa offers the address of the page you're on to your other nearby Apple devices signed in to your Apple Account. Apple passes it between them, and we never receive it. Pages in private tabs are never offered. You can turn Handoff off in System Settings &gt; General &gt; AirDrop &amp; Handoff.</p>
 
   <h3>Extensions</h3>
-  <p>You can add Chrome extensions, and Firefox ones where they work, from the Library. Before one is added, Browsa shows you what it will be able to do, and an update that asks for more waits for your yes. An extension is someone else's software: it can see and change the pages it's allowed to, and it may send what it sees to its developer, under that developer's privacy policy. The extensions marked as tested in the Library have been tried in Browsa by us. That's a check that they work, not a review of their privacy. Running Safari extensions from other apps is an experimental setting, off by default.</p>
+  <p>You can add Chrome extensions, and Firefox ones where they work, from the Library. Before one is added, Browsa shows you what it will be able to do and what it may ask for later. It asks you before giving any of those, and an update that needs more waits for your yes. New ones see a site only when you click them there, unless you choose otherwise. The password managers and blockers we've tested start with every site. An extension is someone else's software: it can see and change the pages it's allowed to, and it may send what it sees to its developer, under that developer's privacy policy. The extensions marked as tested in the Library have been tried in Browsa by us. That's a check that they work, not a review of their privacy. Running Safari extensions from other apps is an experimental setting, off by default.</p>
   <p>If an extension sets a proxy, as a VPN extension such as Proton VPN does, Browsa routes your web traffic through it, for pages opened while it's on; reload a tab to move it onto the proxy. Only an extension that asked for the proxy permission when you added it can do this, only one at a time, and private windows are included only if you've allowed that extension in private windows. Turning the extension off or removing it turns the proxy off. The proxy password the extension provides is used only to answer the proxy's own sign-in challenge: it stays in memory, is never written to disk, and is sent nowhere but the proxy server. Browsa itself never sends extension traffic anywhere.</p>
 
   <h3>Importing from another browser</h3>

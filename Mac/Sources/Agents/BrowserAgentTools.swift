@@ -104,6 +104,7 @@ enum BrowserAgentTools {
                 return .error("Give a web address (http or https) or an action.")
             }
             _ = try? await script("return B.leaving();", tab, bridge)
+            bridge.leads(tab)
             switch action {
             case "back": c.page.goBack()
             case "forward": c.page.goForward()
@@ -147,7 +148,11 @@ enum BrowserAgentTools {
             readOnly: true
         ) { args, _ in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
-            guard let image = await bridge.controller(for: tab).page.snapshot(),
+            // Before and after, so the picture is of a page the agent may see.
+            _ = try await script("return true;", tab, bridge)
+            let image = await bridge.controller(for: tab).page.snapshot()
+            _ = try await script("return true;", tab, bridge)
+            guard let image,
                   let data = jpeg(image, width: args["detail"]?.bool == true ? 1568 : 1000) else {
                 return .error("Browsa can only take a screenshot of a tab that's showing. Open the Agent space in a window.")
             }
@@ -241,10 +246,15 @@ enum BrowserAgentTools {
             readOnly: false
         ) { args, _ in
             guard let tab = bridge.tab(args["tab"]?.string) else { return .error(noTab) }
-            guard AgentAccess.isLoopback(tab.url?.host() ?? "") else { return .error("page_eval only runs on localhost pages.") }
-            // The page's own world, so it sees the app's globals.
-            let raw = try await bridge.controller(for: tab).page.evaluate(args["script"]?.string ?? "", inWorld: "page")
-            return .json(JSONValue(any: raw))
+            let host = tab.url?.host() ?? ""
+            guard AgentAccess.isLoopback(host) else { return .error("page_eval only runs on localhost pages.") }
+            _ = try await bridge.allowedSite(in: tab)
+            // The page's own world, so it sees the app's globals. The page has to be the localhost one: while its
+            // address is still loading, the page there is the one before it, on any site.
+            let source = AgentPageScript.guarded(AgentAccess.site(host)) + (args["script"]?.string ?? "")
+            let raw = JSONValue(any: try await bridge.controller(for: tab).page.evaluate(source, inWorld: "page"))
+            if raw["__browsaElsewhere"] != nil { return .error("The localhost page hasn't loaded yet.") }
+            return .json(raw)
         })
 
         registerNotes(in: toolbox, bridge: bridge)
@@ -253,8 +263,19 @@ enum BrowserAgentTools {
     // MARK: Reading
 
     private static func script(_ body: String, _ tab: BrowserTab, _ bridge: AgentBridge) async throws -> JSONValue {
-        let source = AgentPageScript.call(body, start: bridge.nextNumber[tab.id] ?? 1)
-        let value = JSONValue(any: try await bridge.controller(for: tab).page.evaluate(source, inWorld: world))
+        var site = try await bridge.allowedSite(in: tab)
+        func run() async throws -> JSONValue {
+            let source = AgentPageScript.call(body, start: bridge.nextNumber[tab.id] ?? 1, only: site)
+            return JSONValue(any: try await bridge.controller(for: tab).page.evaluate(source, inWorld: world))
+        }
+        var value = try await run()
+        // One of the user's tabs, on another site than its address said: that one needs their yes as well.
+        for _ in 0..<3 {
+            guard let here = value["__browsaElsewhere"]?.string else { break }
+            site = try await bridge.allowedSite(in: tab, host: here)
+            value = try await run()
+        }
+        if let here = value["__browsaElsewhere"]?.string { throw AgentBridge.Refused(site: here) }
         if let next = value["next"]?.double { bridge.nextNumber[tab.id] = Int(next) }
         return value
     }
@@ -282,7 +303,10 @@ enum BrowserAgentTools {
         if await probe(tab, bridge)?["blank"]?.bool == true {
             return .text("tab: \(AgentBridge.shortID(tab))\nThat address has no page to show. If it's a file, Browsa is downloading it for the user.")
         }
-        guard wanted else { return .text("tab: \(AgentBridge.shortID(tab))\n\(tab.title)\n\(tab.url?.absoluteString ?? "")") }
+        guard wanted else {
+            _ = try await script("return true;", tab, bridge)
+            return .text("tab: \(AgentBridge.shortID(tab))\n\(tab.title)\n\(tab.url?.absoluteString ?? "")")
+        }
         return try await read(tab, bridge, options: ["max": 12000])
     }
 
@@ -292,6 +316,7 @@ enum BrowserAgentTools {
         var said: [String] = []
         var moved = false
         let tabsBefore = Set(bridge.allTabs.map(\.id))
+        _ = bridge.takeHeldBack(tab)
         _ = try await script("return B.begin();", tab, bridge)
 
         func report(failure: String?) async -> AgentTool.Result {
@@ -302,8 +327,11 @@ enum BrowserAgentTools {
             for new in bridge.allTabs where !tabsBefore.contains(new.id) && bridge.isInAgentSpace(new) {
                 out += "\nIt opened a new tab: \(AgentBridge.shortID(new)) \(new.url?.absoluteString ?? "")"
             }
+            for what in bridge.takeHeldBack(tab) { out += "\n" + what }
             if moved {
-                if case .text(let page)? = (try? await arrived(tab, bridge, read: true))?.content.first { out += "\nNow on:\n" + page }
+                do {
+                    if case .text(let page)? = try await arrived(tab, bridge, read: true).content.first { out += "\nNow on:\n" + page }
+                } catch let refused as AgentBridge.Refused { out += "\n" + refused.localizedDescription } catch {}
             } else if let changes = try? await script("return B.changes(2500);", tab, bridge)["text"]?.string {
                 // A failed first step changed nothing worth describing.
                 if !changes.isEmpty { out += "\nChanged:\n" + changes } else if failure == nil { out += "\nNothing on the page changed." }
@@ -342,7 +370,7 @@ enum BrowserAgentTools {
                 let aim = try await script("return B.aim(\(target));", tab, bridge)
                 if let error = aim["error"]?.string { return await report(failure: error) }
                 label = aim["label"]?.string
-                bridge.narrate(tab, caller: caller, tool: name, label: label, text: step["value"]?.string, picks: what == "type" && aim["kind"]?.string == "select")
+                bridge.narrate(tab, caller: caller, tool: name, label: label, text: aim["secret"]?.bool == true ? nil : step["value"]?.string, picks: what == "type" && aim["kind"]?.string == "select")
                 if let r = aim["rect"]?.array?.compactMap(\.double), r.count == 4 {
                     await bridge.point(at: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), in: tab, field: what == "type")
                 }
@@ -360,8 +388,12 @@ enum BrowserAgentTools {
 
             let from = tab.url, wasLoading = tab.isLoading
             if what == "click" { bridge.clicked(in: tab) }
+            bridge.leads(tab)
             // A step that leaves the page can end the script before it answers. That's not a failure.
-            let result = try? await script("return B.act(\(target));", tab, bridge)
+            let result: JSONValue?
+            do { result = try await script("return B.act(\(target));", tab, bridge) }
+            catch let refused as AgentBridge.Refused { return await report(failure: refused.localizedDescription) }
+            catch { result = nil }
             if let error = result?["error"]?.string { return await report(failure: error) }
             let leads = what == "click" || what == "press" || step["submit"]?.bool == true
             if await settle(tab, bridge, from: from, wasLoading: wasLoading, leads: leads) { moved = true }
@@ -414,6 +446,10 @@ enum BrowserAgentTools {
         var usable: Date?
         while !Task.isCancelled, Date().timeIntervalSince(start) < 12 {
             if tab.loadError != nil { return }
+            // On a site the user said no to: whoever asked for the page tells the agent.
+            if !bridge.isInAgentSpace(tab) {
+                do { _ = try await bridge.allowedSite(in: tab) } catch { return }
+            }
             let elapsed = Date().timeIntervalSince(start)
             // An address that turned out to be a file: it downloads, and no page ever comes.
             if elapsed > 1.2, !tab.isLoading, await probe(tab, bridge)?["blank"]?.bool == true { return }
@@ -479,7 +515,9 @@ enum BrowserAgentTools {
         ) { args, caller in
             guard let url = args["url"]?.string.flatMap(URL.init(string:)) else { return .error("Give the page's URL.") }
             let key = MarginStore.pageKey(url)
-            let open = bridge.allTabs.first(where: { tab in tab.url.map(MarginStore.pageKey) == key })
+            // Only a page the agent may see: a note would tell it the title of one of the user's own tabs, and
+            // whether it has some text on it.
+            let open = bridge.allTabs.first(where: { tab in tab.url.map(MarginStore.pageKey) == key && bridge.maySee(tab) })
             let title = open?.title ?? ""
             // One selector, several, or both: the note keeps the full list, with `selector` first.
             let given = (args["selector"].map { [$0] } ?? []) + (args["selectors"]?.array ?? [])
@@ -489,7 +527,7 @@ enum BrowserAgentTools {
             // changes and the quote or element is gone (a basket emptied on reload, say).
             var x: Double?, y: Double?
             if let open, selector != nil || quote != nil {
-                let raw = try? await bridge.controller(for: open).page.evaluate("""
+                let raw = try? await script("""
                     const sel = \(jsString(selector ?? "")), quote = \(jsString(quote ?? ""));
                     let r = null;
                     try { const el = sel ? document.querySelector(sel) : null; if (el) r = el.getBoundingClientRect(); } catch (e) {}
@@ -500,8 +538,8 @@ enum BrowserAgentTools {
                       s.removeAllRanges(); if (saved) s.addRange(saved);
                     }
                     return r && (r.width || r.height) ? [r.left + scrollX, r.top + scrollY] : null;
-                    """, inWorld: world)
-                if let xy = raw as? [Double], xy.count == 2 { x = xy[0]; y = xy[1] }
+                    """, open, bridge)
+                if let xy = raw?.array?.compactMap(\.double), xy.count == 2 { x = xy[0]; y = xy[1] }
             }
             let note = bridge.margin.add(MarginNote(
                 url: url, pageTitle: title,
@@ -547,7 +585,7 @@ enum BrowserAgentTools {
         return bridge.margin.notes(on: url).filter { note in note.status == .open }.count
     }
 
-    static func jsString(_ s: String) -> String {
+    nonisolated static func jsString(_ s: String) -> String {
         let data = (try? JSONEncoder().encode(s)) ?? Data("\"\"".utf8)
         return String(data: data, encoding: .utf8) ?? "\"\""
     }

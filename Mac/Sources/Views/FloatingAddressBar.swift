@@ -3,8 +3,8 @@ import BrowserCore
 
 /// The address bar as a rounded glass bar over the page, for when you want it. Nothing covers the page the rest
 /// of the time: near its top a small handle shows, the one a split's panes have, and a click grows it into the
-/// bar. Pulling the page down past its top brings it out too. A click on the page, scrolling down or Escape
-/// shrinks it back. Back, forward and reload sit at its left
+/// bar. Scrolling up a little way, or to the top, brings it out too. A click on the page, scrolling down or
+/// Escape shrinks it back. Back, forward and reload sit at its left
 /// end, and the sidebar pill's site, copy, zoom and extension controls come along.
 struct FloatingAddressBar: View {
     @Environment(Browser.self) private var browser
@@ -32,7 +32,7 @@ struct FloatingAddressBar: View {
         // What the bar shows would be another page's.
         .onChange(of: browser.currentTab?.id) { browser.setFloatingBar(open: false) }
         .onChange(of: browser.commandBar != nil) { _, showing in if showing { browser.setFloatingBar(open: false) } }
-        .onAppear { TrackpadFingers.watch() }
+        .onAppear { UserScroll.watch() }
         .onDisappear { browser.resetFloatingBar() }
     }
 
@@ -56,7 +56,7 @@ struct FloatingAddressBar: View {
             }
             .clipShape(shape)
             .background { if !isGlass { shape.fill(.regularMaterial) } }
-            .liquidGlass(isGlass, in: shape)
+            .liquidGlass(isGlass, in: shape, floats: true)
             .background { if open { OutsideClickWatcher { browser.setFloatingBar(open: false) } } }
             .contentShape(shape)
             .onHover { hovering = $0 }
@@ -75,6 +75,7 @@ struct FloatingAddressBar: View {
             .overlay(alignment: .bottom) {
                 ProgressLine(isLoading: tab?.isLoading == true, progress: tab?.estimatedProgress ?? 0,
                              beamHeight: Self.height, insideField: true)
+                    .id(tab?.id)
                     .allowsHitTesting(false)
             }
     }
@@ -136,12 +137,13 @@ struct FloatingAddressBar: View {
     }
 }
 
-/// Whether there are fingers on the trackpad behind a scroll, rather than a flick running out or a mouse wheel.
-@MainActor enum TrackpadFingers {
+/// Whether the person is behind a scroll (fingers, the run-out of a flick, a mouse wheel), rather than the page.
+@MainActor enum UserScroll {
     private static var last = Date.distantPast
     private static var monitor: Any?
 
-    static var areScrolling: Bool { Date.now.timeIntervalSince(last) < 0.15 }
+    /// The page reports a scroll up to 50 ms after it, and later when it's busy.
+    static var isRecent: Bool { Date.now.timeIntervalSince(last) < 0.3 }
 
     static func watch() {
         guard monitor == nil else { return }
@@ -152,6 +154,6 @@ struct FloatingAddressBar: View {
     }
 
     static func note(_ event: NSEvent) {
-        if event.phase.contains(.changed) { last = .now }
+        if event.scrollingDeltaY != 0 { last = .now }
     }
 }

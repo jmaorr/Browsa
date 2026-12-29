@@ -3,6 +3,9 @@ import Foundation
 /// What a suggestion row does when tapped.
 public enum SuggestionAction: Hashable, Sendable {
     case open(URL)
+    /// An address typed without http:// or https://. The https in it is only Browsa's guess, so a device on
+    /// the local network that has no https can be opened over http instead (`LocalAddress`).
+    case openAddress(URL)
     case switchToTab(id: UUID, url: URL)
     case search(String)
     /// A browser action from the command bar ("Close other tabs", "Switch to Work"...).
@@ -56,7 +59,7 @@ public struct Suggestion: Identifiable, Hashable, Sendable {
         self.action = action
         self.score = score
         switch action {
-        case .open(let url), .switchToTab(_, let url):
+        case .open(let url), .openAddress(let url), .switchToTab(_, let url):
             self.dedupeKey = dedupeKey ?? URLNormalizer.key(for: url)
         case .search(let q):
             self.dedupeKey = dedupeKey ?? "search:" + q.lowercased()
@@ -67,7 +70,7 @@ public struct Suggestion: Identifiable, Hashable, Sendable {
 
     public var url: URL? {
         switch action {
-        case .open(let u), .switchToTab(_, let u): u
+        case .open(let u), .openAddress(let u), .switchToTab(_, let u): u
         case .search, .command: nil
         }
     }

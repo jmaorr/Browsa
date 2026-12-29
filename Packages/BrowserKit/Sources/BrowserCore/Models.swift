@@ -48,6 +48,8 @@ public final class BrowserTab: Identifiable {
     public var loadError: LoadError?
     /// Whether the current page was requested as the desktop site.
     public var isDesktopSite = false
+    /// The page is a file shown on its own (a PDF, a picture), which the page menu offers to download.
+    public var isFile = false
     /// The colour WebKit shows beyond the page's edges. Nil until the page says.
     public var pageBackground: CGColor?
     /// A new web view hasn't drawn its page yet, so show the tab's last picture over it.
@@ -150,7 +152,7 @@ public final class Space: Identifiable {
     /// How the pinned tabs are arranged into folders (Mac). Read it through `pinnedTree`, which
     /// fits it to `pinned`. iOS doesn't show folders and keeps it as it is.
     public var pinnedLayout: [PinnedNode] = []
-    public var today: [BrowserTab]
+    public var today: [BrowserTab] { didSet { holdFoldersEmptied(since: oldValue) } }
     /// Folders among Today's tabs (Mac, see `TodayOutline`). What's in one is each tab's `todayFolderID`.
     public var todayFolders: [PinnedFolder] = []
     public var selectedTabID: UUID?

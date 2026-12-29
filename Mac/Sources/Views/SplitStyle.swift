@@ -9,23 +9,6 @@ struct SplitStyling: Equatable {
 }
 
 extension Browser {
-    /// The split on screen, when it has a colour of its own: the window wears that instead of the Space's.
-    var tintedSplit: SplitStore.Group? {
-        guard let first = splitTabs?.first, let g = library.splits.group(containing: first.id), g.hue != nil else { return nil }
-        return g
-    }
-
-    /// What lies over the window's material: the split's colour while one is on screen, otherwise the Space's.
-    func windowSurface(dark: Bool) -> (color: NSColor, opacity: Double, isDark: Bool) {
-        if let g = tintedSplit, let hue = g.hue { return SpacePalette.surface(hue: hue, strength: g.shownStrength, dark: dark) }
-        return SpacePalette.surface(for: currentSpace, dark: dark)
-    }
-
-    /// The same as colours to blend, when the Space has more than one.
-    func windowColours(dark: Bool) -> [NSColor] {
-        tintedSplit == nil ? SpacePalette.surfaceColors(for: currentSpace, dark: dark) : [windowSurface(dark: dark).color]
-    }
-
     /// The full sidebar is docked, so a split has a row there to open its popover from.
     var showsSplitRows: Bool { displayedTabDensity != .compact && !displayedShowsTopTabBar && currentSpace.isSidebarOpen }
 
@@ -38,19 +21,10 @@ extension Browser {
 extension SplitStore.Group {
     static let strengths = 1...10
     var shownStrength: Int { min(max(strength ?? 5, Self.strengths.lowerBound), Self.strengths.upperBound) }
+    /// How much of its colour its row has, 0 to 1.
+    var fill: Double { Double(shownStrength - 1) / 9 }
     var tint: Color? { hue.map { Color(nsColor: SpacePalette.hsl($0, SpacePalette.saturation, 0.55)) } }
     var hasLook: Bool { name != nil || hue != nil || symbol != nil }
-}
-
-extension SpacePalette {
-    /// A colour laid over the window at one of ten strengths: a hint at 1, nearly solid at 10.
-    static func surface(hue: Double, strength: Int, dark: Bool) -> (color: NSColor, opacity: Double, isDark: Bool) {
-        let t = Double(strength - 1) / 9
-        let color = hsl(hue, dark ? saturation * 0.8 : saturation, dark ? 0.34 - t * 0.06 : 0.80 - t * 0.12)
-        let opacity = 0.16 + t * 0.72
-        let result = (dark ? 0.2 : 0.9) * (1 - opacity) + luminance(color) * opacity
-        return (color, opacity, result < 0.5)
-    }
 }
 
 /// Opens a split's popover from the view it's on.
@@ -85,7 +59,7 @@ struct SplitStyleEditor: View {
     private var group: SplitStore.Group { browser.library.splits.groups.first { $0.id == groupID } ?? .init(tabIDs: []) }
 
     /// The ten strengths as 0…1. Without a colour of its own, the split shows its Space’s.
-    private var strength: Double { group.hue == nil ? 0.5 : Double(group.shownStrength - 1) / 9 }
+    private var strength: Double { group.hue == nil ? 0.5 : group.fill }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -110,7 +84,6 @@ struct SplitStyleEditor: View {
                     }
                     .onSubmit { browser.stylingSplit = nil }
             }
-            SplitPicture(hue: group.hue ?? SpacePalette.hue(of: browser.currentSpace), strength: strength, tabs: tabs)
             VStack(spacing: 8) {
                 swatches
                 if showsHues {
@@ -137,8 +110,7 @@ struct SplitStyleEditor: View {
         }
         .padding(14)
         .frame(width: 320)
-        // Glass alone lets a busy page through behind the words. Wider than the content, to fill the arrow too.
-        .background { Rectangle().fill(.background.opacity(0.62)).padding(-30) }
+        .popoverBacking()
         .onAppear {
             name = group.name ?? ""
             showsStrength = group.hue != nil
@@ -282,37 +254,5 @@ private struct SplitPageRow: View {
             }
         }
         .onHover { hovering = $0 }
-    }
-}
-
-/// The split itself, small, in its own living colour: its pages side by side on what the window will look like.
-private struct SplitPicture: View {
-    let hue: Double
-    /// 0 for a hint of the colour, 1 for nearly solid.
-    let strength: Double
-    let tabs: [BrowserTab]
-
-    var body: some View {
-        let glow = [0.74, 0.6, 0.46, 0.26].map { Color(nsColor: SpacePalette.hsl(hue, 0.12 + 0.56 * strength, $0 + 0.1 * (1 - strength))) }
-        HStack(spacing: 6) {
-            ForEach(tabs) { tab in
-                TabIcon(tab: tab, size: 20)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.white.opacity(0.2), in: .rect(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 0.75))
-            }
-        }
-        .padding(16)
-        .frame(height: 118)
-        .background {
-            ZStack {
-                LivingGradient(colours: glow)
-                // Its shadows go to black; here they keep the colour.
-                LinearGradient(colors: [glow[1], glow[2]], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.6).blendMode(.lighten)
-            }
-        }
-        .clipShape(.rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.12)))
-        .accessibilityHidden(true)
     }
 }

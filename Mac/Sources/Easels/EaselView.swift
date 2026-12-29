@@ -323,9 +323,9 @@ struct EaselTabView: View {
         .padding(.horizontal, 6).frame(height: 42).glassEffect(.regular, in: .capsule)
     }
 
-    /// What AI can do with what's on the easel, only when you have it on.
+    /// What Apple's model on this Mac can do with what's on the easel, only while Smart Folders lets Browsa use it.
     @ViewBuilder private var magic: some View {
-        if AIFeature.anyOn(in: browser.library) {
+        if SmartFolders.shared.isOn {
             Button { stop(); showsMagic.toggle() } label: {
                 Image(systemName: "sparkles").font(.system(size: 14)).symbolEffect(.pulse, isActive: easel.isSorting)
                     .frame(width: 32, height: 32).modifier(BarHover(isOn: showsMagic || easel.isSorting)).clipShape(.circle)

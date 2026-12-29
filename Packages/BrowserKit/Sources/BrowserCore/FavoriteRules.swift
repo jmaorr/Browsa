@@ -9,9 +9,13 @@ import Suggest
 
 @MainActor
 public enum FavoriteRules {
-    /// The favourites one Space shows: the ones for every Space, and its own.
-    public static func shown(_ favorites: [Favorite], in space: UUID?) -> [Favorite] {
-        favorites.filter { $0.spaceID == nil || $0.spaceID == space }
+    /// The favourites one Space shows: the ones for every Space, and its own. With `spaces`, also any kept to a
+    /// Space that's gone (deleted on a device with an older Browsa, say), which would show nowhere otherwise.
+    public static func shown(_ favorites: [Favorite], in space: UUID?, of spaces: [Space]? = nil) -> [Favorite] {
+        favorites.filter { fav in
+            guard let own = fav.spaceID, own != space else { return true }
+            return spaces.map { !$0.contains { $0.id == own } } ?? false
+        }
     }
 
     /// Keeps a tile to one Space, or with nil shows it in all of them. Tabs it owned in other Spaces go back to

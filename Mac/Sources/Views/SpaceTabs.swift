@@ -11,8 +11,7 @@ struct SpaceTabs: View {
     private var density: TabDensity { browser.displayedTabDensity }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
-    @State private var offset: CGFloat = 0
-    @State private var maxOffset: CGFloat = 0
+    @State private var place = ListScroll()
 
     /// A row in a section: a tab, a pinned folder, or the gap a dragged row would land in.
     private struct Slot: Identifiable {
@@ -60,19 +59,11 @@ struct SpaceTabs: View {
         return boxed(slots)
     }
 
-    /// Marks the lines a coloured folder's box runs behind: its own, and everything deeper that follows. Inside
-    /// one, a folder's own colour shows on its icon and name only.
     private func boxed(_ slots: [Slot]) -> [Slot] {
-        var out = slots
-        var i = 0
-        while i < out.count {
-            guard case .folder(let f) = out[i].kind, !out[i].collapsed, let color = f.tint else { i += 1; continue }
-            var last = i, j = i + 1
-            while j < out.count, out[j].collapsed || out[j].depth > out[i].depth { if !out[j].collapsed { last = j }; j += 1 }
-            for k in i...last where !out[k].collapsed { out[k].box = FolderBox(color: color, strength: f.strength ?? 0.5, isFirst: k == i, isLast: k == last) }
-            i = last + 1
-        }
-        return out
+        let boxes = FolderBox.boxes(slots.map { s in
+            FolderBox.Line(folder: { if case .folder(let f) = s.kind { f } else { nil } }(), depth: s.depth, collapsed: s.collapsed)
+        })
+        return zip(slots, boxes).map { slot, box in var s = slot; s.box = box; return s }
     }
 
     /// The pinned tabs and folders as laid out, with the gap and the dragged row folded away, the
@@ -149,6 +140,7 @@ struct SpaceTabs: View {
                     }
 
                     NewTabRow(space: space)
+                        .spaceCascade(index: pinned.count, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
                         .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                             dragging.newTabFrame = $0
                         }
@@ -180,7 +172,7 @@ struct SpaceTabs: View {
                 // one slip of the click away from closing every tab but this one.
                 if !space.isPrivate {
                     Divider()
-                    if browser.canTidyTabs(in: space) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
+                    if browser.canTidyTabs(in: space) { Button("Tidy Tabs", systemImage: "rectangle.3.group") { browser.tidyTabs() } }
                 }
                 if canClearToday(in: space) {
                     Divider()
@@ -194,9 +186,9 @@ struct SpaceTabs: View {
             .scrollPosition($scroll)
             .onScrollGeometryChange(for: [CGFloat].self) { g in
                 [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
-            } action: { _, v in offset = v[0]; maxOffset = v[1] }
+            } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }
             .id(space.id)
-            .transition(.spaceListChange)
+            .transition(.spaceListChange(space))
         }
         // However the space changes (a swipe, a key, a click), the old list slides out as the new one
         // slides in. Swipes and keys change it outside any animation, so the old list used to vanish.
@@ -207,9 +199,9 @@ struct SpaceTabs: View {
             guard dragging.lift != nil else { return }
             while !Task.isCancelled {
                 let speed = dragging.autoscrollSpeed(in: listFrame)
-                if speed != 0, maxOffset > 0 {
-                    let next = min(max(offset + speed, 0), maxOffset)
-                    if next != offset {
+                if speed != 0, place.maxOffset > 0 {
+                    let next = min(max(place.offset + speed, 0), place.maxOffset)
+                    if next != place.offset {
                         scroll.scrollTo(y: next)
                         dragging.retarget?()
                     }
@@ -220,12 +212,11 @@ struct SpaceTabs: View {
         .frame(maxHeight: .infinity)
         // Tabs sliding between spaces never spill out of the sidebar.
         .clipped()
-        .scrollFade(above: offset, below: maxOffset - offset)
+        .scrollFade(place)
     }
 
     private func row(_ slot: Slot, in space: Space) -> some View {
-        // In a coloured folder, room at the end and under the last one: a row grows a little under the pointer
-        // and would stick out of the box.
+        // In a coloured folder, room at the end and under the last one, so a row's own fill sits inside the box.
         let isInBox = slot.box != nil && slot.depth > 0 && !slot.collapsed
         return line(slot, in: space)
             .padding(.trailing, isInBox ? 5 : 0)
@@ -308,7 +299,7 @@ private struct DraggableTabRow: View {
             .modifier(FolderDropHint(shown: dragging.target == .tab(tab.id)))
             .frame(height: collapsed ? 0 : nil, alignment: .top)
             .opacity(collapsed ? 0 : 1)
-            // Cut to its size only when folded away; otherwise with room to grow under the pointer.
+            // Cut to its size only when folded away; otherwise with room for the badge of `FolderDropHint`.
             .clipShape(Rectangle().inset(by: collapsed ? 0 : -8))
             // Cancels the stack's spacing, so the folded row takes no room at all.
             .padding(.bottom, collapsed ? -2 : 0)
@@ -362,8 +353,10 @@ private struct DraggableFolderRow: View {
         .onTapGesture { toggle() }
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRename() })
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .contextMenu { Group { menu }.labelStyle(.titleAndIcon) }
-        .popover(isPresented: $customising, arrowEdge: .trailing) { FolderLookPicker(folder: folder, space: space) }
+        .contextMenu {
+            FolderMenu(folder: folder, space: space, rename: startRename, customise: { customising = true }).labelStyle(.titleAndIcon)
+        }
+        .popover(isPresented: $customising, arrowEdge: .trailing) { FolderLookPicker(folder: folder, space: space).popoverBacking() }
         .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
             if !collapsed { dragging.rowFrames[folder.id] = $0 }
         }
@@ -385,7 +378,47 @@ private struct DraggableFolderRow: View {
         .padding(.leading, inset)
     }
 
-    @ViewBuilder private var menu: some View {
+    private func toggle() {
+        guard draft == nil else { return }
+        browser.toggleFolder(folder, in: space)
+    }
+
+    private func startRename() {
+        guard draft == nil else { return }
+        draft = folder.name
+        DispatchQueue.main.async {
+            nameFocused = true
+            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+        }
+    }
+
+    private func commitRename() {
+        guard let name = draft else { return }
+        draft = nil
+        if browser.renamingFolderID == folder.id { browser.renamingFolderID = nil }
+        browser.library.renamePinnedFolder(folder.id, to: name, in: space)
+    }
+}
+
+extension Browser {
+    /// Opens or closes a folder, pinned or in Today, wherever it's shown.
+    func toggleFolder(_ folder: PinnedFolder, in space: Space) {
+        withAnimation(Motion.quick) { library.setPinnedFolder(folder.id, open: !folder.isOpen, in: space) }
+        if !folder.isOpen, folder.live != nil { library.refreshLiveFolderIfStale(folder.id, in: space) }
+    }
+}
+
+/// A folder's right-click menu, in the sidebar, the rail and the top bar.
+struct FolderMenu: View {
+    @Environment(Browser.self) private var browser
+    let folder: PinnedFolder
+    let space: Space
+    let rename: () -> Void
+    /// Nil where renaming opens the colours and icons too.
+    let customise: (() -> Void)?
+    private var isInToday: Bool { space.isTodayFolder(folder.id) }
+
+    var body: some View {
         if let live = folder.live {
             Text(live.lastError ?? browser.library.lastChecked(live, folder: folder.id).map { String(localized: "Updated ") + Self.ago.localizedString(for: $0, relativeTo: .now) } ?? String(localized: "Checking…"))
             if live.kind == .githubPullRequests {
@@ -421,7 +454,7 @@ private struct DraggableFolderRow: View {
             }
             .disabled(live.unreadCount == 0)
             Button("Copy Links as Markdown", systemImage: "link") { browser.library.copyLinksAsMarkdown(folder, in: space) }
-            Button("Rename Folder…", systemImage: "pencil") { startRename() }
+            Button("Rename Folder…", systemImage: "pencil") { rename() }
             Divider()
             Button(live.kind == .githubPullRequests ? String(localized: "Remove Pull Requests")
                    : live.kind == .gitlabMergeRequests ? String(localized: "Remove Merge Requests")
@@ -430,11 +463,11 @@ private struct DraggableFolderRow: View {
             }
             .help("Its items go too. Tabs you put in it yourself stay pinned.")
         } else {
-            Button("Rename Folder…", systemImage: "pencil") { startRename() }
-            Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: folder.isOpen ? "folder" : "folder.fill") { toggle() }
-            Button("Colour and Icon…", systemImage: "paintpalette") { customising = true }
-            if AIFeature.anyOn(in: browser.library), !folder.children.isEmpty {
-                Button("Suggest Name and Icon", systemImage: "sparkles") { browser.nameFolder(folder.id, in: space, asked: true) }
+            Button("Rename Folder…", systemImage: "pencil") { rename() }
+            Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: folder.isOpen ? "folder" : "folder.fill") { browser.toggleFolder(folder, in: space) }
+            if let customise { Button("Colour and Icon…", systemImage: "paintpalette", action: customise) }
+            if SmartFolders.shared.isOn, !folder.children.isEmpty {
+                Button("Suggest Name and Icon", systemImage: "character.cursor.ibeam") { browser.suggestName(for: folder.id, in: space, asked: true) }
             }
             if isInToday {
                 Button("Pin Folder", systemImage: "pin") {
@@ -469,46 +502,33 @@ private struct DraggableFolderRow: View {
         f.unitsStyle = .full
         return f
     }()
-
-    private func toggle() {
-        guard draft == nil else { return }
-        withAnimation(Motion.quick) { browser.library.setPinnedFolder(folder.id, open: !folder.isOpen, in: space) }
-        if !folder.isOpen, folder.live != nil { browser.library.refreshLiveFolderIfStale(folder.id, in: space) }
-    }
-
-    private func startRename() {
-        guard draft == nil else { return }
-        draft = folder.name
-        DispatchQueue.main.async {
-            nameFocused = true
-            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
-        }
-    }
-
-    private func commitRename() {
-        guard let name = draft else { return }
-        draft = nil
-        if browser.renamingFolderID == folder.id { browser.renamingFolderID = nil }
-        browser.library.renamePinnedFolder(folder.id, to: name, in: space)
-    }
 }
 
 /// Fades out a scrolling list where there's more of it past an edge, so rows melt away there instead of being cut
 /// straight through. At either end of the list that edge is left alone.
 private struct ScrollFade: ViewModifier {
-    /// How much of the list is hidden past each edge.
-    let above: CGFloat
-    let below: CGFloat
+    let place: ListScroll
+    let axis: Axis
     private static let depth: CGFloat = 28
     /// Slow at both ends: a plain ramp shows as a band where it starts.
     private static let curve: [Double] = (0...8).map { let t = Double($0) / 8; return t * t * (3 - 2 * t) }
 
     func body(content: Content) -> some View {
         content.mask {
-            VStack(spacing: 0) {
-                edge(hidden: above, from: .top, to: .bottom)
-                Rectangle()
-                edge(hidden: below, from: .bottom, to: .top)
+            // From the leading edge in right-to-left too: a scroll view's offset is mirrored with its content.
+            let before = place.offset, after = place.maxOffset - place.offset
+            if axis == .vertical {
+                VStack(spacing: 0) {
+                    edge(hidden: before, from: .top, to: .bottom).frame(height: Self.depth)
+                    Rectangle()
+                    edge(hidden: after, from: .bottom, to: .top).frame(height: Self.depth)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    edge(hidden: before, from: .leading, to: .trailing).frame(width: Self.depth)
+                    Rectangle()
+                    edge(hidden: after, from: .trailing, to: .leading).frame(width: Self.depth)
+                }
             }
         }
     }
@@ -517,12 +537,13 @@ private struct ScrollFade: ViewModifier {
     private func edge(hidden: CGFloat, from: UnitPoint, to: UnitPoint) -> some View {
         let strength = Double(min(max(hidden / Self.depth, 0), 1))
         return LinearGradient(colors: Self.curve.map { .black.opacity(1 - strength * (1 - $0)) }, startPoint: from, endPoint: to)
-            .frame(height: Self.depth)
+            // The stack mirrors in right-to-left, a gradient's own points don't.
+            .flipsForRightToLeftLayoutDirection(true)
     }
 }
 
 extension View {
-    func scrollFade(above: CGFloat, below: CGFloat) -> some View { modifier(ScrollFade(above: above, below: below)) }
+    func scrollFade(_ place: ListScroll, axis: Axis = .vertical) -> some View { modifier(ScrollFade(place: place, axis: axis)) }
 }
 
 /// How a pinned folder's line looks: its icon, name, and when closed, how many tabs it holds.
@@ -628,7 +649,7 @@ struct LiveFolderIcon: View {
     }
 }
 
-private struct FolderIcon: View {
+struct FolderIcon: View {
     let folder: PinnedFolder
 
     var body: some View {
@@ -715,12 +736,8 @@ private struct NewTabRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 16, height: 16)
-                // More than the text: at this size less wouldn't show.
-                .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             if !compact {
-                // Grows from its left edge, so it stays lined up with the tab titles below.
                 Text("New Tab")
-                    .scaleEffect(hovering && !Motion.reduced ? 1.06 : 1, anchor: .leading)
                 Spacer()
             }
         }
@@ -736,7 +753,7 @@ private struct NewTabRow: View {
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .contextMenu {
             NewTabMenuItems()
-            if browser.canTidyTabs(in: browser.currentSpace) { Button("Tidy Tabs", systemImage: "wand.and.sparkles") { browser.tidyTabs() } }
+            if browser.canTidyTabs(in: browser.currentSpace) { Button("Tidy Tabs", systemImage: "rectangle.3.group") { browser.tidyTabs() } }
             if canClear {
                 Button("Clear Today's Tabs…", systemImage: "xmark.circle") {
                     withAnimation(Motion.spring) { browser.clearToday() }
@@ -748,8 +765,8 @@ private struct NewTabRow: View {
     }
 }
 
-/// A tab under the pointer, as the pinned tiles do it (`FavoriteTile`): it grows a little, and the
-/// active one, which has a fill of its own already, gets a light wash over it.
+/// A tab under the pointer. Its fill says so (see the rows); the active one, which has a fill of its own
+/// already, gets a light wash over it. It never changes size: the rows are 2 pt apart, and scaled text blurs.
 private struct TabHover: ViewModifier {
     let hovering: Bool
     let selected: Bool
@@ -761,7 +778,6 @@ private struct TabHover: ViewModifier {
                     .fill(.white.opacity(hovering && selected ? 0.08 : 0))
                     .allowsHitTesting(false)
             }
-            .scaleEffect(hovering && !Motion.reduced ? 1.03 : 1)
     }
 }
 
@@ -949,9 +965,6 @@ struct CompactTabRow: View {
     /// Drawn under the pointer while dragged.
     var isLifted = false
     @State private var hovering = false
-    /// The tile's frame in the sidebar's coordinate space, to know when the rail's scroll clip
-    /// would reach the badge's upward overhang.
-    @State private var tileFrame: CGRect?
     /// An AppKit anchor on the tile, so the hover poller can reason in window points.
     @State private var anchor = PopupAnchor()
     /// SpikeBrowsa screenshots can't synthesize a real pointer hover (tracking areas ignore
@@ -993,10 +1006,9 @@ struct CompactTabRow: View {
     /// overhang whenever the rail is scrolled. A tile near that edge tucks the badge flush with
     /// its own top edge instead (the trailing overhang never clips), so the box is only ever cut
     /// together with the tile itself, the way any scrolled content is.
-    private var badgeTucked: Bool {
-        guard let tileFrame else { return false }
-        return tileFrame.minY < dragging.railListTop + Self.badgeOverhang
-    }
+    /// Only the answer is kept, not the tile's frame: the frame changes on every frame of a scroll, and
+    /// would re-render every tile with it.
+    @State private var badgeTucked = false
 
     /// Keep the preview arrow below the close badge. A tucked badge sits 6pt lower, so it needs
     /// the bottom attachment; the regular badge clears at three-quarters down the row.
@@ -1025,7 +1037,7 @@ struct CompactTabRow: View {
                 .frame(width: tile, height: tile)
                 .liquidGlass(browser.liquidGlass(for: .activeTab) && selected,
                              in: .rect(cornerRadius: 9, style: .continuous))
-                .shadow(color: .black.opacity(selected ? 0.08 : 0), radius: 1.5, y: 1)
+                .shadow(color: .black.opacity(selected && !browser.liquidGlass(for: .activeTab) ? 0.08 : 0), radius: 1.5, y: 1)
             ZStack {
                 TabIcon(tab: tab, size: iconSize)
                     .opacity(tab.isLoading && tab.estimatedProgress < 0.5 ? 0.35 : 1)
@@ -1050,7 +1062,9 @@ struct CompactTabRow: View {
                 .allowsHitTesting(false)
         }
         .contentShape(.rect)
-        .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: { tileFrame = $0 }
+        .onGeometryChange(for: Bool.self) { [top = dragging.railListTop] in
+            $0.sidebarFrame.minY < top + Self.badgeOverhang
+        } action: { badgeTucked = $0 }
         .onTapGesture { browser.clickTab(tab) }
         .onHover { h in if h { claimHover() } }
 
@@ -1235,7 +1249,7 @@ struct TabMenu: View {
             Button(muted ? String(localized: "Unmute Site") : String(localized: "Mute Site"), systemImage: muted ? "speaker.wave.2" : "speaker.slash") { browser.library.setMuted(!muted, siteOf: tab) }
         }
         if tab.media.hasVideo {
-            Button("Play Video on a TV…", systemImage: "airplay.video") { browser.library.existingController(for: tab)?.page.media(.chooseScreen) }
+            Button("Play Video on a TV…", systemImage: "airplay.video") { browser.library.videoPiP.playOnTV(tab) }
         }
         Button("Offload Tab", systemImage: "moon.zzz") {
             withAnimation(Motion.snappy) { browser.offload(tab) }
@@ -1312,10 +1326,7 @@ private struct MoveToMenu: View {
                 }
                 if !tab.isPinned, let id = tab.todayFolderID, space.isTodayFolder(id) {
                     Button("Out of Folder", systemImage: "folder.badge.minus") {
-                        withAnimation(Motion.snappy) {
-                            for t in browser.rowTabs(tab) { t.todayFolderID = nil }
-                            browser.scheduleSave()
-                        }
+                        withAnimation(Motion.snappy) { browser.takeOutOfFolder(tab, in: space) }
                     }
                 }
                 if !space.todayFolders.isEmpty, !folders.isEmpty { Divider() }
@@ -1361,8 +1372,8 @@ private struct MoveToMenu: View {
 // MARK: - Downloads
 
 /// The sidebar's button for the right panel: opens it on the tool last used, and closes it again. While
-/// files download the toolbox turns into an arrow in a ring that fills up, and the button opens Downloads;
-/// when they're in, a tick shows for a moment before the toolbox comes back.
+/// files download the panel icon turns into an arrow in a ring that fills up, and the button opens Downloads;
+/// when they're in, a tick shows for a moment before the panel icon comes back.
 struct DownloadsButton: View {
     private enum Phase { case idle, running, finished }
 
@@ -1395,13 +1406,12 @@ struct DownloadsButton: View {
                     }
                     .transition(.scale(scale: 0.55).combined(with: .opacity))
                 }
-                Image(systemName: phase == .idle ? "latch.2.case" : phase == .running ? "arrow.down" : "checkmark")
+                Image(systemName: phase == .idle ? "sidebar.trailing" : phase == .running ? "arrow.down" : "checkmark")
                     .font(.system(size: 13, weight: downloading ? .bold : .medium))
                     .contentTransition(.symbolEffect(.replace))
                     .scaleEffect(downloading ? 0.76 : 1)
             }
             .frame(width: 20, height: 20)
-            .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             .frame(width: 28, height: 26)
             .background(showing || hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                         in: .rect(cornerRadius: 6, style: .continuous))
