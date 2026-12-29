@@ -13,6 +13,8 @@ extension Library {
         let manifest: ExtensionManifest
         /// Plain-language lines for the add sheet, sites folded into one.
         var permissions: [PermissionSummary] { manifest.permissionSummary }
+        /// What it may ask for once it's added. It has none of it until you say yes.
+        var optional: [PermissionSummary] { manifest.optionalSummary }
         var isVerified: Bool { VerifiedExtensions.contains(item.source) }
 
         /// The manifest's largest icon, from the downloaded or picked folder.
@@ -114,6 +116,11 @@ extension Library {
     func siteAccess(_ id: String) -> ExtensionSiteAccess { engine.extensionSiteAccess(id: id) }
 
     func setSiteAccess(_ id: String, _ access: ExtensionSiteAccess) { engine.setExtension(id: id, siteAccess: access) }
+
+    /// What you allowed it after adding it: permission names and site patterns.
+    func optionalAccess(_ id: String) -> Set<String> { engine.extensionOptionalAccess(id: id) }
+
+    func setOptionalAccess(_ id: String, _ items: Set<String>, allowed: Bool) { engine.setExtension(id: id, optional: items, allowed: allowed) }
 
     func setExtension(_ id: String, enabled: Bool) {
         extensionCatalog.setEnabled(enabled, id: id)

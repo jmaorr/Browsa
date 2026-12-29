@@ -119,9 +119,9 @@ enum ExtensionCompat {
             }
             manifest["background"] = background
         }
-        // The compat script's WebSocket stand-in talks to Browsa over native messaging.
+        // The compat script talks to Browsa over native messaging: its WebSocket stand-in, chrome.permissions.
         var permissions = (manifest["permissions"] as? [String]) ?? []
-        if manifest["background"] != nil, !permissions.contains("nativeMessaging") {
+        if !permissions.contains("nativeMessaging") {
             permissions.append("nativeMessaging")
             manifest["permissions"] = permissions
         }

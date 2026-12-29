@@ -39,9 +39,10 @@ put "$dmg" "mac/releases/Browsa.dmg" application/x-apple-diskimage
 put "$releases/appcast.xml" "mac/appcast.xml" "application/rss+xml; charset=utf-8"
 
 echo "==> Checking what browsa.app serves"
-live=$(curl -fsS https://browsa.app/mac/appcast.xml)
-print -r -- "$live" | grep -q "<sparkle:shortVersionString>$version<" || { echo "the live appcast doesn't list $version" >&2; exit 1; }
-print -r -- "$live" | cmp -s - "$releases/appcast.xml" || { echo "the live appcast differs from $releases/appcast.xml" >&2; exit 1; }
+live=$(mktemp)
+curl -fsS https://browsa.app/mac/appcast.xml -o "$live"
+grep -q "<sparkle:shortVersionString>$version<" "$live" || { echo "the live appcast doesn't list $version" >&2; exit 1; }
+cmp -s "$live" "$releases/appcast.xml" || { echo "the live appcast differs from $releases/appcast.xml" >&2; exit 1; }
 for f in "Browsa-$version.zip" "Browsa-$version.dmg" Browsa.dmg; do
   curl -fsSI "https://browsa.app/mac/releases/$f" >/dev/null || { echo "https://browsa.app/mac/releases/$f doesn't load" >&2; exit 1; }
 done

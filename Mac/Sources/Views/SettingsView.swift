@@ -26,8 +26,6 @@ struct SettingsView: View {
         Pane(id: "privacy", title: String(localized: "Privacy"), symbol: "hand.raised"),
         Pane(id: "accessibility", title: String(localized: "Accessibility"), symbol: "accessibility"),
         Pane(id: "shortcuts", title: String(localized: "Shortcuts"), symbol: "keyboard"),
-        // Chat and coding agents. Still "agents": the id is saved, and other places open the pane by it.
-        Pane(id: "agents", title: String(localized: "AI"), symbol: "sparkles"),
         Pane(id: "sync", title: String(localized: "Sync"), symbol: "arrow.triangle.2.circlepath"),
         Pane(id: "engine", title: String(localized: "Advanced"), symbol: "gearshape.2"),
     ]
@@ -42,9 +40,8 @@ struct SettingsView: View {
             }
         }
         .frame(width: width)
-        // Routing moved to the Library (Space Routing).
+        // Routing and agents moved to the Library: a saved tab that's gone opens General.
         .onAppear {
-            if tab == "chat" { tab = "agents" }
             if tab == "audio" { tab = "engine" }   // Media & Calls: now in Tabs and Advanced.
             if !visiblePanes.contains(where: { $0.id == tab }) { tab = "general" }
         }
@@ -73,7 +70,6 @@ struct SettingsView: View {
         case "shortcuts": ShortcutSettings()
         case "privacy": PrivacySettings()
         case "accessibility": AccessibilitySettings()
-        case "agents": AISettings()
         case "sync": SyncSettings()
         case "engine": EngineSettings()
         default: GeneralSettings()
@@ -121,11 +117,12 @@ private struct GeneralSettings: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                EmailLinksRow()
                 LabeledContent {
                     Button("Open…") { openLibrary("space-routing") }
                 } label: {
                     Text("Space Routing")
-                    Text("For sites you open in Browsa itself: each goes to the Space it belongs to.")
+                    Text("Send some sites to a Space of their own or a little window, from other apps and from new tabs.")
                 }
             }
             Section("Search") {
@@ -171,6 +168,12 @@ private struct GeneralSettings: View {
                 } label: {
                     Text("Library")
                     Text("Turn tools on or off, add extensions, and edit your Boosts and Live Folders.")
+                }
+                LabeledContent {
+                    Button("Open…") { openLibrary("agents") }
+                } label: {
+                    Text("Agents")
+                    Text("Connect Claude Code, Codex and other coding agents.")
                 }
             }
             if Updates.isEnabled {
@@ -298,6 +301,36 @@ private struct AppearanceSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
+            Section {
+                LayoutPictureRow()
+                TabPlacementPicker(selection: $browser.tabLayout)
+                    .padding(.vertical, 4)
+                if browser.tabLayout == .sidebar {
+                    LabeledContent("Sidebar") {
+                        GlassTabs(selection: $browser.tabDensity, options: [.comfortable, .compact], size: .small) {
+                            $0 == .compact ? String(localized: "Collapsed") : String(localized: "Expanded")
+                        }
+                    }
+                }
+                LabeledContent {
+                    if addressPlacements.count > 1 {
+                        GlassTabs(selection: $browser.addressBarPlacement, options: addressPlacements, size: .small) { $0.title }
+                    } else {
+                        Text(addressPlacements[0].title)
+                    }
+                } label: {
+                    Text("Address Bar")
+                    Text(addressPlacementDetail)
+                }
+                if browser.addressBarPlacement == .floating {
+                    Toggle(isOn: $browser.addressBarAutoHide) {
+                        Text("Auto-Hide the Handle")
+                        Text("It shows when you point at the top of the page, and leaves as you scroll down.")
+                    }
+                }
+            } header: {
+                Text("Layout")
+            }
             Section("Look") {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -315,81 +348,55 @@ private struct AppearanceSettings: View {
                 }
                 LiquidGlassSettingsRow()
             }
-            Section("Layout") {
-                TabPlacementPicker(selection: $browser.tabLayout)
-                if browser.tabLayout == .sidebar {
-                    Picker("Sidebar", selection: $browser.tabDensity) {
-                        Text("Expanded").tag(TabDensity.comfortable)
-                        Text("Collapsed").tag(TabDensity.compact)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                if addressPlacements.count == 1 {
-                    LabeledContent("Address bar") {
-                        Text(addressPlacements[0].title).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Picker("Address bar", selection: $browser.addressBarPlacement) {
-                        ForEach(addressPlacements, id: \.self) { placement in
-                            Text(placement.title).tag(placement)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
-                Text(addressPlacementDetail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if browser.addressBarPlacement == .floating {
-                    Toggle(isOn: $browser.addressBarAutoHide) {
-                        VStack(alignment: .leading) {
-                            Text("Auto-hide the handle")
-                            Text("It shows when you point at the top of the page, and leaves as you scroll down.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            if browser.tabLayout == .sidebar {
+            if browser.tabLayout == .sidebar, browser.tabDensity == .compact {
                 CollapsedSidebarSettings()
             }
+            Section { AppIconCard() }
         }
         .formStyle(.grouped)
     }
 
     private var addressPlacements: [AddressBarPlacement] { browser.addressBarPlacements }
 
-    private var addressPlacementDetail: String {
+    private var addressPlacementDetail: LocalizedStringKey {
         switch (browser.tabLayout, browser.addressBarPlacement) {
-        case (.sidebar, .sidebar):
-            String(localized: "Navigation and the address pill stay in the expanded sidebar.")
-        case (.sidebar, .top):
-            browser.tabDensity == .compact
-                ? String(localized: "The collapsed rail keeps navigation and the address pill in the top bar. Choose Expanded above to restore the sidebar, or use its button to hide it.")
-                : String(localized: "Navigation and the address pill sit in a top bar above the sidebar and page.")
-        case (.top, .top):
-            String(localized: "A navigation and address row sits below the tab chips, inside the same top bar.")
-        case (.top, .tabBar):
-            String(localized: "Press the current tab to edit or copy its address; there is no separate address pill.")
-        case (_, .integrated):
-            String(localized: "A plain bar across the top of the page, in the page's own colour, with the address and the page's title.")
-        case (_, .floating):
-            String(localized: "A small handle at the top of the page opens a glass address bar. Pulling the page down past its top does too.")
-        default:
-            String(localized: "Choose where navigation and the address pill live.")
+        case (_, .integrated): "A plain bar on the page, in the page's own colour."
+        case (_, .floating): "Glass over the page, from a handle at the top."
+        case (.top, .tabBar): "Press the tab you're on to edit its address."
+        case (.top, _): "In a row of its own under the tabs."
+        case (_, .sidebar): "At the top of the sidebar, above your tabs."
+        case (_, _): browser.tabDensity == .compact ? "The collapsed sidebar keeps it above the page." : "In a bar above the page."
         }
+    }
+}
+
+/// The window picture on a wash of the colour of the Space you're in, over the layout choices.
+private struct LayoutPictureRow: View {
+    @Environment(Library.self) private var library
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let space = library.activeWindow?.currentSpace
+        let color = space.map { SpacePalette.color(for: $0) } ?? .accentColor
+        LayoutPicture(space: space, layout: library.layoutPreferences, glass: library.liquidGlassConfiguration)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .frame(height: 316)
+            .background {
+                LinearGradient(colors: [color.opacity(colorScheme == .dark ? 0.34 : 0.22), color.opacity(colorScheme == .dark ? 0.14 : 0.08)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            .clipShape(.rect(cornerRadius: 14, style: .continuous))
+            .padding(.vertical, 2)
     }
 }
 
 /// How tabs open, age and switch, and what windows share.
 private struct TabsSettings: View {
     @Environment(Library.self) private var browser
-    @AppStorage(TidyPrompt.key) private var offersToTidy = true
     @AppStorage(Browser.recentTabsKey) private var controlTabRecentOrder = true
     @AppStorage(VideoPiP.autoKey) private var videoPiPOnTabSwitch = true
     @AppStorage(VideoPiP.spaceKey) private var videoPiPOnSpaceSwitch = true
-
-    @AppStorage(AppPreview.key) private var previewsPinnedApps = false
 
     var body: some View {
         @Bindable var browser = browser
@@ -399,6 +406,14 @@ private struct TabsSettings: View {
                     Text("At the top").tag(false)
                     Text("Below the current tab").tag(true)
                 }
+                Picker("Unload inactive tabs after", selection: $browser.unloadAfterMinutes) {
+                    ForEach(UnloadRules.periods) { Text($0.title).tag($0.minutes) }
+                    // A value the list doesn't have (a later build's) is shown as it is, and left alone.
+                    if let other = UnloadRules.unlistedTitle(browser.unloadAfterMinutes) {
+                        Text(other).tag(browser.unloadAfterMinutes)
+                    }
+                }
+                .help("The page reloads where you left it. Pinned tabs and favourites stay, and so do tabs that are playing, have unsent text or can send you notifications.")
                 Picker("Archive tabs after", selection: $browser.settings.archiveAfterHours) {
                     // The one list both apps offer (`ArchiveRules.periods`), so a synced choice is always one
                     // this Mac could have made.
@@ -407,13 +422,6 @@ private struct TabsSettings: View {
                     // left alone until another is picked.
                     if let other = GeneralSettings.unlistedArchivePeriod(browser.settings.archiveAfterHours) {
                         Text(other).tag(browser.settings.archiveAfterHours)
-                    }
-                }
-                Toggle(isOn: $offersToTidy) {
-                    VStack(alignment: .leading) {
-                        Text("Offer to tidy old tabs")
-                        Text("Once a day at most, when \(TidyPrompt.enough) or more tabs haven’t been used for three days.")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Toggle(isOn: $controlTabRecentOrder) {
@@ -427,13 +435,6 @@ private struct TabsSettings: View {
                     VStack(alignment: .leading) {
                         Text("Preview tabs on hover")
                         Text("Compact and top tabs start with this on. Rest the pointer briefly to see the page.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Toggle(isOn: $previewsPinnedApps) {
-                    VStack(alignment: .leading) {
-                        Text("Glance at pinned web apps")
-                        Text("Rest the pointer on a pinned or favourite mail, calendar or work app to see it as it is now. A calendar shows your next meeting.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -865,7 +866,7 @@ private struct PrivacySettings: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text("Encrypted site lookups")
-                        Text("Hides the sites you look up from your network. The service you pick sees them instead.")
+                        Text("Your network can’t read or change the lookups, though it still sees which sites you connect to. The service you pick sees them instead.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -873,7 +874,7 @@ private struct PrivacySettings: View {
                     Text("Sites that only open on a work or hotel network may not load. A VPN extension does its own lookups.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                protection(String(localized: "New extensions see nothing until you click them"), String(localized: "Change it for each extension in the Library."))
+                protection(String(localized: "New extensions see nothing until you click them"), String(localized: "Unless you choose otherwise when adding one. Change it in the Library."))
             } header: {
                 Text("Protection")
             } footer: {
@@ -1172,41 +1173,54 @@ struct AddExtensionSheet: View {
     let preview: Library.ExtensionPreview
     let add: (ExtensionSiteAccess) -> Void
     let cancel: () -> Void
-    /// Nothing until you click it, unless you say so here.
-    @State private var access = ExtensionSiteAccess.whenClicked
+    @State private var access: ExtensionSiteAccess
+
+    init(preview: Library.ExtensionPreview, add: @escaping (ExtensionSiteAccess) -> Void, cancel: @escaping () -> Void) {
+        self.preview = preview
+        self.add = add
+        self.cancel = cancel
+        _access = State(initialValue: Self.suggestedAccess(for: preview.item.id))
+    }
+
+    /// Nothing until you click it, unless you say so here. The password managers and blockers Browsa has tested start with
+    /// every site: they do nothing by themselves without it, and would look broken.
+    static func suggestedAccess(for id: String) -> ExtensionSiteAccess {
+        let tested = LibraryCatalog.verified.first { "chrome:" + $0.id == id }
+        return ["Passwords", "Privacy"].contains(tested?.category) ? .everySite : .whenClicked
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 6) {
-                ExtensionIcon(image: preview.icon, size: 64)
-                    .padding(.bottom, 4)
-                Text("Add \u{201C}\(preview.item.name)\u{201D} to Browsa?")
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(preview.item.source.label) · Version \(preview.item.version)")
-                    .font(.callout).foregroundStyle(.secondary)
+                AddSheetHeader(title: String(localized: "Add \u{201C}\(preview.item.name)\u{201D} to Browsa?"),
+                               detail: String(localized: "\(preview.item.source.label) · Version \(preview.item.version)")) {
+                    ExtensionIcon(image: preview.icon, size: 64)
+                }
                 if preview.item.source.isFromStore { VerifiedTag(isVerified: preview.isVerified) }
             }
-            if !preview.permissions.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("It will be able to").font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                    ViewThatFits(in: .vertical) {
-                        permissionList
-                        ScrollView { permissionList }.scrollIndicators(.automatic)
-                    }
-                    .frame(maxHeight: 240)
-                    .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
+            if !preview.permissions.isEmpty || !preview.optional.isEmpty {
+                // One list, so what it may ask for never pushes out what it gets.
+                AddSheetCard {
+                    if !preview.permissions.isEmpty { AbilityList(title: String(localized: "It will be able to"), lines: preview.permissions) }
+                    if !preview.permissions.isEmpty, !preview.optional.isEmpty { Divider().padding(.horizontal, 14) }
+                    if !preview.optional.isEmpty { AbilityList(title: String(localized: "It may ask you later to"), lines: preview.optional) }
                 }
             }
             if !preview.manifest.hostPermissions.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent("Sites it can see") { SiteAccessPicker(access: $access) }
+                    HStack {
+                        Text("Sites it can see")
+                        Spacer(minLength: 8)
+                        SiteAccessPicker(access: $access)
+                    }
                     Text(access.detail + (access == .whenClicked ? String(localized: " Password managers and blockers need every site to work by themselves.") : ""))
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.callout)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
             }
             if preview.item.id == OnePasswordSetup.catalogID { OnePasswordTip() }
             if preview.item.source.isFromStore {
@@ -1215,42 +1229,10 @@ struct AddExtensionSheet: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 10) {
-                Button(action: cancel) { Text("Not Now").frame(maxWidth: .infinity) }
-                    .buttonStyle(.glass)
-                    .keyboardShortcut(.cancelAction)
-                Button { add(access) } label: { Text("Add Extension").frame(maxWidth: .infinity) }
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .controlSize(.large)
-            .buttonBorderShape(.capsule)
+            AddSheetButtons(no: String(localized: "Not Now"), yes: String(localized: "Add Extension")) { $0 ? add(access) : cancel() }
         }
         .padding(24)
         .frame(width: 400)
-    }
-
-    private var permissionList: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(preview.permissions, id: \.self) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: line.symbol)
-                        .foregroundStyle(.tint)
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(line.text).fixedSize(horizontal: false, vertical: true)
-                        if !line.sites.isEmpty {
-                            Text(line.sites.joined(separator: "\n"))
-                                .font(.caption).foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-            }
-        }
-        .font(.callout)
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1292,110 +1274,6 @@ struct VerifiedTag: View {
         .background(.quaternary, in: .capsule)
     }
 }
-
-// MARK: - Agents
-
-/// Coding agents over MCP: on or off, how to connect, which sites they may act on.
-/// Settings › AI: chat about the page you're on, then the coding agents that can use the browser.
-private struct AISettings: View {
-    @Environment(Library.self) private var library
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: Binding(get: { AIFeature.anyOn(in: library) }, set: { AIFeature.setAll($0, in: library) })) {
-                    Text("AI features")
-                    Text(AIFeature.anyOn(in: library) ? String(localized: "Turn this off and nothing in Browsa uses AI.") : String(localized: "Everything that uses AI is off.")).font(.caption)
-                }
-                if AIFeature.anyOn(in: library) {
-                    ConfigureGroup {
-                        ForEach(AIFeature.allCases) { feature in
-                            ConfigureToggle(title: feature.title, detail: feature.detail, symbol: feature.symbol,
-                                            isOn: Binding(get: { feature.isOn(in: library) }, set: { feature.set($0, in: library) }))
-                        }
-                    }
-                }
-            }
-            if AIFeature.agents.isOn(in: library) { AgentSettingsSections() }
-        }
-        .formStyle(.grouped)
-        .animation(Motion.snappy, value: AIFeature.allCases.map { $0.isOn(in: library) })
-        // What each agent has: added, with which token. Again when agents are turned on.
-        .task(id: library.agents.isEnabled) { if library.agents.isEnabled { await library.agents.refreshSetup() } }
-    }
-}
-
-private struct AgentSettingsSections: View {
-    @Environment(Library.self) private var library
-    @State private var revealToken = false
-    private var agents: AgentBridge { library.agents }
-
-    var body: some View {
-        Group {
-            Section {
-                LabeledContent("Status", value: agents.problemDescription ?? (agents.isRunning ? String(localized: "Ready on port \(String(AgentBridge.port))") : String(localized: "Starting…")))
-            } header: {
-                Text("Coding agents")
-            } footer: {
-                Text("Claude Code, Codex, Grok Build and others connect over MCP, from this Mac only. They work in their own Agent space and ask before touching your tabs.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if agents.isEnabled {
-                Section {
-                    if let at = agents.lastRejected { AgentRejectedNote(at: at) }
-                    ForEach(AgentClient.allCases) { AgentSettingsRow(client: $0, agents: agents) }
-                } header: {
-                    Text("Connect your agent")
-                } footer: {
-                    Text("Add sets up the agent, token included. Connected ticks on its first session.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    LabeledContent("URL") {
-                        HStack(spacing: 8) {
-                            Text(agents.endpoint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            CopyCapsule(title: String(localized: "Copy"), text: agents.endpoint, systemStyle: true).controlSize(.small)
-                        }
-                    }
-                    LabeledContent("Header") {
-                        HStack(spacing: 8) {
-                            // Shown, it takes as many lines as it needs: a token cut short is no use to read or select.
-                            Text("Authorization: Bearer " + (revealToken ? agents.token : String(repeating: "•", count: 8)))
-                                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                                .multilineTextAlignment(.trailing)
-                                .lineLimit(revealToken ? nil : 1)
-                                .fixedSize(horizontal: !revealToken, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                            Button(revealToken ? String(localized: "Hide") : String(localized: "Show")) { revealToken.toggle() }
-                                .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle).controlSize(.small)
-                                .fixedSize()
-                            CopyCapsule(title: String(localized: "Copy"), text: "Authorization: Bearer \(agents.token)", systemStyle: true).controlSize(.small)
-                        }
-                    }
-                } header: {
-                    Text("Any other agent")
-                } footer: {
-                    HStack(spacing: 4) {
-                        Text("Anything that speaks MCP over HTTP works, from this Mac only.")
-                        Link("Help connecting", destination: URL(string: "https://browsa.app/mac/developers/#connect")!)
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    Text(agents.allowedTabCount == 0 ? String(localized: "None of your tabs") : agents.allowedTabCount == 1 ? String(localized: "1 of your tabs") : String(localized: "\(agents.allowedTabCount) of your tabs"))
-                    if agents.grants.contains(.yourTabs) { Text("The list of your open tabs") }
-                    if !agents.grants.isEmpty { Button("Forget All") { agents.forgetGrants() }.buttonStyle(.glass).buttonBorderShape(.capsule) }
-                } header: {
-                    Text("Allowed until you quit")
-                } footer: {
-                    Text("The Agent space is the agent's own and never asks. Your own tabs ask first, in the Agents panel.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-}
-
 
 // MARK: - Shortcuts
 

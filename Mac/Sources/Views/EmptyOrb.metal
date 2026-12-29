@@ -1,96 +1,148 @@
 #include <SwiftUI/SwiftUI_Metal.h>
 using namespace metal;
 
-static float orbHash(float2 p) {
+// Browsa's orb: one smooth surface of slow liquid, coloured only by its height. There's no lamp and no gloss.
+// What looks like light is the surface climbing through the ramp of colours from `OrbColors`.
+
+/// How the liquid lies (`OrbShape.form`): how many folds, how stirred, how bright the crests, the height of the edge,
+/// the part of the ramp it uses, how much of a second sheet there is, and whether it moves in a loop.
+struct OrbForm { float folds, swirl, lift, rim, low, high, layers, loops; };
+
+static float orbGrain(float2 p) {
     float3 q = fract(float3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
 }
 
-static float orbNoise(float2 p) {
-    const float2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    return mix(mix(orbHash(i), orbHash(i + float2(1, 0)), u.x),
-               mix(orbHash(i + float2(0, 1)), orbHash(i + float2(1, 1)), u.x), u.y);
+/// The colour at a height, with how solid it is there: the lowest parts open onto the inside of the ball.
+/// A smooth curve through all eleven colours: straight steps between them show as stripes at this size.
+static float4 orbColor(float x, device const float *ramp) {
+    const float at[11] = { 0, 0.10, 0.22, 0.34, 0.46, 0.60, 0.70, 0.78, 0.86, 0.93, 1 };
+    const float solid[11] = { 0, 0.30, 0.80, 0.95, 1, 1, 1, 1, 1, 1, 1 };
+    x = saturate(x);
+    int i = 0;
+    while (i < 9 && x > at[i + 1]) { i++; }
+    const int n[4] = { max(i - 1, 0), i, i + 1, min(i + 2, 10) };
+    float4 c[4];
+    for (int k = 0; k < 4; k++) { c[k] = float4(ramp[n[k] * 3], ramp[n[k] * 3 + 1], ramp[n[k] * 3 + 2], solid[n[k]]); }
+    const float wide = at[i + 1] - at[i], t = (x - at[i]) / wide, t2 = t * t, t3 = t2 * t;
+    const float4 leaving = (c[2] - c[0]) / (at[n[2]] - at[n[0]]) * wide, arriving = (c[3] - c[1]) / (at[n[3]] - at[n[1]]) * wide;
+    return saturate((2 * t3 - 3 * t2 + 1) * c[1] + (t3 - 2 * t2 + t) * leaving + (3 * t2 - 2 * t3) * c[2] + (t3 - t2) * arriving);
 }
 
-/// The app icon's colours, dark to light: oxblood, red, orange, amber, yellow.
-static float3 orbHeat(float x) {
-    const float3 c[5] = { float3(0.30, 0.03, 0.02), float3(0.80, 0.14, 0.03), float3(0.96, 0.40, 0.04),
-                          float3(0.98, 0.64, 0.10), float3(0.99, 0.86, 0.34) };
-    const float v = saturate(x) * 4.0;
-    const int i = int(min(floor(v), 3.0));
-    return mix(c[i], c[i + 1], smoothstep(0.0, 1.0, v - float(i)));
+/// Stirs the plane with three slow sines, each bending the last: thick liquid, with no noise in it. Everything
+/// moves in circles, so a full `turn` comes back to where it began.
+static float2 orbStir(float2 p, float2 s, float turn, float swirl) {
+    for (int k = 1; k < 4; k++) {
+        const float i = float(k), way = (k % 2 == 0 ? -turn : turn) + s.x * i;
+        p += swirl / i * sin(i * 1.35 * p.yx + s * (1.0 + 0.7 * i) + 0.9 * float2(cos(way), sin(way)));
+    }
+    return p;
 }
 
-/// How high the liquid stands at a point, in a few broad folds. `turn` comes back as a second, slower field.
-static float orbFold(float2 p, float time, thread float &turn) {
-    const float2 q = float2(orbNoise(p + float2(time * 0.050, -time * 0.035)),
-                            orbNoise(p + float2(5.2 - time * 0.040, 1.3 + time * 0.045)));
-    const float2 r = float2(orbNoise(p + 2.3 * q + float2(1.7 + time * 0.060, 9.2)),
-                            orbNoise(p + 2.3 * q + float2(8.3, 2.8 - time * 0.055)));
-    turn = r.y;
-    return 0.5 + 0.5 * sin(6.2831853 * (0.95 * r.x + 0.55 * q.y + 0.22 * p.x));
+/// One fold: which side of it a point is on (`line`), and how soft it is there. Sharp at one end, melting at the other.
+static float orbFold(float2 w, float angle, float2 middle, float curl, thread float &soft) {
+    const float2 d = float2(cos(angle), sin(angle)), v = w - middle;
+    const float along = dot(v, float2(-d.y, d.x));
+    soft = mix(0.012, 0.6, smoothstep(-0.7, 0.8, along));
+    return dot(v, d) + curl * along * along;
 }
 
-/// Browsa's orb from the app icon, huge and at rest. Quiet, it's liquid in the Space's own colour; the
-/// icon's heat comes up in it around `pointer`, and all over as `wake` goes to 1. Only the orb and a little
-/// light around it are drawn, so whatever is behind shows everywhere else. `heat` is 0 for a private Space.
-[[ stitchable ]] half4 emptyOrb(float2 position, half4 color, float2 center, float radius, float time,
-                                float2 pointer, float wake, float3 tint, float dark, float heat, float shown) {
+/// Lays one sheet over another: bright at the crest, in shadow just beneath it.
+static float orbOver(float under, float top, float line, float soft, float lift, float pixel) {
+    const float sharp = 1.0 - smoothstep(0.02, 0.5, soft);
+    top += lift * 1.05 * exp(-max(line, 0.0) / 0.26) * sharp;
+    under *= 1.0 - 0.8 * exp(min(line, 0.0) / 0.30) * sharp;
+    soft = max(soft, pixel);
+    return mix(under, top, smoothstep(-soft, soft, line));
+}
+
+/// Two sheets of liquid, folded over each other and circling the middle, so there's always a fold in view.
+/// `pixel` is how much of the surface one point covers: no edge is sharper than that.
+static float orbHeight(float2 p, float4 seed, float turn, OrbForm form, float pixel) {
+    const float2 w = orbStir(p, seed.xy, turn, form.swirl) - orbStir(float2(0), seed.xy, turn, form.swirl);
+    const float2 u = orbStir(p * 0.9, seed.zw, turn, form.swirl) - orbStir(float2(0), seed.zw, turn, form.swirl);
+    const float a = 0.5 + 0.5 * sin(form.folds * (w.x + 0.55 * w.y) + seed.x * 3.0 + 0.8 * sin(turn + seed.y));
+    const float b = 0.5 + 0.5 * sin(form.folds * 1.15 * (u.x - 0.5 * u.y) + seed.z * 3.0 + 0.8 * cos(turn));
+    float soft;
+    const float2 m1 = 0.16 * float2(cos(seed.z - turn), sin(seed.z - turn));
+    const float l1 = orbFold(w * 0.55 + p * 0.45, seed.w + turn + 0.5 * sin(turn), m1, 0.45 * sin(turn + seed.x), soft);
+    const float h = orbOver(0.10 + 0.72 * a, 0.52 + 0.52 * b, l1, soft, form.lift, pixel);
+    if (form.layers <= 0.0) { return h; }
+    const float2 m2 = 0.34 * float2(cos(turn + seed.w + 2.0), sin(turn + seed.w + 2.0));
+    const float l2 = orbFold(u * 0.55 + p * 0.45, seed.w + 2.4 - turn, m2, 0.8 + 0.3 * sin(2.0 * turn), soft);
+    const float c = 1.06 - 0.74 * smoothstep(0.0, 1.1, l2) + 0.22 * sin(form.folds * 1.3 * (u.y + w.x) + seed.y);
+    return mix(h, orbOver(h, c, l2, soft, form.lift, pixel), form.layers);
+}
+
+/// The simple ones, the standard icon's family: one sheet sliding over another, the liquid piled up against the sharp
+/// part of the fold. They drift rather than loop, so `time` can be anything.
+static float2 orbDrift(float2 p, float2 s, float time, float swirl) {
+    for (int k = 1; k < 4; k++) {
+        const float i = float(k);
+        p += swirl / i * sin(i * 1.35 * p.yx + s * (1.0 + 0.7 * i) + float2(0.13, -0.11) * time * (0.6 + 0.4 * i));
+    }
+    return p;
+}
+
+static float orbSheet(float2 p, float2 s, float time, OrbForm form) {
+    const float2 w = orbDrift(p + s, s.yx, time, form.swirl);
+    return 0.5 + 0.5 * sin(form.folds * (w.x + 0.55 * w.y) + s.x * 3.0);
+}
+
+static float orbSimpleHeight(float2 p, float4 seed, float time, OrbForm form, float pixel) {
+    const float2 v = orbDrift(p * 0.8 + seed.yz, seed.wx, time, form.swirl) - seed.yz;
+    const float angle = seed.x * 2.7 + seed.w;
+    const float2 d = float2(cos(angle), sin(angle));
+    const float line = dot(v, d);
+    float soft = mix(0.012, 0.6, smoothstep(-0.9, 0.7, dot(v, float2(-d.y, d.x))));
+    const float crest = form.lift * exp(min(line, 0.0) / 0.24) * (1.0 - smoothstep(0.02, 0.35, soft));
+    soft = max(soft, pixel);
+    return mix(orbSheet(p, seed.xy, time, form) + crest, orbSheet(p * 0.9, seed.zw, time, form), smoothstep(-soft, soft, line));
+}
+
+/// Paints the orb over `position`. `swell` lifts the liquid there. `calm` sinks its middle into the deeper colours, folds
+/// and all, for words to sit on. Nothing is drawn outside the orb.
+static half4 orb(float2 position, float2 center, float radius, float turn, float4 seed, OrbForm form, float swell,
+                 float calm, float shown, device const float *ramp) {
     const float2 q = (position - center) / radius;
     const float d = length(q);
-    if (d > 1.7 || shown <= 0.0) { return half4(0.0h); }
+    const float cover = 1.0 - smoothstep(1.0 - 1.0 / radius, 1.0 + 0.5 / radius, d);
+    if (cover <= 0.0 || shown <= 0.0) { return half4(0.0h); }
 
-    // Where the warmth is: around the pointer, and always a little in one slow drifting place.
-    const float2 away = (position - pointer) / radius;
-    const float2 roam = q - float2(-0.42 + 0.16 * sin(time * 0.11), -0.40 + 0.14 * cos(time * 0.09));
-    const float near = exp(-dot(away, away) * 3.2);
-    const float warm = heat * saturate(0.42 * exp(-dot(roam, roam) * 4.5) + near * 0.95 + wake);
+    // Seen through a ball: broad in the middle, crowded at the edge.
+    const float z = sqrt(max(1.0 - d * d, 0.0)), wide = 0.55 + 0.75 * z;
+    const float pixel = 2.0 / radius * (1.0 / wide + 0.75 * d * d / (max(z, 0.02) * wide * wide));
+    float h = form.loops > 0.5 ? orbHeight(q / wide, seed, turn, form, pixel)
+                               : orbSimpleHeight(q / wide, seed, turn * 48.0 / (2.0 * M_PI_F), form, pixel);
+    h += swell;
+    h = min(h, 1.2) * (1.0 - calm * (1.0 - smoothstep(0.56, 0.96, d)));
+    // The edge comes back to one height all the way round.
+    h = mix(h, form.rim, pow(1.0 - z, 1.7));
 
-    // Light in the air around it.
-    const float air = exp(-max(d - 1.0, 0.0) * 6.5) * (1.0 - smoothstep(1.25, 1.7, d));
-    const float side = 0.35 + 0.65 * saturate(0.5 - 0.7 * dot(q, normalize(float2(0.55, 0.8))));
-    const float3 airTint = mix(tint, orbHeat(0.55), warm);
-    const float airAlpha = air * side * mix(dark > 0.5 ? 0.16 : 0.12, 0.34, warm);
-
-    const float cover = 1.0 - smoothstep(1.0 - 1.5 / radius, 1.0 + 0.5 / radius, d);
-    float3 body = float3(0.0);
-    if (cover > 0.0) {
-        const float z = sqrt(max(1.0 - d * d, 0.0));
-        // Wrapped round the ball: the folds crowd together towards the edge.
-        const float2 p = q / (0.50 + 0.62 * z) * 0.92 + 3.1;
-        float turn, skip;
-        const float h = orbFold(p, time, turn);
-        const float e = 0.015;
-        const float2 slope = float2(orbFold(p + float2(e, 0), time, skip) - h, orbFold(p + float2(0, e), time, skip) - h) / e;
-        const float3 n = normalize(float3(q - slope * 0.085 * (0.3 + 0.7 * z), z + 0.12));
-        const float3 lamp = normalize(float3(-0.55, -0.70, 0.62));
-        const float light = saturate(dot(n, lamp));
-        const float gloss = pow(saturate(dot(reflect(-lamp, n), float3(0, 0, 1))), 26.0);
-        const float rim = pow(1.0 - z, 3.0);
-
-        // At rest: one colour, close to the page, shaped only by light.
-        const float3 low = dark > 0.5 ? tint * 0.10 + 0.045 : mix(float3(0.70), tint, 0.50);
-        const float3 high = dark > 0.5 ? tint * 0.42 + 0.10 : mix(float3(0.94), tint, 0.20);
-        float3 still = mix(low, high, saturate(0.10 + 0.58 * light + 0.26 * h));
-        still += gloss * (dark > 0.5 ? 0.12 : 0.10);
-
-        // Awake: the icon. Dark in the hollows, yellow on the crests, green and aqua where a fold turns over.
-        float3 lit = orbHeat(0.06 + 0.72 * h * (0.55 + 0.45 * light) + 0.20 * light);
-        const float band = (turn - 0.60) / 0.075;
-        const float streak = exp(-band * band) * smoothstep(0.35, 0.75, h);
-        lit = mix(lit, mix(float3(0.42, 0.80, 0.16), float3(0.20, 0.72, 0.82), smoothstep(-0.6, 0.9, band)), 0.82 * streak);
-        lit = lit * (0.72 + 0.42 * light) + float3(1.0, 0.93, 0.78) * gloss * 0.55;
-
-        // Warmth climbs the crests before it fills the hollows, so it spreads like liquid, not like a lamp.
-        const float melt = smoothstep(0.0, 1.0, saturate(warm * 1.55 - 0.42 * (1.0 - h)));
-        body = mix(still, lit, melt);
-        // In light mode the edge can't get lighter than the page, so it's only warmed.
-        body += rim * side * mix(tint * 0.20, float3(1.0, 0.62, 0.28) * 0.55, max(melt, 0.35 * heat)) * (dark > 0.5 ? 1.0 : 0.3);
-    }
+    float4 c = orbColor(mix(form.low, form.high, h), ramp);
+    // Inside a hollow is the far wall of the ball: darkest in the middle, its own colour gathering at the edge.
+    const float3 deep = orbColor(0.20, ramp).rgb;
+    const float3 wall = mix(deep * 0.16, deep * 0.75, 0.75 * pow(1.0 - z, 1.4));
     // A trace of grain, too fine to see, so the long soft fades have no rings in them.
-    const float grain = (orbHash(position + fract(time) * 61.0) - 0.5) / 90.0;
-    const float airOut = saturate(airAlpha + grain * smoothstep(0.0, 0.04, airAlpha)) * (1.0 - cover);
-    const float3 premultiplied = (body + grain) * cover + airTint * airOut;
-    return half4(half3(saturate(premultiplied)), half(cover + airOut)) * half(shown);
+    const float3 body = c.rgb * c.a + wall * (1.0 - c.a) + (orbGrain(position) - 0.5) / 160.0;
+    return half4(half3(saturate(body)), 1.0h) * half(cover * shown);
+}
+
+/// The orb on a page, moving. `turn` is where it is in its movement, a full circle from 0 to 2π. `form` and `tone` are
+/// `OrbShape.form`, four numbers each. The liquid swells toward `pointer` by `reach`, and all over as `wake` goes to 1.
+/// `ramp` is `OrbColors.ramp`, three numbers a colour.
+[[ stitchable ]] half4 emptyOrb(float2 position, half4 color, float2 center, float radius, float turn, float4 seed,
+                                float4 form, float4 tone, float2 pointer, float reach, float wake, float calm, float shown, device const float *ramp, int count) {
+    if (count < 33) { return half4(0.0h); }
+    const float2 away = (position - pointer) / radius;
+    return orb(position, center, radius, turn, seed, OrbForm { form.x, form.y, form.z, form.w, tone.x, tone.y, tone.z, tone.w },
+               0.20 * reach * exp(-dot(away, away) * 5.0) + 0.12 * wake, calm, shown, ramp);
+}
+
+/// Any orb, held still: the app icon's. `form` and `tone` are `OrbShape.form`, four numbers each.
+[[ stitchable ]] half4 iconOrb(float2 position, half4 color, float2 center, float radius, float turn, float4 seed,
+                               float4 form, float4 tone, device const float *ramp, int count) {
+    if (count < 33) { return half4(0.0h); }
+    return orb(position, center, radius, turn, seed, OrbForm { form.x, form.y, form.z, form.w, tone.x, tone.y, tone.z, tone.w }, 0.0, 0.0, 1.0, ramp);
 }

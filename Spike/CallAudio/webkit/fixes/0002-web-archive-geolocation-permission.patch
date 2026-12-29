@@ -1,0 +1,167 @@
+From cb83aee0dc23706b3b359370986289520345328f Mon Sep 17 00:00:00 2001
+From: Matthew Finkel <m_finkel@apple.com>
+Date: Thu, 5 Nov 2026 17:36:33 -0800
+Subject: [PATCH 2/2] Web Archives may bypass TCC of some geolocation
+ permission
+
+https://bugs.webkit.org/show_bug.cgi?id=329816
+rdar://185525706
+
+CVE-2026-145406 (Safari 27.3). Apple's fix by Matthew Finkel, reviewed by
+Ryosuke Niwa and Alex Christensen, is on safari-7626-branch only and had not
+landed on main when Browsa took this base.
+
+Adapted to main: main asks m_browsingContextGroup->isForWebArchive() where the
+branch asks didLoadWebArchive(), and a denied geolocation request completes with
+std::nullopt instead of false. The change to TestWebKitAPI's UIDelegate.mm is
+left out, since main has rewritten that test.
+
+(cherry picked from commit c33ed3e84f2aaf956499b6a5923bc2723fab3029)
+---
+ ...n-permission-is-not-inherited-expected.txt |  1 +
+ ...olocation-permission-is-not-inherited.html | 26 +++++++++++++++++++
+ .../geolocation-in-web-archive.webarchive     | 21 +++++++++++++++
+ Source/WebKit/UIProcess/WebPageProxy.cpp      | 23 ++++++++++++++--
+ Source/WebKit/UIProcess/WebPageProxy.h        |  2 +-
+ 5 files changed, 70 insertions(+), 3 deletions(-)
+ create mode 100644 LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited-expected.txt
+ create mode 100644 LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited.html
+ create mode 100644 LayoutTests/webarchive/loading/resources/geolocation-in-web-archive.webarchive
+
+diff --git a/LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited-expected.txt b/LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited-expected.txt
+new file mode 100644
+index 00000000000..a92940b3dbc
+--- /dev/null
++++ b/LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited-expected.txt
+@@ -0,0 +1 @@
++PASS: the web archive was denied geolocation even though the client allows it.
+diff --git a/LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited.html b/LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited.html
+new file mode 100644
+index 00000000000..f5fb9c19c2a
+--- /dev/null
++++ b/LayoutTests/webarchive/loading/geolocation-permission-is-not-inherited.html
+@@ -0,0 +1,26 @@
++<html><!-- webkit-test-runner [ AlwaysAllowLocalWebarchive=true ] -->
++<body>
++<script>
++if (window.testRunner) {
++    testRunner.dumpAsText();
++    testRunner.waitUntilDone();
++    testRunner.setMockGeolocationPosition(51.478, -0.166, 100);
++    testRunner.setGeolocationPermission(true);
++}
++if (window.internals)
++    internals.setAlwaysAllowLocalWebarchive(true);
++
++// A regular local page must still be granted geolocation once the client allows it; the web
++// archive arm only means something if the denial is specific to the archive. If this request is
++// denied the test prints a failure here instead of navigating, so a geolocation check that is too
++// strict fails the test rather than passing it for the wrong reason.
++navigator.geolocation.getCurrentPosition(function() {
++    window.location = "resources/geolocation-in-web-archive.webarchive";
++}, function(error) {
++    document.body.textContent = "FAIL: the local test page was denied geolocation (code " + error.code + ").";
++    if (window.testRunner)
++        testRunner.notifyDone();
++});
++</script>
++</body>
++</html>
+diff --git a/LayoutTests/webarchive/loading/resources/geolocation-in-web-archive.webarchive b/LayoutTests/webarchive/loading/resources/geolocation-in-web-archive.webarchive
+new file mode 100644
+index 00000000000..12e881aca4c
+--- /dev/null
++++ b/LayoutTests/webarchive/loading/resources/geolocation-in-web-archive.webarchive
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>WebMainResource</key>
++	<dict>
++		<key>WebResourceData</key>
++		<data>
++PGh0bWw+PGJvZHk+PHNjcmlwdD4KZnVuY3Rpb24gZmluaXNoKG1lc3NhZ2UpCnsKICAgIGRvY3VtZW50LmJvZHkudGV4dENvbnRlbnQgPSBtZXNzYWdlOwogICAgaWYgKHdpbmRvdy50ZXN0UnVubmVyKQogICAgICAgIHRlc3RSdW5uZXIubm90aWZ5RG9uZSgpOwp9CgpuYXZpZ2F0b3IuZ2VvbG9jYXRpb24uZ2V0Q3VycmVudFBvc2l0aW9uKGZ1bmN0aW9uKHBvc2l0aW9uKSB7CiAgICBmaW5pc2goIkZBSUw6IHRoZSB3ZWIgYXJjaGl2ZSBjbGFpbWluZyAiICsgbG9jYXRpb24ub3JpZ2luICsgIiB3YXMgZ3JhbnRlZCBnZW9sb2NhdGlvbiAobGF0aXR1ZGUgIiArIHBvc2l0aW9uLmNvb3Jkcy5sYXRpdHVkZSArICIpLiIpOwp9LCBmdW5jdGlvbihlcnJvcikgewogICAgaWYgKGVycm9yLmNvZGUgPT0gZXJyb3IuUEVSTUlTU0lPTl9ERU5JRUQpCiAgICAgICAgZmluaXNoKCJQQVNTOiB0aGUgd2ViIGFyY2hpdmUgd2FzIGRlbmllZCBnZW9sb2NhdGlvbiBldmVuIHRob3VnaCB0aGUgY2xpZW50IGFsbG93cyBpdC4iKTsKICAgIGVsc2UKICAgICAgICBmaW5pc2goIkZBSUw6IHVuZXhwZWN0ZWQgZ2VvbG9jYXRpb24gZXJyb3IgY29kZSAiICsgZXJyb3IuY29kZSArICIuIik7Cn0pOwo8L3NjcmlwdD48L2JvZHk+PC9odG1sPgo=
++		</data>
++		<key>WebResourceFrameName</key>
++		<string></string>
++		<key>WebResourceMIMEType</key>
++		<string>text/html</string>
++		<key>WebResourceTextEncodingName</key>
++		<string>UTF-8</string>
++		<key>WebResourceURL</key>
++		<string>https://example.com/</string>
++	</dict>
++</dict>
++</plist>
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
+index a2ba4f80da0..6a7fc68d8e7 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.cpp
++++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
+@@ -19427,6 +19427,20 @@ void WebPageProxy::requestGeolocationPermissionForFrame(IPC::Connection& connect
+             request->deny();
+     };
+ 
++#if ENABLE(WEB_ARCHIVE)
++    // The client may remember its geolocation decision per site, keyed on the origin this function
++    // hands it below. For a document restored from a web archive that origin comes out of the
++    // archive file, so asking the client at all would let a local file collect the decision the
++    // user made for the site the archive names - or solicit a new decision attributed to that site.
++    // queryPermission() already refuses to report such a decision to the page; there is no way to
++    // ask the client to disregard its own record, so refuse the request instead of asking.
++    if (shouldIgnoreCachedPermission(PermissionName::Geolocation)) {
++        WEBPAGEPROXY_RELEASE_LOG(Loading, "requestGeolocationPermissionForFrame: denying request from a document loaded from a web archive");
++        completionHandler(std::nullopt);
++        return;
++    }
++#endif
++
+     // FIXME: Once iOS migrates to the new WKUIDelegate SPI, clean this up
+     // and make it one UIClient call that calls the completionHandler with std::nullopt
+     // if there is no delegate instead of returning the completionHandler
+@@ -19503,7 +19517,7 @@ void WebPageProxy::setGeolocationUsageState(GeolocationUsageState state)
+ }
+ 
+ #if ENABLE(WEB_ARCHIVE)
+-bool WebPageProxy::shouldAlwaysPromptForPermission(PermissionName permissionName) const
++bool WebPageProxy::shouldIgnoreCachedPermission(PermissionName permissionName) const
+ {
+     if (!m_browsingContextGroup->isForWebArchive())
+         return false;
+@@ -19556,7 +19570,7 @@ void WebPageProxy::queryPermission(const ClientOrigin& clientOrigin, const Permi
+     String name;
+ 
+ #if ENABLE(WEB_ARCHIVE)
+-    if (shouldAlwaysPromptForPermission(descriptor.name)) {
++    if (shouldIgnoreCachedPermission(descriptor.name)) {
+         completionHandler(PermissionState::Prompt);
+         return;
+     }
+@@ -20013,6 +20027,11 @@ void WebPageProxy::requestMediaKeySystemPermissionForFrame(IPC::Connection& conn
+         if (!protectedThis)
+             return;
+ 
++        if (protectedThis->m_browsingContextGroup->isForWebArchive()) {
++            request->deny();
++            return;
++        }
++
+         protectedThis->m_uiClient->decidePolicyForMediaKeySystemPermissionRequest(*protectedThis, origin, keySystem, [request = WTF::move(request)](bool allowed) {
+             if (allowed)
+                 request->allow();
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.h b/Source/WebKit/UIProcess/WebPageProxy.h
+index e496f989e31..361ee62410a 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.h
++++ b/Source/WebKit/UIProcess/WebPageProxy.h
+@@ -3745,7 +3745,7 @@ private:
+     void requestNotificationPermission(const String& originString, CompletionHandler<void(bool allowed)>&&);
+ 
+ #if ENABLE(WEB_ARCHIVE)
+-    NODELETE bool shouldAlwaysPromptForPermission(WebCore::PermissionName) const;
++    NODELETE bool shouldIgnoreCachedPermission(WebCore::PermissionName) const;
+ #endif
+ 
+     void didChangeContentSize(const WebCore::IntSize&);
+-- 
+2.54.0 (Apple Git-157)
+

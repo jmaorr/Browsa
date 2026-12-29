@@ -65,8 +65,8 @@ final class Browser {
     var floatingBarOpen = false
     /// Its handle shows: the pointer is near the top of the page.
     var floatingHandleShown = false
-    /// Downward scroll accumulated while the bar is out, so a trackpad's jitter doesn't close it.
-    private var floatingScrollAccum: CGFloat = 0
+    /// How far the page has gone up or down, so a trackpad's jitter doesn't bring the bar out or send it away.
+    @ObservationIgnored private var floatingScroll = ScrollReveal()
     /// The window is in macOS full screen, where the traffic lights also drop down with the menu bar
     /// and minimise is greyed out.
     var isFullScreen = false
@@ -134,7 +134,10 @@ final class Browser {
     /// preferences remain untouched until release; all chrome and sidebar views read this same
     /// preview so they cannot change ownership in different frames.
     private var sidebarPreviewLayout: LayoutPreferences?
-    func setSidebarPreviewLayout(_ layout: LayoutPreferences?) { sidebarPreviewLayout = layout }
+    /// Called on every frame of a drag, mostly with what it already is.
+    func setSidebarPreviewLayout(_ layout: LayoutPreferences?) {
+        if sidebarPreviewLayout != layout { sidebarPreviewLayout = layout }
+    }
     /// One equatable value drives every layout-owned view through the same SwiftUI transaction.
     var displayedLayout: LayoutPreferences {
         sidebarPreviewLayout ?? LayoutPreferences(
@@ -189,10 +192,18 @@ final class Browser {
     var libraryTarget: String?
     /// Bumped with each request, so asking for the same page twice still opens it.
     var libraryRequest = 0
+    /// The plugin or pack a sheet is asking about, so its switch can wait for the answer.
+    var addingToLibrary: String?
     /// When and which way the space last changed, so tab lists cascade in from that side.
     private(set) var lastSpaceSwitch: SpaceSwitch?
+    /// How each space was last left. Its tabs can still be sliding out when the next switch goes the other way.
+    private(set) var spaceExits: [UUID: SpaceSwitch] = [:]
     /// The right-hand panel each space last showed. It pushes the page over, never covers it.
     private var panels: [UUID: String] = [:]
+    /// Counts changes of `panel`, after each one. SwiftUI hears of a change just before it's stored. When
+    /// that comes from outside its own events (an agent's task, say) it can redraw the window right then, with
+    /// the old value, and leave the panel shut. This tells it again.
+    private var panelChanges = 0
     var panelWidth: CGFloat { didSet { Preferences.panelWidth = panelWidth } }
     /// The first-launch intro's current phase, while it plays.
     var intro: IntroPhase?
@@ -242,7 +253,13 @@ final class Browser {
                 guard let tab = library.archive.first(where: { $0.id == id }) else { continue }
                 let home = library.regularSpaces.first { $0.id == closed.homes[id] } ?? library.regularSpaces[0]
                 library.takeFromArchive(tab, into: home, for: self)
+                // Back in its folder, which comes back with the first of its tabs.
+                if let folder = closed.folderOf[id], let look = closed.folders[home.id]?.first(where: { $0.id == folder }) {
+                    if !home.isTodayFolder(folder) { home.todayFolders.append(look) }
+                    tab.todayFolderID = folder
+                }
             }
+            for split in closed.splits { library.splits.restore(split) }
             if let space = library.regularSpaces.first(where: { $0.id == closed.spaceID }) { selectedSpaceID = space.id }
             if let tab = currentSpace.today.first(where: { $0.id == closed.selected }) { select(tab) } else { resolveSelection(in: currentSpace) }
         case .privateTab:
@@ -268,7 +285,7 @@ final class Browser {
     var regularSpaces: [Space] { library.regularSpaces }
     var privateSpace: Space? { library.privateSpace }
     /// The current Space's: the ones every Space shows, and its own.
-    var favorites: [Favorite] { FavoriteRules.shown(library.favorites, in: currentSpace.id) }
+    var favorites: [Favorite] { FavoriteRules.shown(library.favorites, in: currentSpace.id, of: library.spaces) }
     var sortedFavorites: [Favorite] { FavoriteRules.sorted(favorites) }
     var archive: [BrowserTab] { library.archive }
     var settings: BrowserSettings {
@@ -302,7 +319,7 @@ final class Browser {
     // MARK: Floating address bar
 
     func setFloatingBar(open: Bool) {
-        floatingScrollAccum = 0
+        floatingScroll.reset()
         guard floatingBarOpen != open else { return }
         withAnimation(open ? Motion.bouncy : Motion.snappy) { floatingBarOpen = open }
     }
@@ -316,23 +333,31 @@ final class Browser {
     func resetFloatingBar() {
         floatingBarOpen = false
         floatingHandleShown = false
-        floatingScrollAccum = 0
+        floatingScroll.reset()
     }
 
-    /// The front page scrolled. Positive is down: past a small threshold you're reading, and the bar and its handle
-    /// both leave. The handle is back as soon as the pointer moves near the top again.
+    /// The front page scrolled. Positive is down: a little way and you're reading, and the bar and its handle both
+    /// leave. Scrolling back up brings the bar out, wherever on the page you are.
     func notePageScrolled(_ delta: CGFloat) {
-        guard floatingBarOpen || floatingHandleShown, delta.isFinite else { return }
-        floatingScrollAccum = max(0, floatingScrollAccum + delta)
-        guard floatingScrollAccum >= 30 else { return }
-        setFloatingBar(open: false)
-        showFloatingHandle(false)
+        guard displayedUsesFloatingAddressBar else { return }
+        switch floatingScroll.scrolled(by: Double(delta)) {
+        case .show: openFloatingBarFromScroll()
+        case .hide:
+            setFloatingBar(open: false)
+            showFloatingHandle(false)
+        case nil: break
+        }
     }
 
-    /// The front page was pulled past its top: the bar comes out in one go. Not when a flick only runs out there,
-    /// or going back to the top would cover the site's own menu every time.
-    func notePagePulled() {
-        guard displayedUsesFloatingAddressBar, shownTabs.count < 2, commandBar == nil, TrackpadFingers.areScrolling else { return }
+    /// The front page was scrolled to its top, or on past it: the bar comes out however short the way there was.
+    func notePageReachedTop() {
+        guard displayedUsesFloatingAddressBar else { return }
+        openFloatingBarFromScroll()
+    }
+
+    /// Only for the person's own scrolling: a page that moves itself (a link to a heading, a chat) doesn't count.
+    private func openFloatingBarFromScroll() {
+        guard shownTabs.count < 2, commandBar == nil, UserScroll.isRecent else { return }
         setFloatingBar(open: true)
     }
 
@@ -438,11 +463,28 @@ final class Browser {
     /// Puts a tab in one of Today's folders, last, with the rest of its split.
     func put(_ tab: BrowserTab, inTodayFolder id: UUID, of space: Space) {
         guard !tab.isPrivate, space.isTodayFolder(id) else { return }
-        let split = rowTabs(tab)
-        let after = space.today.lastIndex { $0.todayFolderID == id && !split.map(\.id).contains($0.id) }
-        move(tab, before: after.flatMap { i in space.today[(i + 1)...].first { !split.map(\.id).contains($0.id) } } , pinned: false)
-        for t in split { t.favoriteID = nil; t.todayFolderID = id }
+        for t in rowTabs(tab) { t.favoriteID = nil }
+        let lines = todayLines(in: space, hiding: rowID(tab, in: space))
+        place(tab, at: TodayOutline.end(of: id, in: lines), folder: id, lines: lines, in: space)
+    }
+
+    /// Takes a tab out of its folder in Today, to just below it, with the rest of its split.
+    func takeOutOfFolder(_ tab: BrowserTab, in space: Space) {
+        guard let id = tab.todayFolderID, space.isTodayFolder(id) else { return }
+        let lines = todayLines(in: space, hiding: rowID(tab, in: space))
+        place(tab, at: TodayOutline.end(of: id, in: lines), folder: nil, lines: lines, in: space)
+    }
+
+    /// Puts a tab in a slot among Today's lines, in a folder or in none (see `Space.placeToday`).
+    func place(_ tab: BrowserTab, at index: Int, folder: UUID?, lines: [TodayLine], in space: Space) {
+        space.placeToday(tab, row: rowTabs(tab), at: index, folder: folder, lines: lines, isListed: lists) { move($0, before: $1, pinned: false) }
         scheduleSave()
+    }
+
+    /// The tab whose id a tab's row in the sidebar goes by: a split's first.
+    private func rowID(_ tab: BrowserTab, in space: Space) -> UUID {
+        let row = Set(rowTabs(tab).map(\.id))
+        return todayRows(in: space).first { row.contains($0.id) }?.id ?? tab.id
     }
 
     /// A new folder where `tab` is, pinned or not, holding it; without a tab, an empty one in Today.
@@ -458,16 +500,15 @@ final class Browser {
     func newFolder(of first: BrowserTab, and second: BrowserTab, in space: Space) {
         guard !first.isPinned else { return newPinnedFolder(of: first, and: second, in: space) }
         guard !space.isPrivate, !first.isPrivate, !second.isPrivate, first.id != second.id,
-              let id = space.newTodayFolder(name: Self.folderName(first, second), holding: rowTabs(first)) else { return }
+              let id = space.newTodayFolder(name: Self.folderName([first, second]), holding: rowTabs(first)) else { return }
         put(second, inTodayFolder: id, of: space)
-        // Named by the Mac when it can; otherwise you're asked.
-        if AIFeature.anyOn(in: library), AppleModel.problem == nil { nameFolder(id, in: space) } else { renamingFolderID = id }
+        nameNewFolder(id, in: space)
     }
 
-    /// Two pages of one site name the folder.
-    private static func folderName(_ a: BrowserTab, _ b: BrowserTab) -> String {
-        let hosts = [a, b].map { $0.url.map(URLNormalizer.displayHost) ?? "" }
-        return hosts[0] == hosts[1] && !hosts[0].isEmpty ? hosts[0] : String(localized: "New Folder")
+    /// One site's pages are named after it.
+    static func folderName(_ tabs: [BrowserTab]) -> String {
+        let hosts = Set(tabs.map { $0.url.map(URLNormalizer.displayHost) ?? "" })
+        return hosts.count == 1 && hosts.first != "" ? hosts.first! : String(localized: "New Folder")
     }
 
     /// Closes what's in a folder, and the folder.
@@ -489,7 +530,7 @@ final class Browser {
     /// Splits come along whole. Two pages of one site name the folder; either way it's up for naming.
     func newPinnedFolder(of first: BrowserTab, and second: BrowserTab, in space: Space) {
         guard !space.isPrivate, !first.isPrivate, !second.isPrivate, first.id != second.id else { return }
-        let name = Self.folderName(first, second)
+        let name = Self.folderName([first, second])
         let place = first.isPinned ? PinnedOutline.place(of: first.id, in: space.pinnedTree) : nil
         guard let id = library.newPinnedFolder(in: space, at: place ?? PinnedPlace(parent: nil, index: .max), name: name) else { return }
         pin(first, in: space, at: PinnedPlace(parent: id, index: 0))
@@ -567,6 +608,8 @@ final class Browser {
             return
         }
         guard let space = space(containing: tab) else { return }
+        // Zap points at the page you were on.
+        if tab.id != currentTab?.id { ZapPicker.stop(in: nsWindow) }
         // A Today tab no open window owns becomes this window's.
         if !tab.isPinned, tab.favoriteID == nil, tab.windowKey != windowKey { tab.windowKey = windowKey }
         changingShownTab {
@@ -590,7 +633,7 @@ final class Browser {
         if space.isPrivate, !currentSpace.isPrivate { spaceBeforePrivate = selectedSpaceID }
         if let from = spaces.firstIndex(where: { $0.id == selectedSpaceID }),
            let to = spaces.firstIndex(where: { $0.id == space.id }) {
-            lastSpaceSwitch = SpaceSwitch(at: .now, forward: to > from)
+            noteSwitch(to: space, forward: to > from)
         }
         changingShownTab {
             selectedSpaceID = space.id
@@ -600,6 +643,13 @@ final class Browser {
         reader = nil
         toast = nil
         scheduleSave()
+    }
+
+    private func noteSwitch(to space: Space, forward: Bool) {
+        let crossFades = SpacePalette.appearance(for: space)?.name != SpacePalette.appearance(for: currentSpace)?.name
+        let change = SpaceSwitch(at: .now, forward: forward, crossFades: crossFades)
+        lastSpaceSwitch = change
+        spaceExits[selectedSpaceID] = change
     }
 
     /// First visit to a space in this window: show the tab the space last had, unless another window has it.
@@ -619,6 +669,8 @@ final class Browser {
     /// Runs a change to what this window shows, then tells picture in picture which tab it left and which it
     /// came to, once, however many steps the change took.
     private func changingShownTab(_ change: () -> Void) {
+        // The tabs being left were on screen until now, so their idle time starts here.
+        if shownChangeDepth == 0 { library.noteInUse(shownTabIDs) }
         if shownChangeDepth == 0 { tabBeforeChange = currentTab; spaceBeforeChange = currentSpace.id }
         shownChangeDepth += 1
         change()
@@ -680,7 +732,7 @@ final class Browser {
     func leaveSpace() {
         let back = regularSpaces.first { $0.id == spaceBeforePrivate && $0.id != selectedSpaceID }
             ?? regularSpaces.first { $0.id != selectedSpaceID } ?? regularSpaces[0]
-        lastSpaceSwitch = SpaceSwitch(at: .now, forward: false)
+        noteSwitch(to: back, forward: false)
         changingShownTab {
             tabSelection[selectedSpaceID] = nil
             selectedSpaceID = back.id
@@ -848,8 +900,8 @@ final class Browser {
         var target = space ?? currentSpace
         var routed: SpaceRouter.Match?
         if space == nil, !isPrivate, !currentSpace.isPrivate, let match = SpaceRouter.shared.match(for: url, in: regularSpaces),
-           match.space.id != currentSpace.id {
-            target = match.space
+           let home = regularSpaces.first(where: { $0.id == match.destination.spaceID }), home.id != currentSpace.id {
+            target = home
             routed = match
         }
         let from = currentSpace
@@ -864,7 +916,7 @@ final class Browser {
             tab = library.insertTab(url: url, in: target, isPrivate: isPrivate, source: source, for: self)
         }
         if shouldSelect { select(tab) }
-        if let routed { announceRoute(routed, tab: tab, from: from, quiet: shouldSelect) }
+        if let routed { announceRoute(routed, to: target, tab: tab, from: from, quiet: shouldSelect) }
         return tab
     }
 
@@ -892,11 +944,11 @@ final class Browser {
     }
 
     /// Says where a routed tab went. The first time a site moves, with a way to keep it where you were.
-    private func announceRoute(_ match: SpaceRouter.Match, tab: BrowserTab, from: Space, quiet: Bool) {
+    private func announceRoute(_ match: SpaceRouter.Match, to space: Space, tab: BrowserTab, from: Space, quiet: Bool) {
         let first = SpaceRouter.shared.shouldAnnounce(match.pattern)
         guard first || !quiet else { return }
-        guard first else { showToast(String(localized: "Opened in \(match.space.name)")); return }
-        showToast(String(localized: "Opened \(match.pattern) in \(match.space.name)"), actions: [
+        guard first else { showToast(String(localized: "Opened in \(space.name)")); return }
+        showToast(String(localized: "Opened \(match.pattern) in \(space.name)"), actions: [
             ToastAction(title: String(localized: "Keep in \(from.name)")) { [weak self] in
                 guard let self else { return }
                 SpaceRouter.shared.stop(match)
@@ -910,9 +962,13 @@ final class Browser {
     func openExternal(_ url: URL) {
         commandBar = nil
         let here = currentSpace.isPrivate ? regularSpaces[0] : currentSpace
-        let target = SpaceRouter.shared.space(for: url, in: library)
-            ?? regularSpaces.first { $0.id == settings.externalLinksSpaceID }
-            ?? here
+        let usual = regularSpaces.first { $0.id == settings.externalLinksSpaceID } ?? here
+        let target: Space = switch SpaceRouter.shared.match(for: url, in: regularSpaces)?.destination {
+        case .space(let id): regularSpaces.first { $0.id == id } ?? usual
+        case .currentSpace: here
+        // A little window has been opened by now (`Library.openExternalInLittleWindow`).
+        case .littleWindow, nil: usual
+        }
         newTab(url: url, in: target, source: .link)
     }
 
@@ -1138,6 +1194,8 @@ enum CommandBarMode: Equatable {
 struct SpaceSwitch: Equatable {
     let at: Date
     let forward: Bool
+    /// The window goes between light and dark with it, which cross-fades everything in it.
+    var crossFades = false
 }
 
 struct FindState: Equatable {
@@ -1220,11 +1278,6 @@ enum Preferences {
         set { d.set(Double(newValue), forKey: "sidebarWidth") }
     }
 
-    /// Legacy master key, retained so older builds see the current on/off state.
-    static var liquidGlass: Bool {
-        get { d.object(forKey: LiquidGlassConfiguration.legacyPreferencesKey) as? Bool ?? false }
-        set { d.set(newValue, forKey: LiquidGlassConfiguration.legacyPreferencesKey) }
-    }
     /// The master switch plus the independently selected elements and their last configuration.
     static var liquidGlassConfiguration: LiquidGlassConfiguration {
         get { LiquidGlassConfiguration.stored(d) }
@@ -1257,6 +1310,12 @@ enum Preferences {
     static var windowsShareTabs: Bool {
         get { d.bool(forKey: "windowsShareTabs") }
         set { d.set(newValue, forKey: "windowsShareTabs") }
+    }
+    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
+    /// page is unloaded to free memory, in minutes (`UnloadRules`); 0 is never. An hour to start.
+    static var unloadAfterMinutes: Double {
+        get { UnloadRules.stored(d) }
+        set { UnloadRules.store(newValue, in: d) }
     }
     static var sharesPinnedTabs: Bool {
         get { d.bool(forKey: "sharesPinnedTabs") }
@@ -1364,9 +1423,13 @@ enum Preferences {
 extension Browser {
     /// The tool showing in the right-hand panel, by `Tool.id`, for this space.
     var panel: String? {
-        get { panels[selectedSpaceID] }
+        get {
+            _ = panelChanges
+            return panels[selectedSpaceID]
+        }
         set {
             panels[selectedSpaceID] = newValue
+            panelChanges &+= 1
             if let newValue { Preferences.lastPanelTool = newValue }
         }
     }

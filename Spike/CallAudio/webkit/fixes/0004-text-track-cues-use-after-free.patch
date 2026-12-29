@@ -1,0 +1,292 @@
+From 2c55e4c54d0a35bf17bb9886b8ef7954c050ee77 Mon Sep 17 00:00:00 2001
+From: Eric Carlson <eric.carlson@apple.com>
+Date: Wed, 28 Oct 2026 04:53:29 -0700
+Subject: [PATCH] Keep video text track cues alive while they are updated
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Apple's message:
+
+Heap-use-after-free in HTMLMediaElement::updateActiveTextTrackCues
+rdar://189754006
+
+Reviewed by Andy Estes.
+
+updateActiveTextTrackCues() walks snapshots of non-owning cue references while
+protecting only the cue of the current iteration. Rebuilding a cue's display
+tree removes nodes from the <video> user-agent shadow tree, which disconnects
+subframes and dispatches their unload handler to author script. That script can
+call video.load(), which destroys the in-band text track and frees cues the walk
+has not reached yet.
+
+Hold a Ref to the media element and to every cue in the current, previous and
+missed cue snapshots for the whole update. Only write back cues that are still
+registered in the cue tree, so the next update does not start from a dangling
+snapshot. In MediaControlTextTrackContainerElement::updateDisplay(), protect the
+active cue snapshot and re-check each cue and its track at the point of use.
+
+Test: sar4/media/track/track-cue-list-reentrant-removal-crash.html
+
+* LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash-expected.txt: Added.
+* LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash.html: Added.
+* Source/WebCore/html/HTMLMediaElement.cpp:
+(WebCore::HTMLMediaElement::updateActiveTextTrackCues):
+* Source/WebCore/html/shadow/MediaControlTextTrackContainerElement.cpp:
+(WebCore::MediaControlTextTrackContainerElement::updateDisplay):
+
+Identifier: 321067.607@safari-7626-branch
+(cherry picked from commit fc326d544a82e91d6f9808dbf036e37dd25c232f)
+---
+ ...-list-reentrant-removal-crash-expected.txt |   6 +
+ ...rack-cue-list-reentrant-removal-crash.html | 126 ++++++++++++++++++
+ Source/WebCore/html/HTMLMediaElement.cpp      |  26 +++-
+ Source/WebCore/html/HTMLMediaElement.h        |   1 +
+ .../MediaControlTextTrackContainerElement.cpp |  11 +-
+ 5 files changed, 167 insertions(+), 3 deletions(-)
+ create mode 100644 LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash-expected.txt
+ create mode 100644 LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash.html
+
+diff --git a/LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash-expected.txt b/LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash-expected.txt
+new file mode 100644
+index 00000000000..3353f75fd0e
+--- /dev/null
++++ b/LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash-expected.txt
+@@ -0,0 +1,6 @@
++
++PASS: reached the user-agent shadow root
++PASS: an in-band cue is displayed
++PASS: the unload handler ran inside the cue walk
++PASS: did not crash
++
+diff --git a/LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash.html b/LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash.html
+new file mode 100644
+index 00000000000..5d3a2111757
+--- /dev/null
++++ b/LayoutTests/sar4/media/track/track-cue-list-reentrant-removal-crash.html
+@@ -0,0 +1,126 @@
++<!DOCTYPE html>
++<html>
++<body>
++<video id="video" width="320" height="240" muted></video>
++<pre id="log"></pre>
++<script>
++const video = document.getElementById("video");
++const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
++
++function log(message)
++{
++    document.getElementById("log").textContent += message + "\n";
++}
++
++function finish(message)
++{
++    log(message);
++    if (window.testRunner)
++        testRunner.notifyDone();
++}
++
++if (window.testRunner) {
++    testRunner.waitUntilDone();
++    testRunner.dumpAsText();
++}
++
++window.userAgentRoot = null;
++
++function makeGenericCueFragment()
++{
++    const fragment = document.createDocumentFragment();
++    const background = document.createElement("div");
++    background.setAttribute("cuebackground", "");
++    background.setAttribute("style", "animation: -ua-view-transition-fade-in 1ms;");
++    background.setAttribute("onanimationstart", "window.userAgentRoot = this.getRootNode();");
++    const cue = document.createElement("div");
++    cue.setAttribute("cue", "");
++    cue.textContent = "generic";
++    background.appendChild(cue);
++    fragment.appendChild(background);
++    return fragment;
++}
++
++function displayedCueBoxCount()
++{
++    const container = window.userAgentRoot.querySelector('[useragentpart="-webkit-media-text-track-container"]');
++    if (!container)
++        return 0;
++    return Array.from(container.children).filter(box => box.getAttribute("useragentpart") !== "-webkit-generic-cue-root").length;
++}
++
++let unloadHandlerRan = false;
++
++function removeInBandTrack()
++{
++    if (unloadHandlerRan)
++        return;
++    unloadHandlerRan = true;
++
++    // Reloading drops the in-band track without a removetrack event; the GC then frees the track
++    // and its cues.
++    video.load();
++
++    // Also make the media controls drop the in-band track from their cached menu, which would
++    // otherwise keep it alive.
++    video.textTracks.dispatchEvent(new Event("removetrack"));
++    if (window.GCController)
++        GCController.collect();
++}
++
++(async () => {
++    const canPlayThrough = new Promise(resolve => video.addEventListener("canplaythrough", resolve, { once: true }));
++    video.src = "../../../media/content/counting-captioned.mov";
++    await canPlayThrough;
++
++    for (let i = 0; i < video.textTracks.length; ++i)
++        video.textTracks[i].mode = "showing";
++
++    const leverTrack = video.addTextTrack("subtitles", "lever", "en");
++    leverTrack.mode = "showing";
++    leverTrack.addCue(new TextTrackCue(0, 1e9, makeGenericCueFragment()));
++    for (let i = 0; i < 40 && !window.userAgentRoot; ++i)
++        await sleep(50);
++    if (!window.userAgentRoot) {
++        finish("FAIL: did not reach the user-agent shadow root");
++        return;
++    }
++    log("PASS: reached the user-agent shadow root");
++
++    video.play();
++    while (video.currentTime < 8.3)
++        await sleep(20);
++    video.pause();
++    await sleep(300);
++    if (!displayedCueBoxCount()) {
++        finish("FAIL: no in-band cue is displayed");
++        return;
++    }
++    log("PASS: an in-band cue is displayed");
++
++    leverTrack.addCue(new VTTCue(0, 1e9, "LEVER"));
++    await sleep(500);
++    const highlightBox = Array.from(window.userAgentRoot.querySelectorAll('span[useragentpart="-internal-cue-background"]')).find(span => span.textContent === "LEVER");
++    if (!highlightBox) {
++        finish("FAIL: did not find the lever cue's highlight box");
++        return;
++    }
++    const iframe = document.createElement("iframe");
++    highlightBox.appendChild(iframe);
++    iframe.contentWindow.addEventListener("unload", removeInBandTrack);
++
++    // Adding a cue forces a synchronous caption update.
++    leverTrack.addCue(new VTTCue(5e8, 6e8, "trigger"));
++    if (!unloadHandlerRan) {
++        finish("FAIL: the unload handler did not run inside the cue walk");
++        return;
++    }
++    log("PASS: the unload handler ran inside the cue walk");
++
++    // Let the caption updates queued by the track removal run.
++    await sleep(500);
++    finish("PASS: did not crash");
++})();
++</script>
++</body>
++</html>
+diff --git a/Source/WebCore/html/HTMLMediaElement.cpp b/Source/WebCore/html/HTMLMediaElement.cpp
+index fbe03c55c1d..6c75e8e1988 100644
+--- a/Source/WebCore/html/HTMLMediaElement.cpp
++++ b/Source/WebCore/html/HTMLMediaElement.cpp
+@@ -2417,6 +2417,12 @@ bool HTMLMediaElement::ignoreTrackDisplayUpdateRequests() const
+ }
+ 
+ void HTMLMediaElement::updateActiveTextTrackCues(const MediaTime& movieTime)
++{
++    Ref protectedThis { *this };
++    updateActiveTextTrackCuesInternal(movieTime);
++}
++
++void HTMLMediaElement::updateActiveTextTrackCuesInternal(const MediaTime& movieTime)
+ {
+     if (m_seeking)
+         return;
+@@ -2476,6 +2482,16 @@ void HTMLMediaElement::updateActiveTextTrackCues(const MediaTime& movieTime)
+ 
+     m_lastTextTrackUpdateTime = movieTime;
+ 
++    Vector<Ref<TextTrackCue>> protectedCues;
++    protectedCues.reserveInitialCapacity(currentCues.size() + previousCues.size() + missedCues.size());
++    auto protectCues = [&](const CueList& cues) {
++        for (auto& cue : cues)
++            protectedCues.append(*cue.data());
++    };
++    protectCues(currentCues);
++    protectCues(previousCues);
++    protectCues(missedCues);
++
+     // 5 - If the time was reached through the usual monotonic increase of the
+     // current playback position during normal playback, and if the user agent
+     // has not fired a timeupdate event at the element in the past 15 to 250ms
+@@ -2641,15 +2657,21 @@ void HTMLMediaElement::updateActiveTextTrackCues(const MediaTime& movieTime)
+     // 16 - Set the text track cue active flag of all the cues in the current
+     // cues, and unset the text track cue active flag of all the cues in the
+     // other cues.
+-    for (size_t i = 0; i < currentCuesSize; ++i)
++    CueList stillRegisteredCues;
++    stillRegisteredCues.reserveInitialCapacity(currentCuesSize);
++    for (size_t i = 0; i < currentCuesSize; ++i) {
++        if (!m_cueData->cueTree.contains(currentCues[i]))
++            continue;
+         protect(currentCues[i].data())->setIsActive(true);
++        stillRegisteredCues.append(currentCues[i]);
++    }
+ 
+     for (size_t i = 0; i < previousCuesSize; ++i)
+         if (!currentCues.contains(previousCues[i]))
+             protect(previousCues[i].data())->setIsActive(false);
+ 
+     // Update the current active cues.
+-    m_cueData->currentlyActiveCues = currentCues;
++    m_cueData->currentlyActiveCues = WTF::move(stillRegisteredCues);
+ 
+     if (activeSetChanged)
+         updateTextTrackDisplay();
+diff --git a/Source/WebCore/html/HTMLMediaElement.h b/Source/WebCore/html/HTMLMediaElement.h
+index 1a6fedc3668..3c9b2f1ea08 100644
+--- a/Source/WebCore/html/HTMLMediaElement.h
++++ b/Source/WebCore/html/HTMLMediaElement.h
+@@ -1045,6 +1045,7 @@ private:
+     void endIgnoringTrackDisplayUpdateRequests();
+ 
+     void updateActiveTextTrackCues(const MediaTime&);
++    void updateActiveTextTrackCuesInternal(const MediaTime&);
+ 
+     enum class CueAction : uint8_t { Enter, Exit };
+     void executeCueEnterOrExitActionForTime(TextTrackCue&, CueAction);
+diff --git a/Source/WebCore/html/shadow/MediaControlTextTrackContainerElement.cpp b/Source/WebCore/html/shadow/MediaControlTextTrackContainerElement.cpp
+index 187cd6f3ef0..098bda0c9a0 100644
+--- a/Source/WebCore/html/shadow/MediaControlTextTrackContainerElement.cpp
++++ b/Source/WebCore/html/shadow/MediaControlTextTrackContainerElement.cpp
+@@ -141,6 +141,11 @@ void MediaControlTextTrackContainerElement::updateDisplay()
+     // track's list of cues that have their text track cue active flag set.
+     CueList activeCues = currentlyActiveCues();
+ 
++    Vector<Ref<TextTrackCue>> protectedActiveCues;
++    protectedActiveCues.reserveInitialCapacity(activeCues.size());
++    for (auto& cueInterval : activeCues)
++        protectedActiveCues.append(*cueInterval.data());
++
+     // 9. Let regions be an empty list of WebVTT regions.
+ 
+     // 10. For each track track in tracks, append to regions all the regions with an
+@@ -187,7 +192,11 @@ void MediaControlTextTrackContainerElement::updateDisplay()
+         for (auto& interval : activeCues) {
+             Ref cue = *interval.data();
+ 
+-            if (cue->track()->isSpoken())
++            RefPtr track = cue->track();
++            if (!cue->isActive() || !cue->isRenderable() || !track || !track->isRendered() || track->mode() == TextTrack::Mode::Disabled)
++                continue;
++
++            if (track->isSpoken())
+                 continue;
+ 
+             if (RefPtr vttCue = dynamicDowncast<VTTCue>(cue))

@@ -55,6 +55,97 @@ import BrowserEngine
         #expect(ExtensionAccess.sites(id, now: .now.addingTimeInterval(25 * 3600)).isEmpty)
     }
 
+    /// Something an extension only may ask for: not given at the start, asked about once, kept, and taken back.
+    @MainActor @Test func optionalPermissionsWaitForYou() async throws {
+        guard #available(macOS 15.4, *) else { return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ext-optional-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"manifest_version":3,"name":"T","version":"1","permissions":["storage"],"optional_permissions":["cookies","nativeMessaging","proxy"],"optional_host_permissions":["https://*.example.com/*"]}"#.utf8)
+            .write(to: folder.appending(path: "manifest.json"))
+        let engine = WebKitEngine(), extensions = try #require(engine.webExtensions)
+        let context = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
+        let id = "test-\(UUID().uuidString)", shop = URL(string: "https://shop.example.com/a")!
+        context.uniqueIdentifier = id
+        extensions.declared[id] = DeclaredPermissions(folder: folder)
+        defer { ExtensionGrants.set(id, []) }
+        let person = Person()
+        extensions.host = person
+        extensions.grant(context, id: id)
+        #expect(context.hasPermission(.storage) && !context.hasPermission(.cookies) && !context.hasAccess(to: shop))
+        #expect(!extensions.holds("nativeMessaging", id) && !extensions.holds("proxy", id))
+
+        // Without a click it isn't even asked; outside its manifest it can't be.
+        #expect(try await !extensions.ask(context, permissions: ["cookies"], sites: [], gesture: false))
+        #expect(person.asked.isEmpty)
+        await #expect(throws: (any Error).self) { try await extensions.ask(context, permissions: ["history"], sites: [], gesture: true) }
+        await #expect(throws: (any Error).self) { try await extensions.ask(context, permissions: [], sites: ["https://bank.example/*"], gesture: true) }
+        await #expect(throws: (any Error).self) { try await extensions.ask(context, permissions: [], sites: ["<all_urls>"], gesture: true) }
+
+        // No gives nothing, and it can't ask again at once.
+        #expect(try await !extensions.ask(context, permissions: ["cookies"], sites: [], gesture: true))
+        #expect(try await !extensions.ask(context, permissions: ["cookies"], sites: [], gesture: true))
+        #expect(person.asked == [["cookies"]] && !context.hasPermission(.cookies))
+
+        // Yes gives just what was asked, and lasts past the next launch.
+        person.says = true
+        extensions.refused[id] = nil
+        #expect(try await extensions.ask(context, permissions: ["cookies", "proxy"], sites: ["https://*.example.com/*"], gesture: true))
+        extensions.grant(context, id: id)
+        #expect(context.hasPermission(.cookies) && extensions.holds("proxy", id) && !extensions.holds("nativeMessaging", id))
+        #expect(context.hasAccess(to: shop) && !context.hasAccess(to: URL(string: "https://bank.example/")!))
+        #expect(try await extensions.ask(context, permissions: ["cookies"], sites: [], gesture: true))
+        #expect(person.asked.count == 2)
+
+        ExtensionGrants.set(id, [])
+        extensions.grant(context, id: id)
+        #expect(!context.hasPermission(.cookies) && !context.hasAccess(to: shop) && !extensions.holds("proxy", id))
+    }
+
+    /// The `tabs` permission lists your tabs. It never opens a site, though WebKit asks as if it might.
+    @MainActor @Test func listingTabsOpensNoSite() async throws {
+        guard #available(macOS 15.4, *) else { return }
+        for (permissions, listed) in [("\"tabs\",\"scripting\"", true), ("\"scripting\"", false)] {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "ext-tabs-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("{\"manifest_version\":3,\"name\":\"T\",\"version\":\"1\",\"permissions\":[\(permissions)]}".utf8).write(to: folder.appending(path: "manifest.json"))
+            let id = "test-\(UUID().uuidString)"
+            defer { ExtensionAccess.forget(id) }
+            let host = WebKitEngine(), extensions = try #require(host.webExtensions)
+            let context = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
+            context.uniqueIdentifier = id
+            ExtensionAccess.set(id, .everySite)
+            extensions.grant(context, id: id)
+            let page = WebKitPage(configuration: WKWebViewConfiguration(), engine: host, profile: .standard)
+            let site = URL(string: "https://bank.example/")!
+            func ask(tab: (any WKWebExtensionTab)?) -> (given: Set<URL>, shown: Bool) {
+                var given: Set<URL> = [site], shown = false
+                extensions.webExtensionController(WKWebExtensionController(), promptForPermissionToAccess: [site], in: tab, for: context) { urls, _ in
+                    given = urls
+                    shown = page.shouldBypassPermissions(for: context)
+                }
+                return (given, shown)
+            }
+            let list = ask(tab: nil), one = ask(tab: page)
+            #expect(list.given.isEmpty && list.shown == listed)
+            // With a tab, WebKit may be about to run a script in it.
+            #expect(one.given.isEmpty && !one.shown)
+            #expect(!page.shouldBypassPermissions(for: context) && !context.hasAccess(to: site))
+        }
+    }
+
+    @MainActor private final class Person: EngineExtensionHost {
+        var says = false, asked: [Set<String>] = []
+        func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool {
+            asked.append(permissions.union(sites))
+            return says
+        }
+        var extensionWindows: [EngineWindowInfo] { [] }
+        func focusExtensionWindow(_ id: UUID) {}
+        func openExtensionTab(url: URL?, windowID: UUID?, active: Bool) -> (any EnginePage)? { nil }
+        func activateExtensionTab(_ page: any EnginePage) {}
+        func closeExtensionTab(_ page: any EnginePage) {}
+    }
+
     @MainActor @Test func webKitsTrackingPreventionIsOn() {
         #expect(PrivacySwitches.preventsCrossSiteTracking(WebKitEngine().configuration(for: .standard).websiteDataStore) != false)
         #expect(PrivacySwitches.preventsCrossSiteTracking(WebKitEngine().configuration(for: .ephemeral).websiteDataStore) != false)

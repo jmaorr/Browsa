@@ -1,0 +1,784 @@
+From 57fd4b1b21a2a9e49b63ac2fe187f991c6deadfe Mon Sep 17 00:00:00 2001
+From: Mike Wyrzykowski <mwyrzykowski@apple.com>
+Date: Wed, 14 Oct 2026 12:38:33 -0700
+Subject: [PATCH] Refuse 3D models that point to other files
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Adapted to main: USDStage and the convert(_:mimeType:surfaceColor:) signature.
+
+Apple's message:
+
+Cherry-pick 6ae73a03735f. rdar://189051864
+
+    A web page reads sandboxed-allowed local files out of Safari and into JavaScript
+    https://bugs.webkit.org/show_bug.cgi?id=323391
+    rdar://185520912
+
+    Reviewed by Etienne Segonzac.
+
+    glTF supports absolute file paths which can be exploited to allow reading the contents
+    of WCP allowed paths on the system.
+
+    Ensure all file references are local to the glTF file
+
+    Test: model-element/model-element-external-asset-references.html
+
+    * LayoutTests/model-element/model-element-external-asset-references-expected.txt: Added.
+    * LayoutTests/model-element/model-element-external-asset-references.html: Added.
+    * Source/WebKit/GPUProcess/graphics/Model/USDModel.swift:
+    (USDModelLoader.loadModel(_:mimeType:)):
+    (USDModelLoader.loadEnvironmentMap(_:)):
+    * Source/WebKit/ModelProcess/cocoa/WKUSDStageConverter.swift:
+    (WKUSDStageConverter.convert(_:)):
+    * Source/WebKit/PlatformIOS.cmake:
+    * Source/WebKit/Shared/Model/ModelAssetPolicy.swift: Added.
+    (ModelAssetPolicy.referencesExternalAssets(modelData:)):
+    (ModelAssetPolicy.littleEndianUInt32(_:at:)):
+    (ModelAssetPolicy.glbJSONChunk(_:)):
+    (ModelAssetPolicy.looksLikeJSONObject(_:)):
+    * Source/WebKit/WebKit.xcodeproj/project.pbxproj:
+    * Source/WebKit/WebKitSwift/RealityKit/WKRKEntity.swift:
+    (WKRKEntity.load(from:withAttributionTaskID:entityMemoryLimit:)):
+
+    Identifier: 316606.670@safari-7625-branch
+
+Identifier: 321067.348@safari-7626-branch
+(cherry picked from commit 0aca84963306c5f5cb851c4f2d2affc1d5c3f3a5)
+---
+ LayoutTests/TestExpectations                  |   1 +
+ .../platform/visionos/TestExpectations        |   1 +
+ ...ent-external-asset-references-expected.txt |   8 ++
+ ...del-element-external-asset-references.html |  42 ++++++
+ .../external-buffer-uri-absolute.gltf         |  79 ++++++++++++
+ .../external-buffer-uri-traversal.gltf        |  79 ++++++++++++
+ .../resources/external-buffer-uri.glb         | Bin 0 -> 1556 bytes
+ .../resources/external-buffer-uri.gltf        |  79 ++++++++++++
+ .../resources/external-image-uri.gltf         | 103 +++++++++++++++
+ .../resources/external-position-data.bin      |   1 +
+ .../GPUProcess/graphics/Model/USDModel.swift  |   6 +
+ .../cocoa/WKUSDStageConverter.swift           |   5 +
+ Source/WebKit/PlatformCocoa.cmake             |   1 +
+ .../WebKit/WebKit.xcodeproj/project.pbxproj   |   6 +
+ .../RealityKit/ModelAssetPolicy.swift         | 120 ++++++++++++++++++
+ .../WebKitSwift/RealityKit/WKRKEntity.swift   |   5 +
+ 16 files changed, 536 insertions(+)
+ create mode 100644 LayoutTests/sar3/model-element/model-element-external-asset-references-expected.txt
+ create mode 100644 LayoutTests/sar3/model-element/model-element-external-asset-references.html
+ create mode 100644 LayoutTests/sar3/model-element/resources/external-buffer-uri-absolute.gltf
+ create mode 100644 LayoutTests/sar3/model-element/resources/external-buffer-uri-traversal.gltf
+ create mode 100644 LayoutTests/sar3/model-element/resources/external-buffer-uri.glb
+ create mode 100644 LayoutTests/sar3/model-element/resources/external-buffer-uri.gltf
+ create mode 100644 LayoutTests/sar3/model-element/resources/external-image-uri.gltf
+ create mode 100644 LayoutTests/sar3/model-element/resources/external-position-data.bin
+ create mode 100644 Source/WebKit/WebKitSwift/RealityKit/ModelAssetPolicy.swift
+
+diff --git a/LayoutTests/TestExpectations b/LayoutTests/TestExpectations
+index 0e93072f36c..a46c88a0165 100644
+--- a/LayoutTests/TestExpectations
++++ b/LayoutTests/TestExpectations
+@@ -149,6 +149,7 @@ http/tests/cookies/same-site [ Skip ]
+ http/tests/ssl/curl [ Skip ]
+ model-element [ Skip ]
+ spatial-css [ Skip ]
++sar3/model-element [ Skip ]
+ http/tests/model [ Skip ]
+ http/wpt/model-element [ Skip ]
+ http/wpt/phone-number-possession [ Skip ]
+diff --git a/LayoutTests/platform/visionos/TestExpectations b/LayoutTests/platform/visionos/TestExpectations
+index 138541feee7..fad03086cb8 100644
+--- a/LayoutTests/platform/visionos/TestExpectations
++++ b/LayoutTests/platform/visionos/TestExpectations
+@@ -93,6 +93,7 @@ http/tests/security/model-element/model-element-stage-mode-in-iframes.html [ Ski
+ model-element [ Pass ]
+ fast/quirks/model-element-fallback-content-quirk.html [ Pass ]
+ model-element/immersive [ Pass ]
++sar3/model-element [ Pass ]
+ model-element/model-element-animations-loop.html [ Slow ]
+ model-element/model-element-lazy-loading-unloading.html [ Slow ]
+ model-element/model-element-suspend-before-ready.html [ Slow ]
+diff --git a/LayoutTests/sar3/model-element/model-element-external-asset-references-expected.txt b/LayoutTests/sar3/model-element/model-element-external-asset-references-expected.txt
+new file mode 100644
+index 00000000000..96a17dc9a6b
+--- /dev/null
++++ b/LayoutTests/sar3/model-element/model-element-external-asset-references-expected.txt
+@@ -0,0 +1,8 @@
++
++PASS <model> refuses a model document with a buffer URI naming a sibling file.
++PASS <model> refuses a model document with a buffer URI traversing out of the document's directory.
++PASS <model> refuses a model document with a buffer URI with an absolute file system path.
++PASS <model> refuses a model document with an image URI.
++PASS <model> refuses a model document with a buffer URI inside a binary glTF container.
++PASS <model> loads a model document that contains all of its assets.
++
+diff --git a/LayoutTests/sar3/model-element/model-element-external-asset-references.html b/LayoutTests/sar3/model-element/model-element-external-asset-references.html
+new file mode 100644
+index 00000000000..5bbc50f163a
+--- /dev/null
++++ b/LayoutTests/sar3/model-element/model-element-external-asset-references.html
+@@ -0,0 +1,42 @@
++<!DOCTYPE html> <!-- webkit-test-runner [ ModelElementEnabled=true allowTestOnlyIPC=true ] -->
++<meta charset="utf-8">
++<title>&lt;model> external asset references</title>
++<script src="../../resources/testharness.js"></script>
++<script src="../../resources/testharnessreport.js"></script>
++<script src="../../model-element/resources/model-element-test-utils.js"></script>
++<script src="../../model-element/resources/model-utils.js"></script>
++<body>
++<script>
++'use strict';
++internals.disableModelLoadDelaysForTesting();
++
++const sourcesReferencingExternalAssets = [
++    ["a buffer URI naming a sibling file", "resources/external-buffer-uri.gltf"],
++    ["a buffer URI traversing out of the document's directory", "resources/external-buffer-uri-traversal.gltf"],
++    ["a buffer URI with an absolute file system path", "resources/external-buffer-uri-absolute.gltf"],
++    ["an image URI", "resources/external-image-uri.gltf"],
++    ["a buffer URI inside a binary glTF container", "resources/external-buffer-uri.glb"],
++];
++
++for (const [description, src] of sourcesReferencingExternalAssets) {
++    promise_test(async t => {
++        const [model, source] = createModelAndSource(t, src);
++        let loaded = false;
++        model.addEventListener("load", () => loaded = true);
++
++        await promise_rejects_dom(t, "AbortError", model.ready);
++
++        assert_false(loaded, "no load event was dispatched");
++        assert_false(model.complete, "model.complete is false");
++        assert_points_are_equal(model.boundingBoxCenter, new DOMPointReadOnly());
++        assert_points_are_equal(model.boundingBoxExtents, new DOMPointReadOnly());
++    }, `<model> refuses a model document with ${description}.`);
++}
++
++promise_test(async t => {
++    const [model, source] = createModelAndSource(t, "../../model-element/resources/2x2x2-center.usdz");
++    await model.ready;
++}, `<model> loads a model document that contains all of its assets.`);
++
++</script>
++</body>
+diff --git a/LayoutTests/sar3/model-element/resources/external-buffer-uri-absolute.gltf b/LayoutTests/sar3/model-element/resources/external-buffer-uri-absolute.gltf
+new file mode 100644
+index 00000000000..0f1d52fef8a
+--- /dev/null
++++ b/LayoutTests/sar3/model-element/resources/external-buffer-uri-absolute.gltf
+@@ -0,0 +1,79 @@
++{
++    "asset": {
++        "version": "2.0"
++    },
++    "buffers": [
++        {
++            "uri": "/private/etc/hosts",
++            "byteLength": 213
++        },
++        {
++            "uri": "data:application/octet-stream;base64,AAAA",
++            "byteLength": 3
++        }
++    ],
++    "bufferViews": [
++        {
++            "buffer": 0,
++            "byteOffset": 0,
++            "byteLength": 3
++        },
++        {
++            "buffer": 1,
++            "byteOffset": 0,
++            "byteLength": 3
++        }
++    ],
++    "accessors": [
++        {
++            "bufferView": 0,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 1,
++            "type": "VEC3",
++            "min": [
++                0.0,
++                0.0,
++                0.0
++            ],
++            "max": [
++                255.0,
++                255.0,
++                255.0
++            ]
++        },
++        {
++            "bufferView": 1,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 3,
++            "type": "SCALAR"
++        }
++    ],
++    "meshes": [
++        {
++            "primitives": [
++                {
++                    "attributes": {
++                        "POSITION": 0
++                    },
++                    "indices": 1,
++                    "mode": 4
++                }
++            ]
++        }
++    ],
++    "nodes": [
++        {
++            "mesh": 0
++        }
++    ],
++    "scenes": [
++        {
++            "nodes": [
++                0
++            ]
++        }
++    ],
++    "scene": 0
++}
+diff --git a/LayoutTests/sar3/model-element/resources/external-buffer-uri-traversal.gltf b/LayoutTests/sar3/model-element/resources/external-buffer-uri-traversal.gltf
+new file mode 100644
+index 00000000000..d51058375ef
+--- /dev/null
++++ b/LayoutTests/sar3/model-element/resources/external-buffer-uri-traversal.gltf
+@@ -0,0 +1,79 @@
++{
++    "asset": {
++        "version": "2.0"
++    },
++    "buffers": [
++        {
++            "uri": "../../../../../../../../../../../../../../../../../../../../../../../../private/etc/hosts",
++            "byteLength": 213
++        },
++        {
++            "uri": "data:application/octet-stream;base64,AAAA",
++            "byteLength": 3
++        }
++    ],
++    "bufferViews": [
++        {
++            "buffer": 0,
++            "byteOffset": 0,
++            "byteLength": 3
++        },
++        {
++            "buffer": 1,
++            "byteOffset": 0,
++            "byteLength": 3
++        }
++    ],
++    "accessors": [
++        {
++            "bufferView": 0,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 1,
++            "type": "VEC3",
++            "min": [
++                0.0,
++                0.0,
++                0.0
++            ],
++            "max": [
++                255.0,
++                255.0,
++                255.0
++            ]
++        },
++        {
++            "bufferView": 1,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 3,
++            "type": "SCALAR"
++        }
++    ],
++    "meshes": [
++        {
++            "primitives": [
++                {
++                    "attributes": {
++                        "POSITION": 0
++                    },
++                    "indices": 1,
++                    "mode": 4
++                }
++            ]
++        }
++    ],
++    "nodes": [
++        {
++            "mesh": 0
++        }
++    ],
++    "scenes": [
++        {
++            "nodes": [
++                0
++            ]
++        }
++    ],
++    "scene": 0
++}
+diff --git a/LayoutTests/sar3/model-element/resources/external-buffer-uri.glb b/LayoutTests/sar3/model-element/resources/external-buffer-uri.glb
+new file mode 100644
+index 0000000000000000000000000000000000000000..f646aa2d329f603df953253eea8910b3f1464d4d
+GIT binary patch
+literal 1556
+zcmb_cO>e?53`INau=9QZ${ASs+JT)A+9W1Kr-8Uk9Ma-KB$`%D%9tkp`{IOlq?Bq%
+zv&2Uo+s}S^?s_|axvAA^_qXaxeO_no^!u)^j8Gv!l0n@(YS#`D!6L4lq|<VUjyp6=
+zxR(ZjI#y>N+JOnbsX9GP7^cErLc-~`8ApOiRj;|ClD0g?iK&IbXvF)HFaf@n8<p41
+z%N`*yq#Ob34QL#1nNJbmA@U{2rjQBH@X4bB9(#?UvcCdq=%qF3g289yw1yDXxKlEf
+z8w7^kvcs!J&SBdB0b>nHeIJB~sxQ^xBOBL_>PKN5ao}?P6@yCdw>!ld{3zw9!J=Q9
+z46=A0b&GcxDjl7Q5M_eqv<h5TIdiRH(DCB&FB%Eyz7(O;@0Vdzxow>M>9WEtx{I{n
+zzFbt+6?AtCQp)I_jfRuqyV-kW;$X=o1hIk2m537-s*T?jqOcU2z0AgkFCr-u=A}|+
+zmB(N#d2?su`PiMRyK!<Rvnu#|!s@A;Fur0+>E}AjqDUC6P@%oEvW9^yZkeCk%y5-n
+eNeohFwQc7MA9!_vbA+rXn~F;vY6RWEq5cCI0yZlE
+
+literal 0
+HcmV?d00001
+
+diff --git a/LayoutTests/sar3/model-element/resources/external-buffer-uri.gltf b/LayoutTests/sar3/model-element/resources/external-buffer-uri.gltf
+new file mode 100644
+index 00000000000..8aefee9c1b0
+--- /dev/null
++++ b/LayoutTests/sar3/model-element/resources/external-buffer-uri.gltf
+@@ -0,0 +1,79 @@
++{
++    "asset": {
++        "version": "2.0"
++    },
++    "buffers": [
++        {
++            "uri": "external-position-data.bin",
++            "byteLength": 3
++        },
++        {
++            "uri": "data:application/octet-stream;base64,AAAA",
++            "byteLength": 3
++        }
++    ],
++    "bufferViews": [
++        {
++            "buffer": 0,
++            "byteOffset": 0,
++            "byteLength": 3
++        },
++        {
++            "buffer": 1,
++            "byteOffset": 0,
++            "byteLength": 3
++        }
++    ],
++    "accessors": [
++        {
++            "bufferView": 0,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 1,
++            "type": "VEC3",
++            "min": [
++                0.0,
++                0.0,
++                0.0
++            ],
++            "max": [
++                255.0,
++                255.0,
++                255.0
++            ]
++        },
++        {
++            "bufferView": 1,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 3,
++            "type": "SCALAR"
++        }
++    ],
++    "meshes": [
++        {
++            "primitives": [
++                {
++                    "attributes": {
++                        "POSITION": 0
++                    },
++                    "indices": 1,
++                    "mode": 4
++                }
++            ]
++        }
++    ],
++    "nodes": [
++        {
++            "mesh": 0
++        }
++    ],
++    "scenes": [
++        {
++            "nodes": [
++                0
++            ]
++        }
++    ],
++    "scene": 0
++}
+diff --git a/LayoutTests/sar3/model-element/resources/external-image-uri.gltf b/LayoutTests/sar3/model-element/resources/external-image-uri.gltf
+new file mode 100644
+index 00000000000..bba6370e862
+--- /dev/null
++++ b/LayoutTests/sar3/model-element/resources/external-image-uri.gltf
+@@ -0,0 +1,103 @@
++{
++    "asset": {
++        "version": "2.0"
++    },
++    "buffers": [
++        {
++            "uri": "data:application/octet-stream;base64,BQYH",
++            "byteLength": 3
++        },
++        {
++            "uri": "data:application/octet-stream;base64,AAAA",
++            "byteLength": 3
++        }
++    ],
++    "bufferViews": [
++        {
++            "buffer": 0,
++            "byteOffset": 0,
++            "byteLength": 3
++        },
++        {
++            "buffer": 1,
++            "byteOffset": 0,
++            "byteLength": 3
++        }
++    ],
++    "accessors": [
++        {
++            "bufferView": 0,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 1,
++            "type": "VEC3",
++            "min": [
++                0.0,
++                0.0,
++                0.0
++            ],
++            "max": [
++                255.0,
++                255.0,
++                255.0
++            ]
++        },
++        {
++            "bufferView": 1,
++            "byteOffset": 0,
++            "componentType": 5121,
++            "count": 3,
++            "type": "SCALAR"
++        }
++    ],
++    "meshes": [
++        {
++            "primitives": [
++                {
++                    "attributes": {
++                        "POSITION": 0
++                    },
++                    "indices": 1,
++                    "mode": 4,
++                    "material": 0
++                }
++            ]
++        }
++    ],
++    "nodes": [
++        {
++            "mesh": 0
++        }
++    ],
++    "scenes": [
++        {
++            "nodes": [
++                0
++            ]
++        }
++    ],
++    "scene": 0,
++    "images": [
++        {
++            "uri": "external-position-data.bin"
++        }
++    ],
++    "samplers": [
++        {}
++    ],
++    "textures": [
++        {
++            "sampler": 0,
++            "source": 0
++        }
++    ],
++    "materials": [
++        {
++            "pbrMetallicRoughness": {
++                "baseColorTexture": {
++                    "index": 0
++                }
++            }
++        }
++    ]
++}
+diff --git a/LayoutTests/sar3/model-element/resources/external-position-data.bin b/LayoutTests/sar3/model-element/resources/external-position-data.bin
+new file mode 100644
+index 00000000000..baa03ced07d
+--- /dev/null
++++ b/LayoutTests/sar3/model-element/resources/external-position-data.bin
+@@ -0,0 +1 @@
++
+\ No newline at end of file
+diff --git a/Source/WebKit/GPUProcess/graphics/Model/USDModel.swift b/Source/WebKit/GPUProcess/graphics/Model/USDModel.swift
+index 96dacd1e74e..c08e50bf28d 100644
+--- a/Source/WebKit/GPUProcess/graphics/Model/USDModel.swift
++++ b/Source/WebKit/GPUProcess/graphics/Model/USDModel.swift
+@@ -2887,6 +2887,12 @@ final class USDModelLoader {
+ 
+     func loadModel(data: Foundation.Data, mimeType: String, surfaceColor: CGColor?) -> Bool {
+         resetLoaderState()
++
++        if ModelAssetPolicy.referencesExternalAssets(modelData: data) {
++            logError("rejecting model document that references assets outside itself")
++            return false
++        }
++
+         do {
+             self.stage = try USDStage(modelData: data, mimeType: mimeType, surfaceColor: surfaceColor)
+             guard let stage = self.stage else {
+diff --git a/Source/WebKit/ModelProcess/cocoa/WKUSDStageConverter.swift b/Source/WebKit/ModelProcess/cocoa/WKUSDStageConverter.swift
+index e0b0a5ff34a..cafd21a36c2 100644
+--- a/Source/WebKit/ModelProcess/cocoa/WKUSDStageConverter.swift
++++ b/Source/WebKit/ModelProcess/cocoa/WKUSDStageConverter.swift
+@@ -43,6 +43,11 @@ extension os.Logger {
+ extension WKUSDStageConverter {
+     @objc(convert:mimeType:surfaceColor:)
+     class func convert(_ data: Data, mimeType: String, surfaceColor: CGColor?) -> Data? {
++        if ModelAssetPolicy.referencesExternalAssets(modelData: data) {
++            Logger.usdStageConverter.error("WKUSDStageConverter: Refusing to open a stage that references assets outside itself")
++            return nil
++        }
++
+         let stage: USDStage
+         do {
+             stage = try USDStage(modelData: data, mimeType: mimeType, surfaceColor: surfaceColor)
+diff --git a/Source/WebKit/PlatformCocoa.cmake b/Source/WebKit/PlatformCocoa.cmake
+index 5ecce2df082..26e5d0d3fa4 100644
+--- a/Source/WebKit/PlatformCocoa.cmake
++++ b/Source/WebKit/PlatformCocoa.cmake
+@@ -867,6 +867,7 @@ set(WebKitSwift_SOURCES
+     ${_wks_dir}/LinearMediaKit/LinearMediaTypes.swift
+     ${_wks_dir}/MarketplaceKit/WKMarketplaceKit.swift
+     ${_wks_dir}/Preview/WKPreviewWindowController.swift
++    ${_wks_dir}/RealityKit/ModelAssetPolicy.swift
+     ${_wks_dir}/RealityKit/WKRKEntity.swift
+     ${_wks_dir}/StageMode/WKStageMode.swift
+     ${_wks_dir}/TextAnimation/WKTextAnimationManagerIOS.swift
+diff --git a/Source/WebKit/WebKit.xcodeproj/project.pbxproj b/Source/WebKit/WebKit.xcodeproj/project.pbxproj
+index 604f58396ab..c4cfaa2a4a9 100644
+--- a/Source/WebKit/WebKit.xcodeproj/project.pbxproj
++++ b/Source/WebKit/WebKit.xcodeproj/project.pbxproj
+@@ -367,6 +367,8 @@
+ 		07FAA74B2CE947AA00128360 /* WebPage+Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07FAA74A2CE947AA00128360 /* WebPage+Navigation.swift */; };
+ 		07FE63E82ED11D5900D5ED9E /* ClassStructPtr.h in Headers */ = {isa = PBXBuildFile; fileRef = 07FE63E72ED11D5900D5ED9E /* ClassStructPtr.h */; };
+ 		07FEBC9A2E035A8B004A6D5D /* WKMouseDeviceObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07FEBC992E035950004A6D5D /* WKMouseDeviceObserver.swift */; };
++		0D39E2BD304A3B0500A56C11 /* ModelAssetPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D39E2BC304A3B0500A56C11 /* ModelAssetPolicy.swift */; };
++		0D39E2BE304A408700A56C11 /* ModelAssetPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D39E2BC304A3B0500A56C11 /* ModelAssetPolicy.swift */; };
+ 		0D433CF52F857D62004ED8DF /* USDModel+Deformation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D433CF42F857D62004ED8DF /* USDModel+Deformation.swift */; };
+ 		0D4599052C86B00F00435F48 /* WKDigitalCredentialsPicker.h in Headers */ = {isa = PBXBuildFile; fileRef = 0D9D28E72C81473B002CB4C7 /* WKDigitalCredentialsPicker.h */; };
+ 		0D4C005A2F4182F100DF1BBF /* ModelUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D653B392F3453C40022454D /* ModelUtils.swift */; };
+@@ -3891,6 +3893,7 @@
+ 		0D653B372F3453C40022454D /* ModelRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelRenderer.swift; sourceTree = "<group>"; };
+ 		0D653B382F3453C40022454D /* ModelTypes.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ModelTypes.h; sourceTree = "<group>"; };
+ 		0D653B392F3453C40022454D /* ModelUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelUtils.swift; sourceTree = "<group>"; };
++		0D39E2BC304A3B0500A56C11 /* ModelAssetPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelAssetPolicy.swift; sourceTree = "<group>"; };
+ 		0D653B3A2F3453C40022454D /* USDModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USDModel.swift; sourceTree = "<group>"; };
+ 		0D6D0AA32C6AD99B0073F63D /* RemoteXRView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RemoteXRView.h; sourceTree = "<group>"; };
+ 		0D6D0AA42C6AD99B0073F63D /* RemoteXRView.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = RemoteXRView.cpp; sourceTree = "<group>"; };
+@@ -14930,6 +14933,7 @@
+ 				0DF018792FA847BD0077DA6B /* studio_lighting_objectmode_v3_diffmap.ktx */,
+ 				0DF0187A2FA847BD0077DA6B /* studio_lighting_objectmode_v3_specmap.ktx */,
+ 				5289527E2C7077B000D0357E /* WKRKEntity.h */,
++				0D39E2BC304A3B0500A56C11 /* ModelAssetPolicy.swift */,
+ 				528952802C70797900D0357E /* WKRKEntity.swift */,
+ 			);
+ 			path = RealityKit;
+@@ -23126,6 +23130,7 @@
+ 				07152D072F2F037D00B56C0E /* WKTextSelectionController.swift in Sources */,
+ 				076897F02D07B330006F9FA7 /* WKUIDelegateAdapter.swift in Sources */,
+ 				079A4DB02D73EA4A00CA387F /* WKURLSchemeHandlerAdapter.swift in Sources */,
++				0D39E2BE304A408700A56C11 /* ModelAssetPolicy.swift in Sources */,
+ 				8BFE6BF82F3C2F1300E82291 /* WKUSDStageConverter.swift in Sources */,
+ 				5185FA5E2FFDF84500C98F45 /* WKUserContentController.swift in Sources */,
+ 				9B33DB6EF958A1F99E24CB01 /* WKViewLayoutStrategy.swift in Sources */,
+@@ -23180,6 +23185,7 @@
+ 				9D43276112AD182C58A02717 /* PhoneNumberPossessionExtras.swift in Sources */,
+ 				0785E8002CBCDFFD00F68126 /* PlatformIntelligenceTextEffectView.swift in Sources */,
+ 				DD5697CD2DC06F7700050321 /* rdar150228472.swift in Sources */,
++				0D39E2BD304A3B0500A56C11 /* ModelAssetPolicy.swift in Sources */,
+ 				0D433CF52F857D62004ED8DF /* USDModel+Deformation.swift in Sources */,
+ 				0D4C005E2F4182F100DF1BBF /* USDModel.swift in Sources */,
+ 				A1555C522E0C5B9400EB2341 /* WebKitSwift.swift in Sources */,
+diff --git a/Source/WebKit/WebKitSwift/RealityKit/ModelAssetPolicy.swift b/Source/WebKit/WebKitSwift/RealityKit/ModelAssetPolicy.swift
+new file mode 100644
+index 00000000000..3bb25528e2c
+--- /dev/null
++++ b/Source/WebKit/WebKitSwift/RealityKit/ModelAssetPolicy.swift
+@@ -0,0 +1,120 @@
++// Copyright (C) 2026 Apple Inc. All rights reserved.
++//
++// Redistribution and use in source and binary forms, with or without
++// modification, are permitted provided that the following conditions
++// are met:
++// 1. Redistributions of source code must retain the above copyright
++//    notice, this list of conditions and the following disclaimer.
++// 2. Redistributions in binary form must reproduce the above copyright
++//    notice, this list of conditions and the following disclaimer in the
++//    documentation and/or other materials provided with the distribution.
++//
++// THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++// THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++// PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++// BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++// THE POSSIBILITY OF SUCH DAMAGE.
++
++import Foundation
++
++enum ModelAssetPolicy {
++    private static let glbMagic: UInt32 = 0x4654_6C67
++    private static let glbJSONChunkType: UInt32 = 0x4E4F_534A
++    private static let glbJSONChunkStart = 20
++    private static let maximumDocumentDepth = 32
++
++    static func referencesExternalAssets(modelData data: Data) -> Bool {
++        let json: Data
++        if littleEndianUInt32(data, at: 0) == glbMagic {
++            guard let chunk = glbJSONChunk(data) else {
++                return true
++            }
++            json = chunk
++        } else if looksLikeJSONObject(data) {
++            json = data
++        } else {
++            return false
++        }
++
++        guard let document = try? JSONSerialization.jsonObject(with: json) else {
++            return true
++        }
++
++        return referencesExternalAsset(document, depth: 0)
++    }
++
++    private static func littleEndianUInt32(_ data: Data, at offset: Int) -> UInt32? {
++        guard offset >= 0, data.count >= 4, offset <= data.count - 4 else {
++            return nil
++        }
++
++        let base = data.startIndex + offset
++        return UInt32(data[base])
++            | UInt32(data[base + 1]) << 8
++            | UInt32(data[base + 2]) << 16
++            | UInt32(data[base + 3]) << 24
++    }
++
++    private static func glbJSONChunk(_ data: Data) -> Data? {
++        guard littleEndianUInt32(data, at: 16) == glbJSONChunkType,
++            let chunkLength = littleEndianUInt32(data, at: 12),
++            Int(chunkLength) <= data.count - glbJSONChunkStart
++        else {
++            return nil
++        }
++
++        let base = data.startIndex + glbJSONChunkStart
++        return data[base..<(base + Int(chunkLength))]
++    }
++
++    private static func looksLikeJSONObject(_ data: Data) -> Bool {
++        var index = data.startIndex
++        if data.count >= 3, data[index] == 0xEF, data[index + 1] == 0xBB, data[index + 2] == 0xBF {
++            index += 3
++        }
++
++        while index < data.endIndex {
++            switch data[index] {
++            case 0x09, 0x0A, 0x0D, 0x20:
++                index += 1
++            case UInt8(ascii: "{"):
++                return true
++            default:
++                return false
++            }
++        }
++
++        return false
++    }
++
++    private static func referencesExternalAsset(_ value: Any, depth: Int) -> Bool {
++        guard depth < maximumDocumentDepth else {
++            return true
++        }
++
++        if let object = value as? [String: Any] {
++            for (key, member) in object {
++                if key == "uri", let uri = member as? String, !uri.lowercased().hasPrefix("data:") {
++                    return true
++                }
++                if referencesExternalAsset(member, depth: depth + 1) {
++                    return true
++                }
++            }
++            return false
++        }
++
++        if let array = value as? [Any] {
++            return array.contains { referencesExternalAsset($0, depth: depth + 1) }
++        }
++
++        return false
++    }
++}
++
+diff --git a/Source/WebKit/WebKitSwift/RealityKit/WKRKEntity.swift b/Source/WebKit/WebKitSwift/RealityKit/WKRKEntity.swift
+index ce11faaf8af..9603ff904b0 100644
+--- a/Source/WebKit/WebKitSwift/RealityKit/WKRKEntity.swift
++++ b/Source/WebKit/WebKitSwift/RealityKit/WKRKEntity.swift
+@@ -161,6 +161,11 @@ extension WKRKEntity {
+ 
+     @objc(loadFromData:withAttributionTaskID:entityMemoryLimit:completionHandler:)
+     class func load(from data: Data, withAttributionTaskID attributionTaskId: String?, entityMemoryLimit: Int) async -> WKRKEntity? {
++        if ModelAssetPolicy.referencesExternalAssets(modelData: data) {
++            Logger.realityKitEntity.error("Refusing to load entity from data that references assets outside itself")
++            return nil
++        }
++
+         #if canImport(RealityKit, _version: "403.0.3")
+         do {
+             #if canImport(CoreRE)

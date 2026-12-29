@@ -8,7 +8,7 @@ enum AppleModel {
         switch SystemLanguageModel.default.availability {
         case .available: nil
         case .unavailable(.deviceNotEligible): String(localized: "This Mac can’t run Apple Intelligence.")
-        case .unavailable(.appleIntelligenceNotEnabled): String(localized: "Turn on Apple Intelligence in System Settings to chat for free on this Mac.")
+        case .unavailable(.appleIntelligenceNotEnabled): String(localized: "Turn on Apple Intelligence in System Settings to use this.")
         case .unavailable(.modelNotReady): String(localized: "Apple Intelligence is still downloading. Try again in a little while.")
         case .unavailable: String(localized: "Apple Intelligence isn’t available right now.")
         }

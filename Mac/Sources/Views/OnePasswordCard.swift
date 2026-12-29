@@ -273,12 +273,13 @@ struct OnePasswordTip: View {
                 Text("After you add it, open 1Password › Settings › Browser, click Add Browser and choose Browsa. Browsa tells you once it's connected.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            if setup.appURL != nil {
-                Button("Open 1Password") { setup.openApp() }
-                    .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.small)
-                    .fixedSize()
+                if setup.appURL != nil {
+                    Button("Open 1Password") { setup.openApp() }
+                        // Glass can't be seen on this flat card.
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                        .fixedSize()
+                        .padding(.top, 6)
+                }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)

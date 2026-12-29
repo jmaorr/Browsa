@@ -4,9 +4,10 @@ import SwiftUI
 /// Browsa's own pages that live in a tab: the Library, chats, notes and easels. None has a web page behind it.
 enum BuiltInPage {
     private static func kind(_ url: URL?) -> String? { url?.scheme == "browsa" ? url?.host() : nil }
-    static func isOne(_ url: URL?) -> Bool { ["library", "chat", "note", "easel"].contains(kind(url) ?? "") }
+    static func isOne(_ url: URL?) -> Bool { ["library", "whats-new", "chat", "note", "easel"].contains(kind(url) ?? "") }
     static func symbol(_ url: URL?) -> String {
         switch kind(url) {
+        case "whats-new": "sparkle"
         case "chat": "bubble.left.and.text.bubble.right.fill"
         case "note": "note.text"
         case "easel": "scribble.variable"
@@ -15,8 +16,9 @@ enum BuiltInPage {
     }
     static func title(_ url: URL?) -> String {
         switch kind(url) {
+        case "whats-new": String(localized: "What’s New")
         case "chat": String(localized: "Chat")
-        case "note": String(localized: "Note")
+        case "note": String(localized: "Scratchpad")
         case "easel": String(localized: "Easel")
         default: String(localized: "Library")
         }
@@ -39,8 +41,16 @@ extension Browser {
     }
 
     func openNote(beside: Bool = false) {
-        let tab = openBuiltIn(NotePage.url(UUID()), title: String(localized: "New Note"), select: !beside)
+        guard Scratchpad.shared.isOn else { return openLibrary(Scratchpad.id) }
+        let tab = openBuiltIn(NotePage.url(UUID()), title: String(localized: "Scratchpad"), select: !beside)
         if beside { putBeside(tab) }
+    }
+
+    /// A scratchpad page whose tab was closed, from its link. A new one if there's nothing written at that address.
+    func openNote(at url: URL) {
+        let text = NotePage.read(url)
+        guard !text.isEmpty else { return openNote() }
+        openBuiltIn(url, title: NotePage.title(of: text))
     }
 
     func putBeside(_ tab: BrowserTab) {

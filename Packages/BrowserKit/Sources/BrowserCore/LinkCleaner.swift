@@ -36,16 +36,17 @@ public enum LinkCleaner {
     public static func clean(_ url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let items = parts.queryItems, !items.isEmpty else { return nil }
+              let items = parts.percentEncodedQueryItems, !items.isEmpty else { return nil }
         let host = (parts.host ?? "").lowercased()
         let siteParams = perSite.first { host == $0.key || host.hasSuffix("." + $0.key) }?.value ?? []
         let kept = items.filter { item in
-            let name = item.name.lowercased()
-            if global.contains(name) || siteParams.contains(item.name) || siteParams.contains(name) { return false }
+            let written = item.name.removingPercentEncoding ?? item.name, name = written.lowercased()
+            if global.contains(name) || siteParams.contains(written) || siteParams.contains(name) { return false }
             return !prefixes.contains { name.hasPrefix($0) }
         }
         guard kept.count != items.count else { return nil }
-        parts.queryItems = kept.isEmpty ? nil : kept
+        // As it was written: decoding and encoding again turns "%2B" (a plus) into "+" (a space).
+        parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept
         return parts.url
     }
 
