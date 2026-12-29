@@ -129,7 +129,7 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .importing: String(localized: "Bring over your bookmarks and history, and from Arc, your spaces and tabs. Your old browser stays as it is.")
         case .tour: String(localized: "Browsa's film: Spaces, notes on any page, and your agents at work. Sound on.")
         case .library: String(localized: "Extras for when you want them. Everything else stays out of the way.")
-        case .look: String(localized: "Your tabs, your colour. Browsa changes as you click.")
+        case .look: String(localized: "Your tabs, your colour. See it here, then apply it to your window.")
         case .makeDefault: String(localized: "Links from Mail, Slack and everywhere else will open here.")
         }
     }
@@ -425,7 +425,7 @@ struct WelcomePage: View {
     private func gallery(narrow: Bool) -> some View {
         VStack(spacing: 20) {
             card(.spaces, 2, vertical: narrow)
-            card(.look, 2.5, vertical: narrow)
+            card(.look, 2.5, vertical: true, narrow: narrow)
             HStack(alignment: .top, spacing: 20) {
                 card(.newTab, 3, vertical: true)
                 card(.commands, 3.5, vertical: true)
@@ -438,8 +438,8 @@ struct WelcomePage: View {
         }
     }
 
-    private func card(_ stop: WelcomeStop, _ order: Double, vertical: Bool = false) -> some View {
-        GalleryCard(stop: stop, vertical: vertical, done: progress.done.contains(stop), active: shown) { complete(stop) }
+    private func card(_ stop: WelcomeStop, _ order: Double, vertical: Bool = false, narrow: Bool = false) -> some View {
+        GalleryCard(stop: stop, vertical: vertical, narrow: narrow, done: progress.done.contains(stop), active: shown) { complete(stop) }
             .welcomeArrival(order, shown: shown, distance: 22)
     }
 
@@ -550,6 +550,8 @@ private struct LevelBar: View {
 private struct GalleryCard: View {
     let stop: WelcomeStop
     let vertical: Bool
+    /// The page is narrow, for a card that's always vertical.
+    var narrow = false
     let done: Bool
     /// False until the page has risen out of the intro.
     var active = true
@@ -580,7 +582,7 @@ private struct GalleryCard: View {
     private var height: CGFloat {
         switch stop {
         case .spaces: 320
-        case .look: 526   // The window picture and its choices.
+        case .look: narrow ? 572 : 338   // The window picture over its choices, or beside them.
         case .library: showsAllAddOns ? 440 : 330   // Room for its switches, and a question.
         default: 300
         }
@@ -772,8 +774,8 @@ private struct GalleryCard: View {
                     // The real switches, and one question for some of them.
                     AddOnsPanel(showsAll: $showsAllAddOns, complete: complete).environment(\.colorScheme, scheme)
                 } else if stop == .look {
-                    // The real settings: the window around the card changes with them.
-                    LookPanel(complete: complete).environment(\.colorScheme, scheme)
+                    // The real settings, tried in the picture and then applied to the window.
+                    LookPanel(narrow: narrow, done: done, complete: complete).environment(\.colorScheme, scheme)
                 } else {
                     StopHero(stop: stop, playing: playing && stop != .spaces, start: playStart,
                              spacePos: stop == .spaces ? spacePos : nil,
@@ -821,7 +823,7 @@ private struct GalleryCard: View {
             instruction
         }
         .foregroundStyle(.primary)
-        .padding(EdgeInsets(top: 20, leading: 22, bottom: 20, trailing: 20))
+        .padding(EdgeInsets(top: 20, leading: 22, bottom: stop == .look ? 0 : 20, trailing: 20))
     }
 
     // MARK: Instruction
@@ -868,7 +870,7 @@ private struct GalleryCard: View {
         case .library:
             LibraryLead(done: done, complete: complete)
         case .look:
-            LookLead(done: done, complete: complete)
+            EmptyView()   // Under its panel.
         case .makeDefault:
             Instruction(kind: .tryIt, done: done, title: done ? String(localized: "Browsa is your default") : String(localized: "Make Browsa your default")) {
                 Text(done ? String(localized: "Links from everywhere open here.") : String(localized: "Click the menu on the right. macOS will ask you to confirm.")).foregroundStyle(.secondary)

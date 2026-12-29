@@ -55,12 +55,21 @@ enum TabArrangement: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-extension Library {
-    /// Where the address bar can go with the tabs where they are, for Settings and the View menu.
+extension LayoutPreferences {
+    /// Where the address bar can go with the tabs where they are.
     var addressBarPlacements: [AddressBarPlacement] {
         if tabLayout == .top { return [.tabBar, .top, .floating, .integrated] }
         return tabDensity == .compact ? [.top] : [.sidebar, .top, .floating, .integrated]
     }
+}
+
+extension Library {
+    /// The layout as it is now.
+    var layoutPreferences: LayoutPreferences {
+        LayoutPreferences(tabLayout: tabLayout, tabDensity: tabDensity, addressBarPlacement: addressBarPlacement)
+    }
+    /// Where the address bar can go now, for Settings and the View menu.
+    var addressBarPlacements: [AddressBarPlacement] { layoutPreferences.addressBarPlacements }
 
     /// Where the tabs are, as the View menu's one choice.
     var tabArrangement: TabArrangement {

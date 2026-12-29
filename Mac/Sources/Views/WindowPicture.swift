@@ -8,6 +8,8 @@ import SwiftUI
 /// instead.
 struct WindowPicture: View {
     let plan: WindowPlan
+    /// The parts that are Liquid Glass.
+    let glass: LiquidGlassConfiguration
     /// What the window's Space lays over it, and how strongly.
     let tint: Color
     let tintOpacity: Double
@@ -17,7 +19,7 @@ struct WindowPicture: View {
     var body: some View {
         GeometryReader { proxy in
             let k = min(proxy.size.width / WindowPlan.size.width, proxy.size.height / WindowPlan.size.height)
-            WindowPictureContent(plan: plan, tint: tint, tintOpacity: tintOpacity, k: k)
+            WindowPictureContent(plan: plan, glass: glass, tint: tint, tintOpacity: tintOpacity, k: k)
                 .frame(width: WindowPlan.size.width * k, height: WindowPlan.size.height * k)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -27,18 +29,20 @@ struct WindowPicture: View {
     }
 }
 
-/// The window picture as the layout is now, on a wash of the Space's colour: over the choices in Settings and in the
+/// The window picture on a wash of the Space's colour: over the choices in Settings and in the
 /// welcome page's look card.
 struct LayoutPicture: View {
     let space: Space?
+    let layout: LayoutPreferences
+    let glass: LiquidGlassConfiguration
     var inset: CGFloat = 24
-    @Environment(Library.self) private var library
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let surface = space.map { SpacePalette.surface(for: $0, dark: colorScheme == .dark) }
         let color = space.map { SpacePalette.color(for: $0) } ?? .accentColor
-        WindowPicture(plan: WindowPlan(layout: library.tabLayout, density: library.tabDensity, address: library.addressBarPlacement),
+        WindowPicture(plan: WindowPlan(layout: layout.tabLayout, density: layout.tabDensity, address: layout.addressBarPlacement),
+                      glass: glass,
                       tint: surface.map { Color(nsColor: $0.color) } ?? .clear, tintOpacity: surface?.opacity ?? 0)
             .padding(inset)
             .frame(maxWidth: .infinity)
@@ -143,6 +147,7 @@ struct WindowPlan: Equatable {
 
 private struct WindowPictureContent: View {
     let plan: WindowPlan
+    let glass: LiquidGlassConfiguration
     let tint: Color
     let tintOpacity: Double
     let k: CGFloat
@@ -189,7 +194,8 @@ private struct WindowPictureContent: View {
 
         ForEach(0..<WindowPlan.tabs, id: \.self) { i in
             PictureTab(index: i, isIcon: arrangement == .rail, k: k)
-                .modifier(PlacedRow(rect: plan.tab(i), isIcon: arrangement == .rail, isRaised: i == 0, k: k))
+                .modifier(PlacedRow(rect: plan.tab(i), isIcon: arrangement == .rail, isRaised: i == 0,
+                                    isGlass: glass.isEnabled(.activeTab), k: k))
         }
 
         // The Space you're in, by name, before the tabs across the top.
@@ -205,7 +211,7 @@ private struct WindowPictureContent: View {
     /// The foot of the sidebar, which the page covers as the sidebar goes.
     private var foot: some View {
         Group {
-            PictureRaised(radius: 13, k: k)
+            PictureRaised(radius: 13, isGlass: glass.isEnabled(.spaceSwitcher), k: k)
                 .modifier(Placed(rect: plan.spaces, k: k))
             ForEach(0..<3, id: \.self) { i in
                 Image(systemName: ["house.fill", "briefcase.fill", "airplane"][i])
@@ -221,7 +227,7 @@ private struct WindowPictureContent: View {
     @ViewBuilder private var addressBar: some View {
         let shows = plan.showsAddressBar, isFloating = plan.address == .floating
         // Its two materials, one over the other, so it changes as it travels.
-        PictureRaised(radius: 9, k: k)
+        PictureRaised(radius: 9, isGlass: glass.isEnabled(.addressBar), k: k)
             .modifier(Placed(rect: plan.addressBar, k: k))
             .opacity(shows && !isOnPage ? 1 : 0)
         PictureGlass(k: k)
@@ -286,6 +292,7 @@ private struct PlacedRow: ViewModifier {
     let rect: CGRect
     let isIcon: Bool
     var isRaised = false
+    var isGlass = false
     let k: CGFloat
 
     func body(content: Content) -> some View {
@@ -294,7 +301,7 @@ private struct PlacedRow: ViewModifier {
             .padding(.leading, (isIcon ? (rect.width - 16) / 2 : isRaised || rect.width > 100 ? 9 : 0) * k)
             .frame(width: rect.width * k, height: rect.height * k, alignment: .leading)
             .clipShape(.rect(cornerRadius: 8 * k, style: .continuous))
-            .background { if isRaised { PictureRaised(radius: 8, k: k) } }
+            .background { if isRaised { PictureRaised(radius: 8, isGlass: isGlass, k: k) } }
             .modifier(Placed(rect: rect, k: k))
     }
 }
@@ -330,12 +337,20 @@ private struct PictureTab: View {
 /// The raised fill of the tab you're on, the address and the Spaces.
 private struct PictureRaised: View {
     let radius: CGFloat
+    /// Clearer, with light along its edge.
+    var isGlass = false
     let k: CGFloat
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: radius * k, style: .continuous)
-            .fill(.white.opacity(colorScheme == .dark ? 0.13 : 0.75))
+        let shape = RoundedRectangle(cornerRadius: radius * k, style: .continuous)
+        shape
+            .fill(.white.opacity(colorScheme == .dark ? (isGlass ? 0.08 : 0.13) : (isGlass ? 0.42 : 0.75)))
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(colorScheme == .dark ? 0.5 : 1), .white.opacity(colorScheme == .dark ? 0.12 : 0.5)],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: max(0.75, k))
+                    .opacity(isGlass ? 1 : 0)
+            }
             .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.08), radius: 2 * k, y: 1 * k)
     }
 }

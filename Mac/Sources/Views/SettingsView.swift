@@ -301,7 +301,8 @@ private struct AppearanceSettings: View {
         @Bindable var browser = browser
         Form {
             Section {
-                LayoutPicture(space: browser.activeWindow?.currentSpace)
+                LayoutPicture(space: browser.activeWindow?.currentSpace, layout: browser.layoutPreferences,
+                              glass: browser.liquidGlassConfiguration)
                     .frame(height: 316)
                     .padding(.vertical, 2)
                 TabPlacementPicker(selection: $browser.tabLayout)
