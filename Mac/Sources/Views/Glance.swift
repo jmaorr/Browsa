@@ -100,12 +100,13 @@ struct GlanceOverlay: View {
         ZStack {
             Color.black.opacity(0.45)
                 .contentShape(.rect)
+                .ownCursorOverPage()
                 .onTapGesture { browser.closeGlance() }
             card
-                .overlay(alignment: .bottom) { address }
+                .overlay(alignment: .bottom) { address.ownCursorOverPage() }
                 .overlay(alignment: .topTrailing) {
                     // Half on the card, half off it.
-                    buttons.padding(.top, 10).offset(x: PeekButton.size / 2)
+                    buttons.ownCursorOverPage().padding(.top, 10).offset(x: PeekButton.size / 2)
                 }
                 .padding(.horizontal, 36)
                 .padding(.vertical, 18)

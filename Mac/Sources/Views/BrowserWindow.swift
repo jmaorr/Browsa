@@ -42,7 +42,7 @@ struct BrowserWindow: View {
         .overlay { PanelEdgeSwipe() }
         // Near that edge, a small handle says the panel is there; a click or a pull opens it.
         .overlay(alignment: .trailing) {
-            if browser.panel == nil { PanelPullTab().transition(.move(edge: .trailing).combined(with: .opacity)) }
+            if browser.panel == nil { PanelPullTab().ownCursorOverPage().transition(.move(edge: .trailing).combined(with: .opacity)) }
         }
         .overlay(alignment: .leading) {
             // While the sidebar is undocked it peeks over the page from the left edge. In compact
@@ -55,6 +55,7 @@ struct BrowserWindow: View {
             if !docked, !browser.displayedShowsTopTabBar {
                 let barHeight = topChromeHeight
                 peekingSidebar
+                    .ownCursorOverPage()
                     .padding(.top, barHeight)
             }
         }
@@ -62,6 +63,7 @@ struct BrowserWindow: View {
         .overlay(alignment: .topLeading) {
             let barHeight = topChromeHeight
             BoostHint()
+                .ownCursorOverPage()
                 .modifier(BesideSidebar(docked: docked))
                 .padding(.top, barHeight + PageCard.inset + 12)
         }
@@ -70,6 +72,7 @@ struct BrowserWindow: View {
             if browser.displayedShowsTopTabBar || browser.tabDensity == .compact {
                 AnnouncementCard(isOverPage: true)
                     .frame(width: 260)
+                    .ownCursorOverPage()
                     .modifier(BesideSidebar(docked: docked))
                     .padding(.bottom, PageCard.inset + 12)
             }
@@ -78,6 +81,7 @@ struct BrowserWindow: View {
             if let mode = browser.commandBar {
                 CommandBar(mode: mode)
                     .id(mode)
+                    .ownCursorOverPage()
                     // Fade only: scaling here grew the dimming's edges too. The sheet settles in by itself.
                     .transition(.opacity)
             }
@@ -85,6 +89,7 @@ struct BrowserWindow: View {
         .overlay {
             if let phase = browser.intro {
                 IntroOverlay(phase: phase)
+                    .ownCursorOverPage()
                     .transition(.identity)
             }
         }

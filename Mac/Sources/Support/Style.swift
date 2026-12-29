@@ -183,6 +183,31 @@ private struct ReducesMotion: ViewModifier {
 
 extension View {
     func followsReduceMotion() -> some View { modifier(ReducesMotion()) }
+
+    /// For anything of Browsa's own that lies over a web page. Going onto it, the pointer doesn't leave the page's
+    /// rectangle, so macOS doesn't pick a new cursor and the page's own would stay: a custom one, or none at all.
+    func ownCursorOverPage() -> some View { background(CursorEdge()) }
+}
+
+/// Has macOS pick the cursor again as the pointer crosses its edge: from whatever is under the pointer then (text,
+/// a link, a divider), or else the arrow. `pointerStyle(.default)` isn't enough, as it skips the parts drawn by
+/// AppKit, such as the sidebar's material.
+private struct CursorEdge: NSViewRepresentable {
+    func makeNSView(context: Context) -> Edge { Edge() }
+    func updateNSView(_ view: Edge, context: Context) {}
+
+    final class Edge: NSView {
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            // Follows the view by itself (`inVisibleRect`), so it's made once.
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
+            setAccessibilityElement(false)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
 }
 
 // MARK: - Space switch cascade
