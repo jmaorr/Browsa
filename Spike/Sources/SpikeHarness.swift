@@ -489,6 +489,13 @@ enum SpikeHarness {
             if let section = j["section"] as? String { UserDefaults.standard.set(section, forKey: "developerPanelSection") }
             withAnimation(Motion.dock) { browser.panel = j["tool"] as? String }
         case "toastAction": browser.toastActions.first?.run()
+        case "shareSpace": browser.share(space: browser.currentSpace)
+        case "collection": return .json(["ok": (j["url"] as? String).flatMap(URL.init(string:)).map(browser.openSharedCollection) ?? false])
+        case "closeSheet": browser.collectionSheet = nil
+        case "editFavourite":
+            // {"title":"Are.na"} opens its editor in More Favourites; nothing closes it.
+            browser.panel = "favorites"
+            SavedFavorites.shared.editing = SavedFavorites.shared.items.first { $0.title == j["title"] as? String }?.id
         case "pretendKey":
             // The window says it's the key one while the app stays in the background, so taps land as they do in front.
             SpikeInput.pretendKey()

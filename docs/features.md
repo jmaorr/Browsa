@@ -98,6 +98,7 @@ from the repository root.
 | Private windows always block known trackers and clean links | Yes | **1.5** | `Library.protectsPrivateWindows`, Settings › Privacy |
 | New extensions see a site only when you click them there | Yes | **1.5** | `ExtensionAccess` in `WebKitExtensions.swift`. The password managers and blockers Browsa has tested start with every site. Extensions added before keep every site; change it on the extension's page in the Library |
 | Extensions ask before using a permission they only said they might need | Yes | **1.5** | `ExtensionPermissions.swift`; the add sheet lists them, the extension's page has a switch for each. See [`docs/web-extensions.md`](web-extensions.md) |
+| More Favourites: folders, tags and notes, each folder and tag with its own icon and colour | No | #169 | `Mac/Sources/Favorites/`. Kept on this Mac, not synced |
 | Hides your IP address from trackers | Partly | | No relay like Apple's. A blocked tracker is never contacted, so it sees nothing; the sites you visit see your address |
 | Change any keyboard shortcut; Arc, Chrome and Safari presets | Yes | 1.0 | `Mac/Sources/State/Shortcuts.swift` |
 | Call audio engine and a floating call window | Yes | 1.1 | `Spike/CallAudio/`, `Mac/Sources/CallPiP.swift` |

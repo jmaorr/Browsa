@@ -183,6 +183,15 @@ final class TabController: EnginePageDelegate {
             library.openInNewTab(request.url, from: tab, foreground: request.wantsForeground)
             return .cancel
         }
+        // A collection someone shared: Browsa offers to add it, rather than open the page that lists it.
+        if request.isMainFrame, SharedCollection(link: request.url) != nil, let window = library.window(showing: tab) ?? library.activeWindow {
+            let url = request.url
+            Task {
+                _ = window.openSharedCollection(url)
+                if tab.url == nil || tab.url == url { window.close(tab) }
+            }
+            return .cancel
+        }
         // Your own click on a link, not an agent's, which comes without the mouse.
         if request.isMainFrame, request.kind == .link, NSApp.isActive, library.window(showing: tab) != nil,
            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp) < 1 {

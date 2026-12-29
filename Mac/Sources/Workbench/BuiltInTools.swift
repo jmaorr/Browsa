@@ -27,6 +27,20 @@ enum BuiltInTools {
             summary: String(localized: "Files you've downloaded, with Open and Show in Finder"),
             panel: { AnyView(DownloadsPanel()) }))
 
+        workbench.register(Tool(
+            id: "favorites", title: String(localized: "More Favourites"), symbol: "star",
+            summary: String(localized: "Sites you like but use less, in folders, with tags and notes"),
+            panel: { AnyView(SavedFavoritesPanel()) },
+            commands: [
+                ToolCommand(id: "add", title: String(localized: "Add to More Favourites"), symbol: "star", keywords: ["favorite", "bookmark", "save"]) { $0.keepForLater() },
+            ],
+            liveCommands: {
+                SavedFavorites.shared.items.prefix(500).map { f in
+                    ToolCommand(id: "open:" + f.id.uuidString, title: f.title, subtitle: f.note.isEmpty ? URLNormalizer.displayHost(f.url) : f.note, symbol: "star",
+                                keywords: f.tags + [URLNormalizer.displayHost(f.url)] + f.note.split(separator: " ").map(String.init)) { $0.open(f) }
+                }
+            }))
+
         // Easels
         // Meetings
         workbench.register(Tool(

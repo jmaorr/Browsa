@@ -13,6 +13,7 @@ struct FeatureData {
         switch id {
         case "notes": FeatureData(files: [at("Browser/margin.json")])
         case "boosts": FeatureData(files: [at("Browser/boosts.json")])
+        case "favorites": FeatureData(files: [at("more-favourites.json")])
         case Scratchpad.id: FeatureData(files: [NotePage.folder])
         // Easels
         default: nil
@@ -24,6 +25,9 @@ struct FeatureData {
         switch id {
         case "notes": for n in library.margin.notes { library.margin.delete(n.id) }
         case "boosts": for b in BoostStore.shared.boosts { BoostStore.shared.remove(b.id) }
+        case "favorites":
+            for i in SavedFavorites.shared.items { _ = SavedFavorites.shared.remove(i.id) }
+            for f in SavedFavorites.shared.folders { SavedFavorites.shared.removeFolder(f.id) }
         case Scratchpad.id: Scratchpad.shared.deleteAll(in: library)
         // Easels
         default: break
@@ -35,6 +39,7 @@ struct FeatureData {
         switch id {
         case "notes": library.margin.notes.isEmpty
         case "boosts": BoostStore.shared.boosts.isEmpty
+        case "favorites": SavedFavorites.shared.items.isEmpty && SavedFavorites.shared.folders.isEmpty
         case Scratchpad.id: NotePage.isEmpty
         // Easels
         default: true

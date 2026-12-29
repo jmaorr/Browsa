@@ -1,0 +1,52 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/library.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../shared/library.js"></script>
+<style>
+  .wall { background-image:url(../shared/wallpaper.jpg); background-position:center 35%; }
+  /* More Favourites: folders, tags and notes, out of the sidebar's way. */
+  .win { --tint:#30a46c; }
+  .srch { height:30px; display:flex; align-items:center; gap:8px; padding:0 10px; border-radius:9px; background:rgb(255 255 255 / .07); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .12); font-size:13px; color:rgb(255 255 255 / .5); } .srch svg { width:14px; height:14px; }
+  .tags { display:flex; gap:5px; margin:8px 0 6px; } .tags span { padding:3px 9px; border-radius:11px; background:rgb(255 255 255 / .09); font-size:11.5px; color:rgb(255 255 255 / .75); } .tags span.on { background:#fff; color:#161513; }
+  .fv { display:flex; align-items:center; gap:10px; height:36px; font-size:13px; font-weight:500; overflow:hidden; } .fv img { width:18px; height:18px; border-radius:5px; } .fv > svg { width:18px; height:18px; opacity:.65; } .fv small { display:block; font-size:11.5px; font-weight:400; color:rgb(255 255 255 / .55); } .fv em { margin-left:auto; font-style:normal; font-weight:400; font-size:11.5px; color:rgb(255 255 255 / .5); }
+</style></head>
+<body><div class="stage" id="stage">
+  <div class="wall"></div>
+  <div class="win"><div class="side" id="side"></div><div class="page split" id="page"></div></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+$("side").innerHTML = sidebar({ addr: address("are.na/slow-cities"), space: 0,
+  body: `<div class="sect">Pinned</div>${R(img("notion.so"), "Reading list · Notion")}<div class="sect">Today</div>${R(img("are.na"), "Slow cities", "sel")}${R(img("aeon.co"), "Chasing light in Lofoten")}` });
+const V = (icon, name, note, tag, id, tags) => `<div class="fv" data-tags="${tags}" id="${id}">${icon}<div>${name}${note ? `<small>${note}</small>` : ""}</div><em>${tag}</em></div>`;
+$("page").innerHTML = `<div class="site-wrap"><div class="art"><small>Are.na / Slow cities</small><h1>Why we walk when we need to think</h1>
+    <p>Writers have always gone out when a sentence wouldn't come. People come up with more ideas on foot, and keep doing so for a while after they sit down.</p>
+    <p>It isn't the view. A slow lap of a street you know well does more than a new trail, which asks you to look where you're going.</p>
+    <p>Nor does it take a whole afternoon. A quarter of an hour is plenty.</p></div></div>
+  ${panel("favorites", "More Favourites", `<div class="srch">${I.search}Search</div><div class="tags"><span id="tag">design</span><span>travel</span><span>work</span><span>reading</span></div>
+    ${V(I.folder, "Inspiration", "", "2", "v0", "design")}<div id="kids" style="padding-left:22px">${V(img("are.na"), "Slow cities", "Moodboard for the new site", "design", "v1", "design")}${V(img("figma.com"), "Type specimens", "", "design", "v2", "design")}</div>
+    ${V(img("airbnb.com"), "Cabin in Lofoten", "Free again in June", "travel", "v3", "")}${V(img("bonappetit.com"), "Slow-roast tomatoes", "", "reading", "v4", "")}${V(img("aeon.co"), "Chasing light", "Read before the trip", "travel", "v5", "")}${V(img("stripe.com"), "Invoices", "", "work", "v6", "")}`, I.folder + I.plus)}<div class="ring" id="ring" style="border-color:rgb(255 255 255 / .8);box-shadow:0 0 0 1px rgb(0 0 0 / .2)"></div><div class="ptr" id="ptr">${POINTER("#161513")}</div>`;
+// The pointer: goes to each stop [time it arrives, x, y, click?] and rings where it clicks.
+const page = $("page").getBoundingClientRect();
+const at = (el, dx = 0, dy = 0) => { const r = el.getBoundingClientRect(); return [r.left - page.left + r.width / 2 + dx, r.top - page.top + r.height / 2 + dy]; };
+const move = (t, stops) => {
+  let [, x, y] = stops[0];
+  for (let i = 1; i < stops.length; i++) { const [a, ax, ay] = stops[i], d = Math.min(0.8, a - stops[i - 1][0]); const m = eio(ph(t, a - d, d)); x = mix(x, ax, m); y = mix(y, ay, m); }
+  $("ptr").style.left = x + "px"; $("ptr").style.top = y + "px";
+  let o = 0;
+  for (const [a, cx, cy, c] of stops) if (c && t > a + 0.12 && t < a + 0.57) { const k = ph(t, a + 0.12, 0.45); o = 1 - k; $("ring").style.left = cx + "px"; $("ring").style.top = cy + "px"; $("ring").style.transform = `scale(${0.4 + 0.7 * k})`; }
+  $("ring").style.opacity = o;
+  $("ptr").style.opacity = Math.min(ph(t, 0.3, 0.3), 1 - ph(t, TOTAL - 1, 0.4));
+};
+
+window.TOTAL = 8.5;
+window.render = (t) => {
+  // The folder opens, then a tag narrows the list.
+  move(t, [[0.3, 330, 390], [1.4, ...at($("v0")), 1], [4.2, ...at($("tag")), 1], [6.6, 330, 390]]);
+  const open = eio(ph(t, 1.55, 0.4)), by = eio(ph(t, 4.35, 0.4));
+  $("kids").style.maxHeight = open * 72 + "px"; $("kids").style.opacity = open; $("kids").style.overflow = "hidden";
+  $("tag").classList.toggle("on", t > 4.35);
+  ["v3", "v4", "v5", "v6"].forEach((id) => { $(id).style.height = 36 * (1 - by) + "px"; $(id).style.opacity = 1 - by; });
+  const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
+};
+camera("#e0a000", [3.2, 945, 165, 440], [[0, 945, 165, 440], [4.0, 900, 120, 340], [5.6, 945, 165, 440]]);
+render(0);
+</script></body></html>

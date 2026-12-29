@@ -172,6 +172,12 @@ enum LibraryCatalog {
               about: String(localized: "Shows CPU and memory for every tab and the helpers they share over the last five minutes, and points out a tab that's stuck so you can reload or close it."),
               abilities: [.init(symbol: "gauge.with.dots.needle.33percent", text: String(localized: "Measure the CPU and memory each tab uses"), sites: []),
                           .init(symbol: "exclamationmark.triangle", text: String(localized: "Point out a tab that’s stuck"), sites: [])]),
+        .init(id: "favorites", title: String(localized: "More Favourites"), symbol: "star.fill", tint: .yellow,
+              blurb: String(localized: "Sites you use less, out of the way."),
+              surfaces: [String(localized: "Panel"), "⌘K"],
+              about: String(localized: "Sort them into folders, add tags and a note, and find them by any of those in the panel or with ⌘K. The favourites in the sidebar stay as they are. Kept on this Mac."),
+              abilities: [.init(symbol: "star", text: String(localized: "Keep sites in folders, with tags and notes, on this Mac"), sites: []),
+                          .init(symbol: "rectangle.righthalf.inset.filled", text: String(localized: "Add a panel and ⌘K commands"), sites: [])]),
         // Easels
         // Developer
         .init(id: "privacy-blocking", title: String(localized: "Ad & Tracker Blocker"), symbol: "hand.raised.fill", tint: .blue,
@@ -1397,6 +1403,11 @@ private struct PluginDetail: View {
                 row("sidebar.leading", String(localized: "Sidebar card"), String(localized: "Lights for each server, under your tabs."),
                     isOn: Binding(get: { workbench.sidebarToolIDs.contains("radar") }, set: { _ in workbench.toggleSidebar("radar") })),
                 row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "Every server by project, with Restart."), isOn: nil),
+                commandsRow,
+            ]
+        case "favorites":
+            return [
+                row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "Your folders, tags and search."), isOn: nil),
                 commandsRow,
             ]
         case "notes":
