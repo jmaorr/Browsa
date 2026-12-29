@@ -71,6 +71,9 @@ struct PageMessage<Actions: View>: View {
             .frame(width: size.width, height: size.height)
         }
         .clipped()
+        // Going to another Space cross-fades from a still of the window, and the eclipse drops out of that still partway
+        // through. This stays, so the failed page's empty white web view doesn't show under it.
+        .background(.black)
         .environment(\.colorScheme, .dark)
         .onAppear { hasAppeared = true }
     }
