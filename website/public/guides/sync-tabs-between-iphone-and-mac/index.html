@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Keep tabs in sync between iPhone and Mac, live | Browsa</title>
+<meta name="description" content="Browse on your iPhone and watch your Mac follow. How Browsa Sync keeps Spaces, tabs, favourites and history together, how to set it up, and what it stores.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f4f1">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121211">
+<link rel="canonical" href="https://browsa.app/guides/sync-tabs-between-iphone-and-mac/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Browsa">
+<meta property="og:title" content="Keep tabs in sync between iPhone and Mac, live | Browsa">
+<meta property="og:description" content="Browse on your iPhone and watch your Mac follow. How Browsa Sync keeps Spaces, tabs, favourites and history together, how to set it up, and what it stores.">
+<meta property="og:url" content="https://browsa.app/guides/sync-tabs-between-iphone-and-mac/">
+<meta property="og:image" content="https://browsa.app/media/spaces.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/styles.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Article","headline":"Keep tabs in sync between iPhone and Mac, live","description":"Browse on your iPhone and watch your Mac follow. How Browsa Sync keeps Spaces, tabs, favourites and history together, how to set it up, and what it stores.","datePublished":"2026-12-22","dateModified":"2026-12-22","mainEntityOfPage":"https://browsa.app/guides/sync-tabs-between-iphone-and-mac/","inLanguage":"en-AU","image":"https://browsa.app/media/spaces.webp","author":{"@type":"Person","name":"Joshua Orr","url":"https://orriginal.me"},"publisher":{"@type":"Organization","name":"Browsa","url":"https://browsa.app/","logo":"https://browsa.app/favicon.png"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Guides","item":"https://browsa.app/guides/"},{"@type":"ListItem","position":2,"name":"Keep tabs in sync between iPhone and Mac, live","item":"https://browsa.app/guides/sync-tabs-between-iphone-and-mac/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do I need an account to use Browsa?","acceptedAnswer":{"@type":"Answer","text":"No. You only need one for Sync."}},{"@type":"Question","name":"Does Sync use iCloud?","acceptedAnswer":{"@type":"Answer","text":"No. It uses our own sync server, which runs on Cloudflare."}},{"@type":"Question","name":"What happens to my tabs if I sign out?","acceptedAnswer":{"@type":"Answer","text":"They stay on that device, and it stops syncing. The copy on the server stays for your other devices, until you delete your account."}},{"@type":"Question","name":"Does it work between Macs?","acceptedAnswer":{"@type":"Answer","text":"Yes. Sign in with the same email on each one."}}]}]}</script>
+</head>
+<!-- Built by scripts/build-guides.mjs from guides/*.md. Edit those, not this file. -->
+<body>
+<a class="skip" href="#main">Skip to the guide</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/media/orb.webp" alt="" width="26" height="26">Browsa</a>
+  <nav aria-label="Main">
+    <a href="/">iPhone</a>
+    <a href="/mac/">Mac</a>
+    <a href="/whats-new/">What’s New</a>
+    <a class="nav-guides" href="/guides/" aria-current="page">Guides</a>
+    <a href="/download/">Download</a>
+    <a class="nav-gh" href="https://github.com/jmaorr/Browsa">GitHub</a>
+  </nav>
+</header>
+
+<main class="policy guide" id="main">
+  <p class="crumb"><a href="/guides/">Guides</a></p>
+  <h1>Keep tabs in sync between iPhone and Mac, live</h1>
+  <p class="updated">By Joshua Orr · <time datetime="2026-12-22">22 December 2026</time></p>
+  <p class="lead">Browsa Sync keeps your Spaces, tabs, favourites and history the same on your Mac, iPhone and iPad. It also follows where you go inside a tab, so if a page is open on both, moving on in one moves the other a moment later.</p>
+  <p>Most browsers can show you a list of tabs from your other devices. Browsa keeps the same tabs on all of them. Start reading on your iPhone, sit down at your Mac, and the tab is there on the page you’d reached.</p>
+  <h2 id="set-it-up">Set it up</h2>
+  <ol><li>On your Mac, open Settings › Sync and choose Sign In. Enter your email, then the code we send you. There’s no password.</li><li>Do the same in Settings on your iPhone or iPad, with the same email.</li><li>Give it a moment the first time. Spaces with the same name are merged, and nothing is lost on either side.</li></ol>
+  <p>You can get both apps from the <a href="/download/">download page</a>.</p>
+  <h2 id="what-stays-in-sync">What stays in sync</h2>
+  <div class="table" tabindex="0"><table><thead><tr><th scope="col">Synced</th><th scope="col">Not synced</th></tr></thead><tbody><tr><th scope="row">Spaces, with their colours</th><td>Passwords and website logins</td></tr><tr><th scope="row">Open and pinned tabs, and folders</th><td>Cookies and other data that sites store</td></tr><tr><th scope="row">The page each tab is on</th><td>Private tabs</td></tr><tr><th scope="row">Favourites and saved pages</th><td>Extensions and their pages</td></tr><tr><th scope="row">History</th><td>Downloads</td></tr><tr><th scope="row">A few settings, such as your search engine</th><td>Pages on your own computer or network, such as localhost</td></tr></tbody></table></div>
+  <p>Because logins aren’t synced, you’ll sign in to sites once on each device.</p>
+  <h2 id="how-live-it-is">How live it is</h2>
+  <p>When you go to a new page, Browsa waits about a second and a half for it to settle, then sends it. Your other device follows straight away if that tab is on screen. If you’re typing in the tab on the other device, it waits, so nothing you’ve written is lost.</p>
+  <p>If you’re offline, your changes wait and are sent when you reconnect.</p>
+  <h2 id="what-it-stores-and-who-can-read-it">What it stores, and who can read it</h2>
+  <p>Sync is optional, and off until you sign in. When it’s on, our server keeps your Spaces, tabs, favourites, saved pages and history, along with your email address, so your other devices can fetch them.</p>
+  <p>It’s encrypted on the way there and where it’s kept, but it isn’t end-to-end encrypted. That means we could technically read it. We don’t look at it, sell it or share it, and we use it only to sync your devices. If that isn’t right for you, leave Sync off. Everything else in Browsa works without an account.</p>
+  <p>You can delete your account, and everything stored with it, in Settings › Sync. The <a href="/privacy/#sync">privacy policy</a> has the full list.</p>
+  <h2 id="questions">Questions</h2>
+  <h3 id="do-i-need-an-account-to-use-browsa">Do I need an account to use Browsa?</h3>
+  <p>No. You only need one for Sync.</p>
+  <h3 id="does-sync-use-icloud">Does Sync use iCloud?</h3>
+  <p>No. It uses our own sync server, which runs on Cloudflare.</p>
+  <h3 id="what-happens-to-my-tabs-if-i-sign-out">What happens to my tabs if I sign out?</h3>
+  <p>They stay on that device, and it stops syncing. The copy on the server stays for your other devices, until you delete your account.</p>
+  <h3 id="does-it-work-between-macs">Does it work between Macs?</h3>
+  <p>Yes. Sign in with the same email on each one.</p>
+  <aside class="guide-get">
+    <p><strong>Browsa is free and open source.</strong> For Macs on macOS 26 or later, and for iPhone and iPad.</p>
+    <p><a class="button" href="/download/">Download Browsa</a></p>
+  </aside>
+  <nav class="guide-more" aria-labelledby="more">
+    <h2 id="more">More guides</h2>
+    <ul><li><a href="/guides/leaving-arc/">Arc is shutting down: how to move to a new Mac browser</a></li><li><a href="/guides/stop-echo-on-google-meet/">How to stop echo on Google Meet without headphones</a></li><li><a href="/guides/chrome-extensions-on-webkit/">Chrome extensions that work in a WebKit browser</a></li></ul>
+  </nav>
+</main>
+
+<footer class="foot">
+  <span class="brand"><img src="/media/orb.webp" alt="" width="20" height="20">Browsa</span>
+  <span>Made by <a href="https://orriginal.me">Joshua Orr</a></span>
+  <a href="/whats-new/">What’s New</a>
+  <a href="/guides/">Guides</a>
+  <a href="/privacy/">Privacy</a>
+  <a href="/support/">Support</a>
+  <a href="https://github.com/jmaorr/Browsa">GitHub</a>
+  <a href="mailto:hello@orriginal.me">Contact</a>
+</footer>
+</body>
+</html>

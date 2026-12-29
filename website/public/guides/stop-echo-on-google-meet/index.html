@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How to stop echo on Google Meet without headphones | Browsa</title>
+<meta name="description" content="Why people hear themselves when you take a call on your Mac’s speakers, quick fixes that work in any browser, and how Browsa’s own audio engine removes the echo.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f4f1">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121211">
+<link rel="canonical" href="https://browsa.app/guides/stop-echo-on-google-meet/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Browsa">
+<meta property="og:title" content="How to stop echo on Google Meet without headphones | Browsa">
+<meta property="og:description" content="Why people hear themselves when you take a call on your Mac’s speakers, quick fixes that work in any browser, and how Browsa’s own audio engine removes the echo.">
+<meta property="og:url" content="https://browsa.app/guides/stop-echo-on-google-meet/">
+<meta property="og:image" content="https://browsa.app/media/whats-new/audio-engine.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/whats-new.js"></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Article","headline":"How to stop echo on Google Meet without headphones","description":"Why people hear themselves when you take a call on your Mac’s speakers, quick fixes that work in any browser, and how Browsa’s own audio engine removes the echo.","datePublished":"2026-12-22","dateModified":"2026-12-22","mainEntityOfPage":"https://browsa.app/guides/stop-echo-on-google-meet/","inLanguage":"en-AU","image":"https://browsa.app/media/whats-new/audio-engine.webp","author":{"@type":"Person","name":"Joshua Orr","url":"https://orriginal.me"},"publisher":{"@type":"Organization","name":"Browsa","url":"https://browsa.app/","logo":"https://browsa.app/favicon.png"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Guides","item":"https://browsa.app/guides/"},{"@type":"ListItem","position":2,"name":"How to stop echo on Google Meet without headphones","item":"https://browsa.app/guides/stop-echo-on-google-meet/"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why can I hear an echo of my own voice?","acceptedAnswer":{"@type":"Answer","text":"Your voice is coming out of someone else’s speakers and into their microphone. Ask people to mute one at a time. When the echo stops, you’ve found whose microphone it is."}},{"@type":"Question","name":"Does Browsa’s audio engine work with Zoom and Teams?","acceptedAnswer":{"@type":"Answer","text":"It works for calls that run in a browser tab, including the web versions of other call services. It doesn’t change the sound in separate apps, such as the Zoom app."}},{"@type":"Question","name":"Does any of my call audio leave my Mac?","acceptedAnswer":{"@type":"Answer","text":"Only to the call itself, as it would in any browser. The echo and noise processing happens on your Mac."}}]}]}</script>
+</head>
+<!-- Built by scripts/build-guides.mjs from guides/*.md. Edit those, not this file. -->
+<body>
+<a class="skip" href="#main">Skip to the guide</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/media/orb.webp" alt="" width="26" height="26">Browsa</a>
+  <nav aria-label="Main">
+    <a href="/">iPhone</a>
+    <a href="/mac/">Mac</a>
+    <a href="/whats-new/">What’s New</a>
+    <a class="nav-guides" href="/guides/" aria-current="page">Guides</a>
+    <a href="/download/">Download</a>
+    <a class="nav-gh" href="https://github.com/jmaorr/Browsa">GitHub</a>
+  </nav>
+</header>
+
+<main class="policy guide" id="main">
+  <p class="crumb"><a href="/guides/">Guides</a></p>
+  <h1>How to stop echo on Google Meet without headphones</h1>
+  <p class="updated">By Joshua Orr · <time datetime="2026-12-22">22 December 2026</time></p>
+  <p class="lead">The echo people hear is their own voice, coming out of your speakers and back in through your microphone. Turning your speakers down helps in any browser. To fix it properly, you need a browser with good echo cancellation, and that’s why we built an audio engine into Browsa.</p>
+  <div class="wn-media"><img src="/media/whats-new/audio-engine.webp" alt="" aria-hidden="true"><video muted loop autoplay playsinline preload="metadata" data-loop poster="/media/whats-new/audio-engine.webp" aria-label="A waveform of what the call hears: with Browsa Audio Engine switched on, the echo and background noise mostly drop away, leaving your voice."><source src="/media/whats-new/audio-engine.mp4" type="video/mp4"></video></div>
+  <h2 id="quick-fixes-in-any-browser">Quick fixes in any browser</h2>
+  <p>If other people can hear themselves, the problem is at your end, even though your sound is fine. <a href="https://support.google.com/meet/answer/10620583?hl=en">Google’s own advice</a> covers the first three:</p>
+  <ul><li>Use headphones, so your microphone can’t hear the call</li><li>Turn your speakers down</li><li>Mute yourself when you’re not speaking</li><li>Check that nobody else in the room has joined the same call with their sound on</li><li>If you use an external speaker, move it away from your microphone</li></ul>
+  <h2 id="why-some-browsers-echo-more-than-others">Why some browsers echo more than others</h2>
+  <p>Every call app has to take the sound of your speakers back out of your microphone. That’s called echo cancellation, and in a video call on a web page the browser does it. So the same meeting, on the same Mac, can sound different depending on the browser you join from.</p>
+  <p>I’ve always found Chrome the best at this. In Safari, joining Meet on my Mac’s own mic and speakers was unusable, because everyone else got a constant echo. I kept switching browsers just for meetings, and that’s why we built our own.</p>
+  <h2 id="what-browsa-does">What Browsa does</h2>
+  <p>Browsa Audio Engine cancels echo, cuts background noise and keeps your voice level. It works for any call in a tab, with nothing to install, and it’s on by default.</p>
+  <ul><li><strong>Echo cancellation.</strong> It uses WebRTC’s AEC3 canceller, the open source one Chrome uses, and gives it an exact copy of the call’s sound to compare with your microphone.</li><li><strong>Clock alignment.</strong> Microphones and speakers run on separate clocks that drift apart. The engine tracks both to within a few parts per million and corrects for it.</li><li><strong>Join protection.</strong> A canceller needs a moment to learn the room. Until it has, the engine holds any leak down by a further 30 dB, so the start of a call is clean too.</li><li><strong>Speech-gated gain.</strong> Your level comes up only while you’re talking, so the room isn’t amplified in the gaps.</li></ul>
+  <h2 id="how-we-tested-it">How we tested it</h2>
+  <p>We built a <a href="https://github.com/jmaorr/Browsa/tree/main/tools/audio-bench">test bench</a> that plays two voices through real speakers in a real room, one as the caller and one as you, and records what the caller would hear.</p>
+  <p>Echo is scored with the formula in G.131, the ITU’s standard for echo on phone calls. A score of 14 or more is acceptable, and 8 or less is annoying. On audio from a real Meet call, using a MacBook’s own microphone and speakers, our final tuning scored above 26. That’s one call on one Mac, so your room may differ.</p>
+  <h2 id="try-it">Try it</h2>
+  <ol><li><a href="/download/">Download Browsa</a> for Mac.</li><li>Join your next Meet without headphones.</li><li>Ask someone on the call whether they can hear themselves.</li></ol>
+  <p>You need a Mac with Apple silicon. On an Intel Mac, calls use Apple’s standard audio. To compare the two yourself, switch the engine off in Settings › Media &amp; Calls and open Browsa again.</p>
+  <h2 id="questions">Questions</h2>
+  <h3 id="why-can-i-hear-an-echo-of-my-own-voice">Why can I hear an echo of my own voice?</h3>
+  <p>Your voice is coming out of someone else’s speakers and into their microphone. Ask people to mute one at a time. When the echo stops, you’ve found whose microphone it is.</p>
+  <h3 id="does-browsa-s-audio-engine-work-with-zoom-and-teams">Does Browsa’s audio engine work with Zoom and Teams?</h3>
+  <p>It works for calls that run in a browser tab, including the web versions of other call services. It doesn’t change the sound in separate apps, such as the Zoom app.</p>
+  <h3 id="does-any-of-my-call-audio-leave-my-mac">Does any of my call audio leave my Mac?</h3>
+  <p>Only to the call itself, as it would in any browser. The echo and noise processing happens on your Mac.</p>
+  <aside class="guide-get">
+    <p><strong>Browsa is free and open source.</strong> For Macs on macOS 26 or later, and for iPhone and iPad.</p>
+    <p><a class="button" href="/download/">Download Browsa</a></p>
+  </aside>
+  <nav class="guide-more" aria-labelledby="more">
+    <h2 id="more">More guides</h2>
+    <ul><li><a href="/guides/chrome-extensions-on-webkit/">Chrome extensions that work in a WebKit browser</a></li><li><a href="/guides/separate-work-and-personal-logins/">How to keep work and personal logins separate on a Mac</a></li><li><a href="/guides/let-claude-code-use-your-browser/">Let Claude Code, Codex or Cursor use your everyday browser</a></li></ul>
+  </nav>
+</main>
+
+<footer class="foot">
+  <span class="brand"><img src="/media/orb.webp" alt="" width="20" height="20">Browsa</span>
+  <span>Made by <a href="https://orriginal.me">Joshua Orr</a></span>
+  <a href="/whats-new/">What’s New</a>
+  <a href="/guides/">Guides</a>
+  <a href="/privacy/">Privacy</a>
+  <a href="/support/">Support</a>
+  <a href="https://github.com/jmaorr/Browsa">GitHub</a>
+  <a href="mailto:hello@orriginal.me">Contact</a>
+</footer>
+</body>
+</html>
