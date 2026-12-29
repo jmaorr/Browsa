@@ -53,18 +53,31 @@ public enum CaptureGeometry {
         }
         // A page shorter than the window still fills it.
         let pageHeight = max(contentHeight, viewportHeight)
+        return tilePlan(from: 0, to: pageHeight, pageHeight: pageHeight, viewportHeight: viewportHeight,
+                        pixelsPerUnit: pixelsPerUnit, maxPixelHeight: maxPixelHeight)
+    }
+
+    /// The same for one stretch of a page, `top` to `bottom`: only the screenfuls that show it. The picture starts
+    /// at `top`, so `destinationY` counts from there.
+    public static func tilePlan(from top: CGFloat, to bottom: CGFloat, pageHeight: CGFloat, viewportHeight: CGFloat,
+                                pixelsPerUnit: CGFloat, maxPixelHeight: Int = maxFullPagePixelHeight) -> TilePlan {
+        let pageHeight = max(pageHeight, viewportHeight)
+        let top = min(max(top, 0), pageHeight), wanted = min(bottom, pageHeight) - top
+        guard viewportHeight >= 1, wanted > 0, pixelsPerUnit > 0, maxPixelHeight > 0 else {
+            return TilePlan(tiles: [], totalHeight: 0, isTruncated: false)
+        }
         let cap = (CGFloat(maxPixelHeight) / pixelsPerUnit).rounded(.down)
-        let total = min(pageHeight, max(cap, 1))
+        let total = min(wanted, max(cap, 1))
         let furthestScroll = pageHeight - viewportHeight
         var tiles: [Tile] = []
         var y: CGFloat = 0
         while y < total {
-            let scroll = min(y, furthestScroll)
+            let scroll = min(top + y, furthestScroll)
             let height = min(viewportHeight, total - y)
-            tiles.append(Tile(scrollY: scroll, cropY: y - scroll, height: height, destinationY: y))
+            tiles.append(Tile(scrollY: scroll, cropY: top + y - scroll, height: height, destinationY: y))
             y += height
         }
-        return TilePlan(tiles: tiles, totalHeight: total, isTruncated: total < pageHeight)
+        return TilePlan(tiles: tiles, totalHeight: total, isTruncated: total < wanted)
     }
 
     // MARK: Selections

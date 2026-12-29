@@ -67,7 +67,7 @@ from the repository root.
 | **Screenshot of the page as it's showing** (saved to Downloads and listed there) | **Yes** | **1.3.1** | `Mac/Sources/State/Library+Downloads.swift` (`saveScreenshot`); `website/whats-new/2026-11-26-screenshots.md`. View › Take Screenshot in 1.4; once the capture editor (next rows) is released it becomes View › Capture › Capture Visible Page and opens there first |
 | Capture a chosen area of the page (⇧⌘2), or the full length of a page | **Yes** | **1.4.1** | View › Capture, ⌘K "Capture…". `Mac/Sources/Capture/Browser+Capture.swift` (the area overlay too), `Packages/BrowserKit/Sources/WebKitEngine/WebKitPage+FullPage.swift` (scrolls and joins screenfuls; stops at 20,000 pixels tall), `Packages/BrowserKit/Sources/BrowserCore/CaptureGeometry.swift`; tests `CaptureTests.swift`. A page that scrolls inside a panel of its own, not the window, is captured only as far as it shows |
 | Mark up a capture (ellipse, arrow, rectangle, line, pen, text; red by default), then copy it or save it as a PNG or PDF | **Yes** | **1.4.1** | Every capture opens in its own editor window: `Mac/Sources/Capture/CaptureEditor.swift`, `AnnotationCanvas.swift`, `AnnotationRenderer.swift`; the marks and the rule for what closing does (it saves to Downloads unless copied, saved or discarded) are in `Packages/BrowserKit/Sources/BrowserCore/Annotations.swift`; tests `CaptureTests.swift` |
-| Screenshot of a chosen element | No | | Area, visible page and full page only |
+| Screenshot of a chosen element | No | #169 | `Mac/Sources/Capture/Browser+Capture.swift` (`captureElement`). ⌥⇧⌘E or the puzzle piece; scroll or ↑↓ for a bigger or smaller block |
 | **Drag a finished download out of the downloads list** (onto a page or into another app) | **Yes** | **1.3.1** | `Mac/Sources/Views/SpaceTabs.swift` (`DownloadsPanel`); Downloads also opens beside the page when a file finishes (`Mac/Sources/State/Library+Downloads.swift`) |
 | Performance Monitor (CPU and memory by tab; unload a stuck one) | Yes | 1.3 | `Mac/Sources/Performance/`; `website/whats-new/2026-11-25-performance.md` |
 
@@ -88,7 +88,7 @@ from the repository root.
 | Feature | In 1.4.3 | Since | Evidence |
 |---|---|---|---|
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
-| Puzzle piece with extensions, Capture, Boost, Zap and Notify Me as tiles | No | #169 | `Mac/Sources/Views/PagePanel.swift` |
+| Puzzle piece with extensions, Capture, Boost and Zap as tiles | No | #169 | `Mac/Sources/Views/PagePanel.swift` |
 | Cross-site cookies blocked and trackers learned on the Mac | Yes, WebKit's own | 1.0 | WebKit's tracking prevention, on by default; `PrivacySwitches.preventCrossSiteTracking` now makes sure of it (#169) |
 | A lock beside the site's icon when a page's connection isn't secure; the site menu always says how it's connected and shows the certificate | No | #169 | `Mac/Sources/Views/ConnectionSecurity.swift`. |
 | Ask before opening a site that has no encryption | No | #169 | `Mac/Sources/State/UnencryptedSites.swift`, Settings › Privacy. The answer lasts until Browsa quits, or the private Space closes. Sites on your own network aren't asked about. |

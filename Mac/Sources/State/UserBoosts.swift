@@ -488,12 +488,22 @@ enum ZapPicker {
               BoostStore.shared.boostOrNew(for: url) != nil else { return }
         Task {
             guard let zap = await pick(on: page), var boost = BoostStore.shared.boostOrNew(for: url) else { return }
+            let wasOn = boost.isOn
             boost.zaps.append(zap)
             // An imported script still asks before it first runs; the zap is kept either way.
             if BoostStore.approveScript(&boost) { boost.isOn = true }
             BoostStore.shared.save(boost)
             await BoostStore.shared.preview(boost, on: page)
-            browser.showToast(String(localized: "Zapped. It stays hidden on \(boost.host)"))
+            browser.showToast(String(localized: "Zapped. It stays hidden on \(boost.host)"), actions: [
+                ToastAction(title: String(localized: "Undo")) {
+                    // Only this zap: the Boost may have changed since.
+                    guard var now = BoostStore.shared.boosts.first(where: { $0.id == boost.id }) else { return }
+                    now.zaps.removeAll { $0.id == zap.id }
+                    if !wasOn { now.isOn = false }
+                    BoostStore.shared.save(now)
+                    if browser.currentController?.page === page { Task { await BoostStore.shared.preview(now, on: page) } }
+                }
+            ])
         }
     }
 }

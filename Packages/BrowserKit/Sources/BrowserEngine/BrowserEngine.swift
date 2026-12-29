@@ -387,7 +387,8 @@ public protocol EnginePage: AnyObject {
     /// One long picture of the whole page, top to bottom, however far it scrolls. The page is scrolled a
     /// screenful at a time and put back where it was afterwards. `maxPixelHeight` is the tallest picture to
     /// make; a longer page is cut off there. Nil when the page can't be captured.
-    func fullPageSnapshot(maxPixelHeight: Int) async -> FullPageSnapshot?
+    /// With `part`, only that stretch of it, in CSS pixels from the top of the page.
+    func fullPageSnapshot(part: ClosedRange<Double>?, maxPixelHeight: Int) async -> FullPageSnapshot?
 
     /// The whole page as a PDF. Nil when it can't be made.
     func pdf() async -> Data?

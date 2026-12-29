@@ -12,6 +12,11 @@ enum NotePage {
         return AppFolders.support.appending(path: "Pages", directoryHint: .isDirectory).appending(path: id.uuidString + ".md")
     }
     static func read(_ url: URL?) -> String { file(url).flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
+    /// Its first line, as the tab's name.
+    static func title(of text: String) -> String {
+        let first = text.split(separator: "\n").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) } ?? ""
+        return first.isEmpty ? String(localized: "New Note") : String(first.prefix(80))
+    }
     static func write(_ text: String, _ url: URL?) {
         guard let file = file(url) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -75,13 +80,16 @@ struct NoteTabView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { text = NotePage.read(tab.url); isLoaded = true; if text.isEmpty { focused = true } }
         .onDisappear { if isLoaded { NotePage.write(text, tab.url) } }
+        // Quitting doesn't take the view away first, so the last words typed are kept here.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            if isLoaded { NotePage.write(text, tab.url) }
+        }
         .task(id: text) {
             guard isLoaded else { return }
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             NotePage.write(text, tab.url)
-            let first = text.split(separator: "\n").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) } ?? ""
-            let title = first.isEmpty ? String(localized: "New Note") : String(first.prefix(80))
+            let title = NotePage.title(of: text)
             if tab.title != title { tab.title = title; browser.library.scheduleSave() }
         }
     }

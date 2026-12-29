@@ -43,6 +43,13 @@ extension Browser {
         if beside { putBeside(tab) }
     }
 
+    /// A note whose tab was closed, from its link. A new one if there's nothing written at that address.
+    func openNote(at url: URL) {
+        let text = NotePage.read(url)
+        guard !text.isEmpty else { return openNote() }
+        openBuiltIn(url, title: NotePage.title(of: text))
+    }
+
     func putBeside(_ tab: BrowserTab) {
         if canSplit(with: tab) { withAnimation(Motion.snappy) { openInSplit(tab) } } else { select(tab) }
     }

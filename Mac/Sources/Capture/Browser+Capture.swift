@@ -56,22 +56,36 @@ extension Browser {
         let topLeft = CGPoint(x: x * zoom, y: page.view.isFlipped ? y * zoom : page.view.bounds.height - (y + h) * zoom)
         let inPage = CGRect(origin: topLeft, size: CGSize(width: w * zoom, height: h * zoom))
         let rect = overlay.convert(inPage, from: page.view)
-        return (rect.intersection(overlay.bounds), value["label"] as? String ?? "", used)
+        return (rect, value["label"] as? String ?? "", used)
     }
 
     /// The picked element on its own: whatever covers it (a sticky header, a floating bar) is hidden while
     /// the picture is taken, and its rounded corners are cut out, so the PNG holds the element and nothing else.
+    /// One that runs past the window is photographed a screenful at a time, unless it sits in a part of the page
+    /// that scrolls or stays put on its own: then it's the part that shows.
     func finishCaptureElement(_ rect: CGRect, in overlay: NSView) {
         isSelectingCaptureArea = false
         guard let page = capturePage else { return }
-        let pageRect = page.view.convert(rect, from: overlay).intersection(page.view.bounds)
+        let bounds = page.view.bounds
+        let whole = page.view.convert(rect, from: overlay)
+        let pageRect = whole.intersection(bounds)
         guard !pageRect.isNull else { return }
-        capture(pointWidth: pageRect.width) {
+        capture(pointWidth: pageRect.width) { [weak self] in
             let prepared = try? await page.evaluate(CaptureElementPicker.script + "\nreturn await isolate();", inWorld: "browsa.capture") as? [String: Any]
-            let image = await page.snapshot(rect: pageRect)
+            var image: CGImage?, isWhole = whole.height <= pageRect.height + 1
+            if !isWhole, let top = prepared?["top"] as? Double, let height = prepared?["height"] as? Double, height > 0,
+               let long = await page.fullPageSnapshot(part: top...(top + height), maxPixelHeight: CaptureGeometry.maxFullPagePixelHeight) {
+                let scale = CGFloat(long.image.width) / max(bounds.width, 1)
+                image = long.image.cropping(to: CGRect(x: (pageRect.minX * scale).rounded(), y: 0,
+                                                       width: (pageRect.width * scale).rounded(), height: CGFloat(long.image.height)))
+                isWhole = !long.isTruncated
+                if long.isTruncated { self?.showToast(String(localized: "This is very long, so the capture stops part of the way down")) }
+            }
+            if image == nil { image = await page.snapshot(rect: pageRect) }
             _ = try? await page.evaluate(CaptureElementPicker.script + "\nreturn restore();", inWorld: "browsa.capture")
             guard let image else { return nil }
-            let radii = (prepared?["radii"] as? [Double])?.map { CGFloat($0) } ?? []
+            // A side the window or the length limit cut has no corners of its own.
+            let radii = isWhole ? (prepared?["radii"] as? [Double])?.map { CGFloat($0) } ?? [] : []
             let scale = CGFloat(image.width) / max(pageRect.width, 1) * max(page.zoom, 0.1)
             return CaptureElementPicker.cutOut(image, radii: radii.map { $0 * scale })
         }
@@ -105,7 +119,7 @@ extension Browser {
         isSelectingCaptureArea = false
         showToast(String(localized: "Capturing the full page…"))
         capture(pointWidth: page.view.bounds.width) { [weak self] in
-            guard let result = await page.fullPageSnapshot(maxPixelHeight: CaptureGeometry.maxFullPagePixelHeight) else { return nil }
+            guard let result = await page.fullPageSnapshot(part: nil, maxPixelHeight: CaptureGeometry.maxFullPagePixelHeight) else { return nil }
             if result.isTruncated {
                 self?.showToast(String(localized: "This page is very long, so the capture stops part of the way down"))
             }
@@ -173,7 +187,9 @@ final class CaptureAreaView: NSView {
     private var hovered: (rect: CGRect, label: String, level: Int)?
     private var level = 0
     private var pointer: CGPoint?
-    private var picking: Task<Void, Never>?
+    private var isPicking = false, picksAgain = false
+    /// How far the fingers have scrolled towards the next block out or in.
+    private var scrolled: CGFloat = 0
     private var start: CGPoint?
     private var current: CGPoint?
 
@@ -226,18 +242,23 @@ final class CaptureAreaView: NSView {
         window?.makeFirstResponder(self)
     }
 
-    /// Asks the page which element is under the pointer, `level` blocks out. Only the latest ask counts.
+    /// Asks the page which element is under the pointer, `level` blocks out. One question at a time: the pointer
+    /// moves far more often than a busy page can answer, so moves made meanwhile become one more question after it.
     private func refreshPick() {
+        guard !isPicking else { picksAgain = true; return }
         guard let pointer, let pickElement else { return }
-        picking?.cancel()
+        isPicking = true
         let level = level
-        picking = Task { @MainActor [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             let found = await pickElement(pointer, level, self)
-            guard !Task.isCancelled else { return }
-            self.hovered = found.map { (rect: $0.0, label: $0.1, level: $0.2) }
-            if let found { self.level = found.2 }
-            self.needsDisplay = true
+            self.isPicking = false
+            if self.picksElements {
+                self.hovered = found.map { (rect: $0.0, label: $0.1, level: $0.2) }
+                if let found, self.level == level { self.level = found.2 }
+                self.needsDisplay = true
+            }
+            if self.picksAgain { self.picksAgain = false; self.refreshPick() }
         }
     }
 
@@ -245,8 +266,17 @@ final class CaptureAreaView: NSView {
     override func scrollWheel(with event: NSEvent) {
         guard picksElements else { return super.scrollWheel(with: event) }
         let delta = event.scrollingDeltaY
-        guard abs(delta) > (event.hasPreciseScrollingDeltas ? 6 : 0) else { return }
-        step(delta > 0 ? 1 : -1)
+        guard event.hasPreciseScrollingDeltas else {
+            if delta != 0 { step(delta > 0 ? 1 : -1) }
+            return
+        }
+        // A trackpad sends many small moves: one block for each stretch of them, and none for the glide after.
+        guard event.momentumPhase.isEmpty else { return }
+        if event.phase == .began { scrolled = 0 }
+        scrolled += delta
+        guard abs(scrolled) >= 36 else { return }
+        step(scrolled > 0 ? 1 : -1)
+        scrolled = 0
     }
 
     override func keyDown(with event: NSEvent) {
@@ -425,7 +455,16 @@ enum CaptureElementPicker {
         return String(v).trim().split(" ")[0].endsWith("%") ? n / 100 * Math.min(r.width, r.height) : n;
       };
       const half = Math.min(r.width, r.height) / 2;
-      return { radii: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius]
+      // Where it is in the page, for one longer than the window. Not when it moves apart from the page: fixed, or in
+      // something that scrolls or cuts off by itself.
+      let ownPlace = true;
+      for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (s.position === "fixed" || (p !== el && s.overflowY !== "visible" && p.scrollHeight > p.clientHeight + 1)) { ownPlace = false; break; }
+      }
+      const now = el.getBoundingClientRect();
+      const place = ownPlace ? { top: now.top + scrollY, height: now.height } : {};
+      return { ...place, radii: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius]
         .map(v => Math.min(radius(v), half)) };
     }
 
