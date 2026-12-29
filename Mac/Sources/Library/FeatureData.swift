@@ -14,6 +14,7 @@ struct FeatureData {
         case "chat": FeatureData(files: [at("Chats"), at("chat-tasks.json")])
         case "notes": FeatureData(files: [at("Browser/margin.json")])
         case "boosts": FeatureData(files: [at("Browser/boosts.json")])
+        case Scratchpad.id: FeatureData(files: [NotePage.folder])
         // Easels
         default: nil
         }
@@ -27,6 +28,7 @@ struct FeatureData {
             for t in ChatTasks.shared.tasks { ChatTasks.shared.remove(t.id) }
         case "notes": for n in library.margin.notes { library.margin.delete(n.id) }
         case "boosts": for b in BoostStore.shared.boosts { BoostStore.shared.remove(b.id) }
+        case Scratchpad.id: Scratchpad.shared.deleteAll(in: library)
         // Easels
         default: break
         }
@@ -38,6 +40,7 @@ struct FeatureData {
         case "chat": ChatHistory.shared.records.isEmpty && ChatTasks.shared.tasks.isEmpty
         case "notes": library.margin.notes.isEmpty
         case "boosts": BoostStore.shared.boosts.isEmpty
+        case Scratchpad.id: NotePage.isEmpty
         // Easels
         default: true
         }

@@ -112,8 +112,10 @@ enum SpacePalette {
     static let symbols = SpaceSymbols.all
 }
 
-/// Fine film grain over a space's colour: light and dark specks, one to a screen pixel, so it reads as
-/// texture rather than dirt. Drawn from one small tile, made once.
+/// Fine film grain over a space's colour: specks one to a screen pixel, so it reads as texture rather than dirt.
+/// Overlaid, so each speck is a lighter or darker shade of the colour under it: laid on plainly, black and white specks
+/// grey the colour. Clip what it's drawn over, not the grain itself, which would then have nothing to blend with.
+/// Drawn from one small tile, made once.
 struct SurfaceGrain: View {
     let amount: Double
     @Environment(\.displayScale) private var scale
@@ -123,6 +125,7 @@ struct SurfaceGrain: View {
             Image(decorative: Self.tile, scale: max(1, scale))
                 .resizable(resizingMode: .tile)
                 .opacity(amount)
+                .blendMode(.overlay)
                 .allowsHitTesting(false)
         }
     }
@@ -139,7 +142,7 @@ struct SurfaceGrain: View {
         for i in 0..<(side * side) {
             // Two added together: mostly faint specks, a few strong ones.
             let speck = random() + random() - 1
-            let alpha = min(1, abs(speck)) * 0.34
+            let alpha = min(1, abs(speck)) * 0.6
             let value: Double = speck > 0 ? alpha : 0
             for c in 0..<3 { pixels[i * 4 + c] = UInt8(value * 255) }
             pixels[i * 4 + 3] = UInt8(alpha * 255)
@@ -243,7 +246,7 @@ private struct SpaceContrast: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let dark = browser.windowSurface(dark: scheme == .dark).isDark
+        let dark = SpacePalette.surface(for: browser.currentSpace, dark: scheme == .dark).isDark
         content.environment(\.colorScheme, dark ? .dark : .light)
     }
 }
@@ -264,23 +267,59 @@ extension AnyTransition {
     /// The direction is read when the list leaves, not when it was shown: a removal transition is
     /// the one the view carried from its last render, so a direction baked in then was the previous
     /// switch's, and switching back the other way slid the old tabs out the wrong side.
-    @MainActor static var spaceListChange: AnyTransition {
+    @MainActor static func spaceListChange(_ space: Space) -> AnyTransition {
         guard !Motion.reduced else { return .opacity }
-        return .asymmetric(insertion: .identity,
-                           removal: .modifier(active: SpaceListLeaving(active: true), identity: SpaceListLeaving(active: false)))
+        return .asymmetric(insertion: .identity, removal: leaving(space, past: 0))
+    }
+
+    /// The top tab strip slides in as one piece too. Its tabs can't come in one by one like the sidebar's rows: a strip
+    /// longer than the window is wide would show its far end over the tabs still leaving.
+    ///
+    /// `past` is the room between the two strips.
+    @MainActor static func spaceStripChange(_ space: Space, past: CGFloat) -> AnyTransition {
+        guard !Motion.reduced else { return .opacity }
+        return .asymmetric(insertion: .modifier(active: SpaceListArriving(active: true, past: past), identity: SpaceListArriving(active: false, past: past)),
+                           removal: leaving(space, past: past))
+    }
+
+    @MainActor private static func leaving(_ space: Space, past: CGFloat) -> AnyTransition {
+        .modifier(active: SpaceListLeaving(active: true, space: space.id, past: past),
+                  identity: SpaceListLeaving(active: false, space: space.id, past: past))
+    }
+}
+
+private struct SpaceListArriving: ViewModifier {
+    let active: Bool
+    let past: CGFloat
+    @Environment(Browser.self) private var browser
+
+    func body(content: Content) -> some View {
+        let forward = browser.lastSpaceSwitch?.forward ?? true
+        let active = active, past = past
+        content.visualEffect { effect, proxy in
+            effect.offset(x: active ? (forward ? 1 : -1) * (proxy.size.width + past) : 0)
+        }
     }
 }
 
 private struct SpaceListLeaving: ViewModifier {
     let active: Bool
+    let space: UUID
+    let past: CGFloat
     @Environment(Browser.self) private var browser
 
     func body(content: Content) -> some View {
-        let forward = browser.lastSpaceSwitch?.forward ?? true
-        let active = active
-        content.visualEffect { effect, proxy in
-            effect.offset(x: active ? (forward ? -proxy.size.width : proxy.size.width) : 0)
-        }
+        let exit = browser.spaceExits[space]
+        let forward = exit?.forward ?? true
+        // Between light and dark the window's cross-fade already takes the old list away. Sliding too, its names showed twice.
+        let gone = active && exit?.crossFades == true
+        let active = active, past = past
+        content
+            .visualEffect { effect, proxy in
+                effect.offset(x: active ? (forward ? -1 : 1) * (proxy.size.width + past) : 0)
+            }
+            .opacity(gone ? 0 : 1)
+            .animation(nil, value: gone)
     }
 }
 
@@ -527,12 +566,50 @@ extension View {
     /// Liquid Glass (macOS 26) when `enabled`, otherwise the view unchanged. The glass draws in
     /// `shape`, fitted to the view's bounds, behind the view's own content — so callers skip
     /// their usual fill when this is on, or the fill would hide the glass.
-    @ViewBuilder func liquidGlass(_ enabled: Bool, in shape: some Shape = Capsule()) -> some View {
+    ///
+    /// The system gives glass the shadow of something floating over a page: on macOS 26 it reaches some
+    /// 40 pt. Glass that's part of the window (a tab, the address, a card) sits among neighbours a few
+    /// points away, in lists and columns that clip, so there it's cut to its shape and gets the small
+    /// shadow a selected tab has without glass. Only what really floats over the page keeps the system's.
+    @ViewBuilder func liquidGlass(_ enabled: Bool, in shape: some Shape = Capsule(), floats: Bool = false) -> some View {
         if enabled {
-            glassEffect(.regular, in: shape)
+            if floats {
+                glassEffect(.regular, in: shape)
+            } else {
+                background { WindowGlass(shape: shape) }
+            }
         } else {
             self
         }
+    }
+}
+
+private struct WindowGlass<S: Shape>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let shape: S
+
+    var body: some View {
+        Color.clear
+            .glassEffect(.regular, in: shape)
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
+            // Made anew for light and dark: macOS leaves wide glass in the old one for some seconds.
+            .id(colorScheme)
+    }
+}
+
+// MARK: - Scrolling lists
+
+/// Where a list is scrolled to. An object of its own rather than state of the list, so scrolling
+/// re-renders only what reads it (the fade at the list's ends) and not every row on every frame.
+@MainActor @Observable
+final class ListScroll {
+    private(set) var offset: CGFloat = 0
+    private(set) var maxOffset: CGFloat = 0
+
+    func set(offset: CGFloat, maxOffset: CGFloat) {
+        if self.offset != offset { self.offset = offset }
+        if self.maxOffset != maxOffset { self.maxOffset = maxOffset }
     }
 }
 

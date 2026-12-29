@@ -14,6 +14,33 @@ enum SpikeInput {
             ?? NSApp.mainWindow
     }
 
+    /// Where clicks and keys go: the window, or the sheet on it.
+    private static var front: NSWindow? { window?.attachedSheet ?? window }
+
+    private static var pretends = false
+
+    /// SwiftUI ignores taps in a window that isn't key. This answers yes for the browser windows without activating
+    /// the app, so a test doesn't take the keyboard from whoever is using the Mac.
+    static func pretendKey() {
+        guard !pretends, let real = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow)) else { return }
+        pretends = true
+        typealias Getter = @convention(c) (NSWindow, Selector) -> Bool
+        let original = unsafeBitCast(method_getImplementation(real), to: Getter.self)
+        let answer: @convention(block) (NSWindow) -> Bool = { w in
+            original(w, #selector(getter: NSWindow.isKeyWindow)) || (w.isVisible && w.className.contains("AppKitWindow"))
+        }
+        method_setImplementation(real, imp_implementationWithBlock(answer))
+        if let active = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive)) {
+            let yes: @convention(block) (NSApplication) -> Bool = { _ in true }
+            method_setImplementation(active, imp_implementationWithBlock(yes))
+        }
+        // SwiftUI keeps what it was last told, so it's told.
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        for w in NSApp.windows where w.isVisible && w.className.contains("AppKitWindow") {
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w)
+        }
+    }
+
     /// Menus open right now (context menus included). While one tracks, it reads the app's event
     /// queue itself, so keys must be posted there for arrows, return and escape to reach it.
     static var openMenus: [NSMenu] = []
@@ -41,7 +68,7 @@ enum SpikeInput {
     }
 
     static func click(x: Double, y: Double, count: Int = 1, right: Bool = false, flags: NSEvent.ModifierFlags = []) async {
-        guard let window else { return }
+        guard let window = front else { return }
         let p = point(x, y, in: window)
         for n in 1...max(1, count) {
             if let down = mouse(right ? .rightMouseDown : .leftMouseDown, p, in: window, clicks: n, flags: flags) { NSApp.postEvent(down, atStart: false) }
@@ -57,7 +84,7 @@ enum SpikeInput {
         NSApp.postEvent(e, atStart: false)
         // Tracking areas follow the real pointer, so the split's own watcher is told directly.
         func tell(_ view: NSView) {
-            if String(describing: Swift.type(of: view)) == "Tracker" { view.mouseMoved(with: e) }
+            if ["Tracker", "DividerGrip"].contains(String(describing: Swift.type(of: view))) { view.mouseMoved(with: e) }
             view.subviews.forEach(tell)
         }
         window.contentView.map(tell)
@@ -123,7 +150,7 @@ enum SpikeInput {
             cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: step == 0 ? 1 : moves ? 2 : 4)
             if step > steps { try? await Task.sleep(for: .milliseconds(400)) }
             // Straight to the page, past the app's own watchers, so tell the one that cares.
-            if let event = NSEvent(cgEvent: cg) { TrackpadFingers.note(event); target.scrollWheel(with: event) }
+            if let event = NSEvent(cgEvent: cg) { UserScroll.note(event); target.scrollWheel(with: event) }
             try? await Task.sleep(for: .milliseconds(16))
         }
     }
@@ -163,7 +190,7 @@ enum SpikeInput {
 
     /// One key, by name ("k", "return", "left") with modifiers.
     static func key(_ name: String, flags: NSEvent.ModifierFlags = []) {
-        guard let window else { return }
+        guard let window = front else { return }
         let lower = name.lowercased()
         var chars = name.count == 1 ? name : (specialCharacters[lower].flatMap { UnicodeScalar($0).map { String(Character($0)) } } ?? "")
         let ignoring = chars.lowercased()
@@ -222,7 +249,7 @@ enum SpikeInput {
 
     /// Elements whose label, title, value, identifier or role contains `text`, in tree order.
     static func find(_ text: String, role: String? = nil) -> [Found] {
-        guard let window else { return [] }
+        guard let window = front else { return [] }
         var out: [Found] = []
         let needle = text.lowercased()
         walk(window, depth: 0) { el in

@@ -5,7 +5,7 @@ import FoundationModels
 import Security
 
 /// The AIs the Chat panel can use. Apple's runs on this Mac and needs nothing. The others are the user's own
-/// accounts: they paste an API key in Settings › AI Chat, and Browsa talks to that company directly, with no
+/// accounts: they paste an API key on Chat's page in the Library, and Browsa talks to that company directly, with no
 /// Browsa server in between.
 enum ChatService: String, Codable, CaseIterable, Identifiable, Sendable {
     case apple, claude, chatGPT, gemini, mistral
@@ -497,7 +497,7 @@ struct ChatAPI: Sendable {
         let said = (o?["error"] as? [String: Any])?["message"] as? String ?? o?["message"] as? String ?? o?["detail"] as? String
         switch status {
         // Google answers a wrong key with 400.
-        case 401 where service.local != nil: throw ChatError(String(localized: "\(service.title) wants its API key. Add it in Settings."), isKeyProblem: true)
+        case 401 where service.local != nil: throw ChatError(String(localized: "\(service.title) wants its API key. Add it on Chat’s page in the Library."), isKeyProblem: true)
         case 401, 403: throw ChatError(String(localized: "\(service.title) didn’t accept your API key."), isKeyProblem: true)
         case 400 where said?.localizedCaseInsensitiveContains("api key") == true:
             throw ChatError(String(localized: "\(service.title) didn’t accept your API key."), isKeyProblem: true)

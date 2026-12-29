@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The pieces of "connect an agent", shared by Settings › Agents, the Agents panel and Welcome:
+// The pieces of "connect an agent", shared by Agents' page in the Library, the Agents panel and Welcome:
 // one Add button per agent that does the setup for you, a line saying where it's at, and the
 // exact text to paste for anyone who'd rather do it by hand.
 
@@ -50,6 +50,8 @@ struct AgentAddButton: View {
     let client: AgentClient
     let agents: AgentBridge
     var size: ControlSize = .regular
+    /// Just "Add", beside the agent's own name.
+    var short = false
 
     var body: some View {
         let setup = agents.setup
@@ -70,7 +72,8 @@ struct AgentAddButton: View {
                 } label: {
                     HStack(spacing: 6) {
                         if working { ProgressView().controlSize(.small) }
-                        Text(found == .oldToken ? "Update" : "Add to \(client.rawValue)")
+                        Text(found == .oldToken ? "Update" : short ? "Add" : "Add to \(client.rawValue)")
+                            .accessibilityLabel(found == .oldToken ? "Update \(client.rawValue)" : "Add to \(client.rawValue)")
                     }
                 }
                 .buttonStyle(.glassProminent)
@@ -110,12 +113,11 @@ struct AgentManualSetup: View {
     }
 }
 
-/// A Copy button that says Copied for a moment: glass by default, or a native push button in Settings.
+/// A glass Copy button that says Copied for a moment.
 struct CopyCapsule: View {
     let title: String
     let text: String
     var prominent = false
-    var systemStyle = false
     @State private var copied = false
 
     var body: some View {
@@ -125,10 +127,8 @@ struct CopyCapsule: View {
             withAnimation(Motion.snappy) { copied = true }
             Task { try? await Task.sleep(for: .seconds(2)); withAnimation(Motion.snappy) { copied = false } }
         }
-        .buttonBorderShape(systemStyle ? .roundedRectangle : .capsule)
-        if systemStyle {
-            if prominent { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
-        } else if prominent {
+        .buttonBorderShape(.capsule)
+        if prominent {
             button.buttonStyle(.glassProminent)
         } else {
             button.buttonStyle(.glass)
@@ -181,7 +181,7 @@ struct AgentClientMenu: View {
     }
 }
 
-/// Settings › Agents: one agent, its app icon, where it's at, and Add.
+/// Agents' page in the Library: one agent, its app icon, where it's at, and Add.
 struct AgentSettingsRow: View {
     let client: AgentClient
     let agents: AgentBridge
@@ -202,7 +202,7 @@ struct AgentSettingsRow: View {
                     .textSelection(.enabled)
                 }
                 Spacer(minLength: 8)
-                AgentAddButton(client: client, agents: agents)
+                AgentAddButton(client: client, agents: agents, short: true)
                 Menu {
                     Button(showManual ? String(localized: "Hide Setup") : String(localized: "Set Up by Hand…")) { withAnimation(Motion.snappy) { showManual.toggle() } }
                     Button("Copy Setup") {

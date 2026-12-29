@@ -7,7 +7,7 @@ struct ChatQuestion: View {
     var body: some View {
         Text(AppleChat.problem == nil ? "Uses Apple Intelligence, on this Mac." : "Which AI should it use?")
         Spacer(minLength: 4)
-        Button(AppleChat.problem == nil ? "Use Another…" : "Choose…") { browser.library.openSettings(pane: "agents") }
+        Button(AppleChat.problem == nil ? "Use Another…" : "Choose…") { browser.openLibrary("chat") }
             .buttonStyle(.glass).buttonBorderShape(.capsule)
     }
 }

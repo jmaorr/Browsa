@@ -16,6 +16,16 @@ extension Browser {
     }
 }
 
+/// The full sidebar's width. A modifier of its own, so a drag of the divider or the rail opening re-lays out
+/// the sidebar on each frame without re-rendering everything in it.
+private struct FullSidebarWidth: ViewModifier {
+    @Environment(Browser.self) private var browser
+
+    func body(content: Content) -> some View {
+        content.frame(width: max(browser.effectiveSidebarWidth, Sidebar.minimumWidth), alignment: .leading)
+    }
+}
+
 /// Arc-style sidebar: navigation, address, favourites, then the current space's pinned and today
 /// tabs, and the space switcher at the bottom.
 struct Sidebar: View {
@@ -49,6 +59,9 @@ struct Sidebar: View {
                     .transition(.identity)
             }
         }
+        // While the column's width changes, the rail is narrower than it and the full sidebar wider. Both stay
+        // on its leading edge; a hosting view would centre them, and the window buttons would slide.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         // The same layout value and timing as the window chrome and page. Explicit identity
         // transitions keep the outgoing rail/full sidebar from crossfading over its replacement.
         .animation(Motion.dock, value: browser.displayedLayout)
@@ -126,9 +139,6 @@ struct Sidebar: View {
                 NowPlaying()
                     .padding(.leading, 10)
                     .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
-                TidyCard()
-                    .padding(.leading, 10)
-                    .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
                 SidebarCardSlot()
                     .padding(.leading, 10)
                     .padding(.trailing, browser.sidebarTrailingInset(leading: 10))
@@ -142,7 +152,7 @@ struct Sidebar: View {
         // Keep the full layout at a stable readable width while the split column reveals it.
         // This prevents the grid and native top row from being squeezed through zero during a
         // density change; the column wrapper clips the overflow as its live width grows.
-        .frame(width: max(browser.effectiveSidebarWidth, Sidebar.minimumWidth), alignment: .leading)
+        .modifier(FullSidebarWidth())
     }
 
     /// As narrow as the sidebar goes: the top row's own width (window buttons, five 28 pt buttons, spacing and
@@ -234,57 +244,64 @@ struct CompactSidebarRail: View {
     private var space: Space { browser.currentSpace }
     @State private var scroll = ScrollPosition()
     @State private var listFrame: CGRect = .zero
-    @State private var offset: CGFloat = 0
-    @State private var maxOffset: CGFloat = 0
+    @State private var place = ListScroll()
 
     /// One entry per row the rail shows, in the order the shared drag targeting counts them.
-    /// The id is computed where the slot is built (on the main actor): BrowserTab is @MainActor,
-    /// so its id can't be read from this enum's own getter.
-    private enum RailSlot: Identifiable {
-        case tab(id: String, tab: BrowserTab, collapsed: Bool)
-        case folder(id: String, row: PinnedRow)
-        case gap
-
-        var id: String {
-            switch self {
-            case .tab(let id, _, _), .folder(let id, _): return id
-            case .gap: return "gap"
-            }
+    private struct RailSlot: Identifiable {
+        enum Kind {
+            case tab(BrowserTab)
+            case folder(PinnedFolder)
+            case gap
         }
+        let id: String
+        let kind: Kind
+        /// How many folders in it sits. The rail has no room to set it in: a box behind an open folder shows it.
+        var depth = 0
+        /// Being dragged: folded to nothing where it was.
+        var collapsed = false
+        var box: FolderBox?
     }
-
-    private var todayTabs: [BrowserTab] { browser.todayRows(in: space) }
 
     /// The pinned rows as laid out while a drag is under way: the lifted icon folded away and a
     /// sunken gap where it would land, counted among the other rows exactly as the full sidebar
     /// does, so a drop commits to the same place the gap shows.
     private var pinnedSlots: [RailSlot] {
+        let tree = space.pinnedTree
         let tabs = Dictionary(space.pinned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func slot(_ row: PinnedRow, collapsed: Bool = false) -> RailSlot? {
-            if row.isFolder { return .folder(id: "folder-\(row.id)", row: row) }
-            return tabs[row.id].map { .tab(id: "tab-\($0.id)", tab: $0, collapsed: collapsed) }
+            if row.isFolder {
+                return PinnedOutline.folder(row.id, in: tree).map { RailSlot(id: "folder-\(row.id)", kind: .folder($0), depth: row.depth, collapsed: collapsed) }
+            }
+            return tabs[row.id].map { RailSlot(id: "tab-\(row.id)", kind: .tab($0), depth: row.depth, collapsed: collapsed) }
         }
-        let lifted = dragging.liftedID
-        var slots = browser.pinnedRows(in: space, hiding: lifted).compactMap { slot($0) }
-        if case .pinned(let i, _)? = dragging.gap {
-            slots.insert(.gap, at: min(i, slots.count))
-        }
-        let all = browser.pinnedRows(in: space)
-        if let lifted, let i = all.firstIndex(where: { $0.id == lifted }), let s = slot(all[i], collapsed: true) {
-            slots.insert(s, at: min(i, slots.count))
-        }
-        return slots
+        let gap: (Int, Int)? = if case .pinned(let i, let depth)? = dragging.gap { (i, depth) } else { nil }
+        return laidOut(browser.pinnedRows(in: space, hiding: dragging.liftedID).compactMap { slot($0) }, gap: gap,
+                       lifted: browser.pinnedRows(in: space).enumerated().first { $0.element.id == dragging.liftedID }
+                           .flatMap { i, row in slot(row, collapsed: true).map { (i, $0) } })
     }
 
-    private func todaySlots(_ tabs: [BrowserTab]) -> [RailSlot] {
-        var slots = tabs.filter { !dragging.isLifted($0.id) }.map { RailSlot.tab(id: "tab-\($0.id)", tab: $0, collapsed: false) }
-        if let target = dragging.gap, target.isToday {
-            slots.insert(.gap, at: min(target.index, slots.count))
+    /// Today's tabs and folders, the same way.
+    private var todaySlots: [RailSlot] {
+        func slot(_ line: TodayLine, collapsed: Bool = false) -> RailSlot {
+            switch line {
+            case .tab(let t, let f): RailSlot(id: "tab-\(t.id)", kind: .tab(t), depth: f == nil ? 0 : 1, collapsed: collapsed)
+            case .folder(let f): RailSlot(id: "folder-\(f.id)", kind: .folder(f), collapsed: collapsed)
+            }
         }
-        if let i = tabs.firstIndex(where: { dragging.isLifted($0.id) }) {
-            slots.insert(.tab(id: "tab-\(tabs[i].id)", tab: tabs[i], collapsed: true), at: min(i, slots.count))
-        }
-        return slots
+        let gap = dragging.gap.flatMap { $0.isToday ? ($0.index, $0.depth) : nil }
+        return laidOut(browser.todayLines(in: space, hiding: dragging.liftedID).map { slot($0) }, gap: gap,
+                       lifted: browser.todayLines(in: space).enumerated().first { $0.element.id == dragging.liftedID }
+                           .map { ($0.offset, slot($0.element, collapsed: true)) })
+    }
+
+    private func laidOut(_ rows: [RailSlot], gap: (index: Int, depth: Int)?, lifted: (index: Int, slot: RailSlot)?) -> [RailSlot] {
+        var slots = rows
+        if let gap { slots.insert(RailSlot(id: "gap", kind: .gap, depth: gap.depth), at: min(gap.index, slots.count)) }
+        if let lifted { slots.insert(lifted.slot, at: min(lifted.index, slots.count)) }
+        let boxes = FolderBox.boxes(slots.map { s in
+            FolderBox.Line(folder: { if case .folder(let f) = s.kind { f } else { nil } }(), depth: s.depth, collapsed: s.collapsed)
+        }, groupsPlain: true)
+        return zip(slots, boxes).map { slot, box in var s = slot; s.box = box; return s }
     }
 
     /// New rail icons come in from the rail's width away, as the old list leaves by the same
@@ -293,7 +310,7 @@ struct CompactSidebarRail: View {
 
     var body: some View {
         let pinned = pinnedSlots
-        let today = todaySlots(todayTabs)
+        let today = todaySlots
         VStack(spacing: 4) {
             // The favourites grid, as a column of icons.
             RailFavorites()
@@ -310,6 +327,7 @@ struct CompactSidebarRail: View {
                         // joins Today.
                         railButton("plus", help: Shortcuts.shared.help(String(localized: "New Tab"), .newTab)) { browser.showCommandBar(.newTab) }
                             .padding(.vertical, space.pinned.isEmpty ? 0 : 2)
+                            .spaceCascade(index: pinned.count, distance: slideDistance, spaceSwitch: browser.lastSpaceSwitch)
                             .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                                 dragging.newTabFrame = $0
                             }
@@ -327,9 +345,10 @@ struct CompactSidebarRail: View {
                     .padding(.horizontal, 8)
                 }
                 .scrollPosition($scroll)
+                .scrollsToNewFolder(browser.renamingFolderID) { "folder-\($0)" }
                 .onScrollGeometryChange(for: [CGFloat].self) { g in
                     [g.contentOffset.y, max(0, g.contentSize.height - g.containerSize.height)]
-                } action: { _, v in offset = v[0]; maxOffset = v[1] }
+                } action: { _, v in place.set(offset: v[0], maxOffset: v[1]) }
                 .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                     listFrame = $0
                     // Rows compare their own tops against this to tuck the hover badge flush when
@@ -337,7 +356,7 @@ struct CompactSidebarRail: View {
                     dragging.railListTop = $0.minY
                 }
                 .id(space.id)
-                .transition(.spaceListChange)
+                .transition(.spaceListChange(space))
             }
             // However the space changes (a swipe, a key, a click), the old rail slides out as the
             // new one slides in. Swipes and keys change it outside any animation, so the old list
@@ -349,7 +368,7 @@ struct CompactSidebarRail: View {
             // A scroll-frame safety clip contains a mistimed switch; the compact branch adds the
             // column clip only while movement is under way.
             .clipped()
-            .scrollFade(above: offset, below: maxOffset - offset)
+            .scrollFade(place)
             // Net-zero vertical padding stays outside the clip so the first row's hover close
             // badge keeps the top overhang room this strip was added to protect.
             .padding(.top, -4).padding(.bottom, 4)
@@ -358,9 +377,9 @@ struct CompactSidebarRail: View {
                 guard dragging.lift != nil else { return }
                 while !Task.isCancelled {
                     let speed = dragging.autoscrollSpeed(in: listFrame)
-                    if speed != 0, maxOffset > 0 {
-                        let next = min(max(offset + speed, 0), maxOffset)
-                        if next != offset {
+                    if speed != 0, place.maxOffset > 0 {
+                        let next = min(max(place.offset + speed, 0), place.maxOffset)
+                        if next != place.offset {
                             scroll.scrollTo(y: next)
                             dragging.retarget?()
                         }
@@ -395,40 +414,39 @@ struct CompactSidebarRail: View {
             // Frames the full sidebar reported for rows and the favourites grid don't exist in
             // the rail; drop them so drag targeting counts only what shows. The rail's own space
             // dots report their frames, and the full sidebar reports its own afresh on layout.
-            let visible = Set(browser.pinnedRows(in: space).map(\.id)).union(todayTabs.map(\.id))
+            let visible = Set(browser.pinnedRows(in: space).map(\.id)).union(browser.todayLines(in: space).map(\.id))
             dragging.rowFrames = dragging.rowFrames.filter { visible.contains($0.key) }
             dragging.favouritesFrame = .zero
             dragging.tileFrames = [:]
         }
     }
 
-    @ViewBuilder private func railSlot(_ slot: RailSlot) -> some View {
-        switch slot {
-        case .tab(_, let tab, let collapsed):
-            DraggableRailRow(tab: tab, space: space, collapsed: collapsed)
-        case .folder(_, let row):
-            folderIcon(row)
-        case .gap:
-            gap()
+    private func railSlot(_ slot: RailSlot) -> some View {
+        Group {
+            switch slot.kind {
+            case .tab(let tab): DraggableRailRow(tab: tab, space: space, collapsed: slot.collapsed)
+            case .folder(let folder): folderIcon(folder)
+            case .gap: gap()
+            }
         }
+        .modifier(FolderBoxFill(box: slot.box, gap: 6))
     }
 
-    /// A pinned folder's icon in the rail: a live folder shows its source's logo (GitHub, GitLab, a
-    /// site), a plain one the folder symbol. Clicking opens or closes it in place, as the full
+    /// A folder's icon in the rail: a live folder shows its source's logo (GitHub, GitLab, a
+    /// site), another its own icon and colour. Clicking opens or closes it in place, as the full
     /// sidebar's folder row does: its tabs show under it in the rail. Dropping a dragged icon on it
     /// files the tab inside. A live folder with nothing in it (no pull requests, or not signed in)
     /// takes no room: there is nothing to open, and the full sidebar explains why.
-    @ViewBuilder private func folderIcon(_ row: PinnedRow) -> some View {
-        let folder = PinnedOutline.folder(row.id, in: space.pinnedTree)
-        let emptyLive = folder.map { $0.live != nil && $0.children.isEmpty } ?? false
-        if emptyLive {
+    @ViewBuilder private func folderIcon(_ folder: PinnedFolder) -> some View {
+        if folder.live != nil, folder.children.isEmpty {
             Color.clear.frame(width: 1, height: 0)
                 // Cancels the stack's spacing, so the hidden folder takes no room at all.
                 .padding(.bottom, -6)
         } else {
-            RailFolderIcon(folder: folder, space: space)
+            RailFolderIcon(folder: folder, space: space, targeted: dragging.target == .folder(folder.id))
+                .frame(width: TabDensity.compactRailWidth - 8)
                 .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
-                    dragging.rowFrames[row.id] = $0
+                    dragging.rowFrames[folder.id] = $0
                 }
         }
     }
@@ -453,8 +471,6 @@ struct CompactSidebarRail: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                // Grows as the plus in the full sidebar's New Tab row does.
-                .scaleEffect(plusHovering && !Motion.reduced ? 1.15 : 1)
                 .frame(width: 28, height: 26)
                 .background(plusHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                             in: .rect(cornerRadius: 6, style: .continuous))
@@ -532,26 +548,11 @@ struct SidebarIconButton: View {
     var enabled = true
     let action: () -> Void
     @State private var hovering = false
-    /// Turns made by the reload arrow: one full turn when the pointer arrives, and one per press.
-    @State private var turns = 0
-    /// When the button came on screen. Reload takes Stop's place when a page finishes, often right
-    /// under the pointer, and that shouldn't count as the pointer arriving.
-    @State private var appeared = Date.distantPast
-
-    private var spins: Bool { symbol == "arrow.clockwise" }
-    /// The middle of the reload arrow's circle, measured from the symbol. The arrowhead sticks out above
-    /// the circle, so the symbol's own middle is higher, and turning around that made it wobble.
-    private static let circleCentre = UnitPoint(x: 0.5, y: 0.576)
 
     var body: some View {
-        Button {
-            spin()
-            action()
-        } label: {
+        Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .rotationEffect(.degrees(Double(turns) * 360), anchor: Self.circleCentre)
-                .scaleEffect(hovering && enabled && !Motion.reduced ? 1.15 : 1)
                 .frame(width: 28, height: 26)
                 .background(hovering && enabled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                             in: .rect(cornerRadius: radius, style: .continuous))
@@ -560,17 +561,8 @@ struct SidebarIconButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(enabled ? .secondary : .quaternary)
         .disabled(!enabled)
-        .onAppear { appeared = .now }
-        .onHover { inside in
-            if inside, !hovering, enabled, Date.now.timeIntervalSince(appeared) > 0.3 { spin() }
-            withAnimation(Motion.snappy) { hovering = inside }
-        }
+        .onHover { inside in withAnimation(Motion.snappy) { hovering = inside } }
         .help(help)
-    }
-
-    private func spin() {
-        guard spins, !Motion.reduced else { return }
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { turns += 1 }
     }
 }
 
@@ -595,7 +587,7 @@ struct CopyLinkButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .onHover { hovering = $0 }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .help(Shortcuts.shared.help(String(localized: "Copy Link"), .copyLink))
     }
 }
@@ -679,9 +671,11 @@ struct AddressPill: View {
             if inPanel {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(PaneControls.solidFill)
-            } else if !browser.liquidGlass(for: .addressBar) {
-                // With Liquid Glass on, the glass modifier below draws the pill instead of the fill.
-                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(hovering ? 0.09 : 0.06))
+            } else {
+                // With Liquid Glass on, the glass modifier below draws the pill, and this only the hover.
+                let glass = browser.liquidGlass(for: .addressBar)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(.primary.opacity(glass ? (hovering ? 0.04 : 0) : (hovering ? 0.09 : 0.06)))
             }
         }
         .liquidGlass(browser.liquidGlass(for: .addressBar) && !inPanel, in: .rect(cornerRadius: 9, style: .continuous))
@@ -693,6 +687,7 @@ struct AddressPill: View {
                             ? browser.singlePageSpan(windowWidth: browser.nsWindow?.contentView?.bounds.width ?? 0)
                             : nil,
                          pageWindowWidth: browser.nsWindow?.contentView?.bounds.width ?? 0)
+                .id(tab?.id)
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .allowsHitTesting(false)
         }
@@ -745,12 +740,14 @@ struct SiteMenu: View {
         Button(action: showMenu) {
             HStack(spacing: 6) {
                 // "Not secure" says nothing about a site on this Mac.
-                if connection != .none, !(LocalSites.isOn && LocalSites.isLocal(tab?.url)) { ConnectionStatusIcon(status: connection) }
+                if connection.isProblem, !(LocalSites.isOn && LocalSites.isLocal(tab?.url)) { ConnectionStatusIcon(status: connection) }
                 Group {
                     if tab?.isPrivate == true {
                         Image(systemName: "eye.slash").foregroundStyle(.secondary)
                     } else if let url = tab?.url, url.scheme == "http" || url.scheme == "https" {
                         FaviconView(url: url, size: 16)
+                    } else if BuiltInPage.isOne(tab?.url) {
+                        Image(systemName: BuiltInPage.symbol(tab?.url)).font(.system(size: 12)).foregroundStyle(.secondary)
                     } else {
                         Image(systemName: "globe").foregroundStyle(.secondary)
                     }
@@ -1310,7 +1307,7 @@ struct ExtensionsMenu: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .background(AnchorView(anchor: anchor))
         .background(SiteIconAnchor(browser: browser))
         .help("Extensions and page tools")
@@ -1517,9 +1514,8 @@ struct FavoriteTile: View {
                         .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(hovering && !isLifted ? 1.03 : 1)
             .animation(Motion.snappy, value: hovering)
-            .shadow(color: .black.opacity(isCurrent ? 0.08 : 0), radius: 2, y: 1)
+            .shadow(color: .black.opacity(isCurrent && !glass ? 0.08 : 0), radius: 2, y: 1)
             .opacity(isLifted ? 0 : 1)
             .background { if isLifted { SunkenSlot(cornerRadius: 12, active: dragging.target?.isFavourite == true) } }
             .contentShape(.rect)
@@ -1529,9 +1525,8 @@ struct FavoriteTile: View {
             .accessibilityLabel(call == nil ? favorite.displayName : String(localized: "\(favorite.displayName), in a call"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { browser.open(favorite) }
-            .onHover { hovering = $0 }
+            .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
             .help(favorite.displayName)
-            .appPreview(favorite.url, title: favorite.displayName, browser: browser, blocked: isLifted || isCurrent)
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
                 .updating($held) { _, held, _ in held = true }
                 .onChanged { dragging.changed(favorite, from: $0.startLocation, to: $0.location, in: browser.currentSpace, browser: browser) }
@@ -1737,12 +1732,10 @@ struct SidebarToolsMenu: View {
     }
 
     var body: some View {
-        // The icon is drawn here with the menu invisible on top: a menu is an AppKit control, which snaps
-        // to whole pixels as it's scaled, so growing the menu itself made the icon hop up and down.
+        // The icon is drawn here, with the menu invisible on top.
         Image(systemName: "slider.horizontal.3")
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.secondary)
-            .scaleEffect(hovering && !Motion.reduced ? 1.15 : 1)
             .frame(width: size, height: 26)
             .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                         in: .rect(cornerRadius: 6, style: .continuous))
@@ -2014,7 +2007,6 @@ private struct ToolCard: View {
                     .strokeBorder(.primary.opacity(0.06))
             }
         }
-        .clipShape(.rect(cornerRadius: 12, style: .continuous))
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
     }
 }
@@ -2024,11 +2016,13 @@ private struct ToolCard: View {
 // MARK: - Compact rail versions of the full sidebar's favourites, agent card and tool cards
 
 /// The favourites grid in the compact rail: a stack of cards, the first on top and the next few
-/// peeking out under it. Hovering fans the stack out into a column to pick from.
+/// peeking out under it. Resting the pointer on it fans the stack out into a column to pick from, over the
+/// tabs below: they stay where they are.
 private struct RailFavorites: View {
     @Environment(Browser.self) private var browser
     @AppStorage(RailShows.favoritesKey) private var shown = true
     @State private var expanded = false
+    @State private var hovering = false
     private static let tile: CGFloat = 36
     /// How much of each card behind shows under the one in front, and how many show at all.
     private static let peek: CGFloat = 4
@@ -2038,25 +2032,57 @@ private struct RailFavorites: View {
         let favorites = browser.sortedFavorites
         if shown, !favorites.isEmpty {
             VStack(spacing: 4) {
-                VStack(spacing: expanded ? 4 : Self.peek - Self.tile) {
-                    ForEach(Array(favorites.enumerated()), id: \.element.id) { i, fav in
-                        let depth = expanded ? 0 : CGFloat(min(i, Self.shownBehind + 1))
-                        // Collapsed, the cards behind are blank: only their edges peek out under
-                        // the front one, so the stack reads as one neat pile.
-                        RailFavoriteTile(favorite: fav, stacked: !expanded, ghost: !expanded && i > 0, depth: depth)
-                            .scaleEffect(1 - depth * 0.12, anchor: .bottom)
-                            .opacity(expanded || i <= Self.shownBehind ? 1 : 0)
-                            .zIndex(Double(favorites.count - i))
-                            .allowsHitTesting(expanded || i == 0)
-                    }
-                }
-                .padding(.vertical, 2)
-                .contentShape(.rect)
-                .onHover { hovering in withAnimation(Motion.spring) { expanded = hovering } }
-                .help(expanded ? "" : String(localized: "Favourites"))
+                // The pile's own room, whether or not it's fanned out.
+                Color.clear
+                    .frame(width: Self.tile, height: pileHeight(favorites.count))
+                    .overlay(alignment: .top) { stack(favorites) }
+                    .zIndex(1)
                 Divider().frame(width: 24).padding(.vertical, 4)
             }
+            .zIndex(1)
         }
+    }
+
+    private func pileHeight(_ count: Int) -> CGFloat {
+        Self.tile + Self.peek * CGFloat(min(count - 1, Self.shownBehind)) + 4
+    }
+
+    private func stack(_ favorites: [Favorite]) -> some View {
+        VStack(spacing: expanded ? 4 : Self.peek - Self.tile) {
+            ForEach(Array(favorites.enumerated()), id: \.element.id) { i, fav in
+                let depth = expanded ? 0 : CGFloat(min(i, Self.shownBehind + 1))
+                // Collapsed, the cards behind are blank: only their edges peek out under
+                // the front one, so the stack reads as one neat pile.
+                RailFavoriteTile(favorite: fav, stacked: !expanded, ghost: !expanded && i > 0, depth: depth)
+                    .scaleEffect(1 - depth * 0.12, anchor: .bottom)
+                    .opacity(expanded || i <= Self.shownBehind ? 1 : 0)
+                    .zIndex(Double(favorites.count - i))
+                    .allowsHitTesting(expanded || i == 0)
+            }
+        }
+        .padding(.vertical, 2)
+        // Closed, the cards that don't show would still reach down over the tabs and take their pointer.
+        .frame(height: expanded ? nil : pileHeight(favorites.count), alignment: .top)
+        .background {
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(PanelFill())
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .padding(.horizontal, -3)
+                .padding(.vertical, -1)
+                .opacity(expanded ? 1 : 0)
+        }
+        .contentShape(.rect)
+        .onHover { hovering = $0 }
+        #if DEBUG
+        .onAppear { if UserDefaults.standard.bool(forKey: "RailFavoritesForceOpen") { hovering = true } }
+        #endif
+        // Not for a pointer only passing through on its way to a tab.
+        .task(id: hovering) {
+            if hovering { try? await Task.sleep(for: .milliseconds(120)) }
+            guard !Task.isCancelled, expanded != hovering else { return }
+            withAnimation(Motion.spring) { expanded = hovering }
+        }
+        .help(expanded ? "" : String(localized: "Favourites"))
     }
 }
 
@@ -2097,7 +2123,7 @@ private struct RailFavoriteTile: View {
             .accessibilityLabel(favorite.displayName)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { browser.open(favorite) }
-            .onHover { hovering = $0 }
+            .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
             .help(favorite.displayName)
             .contextMenu {
                 Button("Open in New Tab", systemImage: "plus.square.on.square") { browser.newTab(url: favorite.url, in: browser.currentSpace, source: .bookmark) }
@@ -2118,10 +2144,7 @@ private struct RailAgentTile: View {
     private var agents: AgentBridge { browser.library.agents }
 
     var body: some View {
-        if shown, agents.isEnabled, agents.isActing || !agents.requests.isEmpty, let step = agents.currentStep ?? agents.requests.first.map({
-            AgentBridge.Step(caller: $0.caller, tabID: nil, text: String(localized: "Waiting for you"), at: $0.at)
-        }) {
-            let text = agents.requests.isEmpty ? step.text : String(localized: "Waiting for you to allow")
+        if shown, let step = agents.card {
             VStack(spacing: 6) {
                 Button { withAnimation(Motion.snappy) { agents.watch(in: browser) } } label: {
                     AgentIcon(caller: step.caller, size: 16)
@@ -2130,9 +2153,9 @@ private struct RailAgentTile: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help("\(AgentIdentity.displayName(step.caller)) is driving: \(text). Click to watch.")
+                .help("\(step.title): \(step.text). Click to watch.")
                 AgentCardButton(symbol: "stop.fill", help: String(localized: "Stop all agents"), stops: true, size: Self.stopSize) {
-                    withAnimation(Motion.snappy) { agents.stopAll() }
+                    withAnimation(Motion.snappy) { agents.stopAll(from: browser) }
                 }
             }
             .padding(.top, 5)
@@ -2197,7 +2220,7 @@ private struct RailToolTile: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .help(status.map { String(localized: "\(tool.title): \($0.running) running") + ($0.stopped > 0 ? String(localized: ", \($0.stopped) stopped") : "") } ?? tool.title)
         .popover(isPresented: $isPresented, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 6) {
@@ -2236,26 +2259,22 @@ private struct RailCountDot: View {
 /// live folder's unread count while it's closed.
 private struct RailFolderIcon: View {
     @Environment(Browser.self) private var browser
-    let folder: PinnedFolder?
+    let folder: PinnedFolder
     let space: Space
+    /// A tab held over it would go inside.
+    let targeted: Bool
     @State private var hovering = false
+    @State private var editing = false
 
     var body: some View {
-        let open = folder?.isOpen ?? false
+        let open = folder.isOpen
         VStack(spacing: 1) {
             Group {
-                if let live = folder?.live {
-                    LiveFolderIcon(kind: live.kind, isOpen: open)
-                } else {
-                    Image(systemName: "folder")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .symbolEffect(.bounce.down, options: .speed(1.6), value: open)
-                }
+                if let live = folder.live { LiveFolderIcon(kind: live.kind, isOpen: open) } else { FolderIcon(folder: folder) }
             }
             .frame(width: 18, height: 18)
             .overlay(alignment: .topTrailing) {
-                if let live = folder?.live, live.unreadCount > 0, !open {
+                if let live = folder.live, live.unreadCount > 0, !open {
                     Text("\(live.unreadCount)")
                         .font(.system(size: 8, weight: .bold).monospacedDigit())
                         .foregroundStyle(.white)
@@ -2272,29 +2291,20 @@ private struct RailFolderIcon: View {
         }
         .frame(width: 36, height: 34)
         .background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(.primary.opacity(hovering ? 0.08 : (open ? 0.04 : 0)))
-        }
-        .contentShape(.rect)
-        .onHover { hovering = $0 }
-        .onTapGesture { toggle() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(folder?.name ?? String(localized: "Folder"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { toggle() }
-        .help(folder.map { $0.isOpen ? String(localized: "Close \($0.name)") : String(localized: "Open \($0.name)") } ?? String(localized: "Folder"))
-        .contextMenu {
-            if let folder {
-                Button(folder.isOpen ? String(localized: "Close Folder") : String(localized: "Open Folder"), systemImage: "folder") { toggle() }
-                Button("Show in Full Sidebar", systemImage: "sidebar.leading") { browser.tabDensity = .comfortable }
+            if targeted { SunkenSlot(cornerRadius: 9, active: true) } else {
+                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.primary.opacity(hovering ? 0.08 : 0))
             }
         }
-    }
-
-    private func toggle() {
-        guard let folder else { return }
-        withAnimation(Motion.quick) { browser.library.setPinnedFolder(folder.id, open: !folder.isOpen, in: space) }
-        if !folder.isOpen, folder.live != nil { browser.library.refreshLiveFolderIfStale(folder.id, in: space) }
+        .animation(Motion.snappy, value: targeted)
+        .contentShape(.rect)
+        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .onTapGesture { browser.toggleFolder(folder, in: space) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(folder.name)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { browser.toggleFolder(folder, in: space) }
+        .help(folder.name)
+        .modifier(FolderEditing(folder: folder, space: space, edge: .trailing, isShown: $editing))
     }
 }
 

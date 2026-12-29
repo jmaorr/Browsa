@@ -499,7 +499,7 @@ final class ChatSession {
                     // The keychain can stop to ask for permission, so not on the main thread.
                     let key = await Task.detached { ChatKeychain.key(for: service) }.value
                     try Task.checkCancellation()
-                    guard let key else { throw ChatError(String(localized: "Browsa couldn’t read your \(service.title) key. Add it again in Settings."), isKeyProblem: true) }
+                    guard let key else { throw ChatError(String(localized: "Browsa couldn’t read your \(service.title) key. Add it again on Chat’s page in the Library."), isKeyProblem: true) }
                     api = ChatAPI(service: service, key: key)
                 }
                 var budget = service == .apple ? AppleChat.budget : service.local != nil ? ChatPage.localBudget : ChatPage.cloudBudget

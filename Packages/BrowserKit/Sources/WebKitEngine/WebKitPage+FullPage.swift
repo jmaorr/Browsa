@@ -10,7 +10,7 @@ extension WebKitPage {
     /// The isolated script world the capture's own scripts run in, out of the page's reach.
     private static let captureWorld = "browsa.capture"
 
-    public func fullPageSnapshot(maxPixelHeight: Int) async -> FullPageSnapshot? {
+    public func fullPageSnapshot(part: ClosedRange<Double>?, maxPixelHeight: Int) async -> FullPageSnapshot? {
         guard let window = webView.window, webView.bounds.width >= 1, webView.bounds.height >= 1 else { return nil }
         // Whatever happens below, the page gets its scroll position and its styles back.
         guard let metrics = try? await evaluate(Self.prepareScript, inWorld: Self.captureWorld) as? [String: Any],
@@ -20,20 +20,26 @@ extension WebKitPage {
             return nil
         }
         let startX = (metrics["x"] as? NSNumber)?.doubleValue ?? 0, startY = (metrics["y"] as? NSNumber)?.doubleValue ?? 0
-        let image = await stitchedTiles(contentHeight: contentHeight, viewportHeight: viewportHeight,
+        let image = await stitchedTiles(part: part, contentHeight: contentHeight, viewportHeight: viewportHeight,
                                         backingScale: window.backingScaleFactor, maxPixelHeight: maxPixelHeight)
         _ = try? await evaluate(Self.restoreScript(x: startX, y: startY), inWorld: Self.captureWorld)
         return image
     }
 
-    private func stitchedTiles(contentHeight: Double, viewportHeight: Double, backingScale: CGFloat,
+    private func stitchedTiles(part: ClosedRange<Double>?, contentHeight: Double, viewportHeight: Double, backingScale: CGFloat,
                                maxPixelHeight: Int) async -> FullPageSnapshot? {
         let bounds = webView.bounds
         // The page measures itself in CSS pixels, which page zoom makes bigger or smaller than the view's points.
         let pointsPerCSSPixel = bounds.height / viewportHeight
         let pixelsPerCSSPixel = pointsPerCSSPixel * backingScale
-        let plan = CaptureGeometry.tilePlan(contentHeight: contentHeight, viewportHeight: viewportHeight,
-                                            pixelsPerUnit: pixelsPerCSSPixel, maxPixelHeight: maxPixelHeight)
+        let start = max(part?.lowerBound ?? 0, 0)
+        let plan = if let part {
+            CaptureGeometry.tilePlan(from: start, to: part.upperBound, pageHeight: contentHeight, viewportHeight: viewportHeight,
+                                     pixelsPerUnit: pixelsPerCSSPixel, maxPixelHeight: maxPixelHeight)
+        } else {
+            CaptureGeometry.tilePlan(contentHeight: contentHeight, viewportHeight: viewportHeight,
+                                     pixelsPerUnit: pixelsPerCSSPixel, maxPixelHeight: maxPixelHeight)
+        }
         let width = Int((bounds.width * backingScale).rounded()), height = Int((plan.totalHeight * pixelsPerCSSPixel).rounded())
         guard !plan.tiles.isEmpty, width > 0, height > 0,
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -42,14 +48,14 @@ extension WebKitPage {
         context.interpolationQuality = .high
         for (index, tile) in plan.tiles.enumerated() {
             // Bars that stay put while the page scrolls (a fixed header, a chat bubble) would be in every strip,
-            // so they're hidden once the first one, where they belong, has been taken.
-            let script = Self.scrollScript(to: tile.scrollY, hidesFixed: index > 0)
+            // so they're hidden once the first one, where they belong, has been taken. They're no part of a stretch.
+            let script = Self.scrollScript(to: tile.scrollY, hidesFixed: part != nil || index > 0)
             guard let landed = (try? await evaluate(script, inWorld: Self.captureWorld) as? NSNumber)?.doubleValue else { return nil }
             // Pictures that load as they scroll into view get a moment to arrive.
             try? await Task.sleep(for: .milliseconds(150))
             // The page may not have scrolled exactly where it was asked to (it rounds, or it got shorter),
             // so the strip is found from where it really is.
-            let cropY = min(max(tile.destinationY - landed, 0), viewportHeight - tile.height)
+            let cropY = min(max(start + tile.destinationY - landed, 0), viewportHeight - tile.height)
             let rect = CGRect(x: 0, y: cropY * pointsPerCSSPixel, width: bounds.width, height: tile.height * pointsPerCSSPixel)
             guard let strip = await snapshot(rect: rect) else { return nil }
             let top = (tile.destinationY * pixelsPerCSSPixel).rounded()

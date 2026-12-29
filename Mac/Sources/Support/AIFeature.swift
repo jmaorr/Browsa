@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// What in Browsa uses AI, each with its own switch in Settings › AI, under one that turns off the lot.
+/// What in Browsa uses AI, each with its own switch in the Library.
 @MainActor
 enum AIFeature: String, @MainActor CaseIterable, @MainActor Identifiable {
     case chat, services, agents
@@ -52,24 +52,6 @@ enum AIFeature: String, @MainActor CaseIterable, @MainActor Identifiable {
         }
         if !on, self != .services {
             for window in library.windows where window.panel == rawValue { window.panel = nil }
-        }
-    }
-
-    private static let beforeKey = "aiFeaturesBeforeOff"
-
-    static func anyOn(in library: Library) -> Bool { AIFeature.chat.isOn(in: library) || AIFeature.agents.isOn(in: library) }
-
-    /// Off remembers which were on, so turning it on again brings back just those.
-    static func setAll(_ on: Bool, in library: Library) {
-        let defaults = UserDefaults.standard
-        if on {
-            let before = defaults.stringArray(forKey: beforeKey)?.compactMap(AIFeature.init) ?? []
-            for feature in before.isEmpty ? [.chat] : before { feature.set(true, in: library) }
-        } else {
-            let main: [AIFeature] = [.chat, .agents]
-            defaults.set(main.filter { $0.isOn(in: library) }.map(\.rawValue), forKey: beforeKey)
-            // Both, whatever they say: the Agents panel can still be showing with its connection off.
-            for feature in main { feature.set(false, in: library) }
         }
     }
 }

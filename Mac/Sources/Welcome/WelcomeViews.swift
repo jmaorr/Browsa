@@ -125,11 +125,11 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         switch self {
         case .spaces: String(localized: "A place to keep your tabs organised for Work, Personal, and anything else.")
         case .newTab: String(localized: "Search, type an address, or jump to a tab you already have open.")
-        case .commands: String(localized: "Launch powerful plugins like Radar, Comments and more, without leaving the keyboard.")
+        case .commands: String(localized: "Launch powerful plugins like Radar, Notes and more, without leaving the keyboard.")
         case .importing: String(localized: "Bring over your bookmarks and history, and from Arc, your spaces and tabs. Your old browser stays as it is.")
         case .tour: String(localized: "Browsa's film: Spaces, notes on any page, and your agents at work. Sound on.")
         case .library: String(localized: "Extras for when you want them. Everything else stays out of the way.")
-        case .look: String(localized: "Your tabs, your colour. Browsa changes as you click.")
+        case .look: String(localized: "Choose where your tabs and address bar go. See it here, then apply it.")
         case .makeDefault: String(localized: "Links from Mail, Slack and everywhere else will open here.")
         }
     }
@@ -298,6 +298,8 @@ struct WelcomePage: View {
             // The icon sits a little above the middle of the first screen and scrolls away; the
             // title and the level bar pin to the top, with the cards fading out under them.
             let heroHeight = max(300, viewport.size.height * 0.44)
+            // Too narrow for a card's two halves side by side: they stack instead.
+            let narrow = viewport.size.width < 740
             ScrollView {
                 LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                     Image(nsImage: NSApp.applicationIconImage)
@@ -310,7 +312,7 @@ struct WelcomePage: View {
                         .welcomeArrival(0, shown: shown)
                     Section {
                         VStack(spacing: 20) {
-                            gallery
+                            gallery(narrow: narrow)
                                 .id(progress.generation)
                             Button("Reset Progress", systemImage: "arrow.counterclockwise") {
                                 progress.reset()
@@ -320,7 +322,7 @@ struct WelcomePage: View {
                             .padding(.top, 20)
                         }
                         .frame(maxWidth: 780)
-                        .padding(.horizontal, 40)
+                        .padding(.horizontal, narrow ? 24 : 40)
                         .padding(.top, 28)
                         .padding(.bottom, 64)
                         .frame(maxWidth: .infinity)
@@ -349,7 +351,8 @@ struct WelcomePage: View {
     }
 
     /// While onboarding, ⌃1–9, the space keys (⌥⌘← →), ⌘T and ⌘K play on the cards instead of leaving the page,
-    /// so people can try them freely. Once every stop is done they go back to normal.
+    /// so people can try them freely. ⌘T and ⌘K play once each, then work as they do everywhere else, so the page never
+    /// stands in the way of a new tab. The space keys stay with the card until every stop is done.
     private func catchShortcuts() {
         guard keyMonitor == nil else { return }
         let input = WelcomeInput.shared
@@ -366,10 +369,10 @@ struct WelcomePage: View {
                 input.send(.spaceStep(keys.matches(.nextSpace, event) ? 1 : -1))
                 return nil
             }
-            if keys.matches(.newTab, event) || keys.matches(.commands, event) {
-                let mode: CommandBarMode = keys.matches(.newTab, event) ? .newTab : .commands
-                input.send(.shortcut(mode))
-                complete(mode == .newTab ? .newTab : .commands)
+            let taught: [(action: ShortcutAction, mode: CommandBarMode, stop: WelcomeStop)] = [(.newTab, .newTab, .newTab), (.commands, .commands, .commands)]
+            if let key = taught.first(where: { keys.matches($0.action, event) }), !progress.done.contains(key.stop) {
+                input.send(.shortcut(key.mode))
+                complete(key.stop)
                 return nil
             }
             return event
@@ -419,24 +422,24 @@ struct WelcomePage: View {
         .zIndex(1)
     }
 
-    private var gallery: some View {
+    private func gallery(narrow: Bool) -> some View {
         VStack(spacing: 20) {
-            card(.spaces, 2)
-            card(.look, 2.5)
+            card(.spaces, 2, vertical: narrow)
+            card(.look, 2.5, vertical: true, narrow: narrow)
             HStack(alignment: .top, spacing: 20) {
                 card(.newTab, 3, vertical: true)
                 card(.commands, 3.5, vertical: true)
             }
-            card(.importing, 4)
-            card(.tour, 5)
-            card(.library, 6)
+            card(.importing, 4, vertical: narrow)
+            card(.tour, 5, vertical: narrow)
+            card(.library, 6, vertical: narrow)
             DefaultCard(done: progress.done.contains(.makeDefault)) { complete(.makeDefault) }
                 .welcomeArrival(7, shown: shown, distance: 22)
         }
     }
 
-    private func card(_ stop: WelcomeStop, _ order: Double, vertical: Bool = false) -> some View {
-        GalleryCard(stop: stop, vertical: vertical, done: progress.done.contains(stop), active: shown) { complete(stop) }
+    private func card(_ stop: WelcomeStop, _ order: Double, vertical: Bool = false, narrow: Bool = false) -> some View {
+        GalleryCard(stop: stop, vertical: vertical, narrow: narrow, done: progress.done.contains(stop), active: shown) { complete(stop) }
             .welcomeArrival(order, shown: shown, distance: 22)
     }
 
@@ -445,10 +448,15 @@ struct WelcomePage: View {
     }
 
     /// Asks macOS to make Browsa the default browser. macOS confirms with the person first.
-    static func makeDefaultBrowser() {
+    /// `answered` runs once they have, whatever they chose.
+    static func makeDefaultBrowser(answered: @escaping @MainActor () -> Void = {}) {
         let app = Bundle.main.bundleURL
-        NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "http") { _ in }
-        NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "https") { _ in }
+        Task { @MainActor in
+            async let http: Void? = try? NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "http")
+            async let https: Void? = try? NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "https")
+            _ = await (http, https)
+            answered()
+        }
     }
 
     /// Whether this Browsa already opens web links.
@@ -542,6 +550,8 @@ private struct LevelBar: View {
 private struct GalleryCard: View {
     let stop: WelcomeStop
     let vertical: Bool
+    /// The page is narrow, for a card that's always vertical.
+    var narrow = false
     let done: Bool
     /// False until the page has risen out of the intro.
     var active = true
@@ -557,6 +567,8 @@ private struct GalleryCard: View {
     @State private var playTasks: [Task<Void, Never>] = []
     /// The browser, kit or agent picked in the instruction card.
     @State private var choice: String?
+    /// The Library card grows for the full list.
+    @State private var showsAllAddOns = false
     @State private var importer = WelcomeImport.shared
     @State private var importStart = Date.now
 
@@ -570,9 +582,22 @@ private struct GalleryCard: View {
     private var height: CGFloat {
         switch stop {
         case .spaces: 320
-        case .look: 318
-        case .library: 440   // Room for its switches, and a question.
+        case .look: LookPanel.shadowRoom + (narrow ? 372 : 392)   // The window picture over its choices.
+        case .library: showsAllAddOns ? 440 : 330   // Room for its switches, and a question.
         default: 300
+        }
+    }
+
+    /// The heroes that are real controls in a panel of their own.
+    private var holdsPanel: Bool { [.look, .importing, .tour, .library].contains(stop) }
+
+    /// The hero's height under the text, when the card stacks.
+    private var stackedHeight: CGFloat {
+        switch stop {
+        case .spaces: 320
+        case .tour: 320
+        case .look, .importing, .library: height
+        default: 210
         }
     }
 
@@ -583,7 +608,9 @@ private struct GalleryCard: View {
             if vertical {
                 VStack(spacing: 0) {
                     text
-                    hero.frame(height: stop == .library ? 420 : 210).frame(maxWidth: .infinity)
+                    hero.frame(height: stackedHeight).frame(maxWidth: .infinity)
+                        // The panels keep a margin on the right only, for beside the text.
+                        .padding(.leading, holdsPanel && stop != .look ? 20 : 0)
                 }
             } else {
                 HStack(spacing: 0) {
@@ -745,10 +772,10 @@ private struct GalleryCard: View {
                     FilmPanel(complete: complete)
                 } else if stop == .library {
                     // The real switches, and one question for some of them.
-                    AddOnsPanel(complete: complete).environment(\.colorScheme, scheme)
+                    AddOnsPanel(showsAll: $showsAllAddOns, complete: complete).environment(\.colorScheme, scheme)
                 } else if stop == .look {
-                    // The real settings: the window around the card changes with them.
-                    LookPanel(complete: complete).environment(\.colorScheme, scheme)
+                    // The real settings, tried in the picture and then applied to the window.
+                    LookPanel(narrow: narrow, done: done, complete: complete).environment(\.colorScheme, scheme)
                 } else {
                     StopHero(stop: stop, playing: playing && stop != .spaces, start: playStart,
                              spacePos: stop == .spaces ? spacePos : nil,
@@ -796,7 +823,7 @@ private struct GalleryCard: View {
             instruction
         }
         .foregroundStyle(.primary)
-        .padding(EdgeInsets(top: 20, leading: 22, bottom: 20, trailing: 20))
+        .padding(EdgeInsets(top: 20, leading: 22, bottom: stop == .look ? -LookPanel.shadowRoom : 20, trailing: 20))
     }
 
     // MARK: Instruction
@@ -817,7 +844,7 @@ private struct GalleryCard: View {
         case .newTab, .commands:
             let t = stop == .newTab
             Instruction(kind: .tryIt, done: done, title: t ? String(localized: "Press ⌘T to open anything") : String(localized: "Press ⌘K to launch a plugin")) {
-                Text(t ? String(localized: "Type a site, a search, or a tab's name") : String(localized: "Radar, Comments and every plugin")).foregroundStyle(.secondary)
+                Text(t ? String(localized: "Type a site, a search, or a tab's name") : String(localized: "Radar, Notes and every plugin")).foregroundStyle(.secondary)
             } trailing: {
                 HStack(spacing: 4) { BigKey(text: "⌘"); BigKey(text: t ? "T" : "K") }
             } below: { EmptyView() }
@@ -843,7 +870,7 @@ private struct GalleryCard: View {
         case .library:
             LibraryLead(done: done, complete: complete)
         case .look:
-            LookLead(done: done, complete: complete)
+            EmptyView()   // Under its panel.
         case .makeDefault:
             Instruction(kind: .tryIt, done: done, title: done ? String(localized: "Browsa is your default") : String(localized: "Make Browsa your default")) {
                 Text(done ? String(localized: "Links from everywhere open here.") : String(localized: "Click the menu on the right. macOS will ask you to confirm.")).foregroundStyle(.secondary)
@@ -852,9 +879,11 @@ private struct GalleryCard: View {
     }
 }
 
-/// The last stop breaks the gallery's layout: one clean card, everything centred, one button.
+/// The last stop breaks the gallery's layout: one clean card, everything centred, one button. Asking ticks the stop,
+/// whatever the person tells macOS, but the card only says Browsa is the default when it is.
 private struct DefaultCard: View {
     let done: Bool
+    @State private var isDefault = WelcomePage.isDefaultBrowser
     let complete: () -> Void
     @State private var asking = false
     @AppStorage(LittleWindowRules.enabledKey) private var linksInLittleWindow = false
@@ -867,7 +896,7 @@ private struct DefaultCard: View {
                     .frame(width: 72, height: 72)
                     .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
                     .overlay(alignment: .bottomTrailing) {
-                        if done {
+                        if isDefault {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 24, weight: .semibold))
                                 .symbolRenderingMode(.palette)
@@ -879,26 +908,21 @@ private struct DefaultCard: View {
             }
             .anchorPreference(key: WelcomeTileAnchors.self, value: .center) { [.makeDefault: $0] }
             VStack(spacing: 6) {
-                Text(done ? String(localized: "Browsa is your default") : String(localized: "Set Browsa as your default"))
+                Text(isDefault ? String(localized: "Browsa is your default") : String(localized: "Set Browsa as your default"))
                     .font(.system(size: 26, weight: .bold))
                     .tracking(-0.6)
-                Text(done ? String(localized: "Links from Mail, Slack and everywhere else now open here.")
+                Text(isDefault ? String(localized: "Links from Mail, Slack and everywhere else now open here.")
                           : String(localized: "Links from Mail, Slack and everywhere else will open here."))
                     .font(.system(size: 14))
                     .foregroundStyle(.white.opacity(0.82))
             }
             .multilineTextAlignment(.center)
             .contentTransition(.opacity)
-            if !done {
+            if !isDefault {
                 Button {
                     asking = true
-                    // Clicking is enough to tick it, whatever the person answers macOS.
-                    WelcomePage.makeDefaultBrowser()
+                    WelcomePage.makeDefaultBrowser(answered: check)
                     complete()
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(2))
-                        asking = false
-                    }
                 } label: {
                     Text("Make Default")
                         .font(.system(size: 14, weight: .semibold))
@@ -932,16 +956,22 @@ private struct DefaultCard: View {
         .clipShape(.rect(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.12)))
         .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
-        .animation(.smooth(duration: 0.4), value: done)
-        .onAppear { if !done, WelcomePage.isDefaultBrowser { complete() } }
+        .animation(.smooth(duration: 0.4), value: isDefault)
+        .onAppear(perform: check)
         // Made default some other way (System Settings) while away: tick it on return.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if !done, WelcomePage.isDefaultBrowser { complete() }
+            check()
         }
         .onChange(of: WelcomeDebug.shared.act?.id) {
             guard let a = WelcomeDebug.shared.act, a.stop == .makeDefault else { return }
             complete()
         }
+    }
+
+    private func check() {
+        asking = false
+        isDefault = WelcomePage.isDefaultBrowser
+        if isDefault, !done { complete() }
     }
 }
 

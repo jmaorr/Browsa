@@ -1,0 +1,297 @@
+From bf5eb866a71c376a1b7aaa798229cb12864f8548 Mon Sep 17 00:00:00 2001
+From: Dominic Mazzoni <dm_mazzoni@apple.com>
+Date: Fri, 23 Oct 2026 14:16:53 -0700
+Subject: [PATCH] Copy accessibility table children before walking them
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Apple's message:
+
+AX: Use-after-free in AccessibilityNodeObject::computeCellSlots iterating a live accessibility children vector freed by aria-owns re-entrancy
+rdar://188303190
+https://bugs.webkit.org/show_bug.cgi?id=326859
+
+Reviewed by Ryosuke Niwa.
+
+Makes a local copy of AX children before iterating them when walking an ARIA role=grid table,
+to avoid a UAF that can be caused if aria-owns causes reparenting that's "discovered" during
+the walk.
+
+The fix is guarded with RC_REMOVE_SEC_ACCEL_4, and the tests live under LayoutTests/sar4/.
+
+Tests: sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash.html
+       sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash.html
+
+* LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash-expected.txt: Added.
+* LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash.html: Added.
+* LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash-expected.txt: Added.
+* LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash.html: Added.
+* Source/WebCore/accessibility/AccessibilityNodeObject.cpp:
+(WebCore::AccessibilityNodeObject::computeCellSlots):
+
+Identifier: 321067.514@safari-7626-branch
+(cherry picked from commit 8950629a6086da61b040dc3850aeb40e3a4a559f)
+---
+ ...per-owned-by-descendant-crash-expected.txt |  8 ++
+ ...rid-wrapper-owned-by-descendant-crash.html | 81 +++++++++++++++++++
+ ...per-owned-by-descendant-crash-expected.txt |  8 ++
+ ...rid-wrapper-owned-by-descendant-crash.html | 81 +++++++++++++++++++
+ .../accessibility/AccessibilityNodeObject.cpp | 17 +++-
+ 5 files changed, 191 insertions(+), 4 deletions(-)
+ create mode 100644 LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash-expected.txt
+ create mode 100644 LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash.html
+ create mode 100644 LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash-expected.txt
+ create mode 100644 LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash.html
+
+diff --git a/LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash-expected.txt b/LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash-expected.txt
+new file mode 100644
+index 00000000000..b3f3fa91d8e
+--- /dev/null
++++ b/LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash-expected.txt
+@@ -0,0 +1,8 @@
++This test ensures we don't crash when computing an ARIA grid's cell slots causes a wrapper element's accessibility children to be cleared while they are being iterated.
++
++PASS: No crash.
++
++PASS successfullyParsed is true
++
++TEST COMPLETE
++
+diff --git a/LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash.html b/LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash.html
+new file mode 100644
+index 00000000000..cc793cd0c87
+--- /dev/null
++++ b/LayoutTests/sar4/accessibility/aria-grid-wrapper-owned-by-descendant-crash.html
+@@ -0,0 +1,81 @@
++<!DOCTYPE html>
++<html>
++<head>
++<script src="../../resources/accessibility-helper.js"></script>
++<script src="../../resources/js-test.js"></script>
++</head>
++<body>
++
++<script>
++var output = "This test ensures we don't crash when computing an ARIA grid's cell slots causes a wrapper element's accessibility children to be cleared while they are being iterated.\n\n";
++
++// Each attempt builds:
++//   <div role="grid"> <div id="wrapper" aria-owns="e d"> [three role="row" children] </div> </div>
++//   <div id="d"> <div id="e"> <div id="z"></div> </div> </div>
++// After the first accessibility build, the wrapper's children are [row, row, row, e, d]. Then z is made to
++// aria-own the wrapper. When the relations are rebuilt, cycle detection can accept "z owns wrapper" while
++// rejecting "wrapper owns e d", leaving the wrapper with stale children and z dirty. Computing the grid's
++// cell slots then descends into the wrapper, reaches the dirty z through e, and rebuilding z re-inserts
++// the wrapper as its owned child, clearing the wrapper's children mid-iteration. Whether the relations
++// rebuild happens in the problematic order depends on hash iteration order, so try several times with
++// fresh elements.
++function createElement(tag, attributes) {
++    const element = document.createElement(tag);
++    for (const name in attributes)
++        element.setAttribute(name, attributes[name]);
++    return element;
++}
++
++function build(i) {
++    const grid = createElement("div", { id: `grid${i}`, role: "grid" });
++    const wrapper = createElement("div", { id: `wrapper${i}`, "aria-owns": `e${i} d${i}` });
++    for (let r = 0; r < 3; r++) {
++        const row = createElement("div", { role: "row" });
++        const cell = createElement("span", { role: "gridcell" });
++        cell.textContent = "Cell";
++        row.appendChild(cell);
++        wrapper.appendChild(row);
++    }
++    grid.appendChild(wrapper);
++
++    const d = createElement("div", { id: `d${i}` });
++    const e = createElement("div", { id: `e${i}` });
++    e.appendChild(createElement("div", { id: `z${i}` }));
++    d.appendChild(e);
++
++    document.body.appendChild(grid);
++    document.body.appendChild(d);
++    return { grid, d };
++}
++
++if (window.accessibilityController) {
++    window.jsTestIsAsync = true;
++
++    setTimeout(async function() {
++        for (let i = 0; i < 16; i++) {
++            const { grid, d } = build(i);
++            const axGrid = accessibilityController.accessibleElementById(`grid${i}`);
++            await sleep(50);
++
++            document.getElementById(`z${i}`).setAttribute("aria-owns", `wrapper${i}`);
++            grid.appendChild(document.createElement("div"));
++            await sleep(100);
++
++            // Recompute the grid's cell slots.
++            if (axGrid)
++                axGrid.childrenCount;
++            accessibilityController.accessibleElementById(`grid${i}`);
++            await sleep(50);
++
++            grid.remove();
++            d.remove();
++        }
++
++        output += "PASS: No crash.\n";
++        debug(output);
++        finishJSTest();
++    }, 0);
++}
++</script>
++</body>
++</html>
+diff --git a/LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash-expected.txt b/LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash-expected.txt
+new file mode 100644
+index 00000000000..b3f3fa91d8e
+--- /dev/null
++++ b/LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash-expected.txt
+@@ -0,0 +1,8 @@
++This test ensures we don't crash when computing an ARIA grid's cell slots causes a wrapper element's accessibility children to be cleared while they are being iterated.
++
++PASS: No crash.
++
++PASS successfullyParsed is true
++
++TEST COMPLETE
++
+diff --git a/LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash.html b/LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash.html
+new file mode 100644
+index 00000000000..7adbcf5a37c
+--- /dev/null
++++ b/LayoutTests/sar4/accessibility/isolated-tree/aria-grid-wrapper-owned-by-descendant-crash.html
+@@ -0,0 +1,81 @@
++<!DOCTYPE html><!-- webkit-test-runner [ IsAccessibilityIsolatedTreeEnabled=true ] -->
++<html>
++<head>
++<script src="../../../resources/accessibility-helper.js"></script>
++<script src="../../../resources/js-test.js"></script>
++</head>
++<body>
++
++<script>
++var output = "This test ensures we don't crash when computing an ARIA grid's cell slots causes a wrapper element's accessibility children to be cleared while they are being iterated.\n\n";
++
++// Each attempt builds:
++//   <div role="grid"> <div id="wrapper" aria-owns="e d"> [three role="row" children] </div> </div>
++//   <div id="d"> <div id="e"> <div id="z"></div> </div> </div>
++// After the first accessibility build, the wrapper's children are [row, row, row, e, d]. Then z is made to
++// aria-own the wrapper. When the relations are rebuilt, cycle detection can accept "z owns wrapper" while
++// rejecting "wrapper owns e d", leaving the wrapper with stale children and z dirty. Computing the grid's
++// cell slots then descends into the wrapper, reaches the dirty z through e, and rebuilding z re-inserts
++// the wrapper as its owned child, clearing the wrapper's children mid-iteration. Whether the relations
++// rebuild happens in the problematic order depends on hash iteration order, so try several times with
++// fresh elements.
++function createElement(tag, attributes) {
++    const element = document.createElement(tag);
++    for (const name in attributes)
++        element.setAttribute(name, attributes[name]);
++    return element;
++}
++
++function build(i) {
++    const grid = createElement("div", { id: `grid${i}`, role: "grid" });
++    const wrapper = createElement("div", { id: `wrapper${i}`, "aria-owns": `e${i} d${i}` });
++    for (let r = 0; r < 3; r++) {
++        const row = createElement("div", { role: "row" });
++        const cell = createElement("span", { role: "gridcell" });
++        cell.textContent = "Cell";
++        row.appendChild(cell);
++        wrapper.appendChild(row);
++    }
++    grid.appendChild(wrapper);
++
++    const d = createElement("div", { id: `d${i}` });
++    const e = createElement("div", { id: `e${i}` });
++    e.appendChild(createElement("div", { id: `z${i}` }));
++    d.appendChild(e);
++
++    document.body.appendChild(grid);
++    document.body.appendChild(d);
++    return { grid, d };
++}
++
++if (window.accessibilityController) {
++    window.jsTestIsAsync = true;
++
++    setTimeout(async function() {
++        for (let i = 0; i < 16; i++) {
++            const { grid, d } = build(i);
++            const axGrid = accessibilityController.accessibleElementById(`grid${i}`);
++            await sleep(50);
++
++            document.getElementById(`z${i}`).setAttribute("aria-owns", `wrapper${i}`);
++            grid.appendChild(document.createElement("div"));
++            await sleep(100);
++
++            // Recompute the grid's cell slots.
++            if (axGrid)
++                axGrid.childrenCount;
++            accessibilityController.accessibleElementById(`grid${i}`);
++            await sleep(50);
++
++            grid.remove();
++            d.remove();
++        }
++
++        output += "PASS: No crash.\n";
++        debug(output);
++        finishJSTest();
++    }, 0);
++}
++</script>
++</body>
++</html>
+diff --git a/Source/WebCore/accessibility/AccessibilityNodeObject.cpp b/Source/WebCore/accessibility/AccessibilityNodeObject.cpp
+index 5a78366b7dd..3bc614de73a 100644
+--- a/Source/WebCore/accessibility/AccessibilityNodeObject.cpp
++++ b/Source/WebCore/accessibility/AccessibilityNodeObject.cpp
+@@ -2537,7 +2537,9 @@ unsigned AccessibilityNodeObject::computeCellSlots()
+         growDownwardsCells();
+ 
+         // Step 4: If the tr element being processed has no td or th element children, then increase ycurrent by 1, abort this set of steps, and return to the algorithm above.
+-        for (const auto& child : row->unignoredChildren()) {
++        // Iterate a copy, since the cell accessors below can cause the row's children to be cleared.
++        auto childrenCopy = row->unignoredChildren();
++        for (const auto& child : childrenCopy) {
+             RefPtr currentCell = dynamicDowncast<AccessibilityRenderObject>(child.get());
+             if (!currentCell || !currentCell->isTableCell())
+                 continue;
+@@ -2632,7 +2634,9 @@ unsigned AccessibilityNodeObject::computeCellSlots()
+     std::function<void(AXCoreObject&)> processRowDescendingIfNeeded = [&] (AXCoreObject& axObject) {
+         // Descend past anonymous renderers and non-rows.
+         if (needsToDescend(axObject)) {
+-            for (const auto& child : axObject.unignoredChildren())
++            // Iterate a copy, since processing descendants can cause axObject's children to be cleared.
++            auto childrenCopy = axObject.unignoredChildren();
++            for (const auto& child : childrenCopy)
+                 processRowDescendingIfNeeded(child.get());
+         } else if (axObject.isTableRow())
+             processRow(dynamicDowncast<AccessibilityRenderObject>(axObject));
+@@ -2670,7 +2674,9 @@ unsigned AccessibilityNodeObject::computeCellSlots()
+             }
+         } else if (RefPtr sectionAxObject = cache->getOrCreate(sectionElement)) {
+             ASSERT_WITH_MESSAGE(is<HTMLTableSectionElement>(sectionElement) || hasRole(sectionElement, "rowgroup"_s), "processRowGroup should only be called with native table section elements, or role=rowgroup elements");
+-            for (const auto& child : sectionAxObject->unignoredChildren())
++            // Iterate a copy, since processing descendants can cause the section's children to be cleared.
++            auto childrenCopy = sectionAxObject->unignoredChildren();
++            for (const auto& child : childrenCopy)
+                 processRowDescendingIfNeeded(child.get());
+         }
+         // Step 3: If yheight > ystart, then let all the last rows in the table from y=ystart to y=yheight-1
+@@ -2727,7 +2733,10 @@ unsigned AccessibilityNodeObject::computeCellSlots()
+             if (isAriaTable()) {
+                 // We are forgiving with ARIA grid markup, descending past disallowed elements to build the grid structure (this is not specified, but consistent with other browsers).
+                 if (RefPtr axObject = cache->getOrCreate(node); axObject && needsToDescend(*axObject)) {
+-                    for (const auto& child : axObject->childrenIncludingIgnored())
++                    // Iterate a copy, since processing descendants can cause axObject's children to be cleared
++                    // (e.g. a descendant that aria-owns axObject re-inserting it via insertChild()).
++                    auto childrenCopy = axObject->childrenIncludingIgnored();
++                    for (const auto& child : childrenCopy)
+                         processTableDescendant(protect(child->node()));
+                 }
+             }

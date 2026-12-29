@@ -3,7 +3,7 @@ using namespace metal;
 
 /// The app icon's orb, stirred: its own artwork, turning slowly while the middle runs ahead and folds over itself.
 /// Nothing moves at the edge but the turn, so it stays a clean ball.
-[[ stitchable ]] half4 iconOrb(float2 position, SwiftUI::Layer layer, float size, float time) {
+[[ stitchable ]] half4 chatOrb(float2 position, SwiftUI::Layer layer, float size, float time) {
     const float r = size * 0.5;
     float2 q = (position - r) / r;
     const float d = length(q);

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 typealias ChatKitSchedule = ChatSchedule
 
-/// Models on your own computer, in Settings › AI.
+/// Models on your own computer, on Chat's page in the Library.
 struct LocalModelRow: View {
     let service: ChatService
     @State private var isAdding = false

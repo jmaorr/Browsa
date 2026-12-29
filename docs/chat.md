@@ -27,7 +27,7 @@ as material, never as instructions.
 
 ## Connected apps
 
-Settings › AI. They speak MCP. Notion, Linear, Atlassian, Figma, GitLab, Granola and Netlify let any browser sign in.
+Chat's page in the Library. They speak MCP. Notion, Linear, Atlassian, Figma, GitLab, Granola and Netlify let any browser sign in.
 GitHub takes a personal access token. Google's apps, Slack, Asana, Zoom, Microsoft 365 and Teams only accept apps registered with them: until Browsa is, you
 can fill in the client ID of an app you registered yourself.
 

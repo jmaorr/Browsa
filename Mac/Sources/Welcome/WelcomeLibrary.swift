@@ -26,11 +26,11 @@ struct LibraryLead: View {
 }
 
 struct AddOnsPanel: View {
+    @Binding var showsAll: Bool
     let complete: () -> Void
     @Environment(Browser.self) private var browser
     /// The one just turned on: only that one shows its question.
     @State private var asking: String?
-    @State private var showsAll = false
     @State private var debug = WelcomeDebug.shared
 
     private var groups: [(title: String?, plugins: [PluginInfo])] {

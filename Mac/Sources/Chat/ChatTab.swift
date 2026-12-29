@@ -164,8 +164,10 @@ struct ChatTabView: View {
         ZStack {
             if starting {
                 GeometryReader { proxy in
-                    EmptyOrbView(size: proxy.size, pointer: pointer, isAwake: !session.draft.isEmpty, tint: SpacePalette.color(for: space),
-                                 isDark: scheme == .dark, isPrivate: space.isPrivate, isHorizon: true)
+                    // Rising along the bottom edge, clear of what's in the middle of the page.
+                    let radius = max(proxy.size.width * 0.72, 60)
+                    OrbView(center: CGPoint(x: proxy.size.width / 2, y: proxy.size.height + radius - min(proxy.size.height * 0.2, radius * 0.4)), radius: radius,
+                            pointer: pointer, isAwake: !session.draft.isEmpty, colors: SpacePalette.swatch(for: space))
                 }
                 .overlay { SurfaceGrain(amount: SpacePalette.grain(of: space)) }
                 .transition(.opacity)

@@ -1,6 +1,24 @@
 import SwiftUI
 
-/// The chat half of Settings › AI: Apple's model, and the user's own services.
+/// Chat's page in the Library, under its switch: which AI answers, connected apps, skills and scheduled questions.
+struct ChatLibrarySettings: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: Binding(get: { ChatSettings.shared.allowsServices }, set: { AIFeature.services.set($0, in: library) })) {
+                    Text(AIFeature.services.title)
+                    Text(AIFeature.services.detail).font(.caption)
+                }
+            }
+            ChatSettingsSections()
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Apple's model, and the user's own services.
 struct ChatSettingsSections: View {
     var showsLocalModels = false
     var body: some View {

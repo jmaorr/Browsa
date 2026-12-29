@@ -17,7 +17,7 @@ struct ThinkingOrb: View {
             let t = clock.advance(to: context.date, speed: still ? 0 : 1)
             Image(nsImage: Self.art).resizable().interpolation(.high)
                 .frame(width: size, height: size)
-                .layerEffect(ShaderLibrary.iconOrb(.float(size), .float(t * 1.6)), maxSampleOffset: CGSize(width: size, height: size))
+                .layerEffect(ShaderLibrary.chatOrb(.float(size), .float(t * 1.6)), maxSampleOffset: CGSize(width: size, height: size))
         }
         .frame(width: size, height: size)
         .saturation(isPaused ? 0.4 : 1)

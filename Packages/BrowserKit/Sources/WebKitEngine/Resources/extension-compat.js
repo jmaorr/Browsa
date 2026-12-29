@@ -539,38 +539,140 @@
       } catch (e) {}
     }
   }
-  // Permissions Browsa provides itself (above) aren't ones WebKit knows: asking about them throws
-  // ("'downloads' is not a valid permission"), which stopped FireShot saving. Answer yes for them,
-  // and pass the rest to WebKit. clipboardRead is one WebKit doesn't know either: Proton Pass asks for
-  // it when you agree to have the clipboard cleared after copying a password, and the throw kept its
-  // answer from being saved, so it asked again on every copy.
-  const bridged = ['downloads', 'notifications', 'sidePanel', 'clipboardRead', 'tts'];
-  // An extension given <all_urls> holds it as every website, *://*/* (WebKitExtensions.everyWebsite),
-  // so other extensions' pages stay out of reach as in Chrome. Asking about <all_urls> asks about that.
-  const websites = (origins) => origins.map((o) => (o === '<all_urls>' ? '*://*/*' : o));
+  // chrome.permissions is answered by Browsa (ExtensionPermissions.swift), which asks you before an extension
+  // gets anything it wasn't added with. WebKit's own throws for permissions it doesn't know ("'downloads' is not
+  // a valid permission"), which stopped FireShot saving and Proton Pass keeping its clipboard answer.
   for (const root of roots) {
     const perms = root.permissions;
     if (!perms) continue;
-    for (const fn of ['contains', 'request']) {
-      const original = typeof perms[fn] === 'function' ? perms[fn].bind(perms) : null;
-      if (!original) continue;
-      const wrapped = (p = {}, cb) => {
-        const asked = Array.isArray(p.permissions) ? p.permissions : [];
-        const rest = asked.filter((x) => !bridged.includes(x));
-        const origins = websites(Array.isArray(p.origins) ? p.origins : []);
+    for (const fn of ['contains', 'request', 'remove', 'getAll']) {
+      const wrapped = (...args) => {
+        const cb = args.find((a) => typeof a === 'function');
+        const p = args.find((a) => a && typeof a === 'object') || {};
+        const body = { action: fn, permissions: Array.isArray(p.permissions) ? p.permissions : [], origins: Array.isArray(p.origins) ? p.origins : [] };
+        // Chrome only lets a click ask. A worker can't tell; Browsa knows whether the button was just pressed.
+        if (fn === 'request') body.gesture = !!(globalThis.navigator && navigator.userActivation && navigator.userActivation.isActive);
         let result;
-        if (!rest.length && !origins.length) result = Promise.resolve(true);
-        else {
-          const ask = origins.length ? { ...p, permissions: rest, origins } : { ...p, permissions: rest };
-          try { result = Promise.resolve(original(ask)); } catch (e) { result = Promise.reject(e); }
-        }
-        if (cb) { result.then((v) => cb(!!v), () => cb(false)); return undefined; }
+        try { result = Promise.resolve(chrome.runtime.sendNativeMessage('browsa.permissions', body)); } catch (e) { result = Promise.reject(e); }
+        if (cb) { result.then((v) => cb(v), () => cb(fn === 'getAll' ? { permissions: [], origins: [] } : false)); return undefined; }
         return result;
       };
       try { Object.defineProperty(perms, fn, { value: wrapped, configurable: true, writable: true }); }
       catch (e) { try { perms[fn] = wrapped; } catch (e2) {} }
     }
     try { keep(perms); } catch (e) {}
+  }
+  // The `tabs` permission shows titles and addresses, not pages. WebKit has no such middle ground: it hides them on
+  // sites the extension can't open. Browsa shows them in a list of tabs (WebKitExtensions, `listing`), so whatever
+  // hands over a tab without them is filled in from that list.
+  const manifest0 = (() => { try { return chrome.runtime.getManifest(); } catch (e) { return {}; } })();
+  if ([].concat(manifest0.permissions || [], manifest0.optional_permissions || []).includes('tabs')) {
+    // `*` is anything; `?` is any one character in a title, and itself in an address.
+    const glob = (text, one = '\\?') => new RegExp('^' + text.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, one).replace(/\*/g, '[\\s\\S]*') + '$');
+    // A match pattern as a test for an address; null if it isn't one.
+    const matcher = (pattern) => {
+      if (pattern === '<all_urls>') return (url) => /^(https?|file|ftp):/i.test(url);
+      const m = /^(\*|[a-z][a-z0-9+.-]*):\/\/([^/]*)(\/.*)$/i.exec(String(pattern));
+      if (!m) return null;
+      const path = glob(m[3]), host = m[2].toLowerCase();
+      return (address) => {
+        let url;
+        try { url = new URL(address); } catch (e) { return false; }
+        const scheme = url.protocol.slice(0, -1);
+        if (m[1] === '*' ? !/^https?$/.test(scheme) : scheme !== m[1].toLowerCase()) return false;
+        const at = host.includes(':') ? url.host : url.hostname;
+        const hostOK = host === '*' || (host.startsWith('*.') ? at === host.slice(2) || at.endsWith(host.slice(1)) : at === host);
+        return hostOK && path.test(url.pathname + url.search);
+      };
+    };
+    for (const root of roots) {
+      const tabs = root.tabs;
+      if (!tabs || typeof tabs.query !== 'function') continue;
+      const query = tabs.query.bind(tabs);
+      const bare = (t) => !!t && typeof t === 'object' && typeof t.id === 'number' && !t.url;
+      let list = null;   // one list for everything that needs it in the same turn
+      const fill = async (value) => {
+        const need = (Array.isArray(value) ? value : [value]).filter(bare);
+        if (!need.length) return value;
+        try {
+          if (!list) {
+            list = Promise.resolve(query({})).then((all) => new Map(all.map((t) => [t.id, t])));
+            setTimeout(() => { list = null; });
+          }
+          const all = await list;
+          for (const t of need) {
+            const known = all.get(t.id);
+            if (known && known.url) { t.url = known.url; t.title = known.title; }
+          }
+        } catch (e) {}
+        return value;
+      };
+      const replace = (name, wrapped) => {
+        try { Object.defineProperty(tabs, name, { value: wrapped, configurable: true, writable: true }); }
+        catch (e) { try { tabs[name] = wrapped; } catch (e2) {} }
+      };
+      for (const name of ['get', 'getCurrent', 'create', 'update', 'duplicate', 'move']) {
+        if (typeof tabs[name] !== 'function') continue;
+        const original = tabs[name].bind(tabs);
+        replace(name, (...args) => {
+          const cb = typeof args[args.length - 1] === 'function' ? args.pop() : null;
+          if (!cb) return Promise.resolve(original(...args)).then(fill);
+          // Nothing to fill in (an error too) is passed straight on, while runtime.lastError is still set.
+          original(...args, (value) => {
+            if ((Array.isArray(value) ? value : [value]).some(bare)) fill(value).then(cb); else cb(value);
+          });
+          return undefined;
+        });
+      }
+      // WebKit leaves hidden addresses out of a search by address or title, so those are searched here.
+      replace('query', (info, cb) => {
+        const { url, title, ...rest } = info || {};
+        const urls = url === undefined || url === null ? null : [].concat(url).map(matcher);
+        const named = typeof title === 'string' ? glob(title, '[\\s\\S]') : null;
+        if ((!urls && !named) || (urls && urls.includes(null))) return cb ? query(info || {}, cb) : query(info || {});
+        const wanted = (all) => (Array.isArray(all) ? all.filter((t) => (!urls || urls.some((m) => m(t.url || ''))) && (!named || named.test(t.title || ''))) : all);
+        if (cb) { query(rest, (all) => cb(wanted(all))); return undefined; }
+        return Promise.resolve(query(rest)).then(wanted);
+      });
+      for (const [name, at] of [['onCreated', 0], ['onUpdated', 2]]) {
+        const ev = tabs[name];
+        if (!ev || typeof ev.addListener !== 'function' || ev.__browsaTitles) continue;
+        const add = ev.addListener.bind(ev), remove = ev.removeListener.bind(ev);
+        const wrapped = new Map();
+        const wrap = (fn) => {
+          let waiting = 0, last = Promise.resolve();
+          return function (...args) {
+            const tab = args[at];
+            // Kept in order: an event that needs nothing still waits for one before it that does.
+            if (!waiting && !bare(tab)) return fn.apply(this, args);
+            const hidden = bare(tab);
+            waiting += 1;
+            last = last.then(() => fill(tab)).then(() => {
+              waiting -= 1;
+              const change = at === 2 ? args[1] : null;
+              if (hidden && change && tab.url) {
+                if ('url' in change && !change.url) change.url = tab.url;
+                if ('title' in change && !change.title) change.title = tab.title;
+              }
+              try { fn.apply(this, args); } catch (e) { setTimeout(() => { throw e; }); }
+            });
+            return undefined;
+          };
+        };
+        try {
+          ev.addListener = function (fn, ...rest) {
+            if (typeof fn !== 'function') return add(fn, ...rest);
+            if (!wrapped.has(fn)) wrapped.set(fn, wrap(fn));
+            return add(wrapped.get(fn), ...rest);
+          };
+          ev.removeListener = function (fn) { const w = wrapped.get(fn); wrapped.delete(fn); return remove(w || fn); };
+          ev.hasListener = function (fn) { return wrapped.has(fn); };
+          ev.__browsaTitles = true;
+          keep(ev);
+        } catch (e) {}
+      }
+      keep(tabs);
+    }
   }
   // Request rules whose regexFilter has alternatives ("a|b"). WebKit compiles rule patterns into its content
   // blocker, which has no alternation, and refuses the whole rule ("not a supported regular expression").

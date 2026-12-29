@@ -34,10 +34,15 @@ struct BrowserCommands: Commands {
                 if let browser { browser.run(command: "private") } else { library.openWindow(.privateTab) }
             }
             .keyboardShortcut(keys.shortcut(.privateTab))
-            Divider()
-            Button("New Chat in a Tab") { browser?.openChat() }.disabled(browser == nil || !AIFeature.chat.isOn(in: library))
+            if AIFeature.chat.isOn(in: library) {
+                Divider()
+                Button("New Chat in a Tab") { browser?.openChat() }.disabled(browser == nil)
+            }
             // Easels
-            Button("New Note") { browser?.openNote() }.disabled(browser == nil)
+            if Scratchpad.shared.isOn {
+                Divider()
+                Button("New Scratchpad") { browser?.openNote() }.disabled(browser == nil)
+            }
             Divider()
             Button("Open Location…") { newTab(.editCurrent) }
                 .keyboardShortcut(keys.shortcut(.openLocation))
@@ -271,6 +276,7 @@ struct BrowserCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Welcome to Browsa") { browser?.openWelcome(playingIntro: true) }
                 .disabled(browser == nil)
+            Button("What’s New") { browser?.openWhatsNew() }.disabled(browser == nil)
             Button("Keyboard Shortcuts") { library.openSettings(pane: "shortcuts") }
             #if DEBUG
             Menu("Preview 1Password Card") {

@@ -196,7 +196,7 @@ struct ChatPlusMenu: View {
             }
         }
         .disabled(!session.usesTools).opacity(session.usesTools ? 1 : 0.45)
-        PlusRow(symbol: "plus.circle", title: String(localized: "Connect Apps")) { leave { browser.library.openSettings(pane: "agents") } }
+        PlusRow(symbol: "plus.circle", title: String(localized: "Connect Apps")) { leave { browser.openLibrary("chat") } }
     }
 
     @ViewBuilder private var skills: some View {

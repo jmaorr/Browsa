@@ -111,7 +111,7 @@ private struct ChatStart: View {
         if settings.service == .apple, let problem = AppleChat.problem {
             PanelEmptyState(title: String(localized: "Add an AI to Chat"), symbol: "sparkles",
                             message: problem + String(localized: " Or use your own Claude, ChatGPT, Gemini or Mistral account.")) {
-                Button("Add an AI Service") { browser.library.openSettings(pane: "agents") }
+                Button("Add an AI Service") { browser.openLibrary("chat") }
             }
         } else {
             // Starts from the bottom, where you type: the suggestions sit right above the box.
@@ -196,7 +196,7 @@ private struct ChatWideStart: View {
                 if settings.service == .apple, let problem = AppleChat.problem {
                     VStack(spacing: 10) {
                         Text(problem + String(localized: " Or use your own AI account.")).font(.callout).foregroundStyle(.secondary)
-                        Button("Add an AI Service") { browser.library.openSettings(pane: "agents") }.buttonStyle(.glass).buttonBorderShape(.capsule)
+                        Button("Add an AI Service") { browser.openLibrary("chat") }.buttonStyle(.glass).buttonBorderShape(.capsule)
                     }
                 } else {
                     let lines = starters
@@ -431,7 +431,7 @@ private struct ChatExchangeView: View {
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
                         if isLast { Button("Try Again") { session.retry(in: browser) } }
-                        if error.isKeyProblem { Button("Open Settings") { browser.library.openSettings(pane: "agents") } }
+                        if error.isKeyProblem { Button("Open the Library") { browser.openLibrary("chat") } }
                     }
                     .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.small)
                 }
@@ -924,7 +924,7 @@ private struct ChatModelMenu: View {
             if settings.allowsServices {
                 Divider()
                 Button(settings.connected.isEmpty ? String(localized: "Add External Model…") : String(localized: "Manage External Models…")) {
-                    browser.library.openSettings(pane: "agents")
+                    browser.openLibrary("chat")
                 }
             }
         } label: {

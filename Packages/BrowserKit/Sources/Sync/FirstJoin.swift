@@ -91,6 +91,7 @@ public enum FirstJoin {
             let tree = accountTree + localTree
             merged.pinnedLayout = tree.contains { $0.folder != nil } ? PinnedOutline.reconciled(tree, tabs: merged.pinned.map(\.id)) : nil
             merged.today += repoint(space.today)
+            merged.todayFolders = space.todayFolders
             spaces[i] = merged
         }
         // Keep the local order among the Spaces added, with excluded ones where they were relative to them.

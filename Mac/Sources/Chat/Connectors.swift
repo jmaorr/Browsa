@@ -151,7 +151,7 @@ final class Connectors {
             // The key ran out early: a new one, once.
             guard let old = keys[id], old.refreshToken != nil, let new = try? await ConnectorSignIn(session: Self.web).renew(old) else {
                 change(id) { $0.needsSignIn = true }
-                throw ConnectorError(String(localized: "\(c.name) needs you to sign in again, in Settings › AI."), kind: .signIn)
+                throw ConnectorError(String(localized: "\(c.name) needs you to sign in again, on Chat’s page in the Library."), kind: .signIn)
             }
             try keep(new, c)
             await client.use(token: new.accessToken)

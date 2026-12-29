@@ -173,6 +173,8 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
     // MARK: EnginePageDelegate
 
     /// Links stay in the window; a link that asks for a new tab gets one, in the window's Space.
+    func page(_ page: any EnginePage, didScroll delta: Double) { PageSurface.pageScrolled() }
+
     func page(_ page: any EnginePage, decide request: NavigationRequest) async -> NavigationDecision {
         guard request.wantsNewTab else { return .allow }
         openTab(request.url, select: request.wantsForeground)
@@ -258,12 +260,12 @@ final class LittleWindow: NSObject, NSWindowDelegate, EnginePageDelegate {
 }
 
 extension Library {
-    /// A link from another app that no Space Routing rule claims, when little windows are on.
+    /// A link from another app that Space Routing sends here, or any it doesn't claim when little windows are on.
     /// Returns false when the link should open as a tab instead.
     func openExternalInLittleWindow(_ url: URL) -> Bool {
+        let routed = SpaceRouter.shared.match(for: url, in: regularSpaces)?.destination
         let enabled = UserDefaults.standard.bool(forKey: LittleWindowRules.enabledKey)
-        let routed = SpaceRouter.shared.space(for: url, in: self) != nil
-        guard LittleWindowRules.opensLittleWindow(enabled: enabled, hasRoutingRule: routed, url: url) else { return false }
+        guard routed == .littleWindow || LittleWindowRules.opensLittleWindow(enabled: enabled, hasRoutingRule: routed != nil, url: url) else { return false }
         openLittleWindow(url)
         return true
     }
@@ -304,7 +306,8 @@ private struct LittleWindowView: View {
         }
         .background(Color(nsColor: surface.color ?? .textBackgroundColor))
         .ignoresSafeArea()
-        .task(id: little.page.state.url == nil) {
+        // Each page settles afresh.
+        .task(id: "\(little.page.state.url?.absoluteString ?? "")-\(little.page.state.isLoading)") {
             await surface.follow(little.page.state.url == nil ? nil : little.page.view as? WKWebView)
         }
     }
