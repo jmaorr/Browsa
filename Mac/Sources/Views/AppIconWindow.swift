@@ -9,7 +9,7 @@ enum AppIconWindow {
 
     static func open() {
         if window == nil {
-            let w = Window(contentRect: NSRect(x: 0, y: 0, width: 780, height: 540), styleMask: [.titled, .closable, .fullSizeContentView],
+            let w = Window(contentRect: NSRect(x: 0, y: 0, width: 780, height: 576), styleMask: [.titled, .closable, .fullSizeContentView],
                            backing: .buffered, defer: false)
             w.title = String(localized: "App Icon")
             w.titlebarAppearsTransparent = true
@@ -137,7 +137,7 @@ private struct AppIconEditor: View {
             }
             .frame(width: 479)
         }
-        .frame(width: 780, height: 540)
+        .frame(width: 780, height: 576)
         .onChange(of: tab) {
             // There's nothing to change in the standard icon, so making one starts from the first ready-made.
             if tab == .make, draft == nil { draft = AppIconDesign.readyMade[0] }
