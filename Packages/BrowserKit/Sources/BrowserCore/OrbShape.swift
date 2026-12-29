@@ -46,7 +46,28 @@ public struct OrbShape: Identifiable, Equatable, Sendable {
         }
     }
 
-    public static func named(_ id: String) -> OrbShape? { all.first { $0.id == id } }
+    /// One of `all`, or a found one: "n" and its number.
+    public static func named(_ id: String) -> OrbShape? {
+        if let shape = all.first(where: { $0.id == id }) { return shape }
+        guard id.first == "n", let number = UInt32(id.dropFirst()), number <= mostNumber else { return nil }
+        return found(number)
+    }
+
+    public static let mostNumber: UInt32 = 9_999_999
+
+    /// The endless ones behind the named: the same number is always the same orb.
+    public static func found(_ number: UInt32) -> OrbShape {
+        var x = (min(number, mostNumber) + 1) &* 0x9E37_79B1
+        func next() -> Double {
+            x ^= x << 13
+            x ^= x >> 17
+            x ^= x << 5
+            return Double(x) / 4_294_967_296
+        }
+        // The first few of these numbers are too alike from one start to the next.
+        for _ in 0..<5 { _ = next() }
+        return OrbShape(id: "n\(number)", name: "", style: .folded, seed: (0..<4).map { _ in next() * 6 - 3 }, moment: 0)
+    }
 
     public static let all: [OrbShape] = [
         OrbShape(id: "breaker", name: "Breaker", style: .folded, seed: [-2.866982, 0.195388, 2.137608, 1.209655], moment: 28),

@@ -62,4 +62,32 @@ struct AppIconDesignTests {
         let top = AppIconDesign(shape: "sail", color: .rgb(0x808080)).plate(dark: true, deeper: false)[0]
         #expect(abs(top.red - top.blue) < 0.003)
     }
+
+    /// Hammock and Eclipse came from number 66, and Breaker from 39, so a found orb is the lab's.
+    @Test func foundOrbsAreTheLabs() {
+        for (a, b) in zip(OrbShape.found(39).seed, OrbShape.named("breaker")!.seed) { #expect(abs(a - b) < 0.00001) }
+        #expect(OrbShape.named("n66")?.id == "n66")
+        #expect(OrbShape.named("n99999999") == nil)
+        #expect(OrbShape.named("nope") == nil)
+    }
+
+    @Test func changesStayInRangeAndSurviveSaving() throws {
+        var design = AppIconDesign(shape: "sail", color: .gold)
+        #expect(!design.isCustomised)
+        design.folds = 90
+        design.light = 0.5
+        #expect(design.isCustomised)
+        #expect(design.form[0] == 4)
+        #expect(design.form[5] == 0.5)
+        #expect(design.form[1] == design.orb?.form[1])
+        #expect(try JSONDecoder().decode(AppIconDesign.self, from: JSONEncoder().encode(design)) == design)
+    }
+
+    @Test func colourIsNotPartOfThePattern() {
+        let pink = AppIconDesign(shape: "sail", color: .rgb(0xFF57A2), highlights: 0.4, moment: 2)
+        let gold = AppIconDesign(shape: "sail", color: .gold, moment: 2)
+        #expect(pink.pattern == gold.pattern)
+        #expect(gold.colored(like: pink) == pink)
+        #expect(!AppIconDesign(shape: "sail", color: .gold).isCustomised)
+    }
 }

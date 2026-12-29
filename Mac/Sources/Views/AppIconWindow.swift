@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import BrowserCore
 
-/// The App Icon window (Settings › Appearance › Customise…): pick a ready-made icon, or make one.
+/// The App Icon window (Settings › Appearance › Customise…): any pattern in any colour.
 @MainActor
 enum AppIconWindow {
     private static var window: NSWindow?
@@ -50,13 +50,13 @@ struct AppIconCard: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            AppIconThumbnail(design: switcher.current, isDark: switcher.systemStyle == .dark, side: 72)
+            AppIconPreview(design: switcher.current, isDark: switcher.systemStyle == .dark, side: 72)
             VStack(alignment: .leading, spacing: 2) {
                 Text("App Icon")
                 if switcher.current != nil, switcher.systemStyle == .drawnBySystem {
                     Text("With Clear or Tinted icons, macOS shows the standard one.").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("Choose another, or make your own.").font(.caption).foregroundStyle(.secondary)
+                    Text("Choose a pattern and a colour.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 16)
@@ -66,101 +66,114 @@ struct AppIconCard: View {
     }
 }
 
-/// An icon at a small size, drawn once and kept. Nil is the standard icon.
-private struct AppIconThumbnail: View {
+/// An icon as it will look. The plate is a picture, drawn once for each colour; the orb is live, so it keeps up with
+/// a slider. Nil is the standard icon.
+private struct AppIconPreview: View {
     let design: AppIconDesign?
     let isDark: Bool
     let side: CGFloat
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        Group {
+        ZStack {
             if let design {
-                if let image = AppIconPictures.shared.picture(of: design, dark: isDark, pixels: side * scale) {
-                    Image(decorative: image, scale: scale).resizable()
+                if let plate = AppIconPlates.shared.picture(for: design, dark: isDark, pixels: side * scale) {
+                    Image(decorative: plate, scale: scale).resizable()
                 }
+                OrbPicture(design: design)
+                    .frame(width: side * 609 / 1024, height: side * 609 / 1024)
+                    .shadow(color: .black.opacity(isDark ? 0.5 : 0.28), radius: side * 18 / 1024, y: side * 14 / 1024)
             } else {
-                Image(nsImage: AppIconPictures.shared.standard).resizable()
+                // Browsa's own, as macOS draws it, whatever is picked.
+                Image(nsImage: AppIconPlates.shared.standard).resizable()
             }
         }
         .frame(width: side, height: side)
     }
 }
 
-/// Icons already drawn at a small size.
+/// Plates already drawn. All light ones are the same; a dark one takes a little of its orb's colour.
 @MainActor
-private final class AppIconPictures {
-    static let shared = AppIconPictures()
-    private struct Key: Hashable { let design: AppIconDesign; let isDark: Bool; let pixels: CGFloat }
+private final class AppIconPlates {
+    static let shared = AppIconPlates()
+    private struct Key: Hashable { let colors: [Int]; let isDark: Bool; let pixels: CGFloat }
     private var drawn: [Key: CGImage] = [:]
+    let standard = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
 
-    /// Browsa's own, as macOS draws it, whatever is picked.
-    var standard: NSImage { NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath) }
-
-    func picture(of design: AppIconDesign, dark: Bool, pixels: CGFloat) -> CGImage? {
-        let key = Key(design: design, isDark: dark, pixels: pixels)
+    func picture(for design: AppIconDesign, dark: Bool, pixels: CGFloat) -> CGImage? {
+        let colors = design.plate(dark: dark, deeper: AppIconPicture.isDeeper)
+        let key = Key(colors: colors.map(\.hex), isDark: dark, pixels: pixels)
         if let image = drawn[key] { return image }
-        // Every icon you make passes through the Settings card, so it's emptied now and then.
-        if drawn.count > 80 { drawn.removeAll() }
-        let image = AppIconPicture(design: design, isDark: dark).image(side: pixels)
+        // Trying out colours in dark draws a lot of them.
+        if drawn.count > 60 { drawn.removeAll() }
+        let renderer = ImageRenderer(content: AppIconPlate(colors: colors.map(Color.init), edge: .current(dark: dark)) { EmptyView() })
+        renderer.scale = pixels / 1024
+        let image = renderer.cgImage
         drawn[key] = image
         return image
     }
 }
 
 private struct AppIconEditor: View {
-    private enum Tab: Hashable { case choose, make }
-
     private let switcher = AppIconSwitcher.shared
-    /// The icon in the preview. Nil is the standard one.
-    @State private var draft = AppIconSwitcher.shared.current
-    @State private var tab = Tab.choose
+    /// The pattern and colour picked. The colour stays while the standard icon is picked.
+    @State private var design: AppIconDesign
+    @State private var isStandard: Bool
+    @State private var isCustomising = false
     @State private var isDark = AppIconSwitcher.shared.systemStyle == .dark
+
+    init() {
+        let current = AppIconSwitcher.shared.current
+        _design = State(initialValue: current ?? AppIconDesign(shape: OrbShape.all[0].id, color: .flame))
+        _isStandard = State(initialValue: current == nil)
+    }
+
+    private var picked: AppIconDesign? { isStandard ? nil : design }
 
     var body: some View {
         HStack(spacing: 0) {
-            AppIconStage(design: draft, isDark: $isDark)
+            AppIconStage(design: picked, isDark: $isDark)
                 .frame(width: 300)
             Divider()
             VStack(spacing: 0) {
-                GlassTabs(selection: $tab, options: [.choose, .make]) {
-                    $0 == .choose ? String(localized: "Choose") : String(localized: "Make Your Own")
+                AppIconColorRow(design: $design)
+                    .padding(.top, 20)
+                    .padding(.bottom, 12)
+                Group {
+                    if isCustomising {
+                        AppIconCustomiser(design: $design)
+                    } else {
+                        AppIconPatterns(design: $design, isStandard: $isStandard, isDark: isDark)
+                    }
                 }
-                .padding(.top, 20)
-                .padding(.bottom, 14)
-                switch tab {
-                case .choose: AppIconGallery(draft: $draft, isDark: isDark)
-                case .make: AppIconMaker(design: making)
-                }
+                .frame(maxHeight: .infinity, alignment: .top)
                 Divider()
                 footer
             }
             .frame(width: 479)
         }
         .frame(width: 780, height: 576)
-        .onChange(of: tab) {
-            // There's nothing to change in the standard icon, so making one starts from the first ready-made.
-            if tab == .make, draft == nil { draft = AppIconDesign.readyMade[0] }
-        }
-    }
-
-    private var making: Binding<AppIconDesign> {
-        Binding { draft ?? AppIconDesign.readyMade[0] } set: { draft = $0 }
     }
 
     private var footer: some View {
         HStack(spacing: 12) {
+            Button(isCustomising ? "All Patterns" : "Customise") {
+                withAnimation(Motion.snappy) { isCustomising.toggle() }
+            }
+            .controlSize(.large)
+            // There's nothing to change in the standard icon.
+            .disabled(isStandard)
             if switcher.systemStyle == .drawnBySystem {
-                Text("Your Mac shows icons Clear or Tinted, which only the standard one can be. Yours shows in Default and Dark.")
+                Text("Your Mac shows icons Clear or Tinted, which only the standard one can be.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Button(draft == switcher.current ? "In Use" : "Use This Icon") { switcher.use(draft) }
+            Button(picked == switcher.current ? "In Use" : "Use This Icon") { switcher.use(picked) }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
-                .disabled(draft == switcher.current)
+                .disabled(picked == switcher.current)
         }
         .padding(.horizontal, 20)
         .frame(height: 60)
@@ -174,17 +187,9 @@ private struct AppIconStage: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            Group {
-                if let design {
-                    AppIconPicture(design: design, isDark: isDark)
-                        .scaleEffect(260.0 / 1024)
-                } else {
-                    Image(nsImage: AppIconPictures.shared.standard).resizable()
-                }
-            }
-            .frame(width: 260, height: 260)
-            .accessibilityElement()
-            .accessibilityLabel("Preview")
+            AppIconPreview(design: design, isDark: isDark, side: 260)
+                .accessibilityElement()
+                .accessibilityLabel("Preview")
             GlassTabs(selection: $isDark, options: [false, true], size: .small) {
                 $0 ? String(localized: "Dark") : String(localized: "Light")
             }
@@ -204,35 +209,36 @@ private struct AppIconStage: View {
     }
 }
 
-// MARK: Choose
+// MARK: Patterns
 
-private struct AppIconGallery: View {
-    @Binding var draft: AppIconDesign?
+/// The standard icon, then every pattern in the colour picked, then the ones customised here.
+private struct AppIconPatterns: View {
+    @Binding var design: AppIconDesign
+    @Binding var isStandard: Bool
     let isDark: Bool
     private let switcher = AppIconSwitcher.shared
-    private let columns = Array(repeating: GridItem(.fixed(96), spacing: 14), count: 4)
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                LazyVGrid(columns: columns, spacing: 10) {
-                    AppIconTile(design: nil, name: String(localized: "Standard"), isDark: isDark, draft: $draft)
-                    ForEach(AppIconDesign.readyMade, id: \.self) { design in
-                        AppIconTile(design: design, name: design.orb?.name ?? "", isDark: isDark, draft: $draft)
-                    }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(84), spacing: 4), count: 5), spacing: 2) {
+                AppIconTile(design: nil, name: String(localized: "Standard"), isDark: isDark, isPicked: isStandard) { isStandard = true }
+                ForEach(OrbShape.all) { orb in
+                    tile(AppIconDesign(shape: orb.id, color: design.color, highlights: design.highlights), name: orb.name)
                 }
-                if !switcher.made.isEmpty {
-                    Text("Yours").font(.headline).padding(.leading, 6)
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(switcher.made, id: \.self) { design in
-                            AppIconTile(design: design, name: design.orb?.name ?? "", isDark: isDark, draft: $draft)
-                                .contextMenu { Button("Remove", role: .destructive) { withAnimation(Motion.snappy) { switcher.forget(design) } } }
-                        }
-                    }
+                ForEach(switcher.made, id: \.pattern) { made in
+                    tile(made.colored(like: design), name: String(localized: "Yours"))
+                        .contextMenu { Button("Remove", role: .destructive) { withAnimation(Motion.snappy) { switcher.forget(made) } } }
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func tile(_ option: AppIconDesign, name: String) -> some View {
+        AppIconTile(design: option, name: name, isDark: isDark, isPicked: !isStandard && design == option) {
+            design = option
+            isStandard = false
         }
     }
 }
@@ -241,18 +247,18 @@ private struct AppIconTile: View {
     let design: AppIconDesign?
     let name: String
     let isDark: Bool
-    @Binding var draft: AppIconDesign?
+    let isPicked: Bool
+    let pick: () -> Void
     @State private var isHovering = false
 
     var body: some View {
-        let isPicked = draft == design
-        Button { draft = design } label: {
-            VStack(spacing: 2) {
-                AppIconThumbnail(design: design, isDark: isDark, side: 80)
+        Button(action: pick) {
+            VStack(spacing: 0) {
+                AppIconPreview(design: design, isDark: isDark, side: 74)
                 Text(name).font(.caption).foregroundStyle(isPicked ? .primary : .secondary).lineLimit(1)
             }
-            .frame(width: 96, height: 108)
-            .background(.primary.opacity(isPicked ? 0.10 : isHovering ? 0.05 : 0), in: .rect(cornerRadius: 16, style: .continuous))
+            .frame(width: 84, height: 98)
+            .background(.primary.opacity(isPicked ? 0.10 : isHovering ? 0.05 : 0), in: .rect(cornerRadius: 14, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -262,107 +268,27 @@ private struct AppIconTile: View {
     }
 }
 
-// MARK: Make your own
-
-private struct AppIconMaker: View {
-    @Binding var design: AppIconDesign
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                section("Shape") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 8) {
-                        ForEach(OrbShape.all) { orb in
-                            OrbShapeButton(orb: orb, design: $design)
-                        }
-                    }
-                }
-                section("Colour") { AppIconColorRow(design: $design) }
-                section("Highlights") {
-                    // What the crests turn to at each end. In the middle they stay the one colour.
-                    slider($design.highlights, -1...1, "Highlights") { crest(-1) } high: { crest(1) }
-                        .disabled(!hasHighlights)
-                        .opacity(hasHighlights ? 1 : 0.4)
-                }
-                section("Flow") {
-                    slider($design.moment, -AppIconDesign.mostMoment...AppIconDesign.mostMoment, "Flow") {
-                        Text("Back").font(.caption).foregroundStyle(.secondary)
-                    } high: {
-                        Text("Forward").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 32)
-            .padding(.vertical, 8)
-        }
-    }
-
-    /// Flame and Gold come with theirs.
-    private var hasHighlights: Bool { if case .rgb = design.color { true } else { false } }
-
-    private func section(_ title: LocalizedStringKey, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            content()
-        }
-    }
-
-    private func crest(_ highlights: Double) -> some View {
-        Circle()
-            .fill(Color(AppIconDesign(shape: design.shape, color: design.color, highlights: highlights).ramp[8]))
-            .frame(width: 14, height: 14)
-            .accessibilityHidden(true)
-    }
-
-    private func slider(_ value: Binding<Double>, _ range: ClosedRange<Double>, _ title: LocalizedStringKey,
-                        @ViewBuilder _ low: () -> some View, @ViewBuilder high: () -> some View) -> some View {
-        HStack(spacing: 10) {
-            low()
-            Slider(value: value, in: range) { Text(title) }.labelsHidden()
-            high()
-        }
-    }
-}
-
-private struct OrbShapeButton: View {
-    let orb: OrbShape
-    @Binding var design: AppIconDesign
-
-    var body: some View {
-        let isPicked = design.shape == orb.id
-        Button {
-            // Each shape at its own best moment: the old one's means nothing here.
-            design.shape = orb.id
-            design.moment = 0
-        } label: {
-            OrbPicture(design: AppIconDesign(shape: orb.id, color: design.color, highlights: design.highlights))
-                .frame(width: 46, height: 46)
-                .padding(6)
-                .overlay { Circle().strokeBorder(Color.accentColor, lineWidth: 2.5).opacity(isPicked ? 1 : 0) }
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .modifier(HoverGrow(isOff: isPicked))
-        .help(orb.name)
-        .accessibilityLabel(orb.name)
-        .accessibilityAddTraits(isPicked ? .isSelected : [])
-    }
-}
+// MARK: Colour
 
 private struct AppIconColorRow: View {
     @Binding var design: AppIconDesign
 
-    private static let choices: [(name: String, color: AppIconDesign.Color)] = [
-        (String(localized: "Flame"), .flame), (String(localized: "Gold"), .gold), (String(localized: "Pink"), .rgb(0xFF57A2)),
-        (String(localized: "Red"), .rgb(0xE5352B)), (String(localized: "Orange"), .rgb(0xF07A1A)), (String(localized: "Green"), .rgb(0x1FA95B)),
-        (String(localized: "Teal"), .rgb(0x12A5B5)), (String(localized: "Blue"), .rgb(0x0A84FF)), (String(localized: "Purple"), .rgb(0x8E4DFF)),
-        (String(localized: "Graphite"), .rgb(0x7C818C)),
+    /// Each with the turn of its highlights that suits it.
+    private static let choices: [(name: String, color: AppIconDesign.Color, highlights: Double)] = [
+        (String(localized: "Flame"), .flame, 0), (String(localized: "Gold"), .gold, 0), (String(localized: "Pink"), .rgb(0xFF57A2), 0.4),
+        (String(localized: "Red"), .rgb(0xE5352B), 0.3), (String(localized: "Orange"), .rgb(0xF07A1A), 0.3),
+        (String(localized: "Green"), .rgb(0x1FA95B), -0.4), (String(localized: "Teal"), .rgb(0x12A5B5), -0.5),
+        (String(localized: "Blue"), .rgb(0x0A84FF), -0.4), (String(localized: "Purple"), .rgb(0x8E4DFF), 0.4),
+        (String(localized: "Graphite"), .rgb(0x7C818C), 0),
     ]
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             ForEach(Self.choices, id: \.color) { choice in
-                AppIconColorButton(name: choice.name, color: choice.color, picked: $design.color)
+                AppIconColorButton(name: choice.name, color: choice.color, isPicked: design.color == choice.color) {
+                    design.color = choice.color
+                    design.highlights = choice.highlights
+                }
             }
             ColorPicker("Any Colour", selection: any, supportsOpacity: false)
                 .labelsHidden()
@@ -381,12 +307,12 @@ private struct AppIconColorRow: View {
 private struct AppIconColorButton: View {
     let name: String
     let color: AppIconDesign.Color
-    @Binding var picked: AppIconDesign.Color
+    let isPicked: Bool
+    let pick: () -> Void
 
     var body: some View {
-        let isPicked = picked == color
-        let ramp = AppIconDesign(shape: "", color: color, highlights: 0).ramp
-        Button { picked = color } label: {
+        let ramp = AppIconDesign(shape: "", color: color).ramp
+        Button(action: pick) {
             Circle()
                 // The named runs show as one; the rest are the one colour.
                 .fill(LinearGradient(colors: (color == .flame || color == .gold ? [ramp[3], ramp[4], ramp[6]] : [ramp[4], ramp[4]]).map(Color.init),
@@ -401,5 +327,76 @@ private struct AppIconColorButton: View {
         .help(name)
         .accessibilityLabel(name)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
+    }
+}
+
+// MARK: Customise
+
+/// Changes the picked pattern: its highlights, its moment, and how its liquid lies.
+private struct AppIconCustomiser: View {
+    @Binding var design: AppIconDesign
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Button("New Pattern", systemImage: "shuffle") {
+                    design = AppIconDesign(shape: OrbShape.found(.random(in: 0...OrbShape.mostNumber)).id, color: design.color, highlights: design.highlights)
+                }
+                Spacer()
+                Button("Reset") { design = AppIconDesign(shape: design.shape, color: design.color, highlights: design.highlights) }
+                    .disabled(design.pattern == AppIconDesign(shape: design.shape, color: .flame))
+            }
+            .padding(.bottom, 6)
+            row("Flow", $design.moment, -AppIconDesign.mostMoment...AppIconDesign.mostMoment)
+            row("Folds", value(\.folds, 0), AppIconDesign.foldsRange)
+            row("Swirl", value(\.swirl, 1), AppIconDesign.swirlRange)
+            row("Glow", value(\.glow, 2), AppIconDesign.glowRange)
+            row("Brightness", value(\.light, 5), AppIconDesign.lightRange)
+            Divider().padding(.vertical, 4)
+            LabeledSlider(title: "Highlights", value: $design.highlights, range: -1...1, ends: (crest(-1), crest(1)))
+                .disabled(!hasHighlights)
+                .opacity(hasHighlights ? 1 : 0.4)
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 10)
+    }
+
+    /// Flame and Gold come with theirs.
+    private var hasHighlights: Bool { if case .rgb = design.color { true } else { false } }
+
+    /// What the crests turn to at each end of the slider. In the middle they stay the one colour.
+    private func crest(_ highlights: Double) -> Color {
+        Color(AppIconDesign(shape: design.shape, color: design.color, highlights: highlights).ramp[8])
+    }
+
+    private func row(_ title: LocalizedStringKey, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        LabeledSlider(title: title, value: value, range: range, ends: nil)
+    }
+
+    /// A part of the form: the pattern's own until it's moved.
+    private func value(_ change: WritableKeyPath<AppIconDesign, Double?>, _ place: Int) -> Binding<Double> {
+        Binding { design[keyPath: change] ?? design.orb?.form[place] ?? 0 } set: { design[keyPath: change] = $0 }
+    }
+}
+
+private struct LabeledSlider: View {
+    let title: LocalizedStringKey
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    /// The colours at the ends, if they say something.
+    let ends: (Color, Color)?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title).frame(width: 84, alignment: .leading)
+            dot(ends?.0)
+            Slider(value: $value, in: range) { Text(title) }.labelsHidden()
+            dot(ends?.1)
+        }
+        .frame(height: 24)
+    }
+
+    private func dot(_ color: Color?) -> some View {
+        Circle().fill(color ?? .clear).frame(width: 12, height: 12).accessibilityHidden(true)
     }
 }

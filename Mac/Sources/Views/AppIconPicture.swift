@@ -11,7 +11,7 @@ struct OrbPicture: View {
 
     var body: some View {
         if let orb = design.orb {
-            let form = orb.form
+            let form = design.form
             let ramp = design.ramp.flatMap { [Float($0.red), Float($0.green), Float($0.blue)] }
             GeometryReader { proxy in
                 let side = min(proxy.size.width, proxy.size.height)

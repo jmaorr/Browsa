@@ -10,7 +10,14 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
     public var highlights: Double
     /// Seconds before or after the shape's own best moment, up to half a turn each way.
     public var moment: Double
+    /// How many folds, how stirred, how bright the crests and how light it is all over, where that's been changed from
+    /// the shape's own. See `OrbShape.form`.
+    public var folds: Double?
+    public var swirl: Double?
+    public var glow: Double?
+    public var light: Double?
 
+    public static let foldsRange = 0.6...4.0, swirlRange = 0.0...1.2, glowRange = 0.0...1.2, lightRange = 0.4...1.0
     public static let mostMoment = OrbShape.period / 2
 
     public enum Color: Hashable, Sendable {
@@ -31,6 +38,38 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
 
     /// Nil for a shape this version doesn't have.
     public var orb: OrbShape? { OrbShape.named(shape) }
+
+    /// The shape's form with the changes made to it.
+    public var form: [Double] {
+        guard var form = orb?.form else { return [] }
+        func change(_ i: Int, _ value: Double?, _ range: ClosedRange<Double>) {
+            if let value { form[i] = min(max(value, range.lowerBound), range.upperBound) }
+        }
+        change(0, folds, Self.foldsRange)
+        change(1, swirl, Self.swirlRange)
+        change(2, glow, Self.glowRange)
+        change(5, light, Self.lightRange)
+        return form
+    }
+
+    /// Whether it's more than a named shape in a colour.
+    public var isCustomised: Bool { pattern != AppIconDesign(shape: shape, color: .flame) || !OrbShape.all.contains { $0.id == shape } }
+
+    /// The design without its colour, to tell whether two are the same pattern.
+    public var pattern: AppIconDesign {
+        var design = self
+        design.color = .flame
+        design.highlights = 0
+        return design
+    }
+
+    /// This pattern in another's colour.
+    public func colored(like other: AppIconDesign) -> AppIconDesign {
+        var design = self
+        design.color = other.color
+        design.highlights = other.highlights
+        return design
+    }
 
     /// Where the orb is in its movement, as an angle. It isn't brought into 0 to 2π: the simple shapes don't loop.
     public var turn: Double {
