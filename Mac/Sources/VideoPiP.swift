@@ -67,6 +67,18 @@ final class VideoPiP {
         library.existingController(for: tab)?.page.media(.playPause)
     }
 
+    /// The Mac's list of AirPlay screens, for a tab's video. It opens over the page, so the tab is shown first.
+    func playOnTV(_ tab: BrowserTab) {
+        guard let page = library.existingController(for: tab)?.page else { return }
+        guard page.view.window == nil || library.window(showing: tab) == nil else { return page.media(.chooseScreen) }
+        bringBack(tab)
+        Task { @MainActor in
+            // Until the page is in the window, for up to a second.
+            for _ in 0..<20 where page.view.window == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            page.media(.chooseScreen)
+        }
+    }
+
     // MARK: The video window's own buttons
 
     /// A video in picture in picture came back on its own (its window's close button, the page, or `bringBack`).

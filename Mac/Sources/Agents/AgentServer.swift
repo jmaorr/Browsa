@@ -113,8 +113,8 @@ final class AgentServer {
             // Only MCP calls count: a page someone opens at this port isn't an agent.
             if request.path == "/mcp" { onRejected?() }
             let why = request.headers["authorization"] == nil
-                ? "Browsa needs its token. Open Browsa › Settings › AI and press Add next to your agent, or copy the setup from there."
-                : "That isn't Browsa's current token (it was probably reset). Open Browsa › Settings › AI and press Update next to your agent."
+                ? "Browsa needs its token. Open Browsa › Library › Agents and press Add next to your agent, or copy the setup from there."
+                : "That isn't Browsa's current token (it was probably reset). Open Browsa › Library › Agents and press Update next to your agent."
             return send(.init(status: 401, body: why), on: connection)
         }
         guard request.path == "/mcp" else { return send(.init(status: 404, body: "Not found"), on: connection) }

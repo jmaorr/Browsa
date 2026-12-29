@@ -136,6 +136,7 @@ struct PageCardView: View {
         let reading = isFront && browser.isReaderShowing
         let heldElsewhere = tab.map { browser.windowHolding($0) != nil } ?? false
         let failed = tab.map { $0.loadError != nil } ?? false
+        let isWeb = tab.map { !Welcome.isWelcome($0.url) && !BuiltInPage.isOne($0.url) } == true && !heldElsewhere
         // Every guard is part of the identity: when Reader closes, a tab returns to this window,
         // or a same-URL reload starts, the capture task must run again rather than stay retired.
         let captureID: String = "\(tab?.id.uuidString ?? "none"):\(tab?.url?.absoluteString ?? ""):\(tab?.loadGeneration ?? 0):\(tab?.isLoading ?? false):\(reading):\(heldElsewhere):\(failed)"
@@ -144,6 +145,8 @@ struct PageCardView: View {
                 WelcomePage()
             } else if tab.map({ LibraryPage.isLibrary($0.url) }) == true {
                 LibraryView()
+            } else if tab.map({ WhatsNew.isWhatsNew($0.url) }) == true {
+                WhatsNewPage()
             } else if let tab, NotePage.isNote(tab.url) {
                 NoteTabView(tab: tab).id(tab.id)
             } else if let tab, let other = browser.windowHolding(tab) {
@@ -159,26 +162,30 @@ struct PageCardView: View {
                              takesKeys: inSplit && isFront, radii: radii)
                 }
                 if let server = RadarStore.shared.server(for: tab.url), !server.isUp, !reading {
-                    RadarStoppedPage(server: server)
+                    RadarStoppedPage(server: server).clipShape(PageCardShape(radii: radii))
                 } else if let error = tab.loadError, !reading {
-                    ErrorPage(error: error)
+                    ErrorPage(error: error).clipShape(PageCardShape(radii: radii))
                 }
             } else {
                 EmptyPage()
             }
         }
-        .clipShape(PageCardShape(radii: radii))
+        // A web page's layer rounds itself (`PageHost`). Uneven corners here would be a mask over it, and the
+        // page drawn off screen on every frame, so it only gets a plain rectangle.
+        .clipShape(PageCardShape(radii: isWeb ? .flat(0) : radii))
         .overlay(alignment: .top) {
             // Clipped to the card, so the line follows its rounded top corners.
             if let tab {
                 ProgressLine(isLoading: tab.isLoading, progress: tab.estimatedProgress)
+                    // Each tab's own: going from a loading tab to a loaded one isn't a page finishing.
+                    .id(tab.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .clipShape(PageCardShape(radii: radii))
                     .allowsHitTesting(false)
             }
         }
         .overlay {
-            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab, radius: radii.topLeft).clipShape(PageCardShape(radii: radii)) }
+            if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab).clipShape(PageCardShape(radii: radii)) }
         }
         .overlay(alignment: .top) { if isFront { AgentPageOverlay() } }
         .overlay {
@@ -193,14 +200,14 @@ struct PageCardView: View {
             if let url = tab?.url, !reading { StoreInstallBanner(pageURL: url, pageTitle: tab?.title ?? "").padding(.top, 10) }
         }
         .overlay(alignment: .topTrailing) {
-            if reading {
-                ReaderControls()
-                    .padding(10)
-                    .transition(.opacity)
-            } else if isFront, browser.find != nil {
+            if isFront, browser.find != nil {
                 FindBar()
                     .padding(10)
                     .transition(.move(edge: .top).combined(with: .opacity))
+            } else if reading {
+                ReaderControls()
+                    .padding(10)
+                    .transition(.opacity)
             }
         }
         .task(id: captureID) {
@@ -538,12 +545,20 @@ struct ProgressLine: View, @MainActor Animatable {
     /// Page timing (ease-out sweeps) for the page beam and for any field that follows it.
     private var pageTiming: Bool { !insideField || pageSpan != nil }
 
+    /// None in a little window, which belongs to no Space.
+    @Environment(Browser.self) private var browser: Browser?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
     @State private var displayedProgress = 0.0
     @State private var shown = false
     @State private var startedAt = Date()
     @State private var finishTask: Task<Void, Never>?
+
+    /// A Space with a theme colours its line; any other keeps the Mac's accent.
+    private var colour: AnyShapeStyle {
+        guard let space = browser?.currentSpace, !space.isPrivate, SpaceColors.isThemed(space) else { return AnyShapeStyle(.tint) }
+        return AnyShapeStyle(SpacePalette.color(for: space))
+    }
 
     private static let completionDuration = 0.50
     private static let fieldCompletionDuration = 0.90
@@ -561,7 +576,7 @@ struct ProgressLine: View, @MainActor Animatable {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0,
                                     paused: !shown || reduceMotion || activeState == .inactive)) { context in
                 Rectangle()
-                    .fill(.tint)
+                    .fill(colour)
                     .colorEffect(ShaderLibrary.loadingBeam(
                         .float2(proxy.size),
                         .float(max(0.05, displayedProgress)),
@@ -673,7 +688,7 @@ private struct ErrorPage: View {
 
     var body: some View {
         PageMessage(symbol: isOwnServer ? "powerplug" : error.symbol, title: isOwnServer ? String(localized: "Nothing's running here") : error.title,
-                    detail: detail, subject: error.url?.absoluteString, note: note, tint: tint, light: error.kind == .offline ? 0.35 : 1) {
+                    detail: detail, subject: error.url?.absoluteString, note: note, tint: tint) {
             if error.canRetry {
                 Button("Try Again") { browser.reload() }
                     .keyboardShortcut(.defaultAction)
@@ -689,18 +704,20 @@ private struct ErrorPage: View {
         }
     }
 
-    private var tint: Color {
+    /// A warning has a colour of its own, and with no internet there's none. The rest are in the Space's.
+    private var tint: Color? {
         switch error.kind {
         case .insecure: .red
         case .unencrypted: .orange
-        default: .white
+        case .offline: Color(white: 0.55)
+        default: nil
         }
     }
 
     private var note: String? {
         guard error.canVisitAnyway, error.kind == .insecure else { return nil }
         return isLocal
-            ? "Browsa will remember this certificate for \(host ?? String(localized: "this site")). To allow every device on your network, turn on Settings > Privacy > Allow local network sites with certificate errors."
+            ? String(localized: "Browsa will remember this certificate for \(host ?? String(localized: "this site")). To allow every device on your network, turn on Settings › Privacy › Allow local certificate errors.")
             : String(localized: "Browsa will remember this certificate for \(host ?? String(localized: "this site")). If the site shows a different one, you'll be asked again.")
     }
 
@@ -726,8 +743,7 @@ private struct ShownElsewherePage: View {
     var body: some View {
         PageMessage(symbol: "macwindow.on.rectangle", title: String(localized: "This tab is in another window"),
                     detail: String(localized: "A page can only be in one window at a time."),
-                    subject: tab.title.isEmpty ? tab.url?.host() : tab.title,
-                    tint: SpacePalette.color(for: browser.currentSpace)) {
+                    subject: tab.title.isEmpty ? tab.url?.host() : tab.title) {
             Button("Show Here") { browser.select(tab) }
             Button("Go to Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
         }
@@ -800,6 +816,7 @@ private struct StoreInstallBanner: View {
     let pageURL: URL
     let pageTitle: String
     @Environment(Browser.self) private var browser
+    @Environment(\.colorScheme) private var scheme
     @State private var preview: Library.ExtensionPreview?
     @State private var working = false
     @State private var problem: String?
@@ -837,6 +854,7 @@ private struct StoreInstallBanner: View {
                 preview = nil
                 withAnimation(Motion.snappy) { added = p.item }
             } cancel: { preview = nil }
+                .preferredColorScheme(scheme)
         }
         .onChange(of: pageURL) { added = nil; problem = nil }
     }

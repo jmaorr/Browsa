@@ -283,6 +283,11 @@ final class Library {
     /// Pinned tabs a live folder filled in that haven't been opened yet: they show a dot.
     var liveUnread: Set<UUID> = []
     @ObservationIgnored var liveTask: Task<Void, Never>?
+    /// The periodic check that unloads idle tabs' pages (`startTabUnloader`).
+    @ObservationIgnored private var unloadLoop: Task<Void, Never>?
+    /// When each tab was last on screen or used by an agent. `lastActive` is only set when a tab is picked, so
+    /// without this a page read for two hours would count as two hours idle the moment you left it.
+    @ObservationIgnored private var lastInUse: [UUID: Date] = [:]
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
     @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
@@ -411,6 +416,7 @@ final class Library {
         liquidGlassConfiguration = Preferences.liquidGlassConfiguration
         sharesPinnedTabs = Preferences.sharesPinnedTabs
         developerTools = Preferences.developerTools
+        unloadAfterMinutes = Preferences.unloadAfterMinutes
         useSafariExtensions = Preferences.useSafariExtensions
         callAudio = Preferences.callAudio
         boosts = Preferences.boosts
@@ -458,11 +464,13 @@ final class Library {
         BuiltInTools.register(in: workbench)
         PerformanceMonitor.shared.start(library: self)
         SpaceRouter.register(in: workbench, library: self)
+        // Agents turned on in Settings, before their switch was only in the Library: the panel comes with them.
+        if agents.isEnabled, !workbench.isEnabled("agents") { workbench.setEnabled("agents", true) }
+        startTabUnloader()
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
         SystemScreenshots.shared.start(library: self)
         Meetings.shared.start(library: self)
-        Compatibility.shared.start(library: self)
         sharePinnedTabs()
         #if !SPIKE
         // SpikeBrowsa sets mock servers instead. Radar only looks at this Mac's ports while it's on
@@ -530,6 +538,7 @@ final class Library {
     func unregister(_ window: Browser) {
         // AppKit's close and SwiftUI's onDisappear both land here; the first one counts.
         guard windowsByAge.contains(where: { $0 === window }) else { return }
+        noteInUse(window.shownTabIDs)
         windows.removeAll { $0 === window }
         windowsByAge.removeAll { $0 === window }
         if let observer = window.closeObserver { NotificationCenter.default.removeObserver(observer) }
@@ -564,7 +573,12 @@ final class Library {
         let tabs = spaces.filter { !$0.isPrivate }.flatMap { $0.today.filter { $0.favoriteID == nil && $0.windowKey == window.windowKey && $0.url != nil } }
         guard !tabs.isEmpty, let space = tabs.first(where: { $0.id == window.currentTab?.id }).flatMap(space(containing:)) ?? space(containing: tabs[0]) else { return nil }
         let homes = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, self.space(containing: $0)?.id ?? space.id) })
-        return ClosedWindow(tabIDs: tabs.map(\.id), homes: homes, spaceID: space.id, selected: window.currentTab?.id)
+        let ids = Set(tabs.map(\.id))
+        return ClosedWindow(tabIDs: tabs.map(\.id), homes: homes,
+                            folders: Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, $0.todayFolders) }),
+                            folderOf: Dictionary(uniqueKeysWithValues: tabs.compactMap { t in t.todayFolderID.map { (t.id, $0) } }),
+                            splits: splits.groups.filter { $0.tabIDs.allSatisfy(ids.contains) },
+                            spaceID: space.id, selected: window.currentTab?.id)
     }
 
     /// Opens the last closed window again, with the tabs that are still in the archive.
@@ -612,9 +626,13 @@ final class Library {
             let kept = leaving.filter { !$0.isPrivate }
             space.today.removeAll { t in kept.contains { $0.id == t.id } }
             if let id = space.selectedTabID, kept.contains(where: { $0.id == id }) { space.selectedTabID = nil }
+            // Folders only this window's tabs were in go with it. Others that were empty already stay.
+            let left = Set(space.today.compactMap(\.todayFolderID)), theirs = Set(kept.compactMap(\.todayFolderID)).subtracting(left)
+            if !theirs.isEmpty { space.todayFolders.removeAll { theirs.contains($0.id) } }
             for tab in kept {
                 unload(tab.id)
                 tab.windowKey = nil
+                tab.todayFolderID = nil
             }
             archive.insert(contentsOf: kept.filter { $0.url != nil }, at: 0)
             count += kept.count
@@ -658,7 +676,7 @@ final class Library {
     /// Opens (or brings forward) the Settings window. Set by the first browser window.
     @ObservationIgnored var openSettingsAction: (() -> Void)?
 
-    /// Opens Settings, on a given pane ("spaces", "agents"…) if asked.
+    /// Opens Settings, on a given pane ("spaces", "privacy"…) if asked.
     func openSettings(pane: String? = nil) {
         if let pane { UserDefaults.standard.set(pane, forKey: "settingsTab") }
         openSettingsAction?()
@@ -852,6 +870,63 @@ final class Library {
         lru.removeAll { $0 == id }
     }
 
+    /// Settings › Tabs & Windows: how long a tab you haven't looked at keeps its page before the
+    /// page is unloaded to free memory (`UnloadRules`, in minutes). Never (0) turns automatic
+    /// unloading off. An hour to start, like the archive's 12 hours: long enough that a tab you
+    /// left for lunch comes back as it was.
+    var unloadAfterMinutes: Double {
+        didSet {
+            guard unloadAfterMinutes != oldValue else { return }
+            Preferences.unloadAfterMinutes = unloadAfterMinutes
+        }
+    }
+
+    /// Unloads the pages of tabs left alone for longer than `unloadAfterMinutes`. The back/forward list and scroll
+    /// position stay on the tab, and the page loads again when you go back to it.
+    func unloadIdleTabs(now: Date = .now) {
+        // Kept up while unloading is off too, so turning it on doesn't unload what you've just read.
+        lastInUse = lastInUse.filter { controllers[$0.key] != nil }
+        noteInUse(Set(windows.flatMap { $0.shownTabIDs }), at: now)
+        guard unloadAfterMinutes > UnloadRules.never else { return }
+        let idle = controllers.values.map(\.tab).filter { tab in
+            UnloadRules.isIdle(lastActive: max(tab.lastActive, lastInUse[tab.id] ?? .distantPast), now: now, afterMinutes: unloadAfterMinutes)
+                && !staysLoaded(tab)
+        }
+        guard !idle.isEmpty else { return }
+        for tab in idle {
+            for window in windows { window.cancelPrompts(for: tab.id) }
+            unload(tab.id)
+        }
+        scheduleSave()
+    }
+
+    /// Tabs whose page is there on purpose, or would lose something: pinned tabs and favourites, one an agent
+    /// handed you, a site you let send notifications (they stop with its page), and whatever offloading by hand
+    /// refuses too (on screen, in a call, playing, half-written).
+    private func staysLoaded(_ tab: BrowserTab) -> Bool {
+        tab.isPinned || tab.favoriteID != nil || agents.holds[tab.id] != nil
+            || tab.url?.host().map { sitePermissions(for: $0, isPrivate: tab.isPrivate)[EnginePermission.notifications.rawValue] == true } == true
+            || offloadStatus(for: tab) != .ready
+    }
+
+    /// On screen, or an agent is working in it.
+    func noteInUse(_ ids: Set<UUID>, at now: Date = .now) {
+        for id in ids { lastInUse[id] = now }
+    }
+
+    /// Looks for idle tabs once a minute. The first look comes a minute after launch, so pages
+    /// restored at launch are never unloaded the moment they open, and while Browsa sleeps so
+    /// does the check: the first look after waking catches up.
+    private func startTabUnloader() {
+        unloadLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10))
+                guard let self, !Task.isCancelled else { return }
+                self.unloadIdleTabs()
+            }
+        }
+    }
+
     // MARK: Opening tabs
 
     /// A new today tab at the top of a space, or at `index`. Opening into Private makes the Private space.
@@ -919,12 +994,14 @@ final class Library {
     func openPopup(from opener: BrowserTab, page: any EnginePage, url: URL?) -> TabController {
         let space = space(containing: opener) ?? regularSpaces[0]
         let tab = BrowserTab(url: url, isPrivate: opener.isPrivate)
-        let window = window(showing: opener) ?? activeWindow
+        let showing = window(showing: opener)
+        let window = showing ?? activeWindow
         tab.windowKey = window?.windowKey
         place(tab, in: space, at: indexForChild(of: opener, in: space), opener: opener)
         let c = TabController(tab: tab, library: self) { _ in page }
         adopt(c)
-        window?.select(tab)
+        // An agent's tab nobody is watching doesn't take you away from yours.
+        if showing != nil || !agents.isWorking(in: opener) { window?.select(tab) }
         scheduleSave()
         return c
     }
@@ -1426,6 +1503,17 @@ extension Library: EngineExtensionHost {
     func extensionAppAnswered(extensionID: String, app: String, trusted: Bool) {
         guard extensionID == OnePasswordSetup.catalogID else { return }
         OnePasswordSetup.shared.heard(trusted: trusted)
+    }
+
+    /// An extension asks for something it wasn't added with. What it gets is listed as on the add sheet; permissions
+    /// that need no mention there need no question here.
+    func allowExtension(id: String, name: String, permissions: Set<String>, sites: Set<String>) async -> Bool {
+        var lines = ExtensionManifest.summary(permissions: permissions, sites: sites)
+        guard !lines.isEmpty || !sites.isEmpty else { return true }
+        // Addresses with no name of their own (a pattern for part of a site) are shown as they are.
+        if lines.isEmpty { lines = [.init(symbol: "globe", text: String(localized: "Read and change pages on these sites"), sites: sites.sorted())] }
+        let icon = extensions.first { $0.id == id }?.icon.map { NSImage(cgImage: $0, size: .zero) }
+        return await AskSheet.ask(in: activeWindow?.nsWindow) { AllowMoreSheet(name: name, icon: icon, lines: lines, answer: $0) }
     }
 
     /// chrome.sidePanel.open, or a toolbar click on an extension that asked for its panel instead.

@@ -58,14 +58,15 @@ extension Library {
         pinnedLayoutChanged()
     }
 
-    /// Takes a pinned folder down into Today, before `target` (or first). Folders inside it dissolve into it:
+    /// Takes a pinned folder down into Today, first, and gives its new id. Folders inside it dissolve into it:
     /// Today's folders are one level deep.
-    func unpinFolder(_ id: UUID, in space: Space, before target: BrowserTab?? = nil) {
-        guard let old = PinnedOutline.folder(id, in: space.pinnedTree), old.live == nil else { return }
+    @discardableResult
+    func unpinFolder(_ id: UUID, in space: Space) -> UUID? {
+        guard let old = PinnedOutline.folder(id, in: space.pinnedTree), old.live == nil else { return nil }
         let ids = PinnedOutline.tabIDs(old.children)
         let tabs = ids.compactMap { id in space.pinned.first { $0.id == id } }
-        let before = target ?? space.today.first
-        guard let new = space.newTodayFolder(name: old.name, color: old.color, symbol: old.symbol) else { return }
+        let before = space.today.first
+        guard let new = space.newTodayFolder(name: old.name, color: old.color, symbol: old.symbol) else { return nil }
         for tab in tabs {
             move(tab, before: before, pinned: false, fallback: space)
             tab.todayFolderID = new
@@ -74,6 +75,7 @@ extension Library {
         for entry in PinnedOutline.folders(old.children) { space.removePinnedFolder(entry.folder.id) }
         space.removePinnedFolder(id)
         pinnedLayoutChanged()
+        return new
     }
 
     /// Moves a pinned tab or folder that's already in `space` to `place`.

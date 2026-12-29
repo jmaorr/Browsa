@@ -1,203 +1,160 @@
 import BrowserCore
 import SwiftUI
 
-// The "Make it look like you" card: where the tabs go, a colour, light or dark, and Liquid Glass. Each choice changes
-// the window around the card at once, so there's nothing to preview or confirm. Anything finer is in Settings.
-
-/// The left of the card: a line, and a way past for whoever likes it as it is.
-struct LookLead: View {
-    let done: Bool
-    let complete: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TryBadge(kind: .choose, done: done).environment(\.colorScheme, .light)
-            Text(done ? "Looking good. You can change it any time in Settings." : "Pick what you like, or leave it as it is.")
-                .font(.system(size: 13, weight: .medium))
-                .fixedSize(horizontal: false, vertical: true)
-            if !done {
-                Button("Keep It Like This", action: complete)
-                    .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
-                    .padding(.top, 4)
-            }
-        }
-    }
-}
+// The "Make it look like you" card: where the tabs, the address bar and the sidebar go. The picture shows the choices,
+// and the window only changes on Apply: this card is on a page of that window, which would move under the pointer with
+// every click. Colour, light or dark and the rest are in Settings.
 
 struct LookPanel: View {
+    /// The card cuts its hero off at the edges, so the window's shadow gets its room above in here.
+    static let shadowRoom: CGFloat = 12
+
+    /// The choices go in rows instead of side by side.
+    let narrow: Bool
+    let done: Bool
     let complete: () -> Void
     @Environment(Browser.self) private var browser
-    @AppStorage(BrowsaAppearance.key) private var appearance = ""
+    /// The choices since the last Apply, or nil with none.
+    @State private var draft: LayoutPreferences?
     @State private var debug = WelcomeDebug.shared
 
     private var library: Library { browser.library }
-    /// A private Space has no colour of its own.
-    private var space: Space { browser.currentSpace.isPrivate ? browser.regularSpaces[0] : browser.currentSpace }
+    private var layout: LayoutPreferences { draft ?? library.layoutPreferences }
+    private var isChanged: Bool { layout != library.layoutPreferences }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                ForEach(TabStyle.allCases) { style in
-                    TabStyleButton(style: style, tint: SpacePalette.color(for: space), selected: current == style) { use(style) }
-                }
-            }
-            Divider()
-            row("Colour") {
-                HStack(spacing: 9) { ForEach(SpacePalette.presets, id: \.name) { swatch($0.name, $0.hue) } }
-            }
-            row("Appearance") {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach([AppearanceChoice.auto, .light, .dark], id: \.self) { Text($0.title).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-            }
-            row("Liquid Glass") {
-                Toggle("Liquid Glass", isOn: Binding(get: { library.liquidGlass }, set: { on in
-                    withAnimation(Motion.snappy) { library.setLiquidGlassMaster(on) }
-                    complete()
-                }))
-                .toggleStyle(.switch).controlSize(.small).labelsHidden()
-            }
+        VStack(spacing: 16) {
+            picture
+            choices.frame(maxHeight: .infinity, alignment: .top)
+            footer
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(.background.opacity(0.7), in: .rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
-        .padding(.vertical, 20)
-        .padding(.trailing, 20)
-        .onChange(of: appearance) {
-            let value = appearance
-            // After the control has moved: every window redraws at once.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { BrowsaAppearance.apply(value) }
-            complete()
-        }
+        .padding(EdgeInsets(top: Self.shadowRoom, leading: 20, bottom: 20, trailing: 20))
         .onChange(of: debug.act?.id) {
-            guard let act = debug.act, act.stop == .look, let style = act.choice.flatMap(TabStyle.init(rawValue:)) else { return }
-            use(style)
+            guard let act = debug.act, act.stop == .look else { return }
+            if act.choice == "apply" { apply() }
+            if act.choice == "reset" { reset() }
+            if let layout = act.choice.flatMap(TabLayout.init(rawValue:)) { choice(\.tabLayout).wrappedValue = layout }
+            if let density = act.choice.flatMap(TabDensity.init(rawValue:)) { choice(\.tabDensity).wrappedValue = density }
         }
     }
 
-    private func row(_ title: LocalizedStringKey, @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 12) {
-            Text(title).font(.system(size: 12.5, weight: .medium))
+    /// The top of the window, which is where the choices show, fading out below.
+    private var picture: some View {
+        Color.clear
+            .frame(height: narrow ? 170 : 250)
+            .overlay(alignment: .top) {
+                LayoutPicture(space: browser.currentSpace, layout: layout, glass: library.liquidGlassConfiguration)
+                    .aspectRatio(WindowPlan.size, contentMode: .fill)
+            }
+            .mask {
+                LinearGradient(stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .padding([.horizontal, .top], -20)   // Room for the window's shadow.
+            }
+    }
+
+    // MARK: The choices
+
+    /// The sidebar's is last, so the others stay where they are when it goes.
+    @ViewBuilder private var choices: some View {
+        if narrow {
+            VStack(spacing: 8) { options }
+        } else {
+            HStack(spacing: 28) {
+                options
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder private var options: some View {
+        option("Tabs") {
+            GlassTabs(selection: choice(\.tabLayout), options: [.sidebar, .top], size: .small) {
+                $0 == .top ? String(localized: "Traditional") : String(localized: "Sidebar")
+            }
+        }
+        option("Address Bar") {
+            // A collapsed sidebar has one place for it. The rest are dimmed, so the sidebar's choice doesn't move.
+            let isFixed = layout.addressBarPlacements.count == 1
+            GlassTabs(selection: choice(\.addressBarPlacement),
+                      options: isFixed ? [.sidebar, .top, .floating, .integrated] : layout.addressBarPlacements, size: .small) { $0.title }
+                .disabled(isFixed)
+                .opacity(isFixed ? 0.45 : 1)
+        }
+        if layout.tabLayout == .sidebar {
+            option("Sidebar") {
+                GlassTabs(selection: choice(\.tabDensity), options: [.comfortable, .compact], size: .small) {
+                    $0 == .compact ? String(localized: "Collapsed") : String(localized: "Expanded")
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private func option(_ title: LocalizedStringKey, @ViewBuilder control: () -> some View) -> some View {
+        let label = Text(title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+        if narrow {
+            HStack(spacing: 8) {
+                label
+                Spacer(minLength: 0)
+                control()
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                label.padding(.leading, 4)
+                control()
+            }
+        }
+    }
+
+    /// One choice in the draft. A layout that can't be is put right as the window would.
+    private func choice<Value: Equatable>(_ path: WritableKeyPath<LayoutPreferences, Value>) -> Binding<Value> {
+        Binding(get: { layout[keyPath: path] }, set: { value in
+            var next = layout
+            next[keyPath: path] = value
+            next = next.validated()
+            withAnimation(Motion.snappy) { draft = next == library.layoutPreferences ? nil : next }
+        })
+    }
+
+    // MARK: Apply
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Text(isChanged ? String(localized: "Your window changes when you apply this.")
+                 : done ? String(localized: "Looking good. You can change it any time in Settings.")
+                 : String(localized: "Pick what you like, or leave it as it is."))
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .contentTransition(.opacity)
+                .padding(.leading, narrow ? 0 : 4)
             Spacer(minLength: 0)
-            control()
+            if isChanged {
+                Button("Reset", action: reset)
+                    .buttonStyle(.glass)
+                Button("Apply", action: apply)
+                    .buttonStyle(.glassProminent)
+            } else if !done {
+                Button("Keep It Like This", action: complete)
+                    .buttonStyle(.glass)
+            }
         }
-        .frame(height: 24)
+        .buttonBorderShape(.capsule).controlSize(.large)
+        .frame(height: 34)
     }
 
-    // MARK: Tabs
+    private func reset() { withAnimation(Motion.snappy) { draft = nil } }
 
-    private var current: TabStyle {
-        switch library.toolbarLayout {
-        case .single, .multiple: .sidebar
-        case .collapsed: .collapsed
-        case .tabBarOnly: .top
-        }
-    }
-
-    private func use(_ style: TabStyle) {
-        if style != current {
-            withAnimation(Motion.snappy) { library.toolbarLayout = [.sidebar: .single, .collapsed: .collapsed, .top: .tabBarOnly][style]! }
+    private func apply() {
+        let next = layout
+        withAnimation(Motion.snappy) {
+            // The tabs first: the others are held to what fits them.
+            library.tabLayout = next.tabLayout
+            library.tabDensity = next.tabDensity
+            library.addressBarPlacement = next.addressBarPlacement
+            draft = nil
         }
         complete()
-    }
-
-    // MARK: Colour
-
-    private func swatch(_ name: String, _ hue: Double) -> some View {
-        let chosen = space.themeHue == hue && space.themeMix == nil
-        return Button {
-            withAnimation(Motion.snappy) {
-                space.themeHue = hue
-                space.themeMix = nil
-            }
-            browser.scheduleSave()
-            complete()
-        } label: {
-            Circle()
-                .fill(LinearGradient(colors: SpacePalette.swatch([ThemePoint(hue: hue)]), startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 18, height: 18)
-                .overlay(Circle().strokeBorder(.primary.opacity(chosen ? 0.6 : 0), lineWidth: 2).padding(-3))
-                .modifier(HoverGrow(isOff: chosen))
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .help(Text(LocalizedStringResource(stringLiteral: name)))
-        .accessibilityLabel(Text(LocalizedStringResource(stringLiteral: name)))
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-}
-
-private enum TabStyle: String, CaseIterable, Identifiable {
-    case sidebar, collapsed, top
-    var id: String { rawValue }
-    var title: LocalizedStringKey {
-        switch self {
-        case .sidebar: "Sidebar"
-        case .collapsed: "Collapsed"
-        case .top: "Top"
-        }
-    }
-}
-
-/// A small window with its tabs where this choice puts them, in the Space's own colour.
-private struct TabStyleButton: View {
-    let style: TabStyle
-    let tint: Color
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                picture
-                    .frame(height: 72)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(selected ? tint : .primary.opacity(hovering ? 0.3 : 0.12), lineWidth: selected ? 2 : 1)
-                    }
-                Text(style.title)
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .primary : .secondary)
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var picture: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(selected ? 0.3 : 0.16))
-            Group {
-                if style == .top {
-                    VStack(spacing: 5) {
-                        HStack(spacing: 4) { ForEach(0..<3, id: \.self) { tab($0).frame(width: 24, height: 8) }; Spacer(minLength: 0) }
-                        page
-                    }
-                } else {
-                    HStack(spacing: 5) {
-                        VStack(spacing: 4) { ForEach(0..<4, id: \.self) { tab($0).frame(height: 8) }; Spacer(minLength: 0) }
-                            .frame(width: style == .sidebar ? 32 : 9)
-                        page
-                    }
-                }
-            }
-            .padding(6)
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func tab(_ i: Int) -> some View {
-        RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(i == 0 ? tint : tint.opacity(0.35))
-    }
-
-    private var page: some View {
-        // The picture's corner less its padding, so the two run parallel.
-        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.background)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

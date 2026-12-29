@@ -16,9 +16,9 @@ enum PrivacySwitches {
     static func withoutClickIDs(_ url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let items = parts.queryItems, items.contains(where: { clickIDs.contains($0.name.lowercased()) }) else { return nil }
+              let items = parts.percentEncodedQueryItems, items.contains(where: { clickIDs.contains($0.name.lowercased()) }) else { return nil }
         let kept = items.filter { !clickIDs.contains($0.name.lowercased()) }
-        parts.queryItems = kept.isEmpty ? nil : kept
+        parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept
         return parts.url
     }
 

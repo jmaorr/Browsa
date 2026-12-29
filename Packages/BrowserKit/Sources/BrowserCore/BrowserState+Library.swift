@@ -31,6 +31,7 @@ extension BrowserState {
         if space.isPrivate { closePrivateTabs(); return }
         let tabs = space.allTabs
         guard SpaceRules.delete(space, from: &spaces, settings: &settings, selected: &selectedSpaceID) else { return }
+        favorites.removeAll { $0.spaceID == space.id }
         tabs.forEach { pool.remove($0.id) }
         onIntendedBulkRemoval?()
         scheduleSave()
@@ -134,9 +135,9 @@ extension BrowserState {
 
     // MARK: Favourites
 
-    public func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: FavoriteRules.shown(favorites, in: currentSpace.id)) }
+    public func isFavorite(_ url: URL) -> Bool { FavoriteRules.isFavorite(url, in: FavoriteRules.shown(favorites, in: currentSpace.id, of: spaces)) }
 
-    public var sortedFavorites: [Favorite] { FavoriteRules.sorted(FavoriteRules.shown(favorites, in: currentSpace.id)) }
+    public var sortedFavorites: [Favorite] { FavoriteRules.sorted(FavoriteRules.shown(favorites, in: currentSpace.id, of: spaces)) }
 
     public func addFavorite(url: URL, title: String) {
         guard FavoriteRules.add(url: url, title: title, to: &favorites, in: currentSpace.id) != nil else {

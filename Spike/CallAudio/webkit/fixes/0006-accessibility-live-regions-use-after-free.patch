@@ -1,0 +1,456 @@
+From 7ef04786a63369f0aa7907109862921191cfc56c Mon Sep 17 00:00:00 2001
+From: Kristian Monsen <k_monsen@apple.com>
+Date: Wed, 4 Nov 2026 20:53:00 +0000
+Subject: [PATCH] Copy accessibility children before walking them, including
+ live regions
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Apple's message:
+
+AX: Use-after-free in AXLiveRegionManager::buildLiveRegionSnapshot iterating a live accessibility children vector freed by aria-owns re-entrancy
+https://bugs.webkit.org/show_bug.cgi?id=330075
+rdar://190926070
+
+Reviewed by Dominic Mazzoni.
+
+Iterating a copy moves the loop's cached begin()/end() off m_children, so clearChildren()
+freeing that buffer mid-walk can no longer dangle them — and the copy's Ref elements
+keep each child alive for the rest of the walk.
+
+Test: sar4/accessibility/live-region-aria-owns-descendant-crash.html
+
+* LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash-expected.txt: Added.
+* LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash.html: Added.
+* Source/WebCore/accessibility/AXCoreObject.cpp:
+(WebCore::AXCoreObject::ariaTreeRows):
+(WebCore::AXCoreObject::isActiveDescendantOfFocusedContainer const): Deleted.
+(WebCore::AXCoreObject::supportsARIARoleDescription const): Deleted.
+(WebCore::AXCoreObject::supportsRangeValue const): Deleted.
+(WebCore::AXCoreObject::supportsRequiredAttribute const): Deleted.
+(WebCore::AXCoreObject::isRootWebArea const): Deleted.
+(WebCore::AXCoreObject::isRadioInput const): Deleted.
+(WebCore::AXCoreObject::popupValueString const): Deleted.
+(WebCore::AXCoreObject::selfOrAncestorLinkHasPopup const): Deleted.
+(WebCore::AXCoreObject::defaultOrientation const): Deleted.
+(WebCore::AXCoreObject::orientation const): Deleted.
+(WebCore::AXCoreObject::sortDirectionIncludingAncestors const): Deleted.
+(WebCore::AXCoreObject::tableLevel const): Deleted.
+(WebCore::AXCoreObject::columnHeader): Deleted.
+(WebCore::AXCoreObject::rowHeader): Deleted.
+(WebCore::AXCoreObject::columnHeaders): Deleted.
+(WebCore::AXCoreObject::rowGroupAncestorID const): Deleted.
+(WebCore::AXCoreObject::isTableCellInSameRowGroup): Deleted.
+(WebCore::AXCoreObject::isReplacedElement const): Deleted.
+(WebCore::AXCoreObject::revealableContainers): Deleted.
+(WebCore::AXCoreObject::containsOnlyStaticText const): Deleted.
+(WebCore::AXCoreObject::supportsPath const): Deleted.
+(WebCore::AXCoreObject::roleDescription): Deleted.
+(WebCore::AXCoreObject::ariaLandmarkRoleDescription const): Deleted.
+(WebCore::AXCoreObject::supportsDatetimeAttribute const): Deleted.
+(WebCore::AXCoreObject::blockquoteLevel const): Deleted.
+(WebCore::AXCoreObject::headingLevel const): Deleted.
+(WebCore::AXCoreObject::hierarchicalLevel const): Deleted.
+(WebCore::AXCoreObject::supportsPressAction const): Deleted.
+(WebCore::AXCoreObject::supportsActiveDescendant const): Deleted.
+(WebCore::AXCoreObject::activeDescendant const): Deleted.
+(WebCore::AXCoreObject::selfOrFirstTextDescendant): Deleted.
+(WebCore::AXCoreObject::selectedCells): Deleted.
+(WebCore::AXCoreObject::languageIncludingAncestors const): Deleted.
+(WebCore::isVisibleText): Deleted.
+(WebCore::isDescriptiveText): Deleted.
+(WebCore::AXCoreObject::descriptionAttributeValue const): Deleted.
+(WebCore::AXCoreObject::helpTextAttributeValue const): Deleted.
+(WebCore::AXCoreObject::title const): Deleted.
+(WebCore::AXCoreObject::titleUIElement const): Deleted.
+(WebCore::AXCoreObject::expandedTextValue const): Deleted.
+(WebCore::AXCoreObject::supportsExpandedTextValue const): Deleted.
+(WebCore::AXCoreObject::linkedObjects const): Deleted.
+(WebCore::AXCoreObject::appendRadioButtonDescendants const): Deleted.
+(WebCore::AXCoreObject::appendRadioButtonGroupMembers const): Deleted.
+(WebCore::AXCoreObject::roleSpecificUnignoredParent const): Deleted.
+(WebCore::AXCoreObject::parentObjectUnignored const): Deleted.
+(WebCore::AXCoreObject::detailsAncestor const): Deleted.
+(WebCore::AXCoreObject::partialOrder): Deleted.
+(WebCore::LineDecorationStyle::LineDecorationStyle): Deleted.
+(WebCore::LineDecorationStyle::debugDescription const): Deleted.
+(WebCore::AXCoreObject::infoStringForTesting): Deleted.
+(WebCore::AXCoreObject::findMatchingObjectsWithin): Deleted.
+(WebCore::Accessibility::createPlatformRoleMap): Deleted.
+(WebCore::Accessibility::initializeRoleMap): Deleted.
+(WebCore::Accessibility::roleToPlatformString): Deleted.
+(WebCore::Accessibility::inRenderTreeOrStyleUpdate): Deleted.
+(WebCore::Accessibility::defaultColor): Deleted.
+(WebCore::Accessibility::performCustomActionPress): Deleted.
+* Source/WebCore/accessibility/AXLiveRegionManager.cpp:
+(WebCore::AXLiveRegionManager::buildLiveRegionSnapshot const):
+* Source/WebCore/accessibility/AccessibilityObject.cpp:
+(WebCore::AccessibilityObject::disclosedRows):
+(WebCore::AccessibilityObject::localizedActionVerb const): Deleted.
+(WebCore::AccessibilityObject::actionVerb const): Deleted.
+(WebCore::AccessibilityObject::explicitInvalidStatus const): Deleted.
+(WebCore::AccessibilityObject::currentState const): Deleted.
+(WebCore::AccessibilityObject::isModalDescendant const): Deleted.
+(WebCore::AccessibilityObject::isModalNode const): Deleted.
+(WebCore::nearestRendererFromNode): Deleted.
+(WebCore::zIndexFromRenderer): Deleted.
+(WebCore::AccessibilityObject::ignoredFromModalPresence const): Deleted.
+(WebCore::AccessibilityObject::hasAttribute const): Deleted.
+(WebCore::AccessibilityObject::getAttribute const): Deleted.
+(WebCore::AccessibilityObject::getAttributeTrimmed const): Deleted.
+(WebCore::AccessibilityObject::replaceTextInRange): Deleted.
+(WebCore::AccessibilityObject::insertText): Deleted.
+(WebCore::initializeAriaRoleMap): Deleted.
+(WebCore::ariaRoleMap): Deleted.
+(WebCore::reverseAriaRoleMap): Deleted.
+(WebCore::AccessibilityObject::ariaRoleToWebCoreRole): Deleted.
+(WebCore::AccessibilityObject::computedRoleString const): Deleted.
+(WebCore::AccessibilityObject::updateRole): Deleted.
+(WebCore::AccessibilityObject::subrolePlatformString const): Deleted.
+(WebCore::AccessibilityObject::embeddedImageDescription const): Deleted.
+(WebCore::imageFromRenderer): Deleted.
+(WebCore::AccessibilityObject::imageDataSize const): Deleted.
+(WebCore::AccessibilityObject::imageData const): Deleted.
+(WebCore::AccessibilityObject::isLoaded const): Deleted.
+(WebCore::AccessibilityObject::rendererOrNearestAncestor const): Deleted.
+(WebCore::AccessibilityObject::style const): Deleted.
+(WebCore::AccessibilityObject::isValueAutofillAvailable const): Deleted.
+(WebCore::AccessibilityObject::valueAutofillButtonType const): Deleted.
+(WebCore::AccessibilityObject::isSelected const): Deleted.
+(WebCore::AccessibilityObject::selectedOptionCheckmark const): Deleted.
+(WebCore::AccessibilityObject::isTabItemSelected const): Deleted.
+(WebCore::AccessibilityObject::textLength const): Deleted.
+(WebCore::AccessibilityObject::textContent const): Deleted.
+(WebCore::AccessibilityObject::placeholderValue const): Deleted.
+(WebCore::AccessibilityObject::supportsARIAAttributes const): Deleted.
+(WebCore::AccessibilityObject::elementAccessibilityHitTest const): Deleted.
+(WebCore::AccessibilityObject::focusedUIElement const): Deleted.
+(WebCore::AccessibilityObject::focusedUIElementInAnyLocalFrame const): Deleted.
+(WebCore::AccessibilityObject::setSelectedRows): Deleted.
+(WebCore::AccessibilityObject::setFocused): Deleted.
+(WebCore::AccessibilityObject::sortDirection const): Deleted.
+(WebCore::AccessibilityObject::supportsHasPopup const): Deleted.
+(WebCore::AccessibilityObject::popupValue const): Deleted.
+(WebCore::AccessibilityObject::supportsSetSize const): Deleted.
+(WebCore::AccessibilityObject::supportsPosInSet const): Deleted.
+(WebCore::AccessibilityObject::setSize const): Deleted.
+(WebCore::AccessibilityObject::posInSet const): Deleted.
+(WebCore::AccessibilityObject::identifierAttribute const): Deleted.
+(WebCore::AccessibilityObject::classList const): Deleted.
+(WebCore::AccessibilityObject::extendedDescription const): Deleted.
+(WebCore::AccessibilityObject::supportsPressed const): Deleted.
+(WebCore::AccessibilityObject::supportsExpanded const): Deleted.
+(WebCore::AccessibilityObject::loadingProgress const): Deleted.
+(WebCore::AccessibilityObject::isExpanded const): Deleted.
+(WebCore::AccessibilityObject::checkboxOrRadioValue const): Deleted.
+(WebCore::AccessibilityObject::resolvedEditingStyles const): Deleted.
+(WebCore::computeBestScrollOffset): Deleted.
+(WebCore::AccessibilityObject::isOnScreen const): Deleted.
+(WebCore::AccessibilityObject::scrollToMakeVisible const): Deleted.
+(WebCore::AccessibilityObject::scrollToMakeVisibleWithSubFocus const): Deleted.
+(WebCore::AccessibilityObject::unobscuredContentRect const): Deleted.
+(WebCore::AccessibilityObject::scrollToGlobalPoint const): Deleted.
+(WebCore::AccessibilityObject::scrollAreaAndAncestor const): Deleted.
+(WebCore::AccessibilityObject::scrollableAreaAncestor const): Deleted.
+(WebCore::AccessibilityObject::scrollPosition const): Deleted.
+(WebCore::AccessibilityObject::scrollVisibleContentRect const): Deleted.
+(WebCore::AccessibilityObject::scrollContentsSize const): Deleted.
+(WebCore::AccessibilityObject::scrollByPage const): Deleted.
+(WebCore::AccessibilityObject::includeIgnoredInCoreTree const): Deleted.
+(WebCore::AccessibilityObject::pressedIsPresent const): Deleted.
+(WebCore::AccessibilityObject::textIteratorBehaviorForTextRange const): Deleted.
+(WebCore::AccessibilityObject::buttonRoleType const): Deleted.
+(WebCore::AccessibilityObject::inputType const): Deleted.
+(WebCore::AccessibilityObject::isARIAHidden const): Deleted.
+(WebCore::AccessibilityObject::isShowingValidationMessage const): Deleted.
+(WebCore::AccessibilityObject::validationMessage const): Deleted.
+(WebCore::AccessibilityObject::defaultObjectInclusion const): Deleted.
+(WebCore::AccessibilityObject::isWithinHiddenWebArea const): Deleted.
+(WebCore::AccessibilityObject::isIgnored const): Deleted.
+(WebCore::AccessibilityObject::cachedIsIgnored const): Deleted.
+(WebCore::AccessibilityObject::isIgnoredWithoutCache const): Deleted.
+(WebCore::AccessibilityObject::recomputeIsIgnoredForDescendants): Deleted.
+(WebCore::AccessibilityObject::elementsFromAttribute const): Deleted.
+(WebCore::AccessibilityObject::preventKeyboardDOMEventDispatch const): Deleted.
+(WebCore::AccessibilityObject::setPreventKeyboardDOMEventDispatch): Deleted.
+(WebCore::AccessibilityObject::radioGroupAncestor const): Deleted.
+(WebCore::AccessibilityObject::isStyleFormatGroup const): Deleted.
+(WebCore::AccessibilityObject::isKeyboardFocusable const): Deleted.
+(WebCore::AccessibilityObject::isContainedBySecureField const): Deleted.
+(WebCore::AccessibilityObject::relatedObjects const): Deleted.
+(WebCore::AccessibilityObject::shouldFocusActiveDescendant const): Deleted.
+(WebCore::AccessibilityObject::ariaRoleHasPresentationalChildren const): Deleted.
+(WebCore::AccessibilityObject::computeIsIgnoredFromParentData): Deleted.
+(WebCore::AccessibilityObject::setIsIgnoredFromParentDataForChild): Deleted.
+(WebCore::AccessibilityObject::innerHTML const): Deleted.
+(WebCore::AccessibilityObject::outerHTML const): Deleted.
+(WebCore::AccessibilityObject::ignoredByRowAncestor const): Deleted.
+(WebCore::AccessibilityObject::containingWebArea const): Deleted.
+* Source/WebCore/accessibility/AccessibilityRenderObject.cpp:
+(WebCore::AccessibilityRenderObject::updateRoleAfterChildrenCreation):
+(WebCore::AccessibilityRenderObject::addChildren): Deleted.
+(WebCore::AccessibilityRenderObject::setAccessibleName): Deleted.
+(WebCore::AccessibilityRenderObject::hasBoldFont const): Deleted.
+(WebCore::AccessibilityRenderObject::hasItalicFont const): Deleted.
+(WebCore::AccessibilityRenderObject::hasPlainText const): Deleted.
+(WebCore::AccessibilityRenderObject::hasSameFont): Deleted.
+(WebCore::AccessibilityRenderObject::isApplePayButton const): Deleted.
+(WebCore::AccessibilityRenderObject::applePayButtonType const): Deleted.
+(WebCore::AccessibilityRenderObject::hasSameFontColor): Deleted.
+(WebCore::AccessibilityRenderObject::hasSameStyle): Deleted.
+(WebCore::AccessibilityRenderObject::hasUnderline const): Deleted.
+(WebCore::AccessibilityRenderObject::secureFieldValue const): Deleted.
+(WebCore::AccessibilityRenderObject::getScrollableAreaIfScrollable const): Deleted.
+(WebCore::AccessibilityRenderObject::scrollTo const): Deleted.
+(WebCore::AccessibilityRenderObject::localRect const): Deleted.
+(WebCore::AccessibilityRenderObject::isIgnoredElementWithinMathTree const): Deleted.
+(WebCore::AccessibilityRenderObject::interactiveVideoDuration const): Deleted.
+(WebCore::AccessibilityRenderObject::toggleMute): Deleted.
+(WebCore::AccessibilityRenderObject::isPlaying const): Deleted.
+(WebCore::AccessibilityRenderObject::isMuted const): Deleted.
+(WebCore::AccessibilityRenderObject::isMediaObject const): Deleted.
+(WebCore::AccessibilityRenderObject::isAutoplayEnabled const): Deleted.
+(WebCore::AccessibilityRenderObject::enterFullscreen const): Deleted.
+* Source/WebCore/inspector/InspectorAuditAccessibilityObject.cpp:
+(WebCore::addChildren):
+(WebCore::InspectorAuditAccessibilityObject::getChildNodes): Deleted.
+(WebCore::InspectorAuditAccessibilityObject::getComputedProperties): Deleted.
+(WebCore::InspectorAuditAccessibilityObject::getControlledNodes): Deleted.
+(WebCore::InspectorAuditAccessibilityObject::getFlowedNodes): Deleted.
+(WebCore::InspectorAuditAccessibilityObject::getMouseEventNode): Deleted.
+(WebCore::InspectorAuditAccessibilityObject::getOwnedNodes): Deleted.
+(WebCore::InspectorAuditAccessibilityObject::getParentNode): Deleted.
+(WebCore::InspectorAuditAccessibilityObject::getSelectedChildNodes): Deleted.
+
+Identifier: 321067.720@safari-7626-branch
+(cherry picked from commit 359e43e1fd416e998bdc44c6b7580b330bd0a7f7)
+---
+ ...on-aria-owns-descendant-crash-expected.txt |   9 ++
+ ...ive-region-aria-owns-descendant-crash.html | 107 ++++++++++++++++++
+ Source/WebCore/accessibility/AXCoreObject.cpp |   3 +-
+ .../accessibility/AXLiveRegionManager.cpp     |   9 +-
+ .../accessibility/AccessibilityObject.cpp     |   3 +-
+ .../AccessibilityRenderObject.cpp             |   3 +-
+ .../InspectorAuditAccessibilityObject.cpp     |   3 +-
+ 7 files changed, 130 insertions(+), 7 deletions(-)
+ create mode 100644 LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash-expected.txt
+ create mode 100644 LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash.html
+
+diff --git a/LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash-expected.txt b/LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash-expected.txt
+new file mode 100644
+index 00000000000..32fb222f42d
+--- /dev/null
++++ b/LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash-expected.txt
+@@ -0,0 +1,9 @@
++This tests that building a live region's snapshot does not keep using the region's children after they have been freed. A descendant of the region's aria-owned subtree is made to aria-own the region itself, so rebuilding that descendant while the snapshot walk iterates the region's children clears them mid-walk.
++
++
++PASS buildCount > 0 is true
++PASS if no crash.
++PASS successfullyParsed is true
++
++TEST COMPLETE
++
+diff --git a/LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash.html b/LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash.html
+new file mode 100644
+index 00000000000..944bbe463b9
+--- /dev/null
++++ b/LayoutTests/sar4/accessibility/live-region-aria-owns-descendant-crash.html
+@@ -0,0 +1,107 @@
++<!DOCTYPE HTML><!-- webkit-test-runner [ IsAriaLiveRegionManagementEnabled=true ] -->
++<html>
++<head>
++<script src="../../resources/js-test.js"></script>
++</head>
++<body>
++
++<script>
++var output = "This tests that building a live region's snapshot does not keep using the region's children after they have been freed. A descendant of the region's aria-owned subtree is made to aria-own the region itself, so rebuilding that descendant while the snapshot walk iterates the region's children clears them mid-walk.\n\n";
++
++var buildCount = 0;
++
++const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
++
++// Builds, inside the body:
++//     <div id=regionN aria-live=polite aria-owns="ownedN outerN"><span id=textN>hello</span></div>
++//     <div id=outerN role=group><div id=ownedN role=group><div id=innerN role=group></div></div></div>
++// role=group keeps the owned elements unignored, so they are real entries in the region's children.
++function build(i)
++{
++    const region = document.createElement("div");
++    region.id = "region" + i;
++    region.setAttribute("aria-live", "polite");
++    region.setAttribute("aria-owns", "owned" + i + " outer" + i);
++    const text = document.createElement("span");
++    text.id = "text" + i;
++    text.textContent = "hello";
++    region.appendChild(text);
++
++    const outer = document.createElement("div");
++    outer.id = "outer" + i;
++    outer.setAttribute("role", "group");
++    const owned = document.createElement("div");
++    owned.id = "owned" + i;
++    owned.setAttribute("role", "group");
++    const inner = document.createElement("div");
++    inner.id = "inner" + i;
++    inner.setAttribute("role", "group");
++    owned.appendChild(inner);
++    outer.appendChild(owned);
++
++    document.body.appendChild(region);
++    document.body.appendChild(outer);
++    return { region, text, outer, inner };
++}
++
++async function attempt(i)
++{
++    const { region, text, outer, inner } = build(i);
++
++    // Let the cache update build the region's children (the text, then its two aria-owned elements) and
++    // register it as a live region.
++    await sleep(80);
++    // A harmless text change rebuilds the snapshot once more, leaving the region clean and initialized.
++    text.firstChild.data = "hello " + i;
++    await sleep(80);
++
++    // Make a descendant of the region's owned subtree own the region. When the relations are rebuilt,
++    // "inner owns region" can be accepted first, in which case the region's own aria-owns is rejected as
++    // a cycle: the region keeps its stale children, with nothing dirtying it, while `inner` becomes its
++    // dirty owner.
++    inner.setAttribute("aria-owns", region.id);
++    const filler = document.createElement("div");
++    document.body.appendChild(filler); // Dirties the body, so the relations are rebuilt.
++    await sleep(120);
++
++    // A text change inside the region schedules a snapshot rebuild on the cache update timer without
++    // dirtying the region, so the walk iterates the region's stale children. Reaching `inner` rebuilds
++    // it, which re-inserts the region as its owned child and clears the region's children, freeing the
++    // vector the walk is iterating.
++    text.firstChild.data = "changed " + i;
++    await sleep(120);
++
++    buildCount += internals.liveRegionSnapshotBuildCount();
++    internals.resetLiveRegionSnapshotBuildCount();
++
++    // Clean up so the next attempt starts from fresh elements, and thus a fresh hash order.
++    region.remove();
++    outer.remove();
++    filler.remove();
++    await sleep(40);
++}
++
++async function runTest()
++{
++    // Make sure the accessibility tree exists, so that live regions are managed from here on.
++    accessibilityController.accessibleElementById("console");
++    await sleep(80);
++    internals.resetLiveRegionSnapshotBuildCount();
++
++    // The relations rebuild is hash-order dependent, so retry with fresh elements.
++    for (let i = 1; i <= 16; i++)
++        await attempt(i);
++
++    debug(output);
++    shouldBeTrue("buildCount > 0");
++    debug("PASS if no crash.");
++    finishJSTest();
++}
++
++if (window.accessibilityController && window.internals) {
++    window.jsTestIsAsync = true;
++    runTest();
++}
++</script>
++</body>
++</html>
+diff --git a/Source/WebCore/accessibility/AXCoreObject.cpp b/Source/WebCore/accessibility/AXCoreObject.cpp
+index cf10c5d25ec..6e24ba8e0c3 100644
+--- a/Source/WebCore/accessibility/AXCoreObject.cpp
++++ b/Source/WebCore/accessibility/AXCoreObject.cpp
+@@ -1190,7 +1190,8 @@ void AXCoreObject::ariaTreeRows(OrderedHashSet<Ref<AXCoreObject>>& rows, HashSet
+ 
+     // The ordering of rows is first DOM children *not* in aria-owns, followed by all specified
+     // in aria-owns.
+-    for (const auto& child : unignoredChildren()) {
++    auto childrenCopy = unignoredChildren();
++    for (const auto& child : childrenCopy) {
+         // Add tree items as the rows.
+         if (child->role() == AccessibilityRole::TreeItem) {
+             // Child appears both as a direct child and aria-owns, we should use the ordering as
+diff --git a/Source/WebCore/accessibility/AXLiveRegionManager.cpp b/Source/WebCore/accessibility/AXLiveRegionManager.cpp
+index 019b4505129..ee3c23b24a7 100644
+--- a/Source/WebCore/accessibility/AXLiveRegionManager.cpp
++++ b/Source/WebCore/accessibility/AXLiveRegionManager.cpp
+@@ -321,11 +321,13 @@ LiveRegionSnapshot AXLiveRegionManager::buildLiveRegionSnapshot(AccessibilityObj
+                 ++objectsVisited;
+ 
+                 descendants.add(descendant.objectID());
+-                for (auto& child : descendant.unignoredChildren())
++                auto childrenCopy = descendant.unignoredChildren();
++                for (auto& child : childrenCopy)
+                     collectDescendants(downcast<AccessibilityObject>(child.get()));
+             };
+ 
+-            for (auto& child : object.unignoredChildren())
++            auto childrenCopy = object.unignoredChildren();
++            for (auto& child : childrenCopy)
+                 collectDescendants(downcast<AccessibilityObject>(child.get()));
+ 
+             String text = object.announcementText();
+@@ -340,7 +342,8 @@ LiveRegionSnapshot AXLiveRegionManager::buildLiveRegionSnapshot(AccessibilityObj
+             snapshot.hasAnyText |= !text.isEmpty();
+             snapshot.objects.append({ object.objectID(), WTF::move(text), object.languageIncludingAncestors(), { }, object.isStaticText() });
+         } else {
+-            for (auto& child : object.unignoredChildren())
++            auto childrenCopy = object.unignoredChildren();
++            for (auto& child : childrenCopy)
+                 buildObjectList(downcast<AccessibilityObject>(child.get()));
+         }
+     };
+diff --git a/Source/WebCore/accessibility/AccessibilityObject.cpp b/Source/WebCore/accessibility/AccessibilityObject.cpp
+index 794d07af4f4..421b5992285 100644
+--- a/Source/WebCore/accessibility/AccessibilityObject.cpp
++++ b/Source/WebCore/accessibility/AccessibilityObject.cpp
+@@ -2895,7 +2895,8 @@ AXCoreObject::AccessibilityChildrenVector AccessibilityObject::disclosedRows()
+ {
+     AccessibilityChildrenVector result;
+ 
+-    for (const auto& obj : unignoredChildren()) {
++    auto childrenCopy = unignoredChildren();
++    for (const auto& obj : childrenCopy) {
+         // Add tree items as the rows.
+         if (obj->role() == AccessibilityRole::TreeItem)
+             result.append(obj);
+diff --git a/Source/WebCore/accessibility/AccessibilityRenderObject.cpp b/Source/WebCore/accessibility/AccessibilityRenderObject.cpp
+index d64ec1ceb63..f92d8c0c7f8 100644
+--- a/Source/WebCore/accessibility/AccessibilityRenderObject.cpp
++++ b/Source/WebCore/accessibility/AccessibilityRenderObject.cpp
+@@ -3037,7 +3037,8 @@ void AccessibilityRenderObject::updateRoleAfterChildrenCreation()
+     if (role == AccessibilityRole::Menu) {
+         // Elements marked as menus must have at least one menu item child.
+         bool hasMenuItemDescendant = false;
+-        for (const auto& child : unignoredChildren()) {
++        auto childrenCopy = unignoredChildren();
++        for (const auto& child : childrenCopy) {
+             if (child->isMenuItem()) {
+                 hasMenuItemDescendant = true;
+                 break;
+diff --git a/Source/WebCore/inspector/InspectorAuditAccessibilityObject.cpp b/Source/WebCore/inspector/InspectorAuditAccessibilityObject.cpp
+index 51a5d13d222..0326e2faa83 100644
+--- a/Source/WebCore/inspector/InspectorAuditAccessibilityObject.cpp
++++ b/Source/WebCore/inspector/InspectorAuditAccessibilityObject.cpp
+@@ -94,7 +94,8 @@ ExceptionOr<RefPtr<Node>> InspectorAuditAccessibilityObject::getActiveDescendant
+ 
+ static void addChildren(AXCoreObject& parentObject, Vector<Ref<Node>>& childNodes)
+ {
+-    for (const auto& childObject : parentObject.unignoredChildren()) {
++    auto childrenCopy = parentObject.unignoredChildren();
++    for (const auto& childObject : childrenCopy) {
+         if (RefPtr childNode = childObject->node())
+             childNodes.append(childNode.releaseNonNull());
+         else

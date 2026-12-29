@@ -65,6 +65,12 @@ final class SplitStore {
         }
     }
 
+    /// Puts back a split that was forgotten when its window closed, unless one of its tabs is in another by now.
+    func restore(_ group: Group) {
+        guard !groups.contains(where: { g in g.tabIDs.contains { group.tabIDs.contains($0) } }) else { return }
+        groups.append(group)
+    }
+
     /// Takes a tab out of its split. A split left with one tab ends.
     func remove(_ tabID: UUID) {
         guard let i = groups.firstIndex(where: { $0.tabIDs.contains(tabID) }) else { return }
@@ -76,19 +82,6 @@ final class SplitStore {
     /// Ends the split a tab is in. Its tabs stay open.
     func dissolve(containing tabID: UUID) {
         groups.removeAll { $0.tabIDs.contains(tabID) }
-    }
-
-    /// Cuts a split in two after `tabID`. A side with one tab left is no split any more.
-    func cut(after tabID: UUID) {
-        guard let g = groups.firstIndex(where: { $0.tabIDs.contains(tabID) }),
-              let i = groups[g].tabIDs.firstIndex(of: tabID) else { return }
-        let ids = groups[g].tabIDs
-        var next = groups
-        var old = next.remove(at: g)
-        old.widths = [:]
-        // With three panes at most, one side at most is still a split: it stays the same one, look and all.
-        next.append(contentsOf: [Array(ids[...i]), Array(ids[(i + 1)...])].filter { $0.count > 1 }.map { old.tabIDs = $0; return old })
-        groups = next
     }
 
     /// Moves a pane one place left (-1) or right (+1).
@@ -208,6 +201,13 @@ extension Browser {
             library.move(tab, before: after, pinned: anchor.isPinned, fallback: space)
         }
         if !tab.isPinned { tab.windowKey = windowKey }
+        // Into the same folder too, or out of the one it was in.
+        if !anchor.isPinned, tab.todayFolderID != anchor.todayFolderID {
+            let lines = todayLines(in: space, hiding: tab.id)
+            if let row = lines.firstIndex(where: { if case .tab(let t, _) = $0 { rowTabs(t).contains { $0.id == anchor.id } } else { false } }) {
+                self.place(tab, at: next == nil ? row + 1 : row, folder: anchor.todayFolderID, lines: lines, in: space)
+            }
+        }
         library.splits.join(tab.id, to: current.id, at: place)
         // Every pane of a split is shown together, so they all count as used now.
         for t in shownTabs { t.lastActive = .now }
@@ -267,13 +267,6 @@ extension Browser {
     /// Ends the split a tab is in. Every tab stays open, the one in front still showing.
     func separateSplit(containing tab: BrowserTab) {
         library.splits.dissolve(containing: tab.id)
-        scheduleSave()
-    }
-
-    /// Unlinks the panes on either side of a gutter: the one right after `tab`. The side with the tab
-    /// in front stays on screen, and the rest are tabs of their own again, just beside it in the list.
-    func unlinkSplit(after tab: BrowserTab) {
-        library.splits.cut(after: tab.id)
         scheduleSave()
     }
 

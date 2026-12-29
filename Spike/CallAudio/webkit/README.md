@@ -14,7 +14,24 @@ update `fixes/`, `WEBKIT_BASE`, `WEBKIT_COMMIT` and `WEBKIT_TREE` together.
 
 | fix | why |
 |---|---|
-| `0001-first-line-max-content-cache.patch` | a crash on pages with `::first-line` styles (telstra.com.au): the cached max-content line kept a style its layout box had freed |
+| `0001-wasm-to-js-restore-stack-pointer.patch` | CVE-2026-145397: a WebAssembly call into JavaScript could come back with the stack pointer moved. Apple's own fix, so far only on its Safari branch |
+| `0002-web-archive-geolocation-permission.patch` | CVE-2026-145406: a web archive could use a location permission given to the site it names. Apple's own fix, so far only on its Safari branch |
+| `0003-allowed-hosts-dns-prefetch.patch` | a page limited to certain hosts could still look up others by DNS prefetch |
+| `0004-text-track-cues-use-after-free.patch` | video text track cues used after they were freed |
+| `0005-accessibility-table-rows-use-after-free.patch` | accessibility: table rows used after they were freed |
+| `0006-accessibility-live-regions-use-after-free.patch` | accessibility: live regions used after they were freed |
+| `0007-web-extension-default-data-store.patch` | a web extension could end up with the wrong profile's website data |
+| `0008-webgl-uninitialized-texture.patch` | WebGL could give a page leftover memory as a texture |
+| `0009-content-rule-javascript-redirect.patch` | a content rule could redirect a request to a `javascript:` address |
+| `0010-background-image-renderer-type-check.patch` | a background drawn on an object of the wrong type. Probably CVE-2026-132514 |
+| `0011-permissions-policy-parser-bypass.patch` | an `allow` value that only starts like a feature's name (`fullscreen-x *`) turned the feature on |
+| `0012-cached-script-buffer-use-after-free.patch` | a script's source freed while a compiler thread still reads it |
+| `0013-model-external-files.patch` | a 3D model could name other files for the engine to read (macOS 27 build, where `<model>` is on) |
+
+0003 to 0013 are also Apple's own fixes from its Safari branch, with Apple's message kept in each patch.
+Drop each one when the base has it. The earlier `::first-line` crash fix (telstra.com.au) went that way in December
+2026: upstream's `a9c38fef445` (bug 332472) takes the style out of the cached line altogether, so the crash can't happen.
+Which Apple security fixes the base has, and how to check them for the next one: [SECURITY.md](SECURITY.md).
 
 1. Copy `BrowsaCallAudioInternalUnit.h`, `BrowsaSideSpeakers.h`, `../core/AudioTimeline.h` (as `BrowsaAudioTimeline.h`) and
    `../core/CallGuard.h` (as `BrowsaCallGuard.h`) into

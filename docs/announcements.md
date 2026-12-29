@@ -34,5 +34,6 @@ Closing a card, or using an `enable` button, hides that `id` for good, so give e
 - `video` is optional (https only). It's downloaded once before the card appears; muted, looping, 16:10.
 - The first button is the prominent one, at the right; the others are flat text links at the left. An `enable` button hides itself once all its plugins are on.
 - `enable` takes Library plugin ids from `LibraryCatalog.plugins` (Mac/Sources/Library/LibraryPage.swift).
-- `library` opens the Library, at `target` (a plugin or pack id) if given. `open` opens an https page.
+- `library` opens the Library, at `target` (a plugin or pack id) if given. `open` opens an https page, or `browsa://whats-new` for the What's New page in the app (1.5 and later).
 - Not shown in private windows.
+- With tabs across the top or a collapsed sidebar, the card sits over the page's bottom corner instead (1.5 and later).

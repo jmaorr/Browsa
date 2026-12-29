@@ -35,6 +35,22 @@ import Testing
         #expect(y == 5432)
     }
 
+    @Test func aStretchOfThePageTakesOnlyItsOwnScreenfuls() {
+        let plan = CaptureGeometry.tilePlan(from: 1000, to: 1900, pageHeight: 2000, viewportHeight: 800, pixelsPerUnit: 2)
+        #expect(plan.tiles == [
+            .init(scrollY: 1000, cropY: 0, height: 800, destinationY: 0),
+            .init(scrollY: 1200, cropY: 600, height: 100, destinationY: 800),
+        ])
+        #expect(plan.totalHeight == 900)
+        #expect(!plan.isTruncated)
+    }
+
+    @Test func aStretchSmallerThanTheWindowIsNotPaddedOut() {
+        let plan = CaptureGeometry.tilePlan(from: 1900, to: 2100, pageHeight: 2000, viewportHeight: 800, pixelsPerUnit: 2)
+        #expect(plan.tiles == [.init(scrollY: 1200, cropY: 700, height: 100, destinationY: 0)])
+        #expect(plan.totalHeight == 100)
+    }
+
     @Test func aVeryLongPageStopsAtTheCap() {
         // 20,000 pixels at 2 pixels a unit is 10,000 units of page.
         let plan = CaptureGeometry.tilePlan(contentHeight: 50_000, viewportHeight: 900, pixelsPerUnit: 2, maxPixelHeight: 20_000)
