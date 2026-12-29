@@ -15,15 +15,15 @@
   .md { display:flex; justify-content:space-between; text-align:center; } .md span { width:80px; } .md i { display:block; height:42px; border-radius:7px; margin-bottom:5px; } .md b { color:#1d1d1f; font-weight:600; } .md span:first-child i { box-shadow:0 0 0 2px #fff, 0 0 0 4.500px #4a86f7; }
 </style></head><body><div class="stage"><div class="wall"></div><div class="cam" id="cam"></div></div>
 <script>
-// A theme made by hand: one colour dragged round the wheel, a second and a third joined on, some grain. The window
-// takes each as it's made. Then a swipe to the next Space, which has its own.
+// The theme editor: one colour dragged round the wheel, a second and a third joined on, then three of the ready blends,
+// one colour of the last pulled somewhere new, and some grain. The window takes each. Then a swipe to the next Space.
 const win = new Win($("cam"), { page: wiki(), tabs: TABS.slice(0, 6) }), P = win.place("side");
 const next = [["linear.app", "My issues"], ["github.com", "Pull requests"], ["figma.com", "Icons"], ["notion.so", "Release notes"], ["vercel.com", "Deployments"]];
 const GRAIN = getComputedStyle(win.el.querySelector(".gr")).backgroundImage;
-win.el.insertAdjacentHTML("afterbegin", `<div class="th" id="th1"></div><div class="th" id="th2" style="background:linear-gradient(170deg,#a9dccb,#a5cbe6 55%,#b3bdf0)"></div>`);
+win.el.insertAdjacentHTML("afterbegin", `<div class="th" id="th1"></div><div class="th" id="th2" style="background:linear-gradient(170deg,#f3b3cf,#f5bfa6 55%,#f2dca0)"></div>`);
 win.el.insertAdjacentHTML("beforeend", next.map(([f, n], i) => `<div class="a tab" id="n${i}" style="width:246px;height:34px"><div class="bg" style="opacity:${i ? 0 : 1}"></div><span class="i" style="left:16px">${FAV(f)}</span><span class="l" style="left:34px">${n}</span></div>`).join(""));
 win.k.pg.insertAdjacentHTML("beforeend", `<div id="p2" style="position:absolute;inset:0;background:#fff">${site("linear")}</div>`);
-const SINGLE = [0, 28, 48, 125, 210, 236, 272, 322], BLEND = [[236, 300, 28], [340, 24], [48, 95], [100, 160], [165, 215], [200, 228, 265], [262, 330], [150, 215, 290]], hs = (h, s = 55, l = 56) => `hsl(${h} ${s}% ${l}%)`;
+const SINGLE = [0, 28, 48, 125, 210, 236, 272, 322], BLEND = [[236, 300, 28], [340, 24], [46, 110], [95, 165], [165, 208], [190, 225, 262], [262, 330], [150, 200, 290]], hs = (h, s = 55, l = 56) => `hsl(${h} ${s}% ${l}%)`;
 $("cam").insertAdjacentHTML("beforeend", `<div class="panel" id="panel"><div class="pad2" id="pad2"><div class="grn" id="g1" style='background:${GRAIN.replace(/'/g, "&#39;")}'></div><div class="wheel"></div><svg><path id="ln" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" opacity=".85"/></svg>
   ${[0, 1, 2].map((i) => `<div class="hd3" id="h${i}"></div>`).join("")}<div class="rb" style="left:12px;bottom:12px">−</div><div class="rb" style="right:12px;bottom:12px">+</div><div class="rb" style="right:12px;top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="position:static;width:14px;height:14px"><path d="M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-3"/></svg></div></div>
   <div class="sw">${SINGLE.map((h) => `<i style="background:${hs(h)}"></i>`).join("")}${BLEND.map((b) => `<i style="background:linear-gradient(135deg,${b.map((h) => hs(h, 58, 60)).join(",")})"></i>`).join("")}</div>
@@ -32,34 +32,37 @@ $("cam").insertAdjacentHTML("beforeend", `<div class="panel" id="panel"><div cla
   <div class="ring" id="ring" style="z-index:9"></div><div class="ptr" id="ptr" style="z-index:9">${POINTER("#161513")}</div>`);
 // Handles: where they are in the pad, and the colour there.
 const C = [132, 110], at = (a, r) => [C[0] + 94 * r * Math.cos((a * Math.PI) / 180), C[1] + 94 * r * Math.sin((a * Math.PI) / 180)], ORIGIN = [352, 50];
-const turned = (h, r, l) => `hsl(${h} ${(22 + 48 * r).toFixed(1)}% ${l}%)`;
-window.TOTAL = 10.4;
+const under = ([x, y]) => [((Math.atan2(y - C[1], x - C[0]) * 180) / Math.PI + 360) % 360, Math.hypot(x - C[0], y - C[1]) / 94];
+const turned = ([h, r], l) => `hsl(${h.toFixed(1)} ${(22 + 50 * r).toFixed(1)}% ${l}%)`;
+// What it's set to, from when, how long that takes to arrive, and how many colours it has.
+const SET = [[-1, 0.1, [[150, 0.55]]], [0.85, 0.9, [[236, 0.78]]], [2.15, 0.5, [[236, 0.78], [300, 0.7]]], [3.0, 0.5, [[236, 0.78], [300, 0.7], [28, 0.8]]], [4.1, 0.55, [[340, 0.85], [24, 0.9]]], [5.1, 0.55, [[165, 0.75], [208, 0.9]]], [6.1, 0.55, [[150, 0.75], [200, 0.7], [290, 0.75]]], [6.95, 0.7, [[150, 0.75], [200, 0.7], [334, 0.82]]]];
+// A colour that isn't there waits under the one before it.
+const full = (c) => [0, 1, 2].map((i) => [...at(...c[Math.min(i, c.length - 1)]), i < c.length ? 1 : 0]);
+window.TOTAL = 12;
 window.render = (t) => {
   win.show(P);
-  // First handle goes round; the second and third grow out of the one before and settle.
-  const a0 = mix(150, 236, eio(ph(t, 0.95, 1.15))), r0 = mix(0.55, 0.72, eio(ph(t, 0.95, 1.15)));
-  const j1 = eo(ph(t, 2.95, 0.55)), j2 = eo(ph(t, 4.15, 0.55)), a1 = mix(a0, 302, j1), a2 = mix(a1, 388, j2), r1 = mix(r0, 0.64, j1), r2 = mix(r1, 0.7, j2);
-  const H = [[a0, r0, 1], [a1, r1, j1], [a2, r2, j2]], pts = H.map(([a, r]) => at(a, r));
-  H.forEach(([a, r, o], i) => { const e = $("h" + i); e.style.left = pts[i][0] + "px"; e.style.top = pts[i][1] + "px"; e.style.opacity = o ? 1 : 0; e.style.background = turned(a, r, 57); e.style.transform = `scale(${o ? 1 : 0})`; });
-  $("ln").setAttribute("d", "M" + pts.map((p) => p.join(" ")).join("L"));
-  const line = (l) => `linear-gradient(170deg, ${H.map(([a, r], i) => turned(a, r, l) + " " + [2, 52, 100][i] + "%").join(",")})`;
-  $("th1").style.background = line(82); $("pad2").style.background = line(33).replace("170deg", "115deg");
-  const g = eio(ph(t, 5.45, 0.95)) * 0.62; win.el.querySelector(".gr").style.opacity = g * 1.5; $("g1").style.opacity = 0.2 + g * 1.2;
-  const N = 41, tint = turned(a0, 0.9, 38);
+  let pts = full(SET[0][2]);
+  for (const [from, d, c] of SET.slice(1)) { const m = eio(ph(t, from, d)), to = full(c); pts = pts.map((p, i) => p.map((v, k) => mix(v, to[i][k], m))); }
+  const H = pts.map(under), [hx0, hy0] = pts[0];
+  pts.forEach(([x, y, o], i) => { const e = $("h" + i); e.style.left = x + "px"; e.style.top = y + "px"; e.style.opacity = Math.min(1, o * 4); e.style.background = turned(H[i], 57); e.style.transform = `scale(${0.4 + 0.6 * o})`; });
+  $("ln").setAttribute("d", "M" + pts.map((p) => p.slice(0, 2).join(" ")).join("L"));
+  // With two colours the last stop is the second one, wherever the waiting third has got to.
+  const third = pts[2][2], stops = [2, mix(98, 50, third), 100], line = (l) => `linear-gradient(170deg, ${H.map((h, i) => turned(h, l) + " " + stops[i] + "%").join(",")})`;
+  $("th1").style.background = line(80); $("pad2").style.background = line(33).replace("170deg", "115deg");
+  const g = eio(ph(t, 8.15, 0.85)) * 0.62; win.el.querySelector(".gr").style.opacity = g * 1.5; $("g1").style.opacity = 0.2 + g * 1.2;
+  const N = 41, tint = turned([H[0][0], 0.9], 38);
   $("tk1").innerHTML = Array.from({ length: N }, (_, i) => `<i style="width:2.500px;height:${8 + 13 * Math.exp(-(((i - 16) / 2.2) ** 2))}px;background:${i <= 16 ? tint : "#d8d8da"}"></i>`).join("");
   const k = g * (N - 1); $("tk2").innerHTML = Array.from({ length: N }, (_, i) => { const s = 1.5 + 2.2 * (i / N) + 3 * Math.exp(-(((i - k) / 1.6) ** 2)); return `<i style="width:${s}px;height:${s}px;border-radius:50%;background:${i <= k ? tint : "#d2d2d5"};transform:translateY(${Math.sin(i * 2.3) * 4 * (i / N)}px)"></i>`; }).join("");
   // The editor closes, and the Spaces slide.
-  const shut = eio(ph(t, 6.85, 0.3)), pop = eo(ph(t, 0.15, 0.35)); $("panel").style.opacity = pop * (1 - shut); $("panel").style.transform = `scale(${0.94 + 0.06 * pop * (1 - shut)})`;
-  const m = eio(ph(t, 7.35, 0.7)); win.space = m > 0.5 ? 1 : 0;
+  const shut = eio(ph(t, 9.15, 0.3)), pop = eo(ph(t, 0.15, 0.35)); $("panel").style.opacity = pop * (1 - shut); $("panel").style.transform = `scale(${0.94 + 0.06 * pop * (1 - shut)})`;
+  const m = eio(ph(t, 9.6, 0.7)); win.space = m > 0.5 ? 1 : 0;
   for (let i = 0; i < 6; i++) { const p = P["t" + i]; win.set("t" + i, [p[0] - 262 * m, p[1], p[2], p[3], 1, 16, 1]); }
   next.forEach((_, i) => { $("n" + i).style.transform = `translate(${10 + 262 * (1 - m)}px,${P.t0[1] + 36 * i}px)`; $("n" + i).style.opacity = m ? 1 : 0; });
   $("th2").style.opacity = m; win.el.querySelector(".gr").style.opacity = g * 1.5 * (1 - m); $("p2").style.opacity = ph(m, 0.42, 0.16);
   const late = m > 0.5; win.k.ad.querySelector(".u").textContent = late ? "linear.app/browsa/my-issues" : "en.wikipedia.org/wiki/Lofoten"; const im = win.k.ad.querySelector("img"), want = late ? "linear.app" : "wikipedia.org"; if (!im.src.includes(want)) im.src = im.src.replace(late ? "wikipedia.org" : "linear.app", want);
-  const O = (p) => [ORIGIN[0] + p[0], ORIGIN[1] + p[1]], [hx, hy] = O(pts[0]), PLUS = O([239, 191]), gy = 34 + 16 + 216 + 16 + 74 + 17 + 25 + 22 + 17 + 25 + 9, gx = (f) => 352 + 264 * f;
-  point(t, [[0.3, 560, 420], [0.9, ...O(at(150, 0.55)), 1, 0.6], [2.75, ...PLUS, 1, 0.6], [3.95, ...PLUS, 1], [5.35, gx(0.02), gy, 1, 0.8], [6.4, gx(0.62), gy, 0, 0.95], [7.2, 170, 380, 0, 0.7]], 0.1, 8.6);
-  if (t >= 0.95 && t < 2.15) $("ptr").style.transform = `translate(${hx - 2}px,${hy - 2}px)`;
-  else if (t >= 2.15 && t < 2.75) { const f = eio(ph(t, 2.15, 0.6)); $("ptr").style.transform = `translate(${mix(hx, PLUS[0], f) - 2}px,${mix(hy, PLUS[1], f) - 2}px)`; }
-  follow(t, [[0, 400, 320, 1040], [8.2, 450, 320, 1180]], 1.2);
+  const O = (p) => [ORIGIN[0] + p[0], ORIGIN[1] + p[1]], PLUS = O([239, 191]), gy = 466, gx = (f) => 352 + 264 * f, blend = (i) => [374 + 31.43 * i, 336];
+  point(t, [[0.2, 560, 420], [0.8, ...O(at(150, 0.55)), 1, 0.5], [1.75, ...O(at(236, 0.78)), 0, 0.9], [2.1, ...PLUS, 1, 0.35], [2.95, ...PLUS, 1], [4.05, ...blend(1), 1, 0.6], [5.05, ...blend(4), 1, 0.5], [6.05, ...blend(7), 1, 0.5], [6.9, ...O(at(290, 0.75)), 1, 0.55], [7.65, ...O(at(334, 0.82)), 0, 0.7], [8.1, gx(0.02), gy, 1, 0.42], [9.0, gx(0.62), gy, 0, 0.85], [9.5, 170, 400, 0, 0.45]], 0.1, 10.6);
+  follow(t, [[0, 330, 306, 890], [10.4, 520, 320, 1180]], 1.2);
   $("cam").style.opacity = loopFade(t, TOTAL);
 };
 render(0);

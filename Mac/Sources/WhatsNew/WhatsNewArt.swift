@@ -1,8 +1,8 @@
 import SwiftUI
 import BrowserCore
 
-// The moving pictures on What's New: some made of the app's own parts, some short films. Each moves only while it's on screen in the window
-// in front, and holds still with Reduce Motion.
+// The moving pictures on What's New: some made of the app's own parts, some short films. Each moves only while it's on
+// screen in the window in front, and holds still with Reduce Motion.
 
 /// Tells a picture whether there's someone to see it move.
 private struct WhileSeen<Content: View>: View {
@@ -88,32 +88,6 @@ struct AppIconArt: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { StageColour(colours: [Color(Self.designs[scene].body)]) }
             .onChange(of: isMoving, initial: true) { if isMoving { player.play() } else { player.stop() } }
-        }
-    }
-}
-
-/// A window taking on one theme after another, over the theme's own colours.
-struct ThemesArt: View {
-    private struct Theme { let points: [ThemePoint]; let grain: Double }
-    private static let themes: [Theme] = zip(SpacePalette.mixes.map(\.points), [0.55, 0.0, 0.8, 0.3, 0.6, 0.0]).map(Theme.init)
-
-    var body: some View {
-        Scenes(count: Self.themes.count, every: 3.1) { scene, _ in
-            let theme = Self.themes[scene], colours = SpacePalette.swatch(theme.points)
-            WindowPicture(plan: WindowPlan(layout: .sidebar, density: .comfortable, address: .sidebar),
-                          glass: LiquidGlassConfiguration(isMasterOn: true), tint: colours.first ?? .clear, tintOpacity: 0.55)
-                .frame(width: 640, height: 640 * WindowPlan.size.height / WindowPlan.size.width)
-                // Close in on the sidebar: that's what a theme colours.
-                .padding(.leading, 40).padding(.top, 40)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background {
-                    ZStack {
-                        LinearGradient(colors: colours.count > 1 ? colours : colours + colours, startPoint: .topLeading, endPoint: .bottomTrailing)
-                        SurfaceGrain(amount: theme.grain)
-                    }
-                    .id(scene)
-                    .transition(.opacity)
-                }
         }
     }
 }

@@ -83,16 +83,16 @@ struct WhatsNewPage: View {
 
     private var appIcon: some View {
         WhatsNewCard(title: "Your own app icon", detail: "Eighteen patterns in any colour, or play one and stop it where you like it.",
-                     button: "Customise Icon") {
+                     button: "Customise Icon", artShape: Self.clip) {
             AppIconWindow.open()
         } art: { AppIconArt() }
     }
 
     private var themes: some View {
         WhatsNewCard(title: "Richer Space themes", detail: "Blend up to three colours, and add a little grain.",
-                     button: "Edit Spaces") {
+                     button: "Edit Spaces", artShape: Self.clip) {
             browser.library.openSettings(pane: "spaces")
-        } art: { ThemesArt() }
+        } art: { ClipArt(name: "space-themes") }
     }
 
     private func plugins(isNarrow: Bool) -> some View {

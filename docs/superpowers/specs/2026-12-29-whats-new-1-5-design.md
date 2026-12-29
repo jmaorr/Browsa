@@ -14,9 +14,9 @@ It never opens by itself. The card, Help › What's New and the command bar open
 |---|---|---|
 | New layouts | The window rearranging itself, live | Settings › Appearance |
 | Your own app icon | The icon's liquid, live, changing colour | The App Icon window |
-| Richer Space themes | A window taking on one theme after another, live | Settings › Spaces |
+| Richer Space themes | Clip: the theme editor, and the window taking each colour | Settings › Spaces |
 | New plugins | Clip: Scratchpad and Smart Folders | Library |
-| Lighter with lots of tabs | Clip: tabs going to rest | Settings › Tabs |
+| Lighter with lots of tabs | Clip: the Performance panel as tabs give their memory back | Settings › Tabs |
 | Tighter security | Clip: the lock, the question, the extension | Settings › Privacy |
 | Also in 1.5 | A short list | |
 
@@ -31,19 +31,21 @@ sidebar it sits over the page's bottom corner. It's published from `website/publ
 ## The clips
 
 Made with `website/scripts/whats-new-anim` like the others: 1600 × 1000, 30 frames a second, silent, looping. All six
-go on the website. The page in the app uses the last three, and its own live parts for the first three.
+go on the website. The page in the app uses the last four, and its own live parts for the first two.
 
 1. **Layouts** (10 s). One window, one page. The pointer picks Traditional: the tabs lift out of the sidebar and settle
    across the top. Then Floating: the address bar drops over the page. Then back, so it loops.
 2. **App icon** (8 s). The icon large, its liquid turning. The colour changes twice, then it's stopped at a moment
    and drops into the Dock.
-3. **Space themes** (9 s). The colour wheel: one circle, then a second and a third. The window takes each colour as it
-   comes. Grain slides up. A swipe shows the next Space in its own theme.
+3. **Space themes** (12 s). The theme editor, close up: one colour dragged round the wheel, a second and a third added,
+   then three of the ready blends, and one colour of the last pulled somewhere new. The window takes each as it comes.
+   Grain slides up. A swipe shows the next Space in its own theme.
 4. **Plugins** (11 s). An article; Scratchpad opens beside it and a line is typed. Then a loose handful of tabs gathers
    into a folder, which names itself and takes an icon.
-5. **Tabs at rest** (8 s). Every tab's page fanned out behind the window. A clock runs an hour, and the pages you haven't
-   looked at go back into their tabs one by one. A click on one brings its page back. The tabs themselves never change,
-   because in the app a resting tab looks like any other.
+5. **Tabs at rest** (11 s). The Performance panel while an hour goes by. Each tab you haven't looked at reaches the hour,
+   its bar empties and it leaves the list, and the memory chart steps down. Then the whole window: every tab is still in
+   the sidebar, and a click loads one again. The minutes beside each name, and the blue bar, are drawn for the film; the
+   rest is the app's own panel. (The first cut fanned the pages out behind the window, which looked like many windows.)
 6. **Security** (9 s). An address with no encryption: Browsa asks first. Then an extension that sees nothing until it's
    clicked.
 
