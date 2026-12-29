@@ -51,7 +51,13 @@ final class AppIconSwitcher {
 
     func start() {
         observer = SystemIconStyleObserver { [weak self] in self?.show() }
-        if let current, store.drawnBy != drawnBy { use(current) } else { show() }
+        if let current, store.drawnBy != drawnBy {
+            use(current)
+        } else {
+            // One this version can't draw: the Dock would show it only while Browsa is closed.
+            if current == nil, store.name != nil { store.clear() }
+            show()
+        }
     }
 
     /// Nil goes back to the standard icon.

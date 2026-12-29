@@ -21,7 +21,12 @@ enum AppIconWindow {
             window = w
         }
         // Closed, it starts again from the icon you have.
-        if window?.isVisible == false { window?.contentView = NSHostingView(rootView: AppIconEditor().followsReduceMotion()) }
+        if window?.isVisible == false {
+            let view = NSHostingView(rootView: AppIconEditor().followsReduceMotion())
+            // The preview's colour runs up under the title bar.
+            view.safeAreaRegions = []
+            window?.contentView = view
+        }
         window?.makeKeyAndOrderFront(nil)
     }
 
@@ -130,8 +135,8 @@ private struct AppIconEditor: View {
                 Divider()
                 footer
             }
+            .frame(width: 479)
         }
-        .ignoresSafeArea()
         .frame(width: 780, height: 540)
         .onChange(of: tab) {
             // There's nothing to change in the standard icon, so making one starts from the first ready-made.
@@ -194,6 +199,8 @@ private struct AppIconStage: View {
             LinearGradient(colors: [color.opacity(isDark ? 0.34 : 0.22), color.opacity(isDark ? 0.14 : 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .background(isDark ? Color(white: 0.12) : Color(white: 0.97))
         }
+        // The switch sits on the preview's backdrop, not the window's.
+        .environment(\.colorScheme, isDark ? .dark : .light)
     }
 }
 
@@ -264,7 +271,7 @@ private struct AppIconMaker: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 section("Shape") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 10), count: 6), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 8) {
                         ForEach(OrbShape.all) { orb in
                             OrbShapeButton(orb: orb, design: $design)
                         }
@@ -285,7 +292,7 @@ private struct AppIconMaker: View {
                     }
                 }
             }
-            .padding(.horizontal, 36)
+            .padding(.horizontal, 32)
             .padding(.vertical, 8)
         }
     }
@@ -353,7 +360,7 @@ private struct AppIconColorRow: View {
     ]
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 5) {
             ForEach(Self.choices, id: \.color) { choice in
                 AppIconColorButton(name: choice.name, color: choice.color, picked: $design.color)
             }
