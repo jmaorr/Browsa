@@ -211,7 +211,7 @@ final class TabController: EnginePageDelegate {
         let scheme = url.scheme?.lowercased() ?? ""
         guard request.isMainFrame || request.kind == .link else { return }
         if scheme == "mailto" {
-            // On the website you picked, beside this page, or in the app.
+            // On the website you picked (in its Space, if it has a rule), or in the app you picked.
             if let page = EmailLinks.page(for: url), let window {
                 window.newTab(url: page, isPrivate: tab.isPrivate, source: .link)
                 return

@@ -894,8 +894,8 @@ final class Browser {
         var target = space ?? currentSpace
         var routed: SpaceRouter.Match?
         if space == nil, !isPrivate, !currentSpace.isPrivate, let match = SpaceRouter.shared.match(for: url, in: regularSpaces),
-           match.space.id != currentSpace.id {
-            target = match.space
+           let home = regularSpaces.first(where: { $0.id == match.destination.spaceID }), home.id != currentSpace.id {
+            target = home
             routed = match
         }
         let from = currentSpace
@@ -910,7 +910,7 @@ final class Browser {
             tab = library.insertTab(url: url, in: target, isPrivate: isPrivate, source: source, for: self)
         }
         if shouldSelect { select(tab) }
-        if let routed { announceRoute(routed, tab: tab, from: from, quiet: shouldSelect) }
+        if let routed { announceRoute(routed, to: target, tab: tab, from: from, quiet: shouldSelect) }
         return tab
     }
 
@@ -938,11 +938,11 @@ final class Browser {
     }
 
     /// Says where a routed tab went. The first time a site moves, with a way to keep it where you were.
-    private func announceRoute(_ match: SpaceRouter.Match, tab: BrowserTab, from: Space, quiet: Bool) {
+    private func announceRoute(_ match: SpaceRouter.Match, to space: Space, tab: BrowserTab, from: Space, quiet: Bool) {
         let first = SpaceRouter.shared.shouldAnnounce(match.pattern)
         guard first || !quiet else { return }
-        guard first else { showToast(String(localized: "Opened in \(match.space.name)")); return }
-        showToast(String(localized: "Opened \(match.pattern) in \(match.space.name)"), actions: [
+        guard first else { showToast(String(localized: "Opened in \(space.name)")); return }
+        showToast(String(localized: "Opened \(match.pattern) in \(space.name)"), actions: [
             ToastAction(title: String(localized: "Keep in \(from.name)")) { [weak self] in
                 guard let self else { return }
                 SpaceRouter.shared.stop(match)
@@ -956,14 +956,12 @@ final class Browser {
     func openExternal(_ url: URL) {
         commandBar = nil
         let here = currentSpace.isPrivate ? regularSpaces[0] : currentSpace
-        let target: Space = switch AirTrafficControl.shared.destination(for: url, spaces: regularSpaces) {
-        case .space(let id): regularSpaces.first { $0.id == id } ?? here
+        let usual = regularSpaces.first { $0.id == settings.externalLinksSpaceID } ?? here
+        let target: Space = switch SpaceRouter.shared.match(for: url, in: regularSpaces)?.destination {
+        case .space(let id): regularSpaces.first { $0.id == id } ?? usual
         case .currentSpace: here
         // A little window has been opened by now (`Library.openExternalInLittleWindow`).
-        case .littleWindow, nil:
-            SpaceRouter.shared.space(for: url, in: library)
-                ?? regularSpaces.first { $0.id == settings.externalLinksSpaceID }
-                ?? here
+        case .littleWindow, nil: usual
         }
         newTab(url: url, in: target, source: .link)
     }

@@ -321,21 +321,23 @@ enum SpikeHarness {
             NSApp.delegate?.application?(NSApp, open: [u])
             return .json(["space": (library.activeWindow ?? browser).currentSpace.name, "littleWindows": library.littleWindows.count,
                           "tab": browser.currentTab?.url?.absoluteString ?? ""])
-        case "routesSheet":
-            // Air Traffic Control's sheet in a window of its own, for a screenshot. {} again closes it.
-            if let open = NSApp.windows.first(where: { $0.title == "routes" }) { open.close(); return .ok }
-            let w = NSWindow(contentViewController: NSHostingController(rootView: AirTrafficControlSheet().environment(library)))
-            w.title = "routes"; w.isReleasedWhenClosed = false; w.orderFront(nil)
         case "routes":
-            // {"set":[["contains","meet.google.com","Work"]]}: Air Traffic Control. The last is a Space, "current" or "little".
+            // {"set":[["meet.google.com","Work"]]}: Space Routing's custom rules, and turns it on. The last is a Space, "current" or "little".
             if let rows = j["set"] as? [[String]] {
-                AirTrafficControl.shared.routes = rows.map { r in
-                    let to: LinkDestination = r[2] == "little" ? .littleWindow : r[2] == "current" ? .currentSpace
-                        : .space(library.regularSpaces.first { $0.name == r[2] }?.id ?? UUID())
-                    return LinkRoute(match: .init(rawValue: r[0]) ?? .contains, text: r[1], destination: to)
+                for rule in SpaceRouter.shared.rules { SpaceRouter.shared.remove(rule.id) }
+                for r in rows {
+                    SpaceRouter.shared.add(pattern: r[0], to: r[1] == "little" ? .littleWindow : r[1] == "current" ? .currentSpace
+                        : .space(library.regularSpaces.first { $0.name == r[1] }?.id ?? UUID()))
                 }
             }
-            return .json(["routes": AirTrafficControl.shared.routes.map { "\($0.match.rawValue) \($0.text) \($0.destination)" }])
+            // {"arc":"{\"rules\":…}"}: lands Arc's routes file as an import does, with no spaces beside it.
+            if let arc = j["arc"] as? String {
+                let r = await library.land(ImportedData(routes: ArcRoute.read(Data(arc.utf8))), from: ImportSource(id: "arc", name: "Arc", kind: .safari, profiles: []),
+                                           options: ImportOptions(importBookmarks: false, history: false))
+                return .json(["new": r.routes, "on": SpaceRouter.shared.isEnabled, "sets": SpaceRouter.shared.sets.count,
+                              "routes": SpaceRouter.shared.rules.map { "\($0.pattern) \($0.destination)" }])
+            }
+            return .json(["routes": SpaceRouter.shared.rules.map { "\($0.pattern) \($0.destination)" }])
         case "emailLink":
             // {"link":"mailto:…"}: the page it would open, for every website.
             guard let l = (j["link"] as? String).flatMap(URL.init(string:)) else { return .error("Give link") }

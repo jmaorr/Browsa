@@ -121,8 +121,8 @@ enum LibraryCatalog {
               about: String(localized: "Turn on Browsa's ready-made Boosts, or make your own for any site: a font, a tint, things zapped away, or your own CSS and script. Boosts change how a site looks, never what it sends, and stay on this Mac.")),
         .init(id: "space-routing", title: String(localized: "Space Routing"), symbol: "arrow.triangle.branch", tint: .cyan,
               blurb: String(localized: "Sites open in the Space they belong to."),
-              surfaces: [String(localized: "New tabs"), "⌘K"],
-              about: String(localized: "New tabs for a site go to its Space, wherever you are: work tools in Work, the rest in Personal. Links you follow inside a tab stay put, and private tabs and Favourites never move.")),
+              surfaces: [String(localized: "New tabs"), String(localized: "Links from other apps"), "⌘K"],
+              about: String(localized: "New tabs for a site, and links to it from other apps, go to its Space: work tools in Work, the rest in Personal. A link can open in a little window instead. Links you follow inside a tab stay put, and private tabs and Favourites never move.")),
         .init(id: "live-folders", title: String(localized: "Live Folders"), symbol: "folder.fill.badge.gearshape", tint: .purple,
               blurb: String(localized: "Sidebar folders that keep themselves up to date."),
               surfaces: [String(localized: "Sidebar"), "⌘K", String(localized: "Site menu")],
@@ -282,7 +282,7 @@ struct LibraryView: View {
     private var packs: [PluginPack] { LibraryCatalog.packs.filter { matches($0.title, $0.blurb, "pack") } }
     private var tools: [PluginInfo] {
         let extra = ["live-folders": "github gitlab pull requests merge requests rss feed follow", "boosts": "site styles css script zap font",
-                     "space-routing": "routing rules work personal air traffic", "smart-folders": "apple intelligence ai model tidy sort name"]
+                     "space-routing": "routing rules work personal air traffic control little window links", "smart-folders": "apple intelligence ai model tidy sort name"]
         return LibraryCatalog.toolPlugins.filter { matches($0.title, $0.blurb, extra[$0.id] ?? "") }
     }
     private var privacy: [PluginInfo] { LibraryCatalog.privacyPlugins.filter { matches($0.title, $0.blurb, "privacy performance speed") } }
@@ -1185,26 +1185,33 @@ private struct PluginDetail: View {
 
     var body: some View {
         if plugin.id == "space-routing" {
-            // Its sets and rules are a long settings form that scrolls on its own, under the header.
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 24) {
-                    BackButton(title: backTitle, action: back)
-                    header
-                    DetailArt(id: plugin.id, height: 220)
-                    Text(plugin.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
-                    if !on { offNote }
-                }
-                .frame(maxWidth: 720, alignment: .leading)
-                .padding(.horizontal, 40)
-                .padding(.top, 32)
-                .frame(maxWidth: .infinity)
-                // Off, still shown (greyed) so you can see what you'd be turning on.
-                SpaceRoutingSettings(showsSwitch: false)
-                    .environment(browser.library)
-                    .disabled(!on)
-                    .opacity(on ? 1 : 0.5)
-                    .frame(maxWidth: 760)
+            // Its sets and rules are a settings form, at its full height: the page scrolls, not a strip under the header.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 24) {
+                        BackButton(title: backTitle, action: back)
+                        header
+                        DetailArt(id: plugin.id, height: 220)
+                        Text(plugin.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                        if !on { offNote }
+                    }
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding(.horizontal, 40)
                     .frame(maxWidth: .infinity)
+                    // Off, still shown (greyed) so you can see what you'd be turning on.
+                    SpaceRoutingSettings(showsSwitch: false)
+                        .environment(browser.library)
+                        .scrollDisabled(true)
+                        .scrollContentBackground(.hidden)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .disabled(!on)
+                        .opacity(on ? 1 : 0.5)
+                        // The form insets its groups by 20, which lines them up with the text above.
+                        .frame(maxWidth: 760)
+                        .padding(.horizontal, 20)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.vertical, 32)
             }
         } else {
             page

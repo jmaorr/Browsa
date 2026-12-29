@@ -90,7 +90,7 @@ struct ImportResult: Equatable, Sendable {
     var history = 0
     var spaces = 0
     var tabs = 0
-    /// Arc's Air Traffic Control routes.
+    /// Arc's routes that became Space Routing rules.
     var routes = 0
 }
 
@@ -118,7 +118,7 @@ struct ImportedData: Sendable {
     var bar: [(title: String, url: URL)] = []
     var history: [HistoryStore.ImportedVisit] = []
     var spaces: [Space] = []
-    /// Arc's Air Traffic Control, by Arc's space ids.
+    /// Arc's routes, by Arc's space ids.
     var routes: [ArcRoute] = []
 
     /// The tabs in pinned folders, in order.
@@ -499,16 +499,16 @@ extension Library {
         return result
     }
 
-    /// Arc's routes, to the Spaces its spaces became: just now, or in an earlier import (found by name). A route to a
-    /// space that didn't come along is left out. Returns how many were new.
+    /// Arc's routes as Space Routing rules, to the Spaces its spaces became: just now, or in an earlier import (found by
+    /// name). A route to a space that didn't come along is left out. Returns how many were new.
     private func landRoutes(_ data: ImportedData, from source: ImportSource, landed: [String: UUID]) -> Int {
         var known = landed
         for space in data.spaces where known[space.sourceID] == nil {
             known[space.sourceID] = (regularSpaces.first { $0.name == "\(space.name) (\(source.name))" }
                 ?? regularSpaces.first { $0.name == space.name })?.id
         }
-        let routes = data.routes.compactMap { route -> LinkRoute? in
-            let destination: LinkDestination
+        let routes = data.routes.compactMap { route -> RouteRule? in
+            let destination: RouteDestination
             switch route.destination {
             case .currentSpace: destination = .currentSpace
             case .littleWindow: destination = .littleWindow
@@ -516,10 +516,8 @@ extension Library {
                 guard let space = known[id] else { return nil }
                 destination = .space(space)
             }
-            return LinkRoute(match: route.match, text: route.text, destination: destination)
+            return RouteRule(pattern: route.pattern, destination: destination)
         }
-        let before = AirTrafficControl.shared.routes
-        AirTrafficControl.shared.routes = LinkRoutes.adding(routes, to: before)
-        return AirTrafficControl.shared.routes.count - before.count
+        return SpaceRouter.shared.addImported(routes)
     }
 }
