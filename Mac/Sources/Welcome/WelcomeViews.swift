@@ -580,7 +580,7 @@ private struct GalleryCard: View {
     private var height: CGFloat {
         switch stop {
         case .spaces: 320
-        case .look: 318
+        case .look: 526   // The window picture and its choices.
         case .library: showsAllAddOns ? 440 : 330   // Room for its switches, and a question.
         default: 300
         }

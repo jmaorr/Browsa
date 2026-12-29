@@ -301,7 +301,9 @@ private struct AppearanceSettings: View {
         @Bindable var browser = browser
         Form {
             Section {
-                LayoutPictureRow()
+                LayoutPicture(space: browser.activeWindow?.currentSpace)
+                    .frame(height: 316)
+                    .padding(.vertical, 2)
                 TabPlacementPicker(selection: $browser.tabLayout)
                     .padding(.vertical, 4)
                 if browser.tabLayout == .sidebar {
@@ -366,29 +368,6 @@ private struct AppearanceSettings: View {
         case (_, .sidebar): "At the top of the sidebar, above your tabs."
         case (_, _): browser.tabDensity == .compact ? "The collapsed sidebar keeps it above the page." : "In a bar above the page."
         }
-    }
-}
-
-/// The picture of a window over the layout choices, in the colour of the Space you're in.
-private struct LayoutPictureRow: View {
-    @Environment(Library.self) private var library
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let space = library.activeWindow?.currentSpace
-        let surface = space.map { SpacePalette.surface(for: $0, dark: colorScheme == .dark) }
-        let color = space.map { SpacePalette.color(for: $0) } ?? .accentColor
-        WindowPicture(plan: WindowPlan(layout: library.tabLayout, density: library.tabDensity, address: library.addressBarPlacement),
-                      tint: surface.map { Color(nsColor: $0.color) } ?? .clear, tintOpacity: surface?.opacity ?? 0)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity)
-            .frame(height: 316)
-            .background {
-                LinearGradient(colors: [color.opacity(colorScheme == .dark ? 0.34 : 0.22), color.opacity(colorScheme == .dark ? 0.14 : 0.08)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-            .clipShape(.rect(cornerRadius: 14, style: .continuous))
-            .padding(.vertical, 2)
     }
 }
 
