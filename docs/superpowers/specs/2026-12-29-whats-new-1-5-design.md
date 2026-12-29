@@ -28,6 +28,9 @@ The announcement card at the foot of the sidebar, with one button that opens the
 sidebar it sits over the page's bottom corner. It's published from `website/public/mac/announcements.json` with
 `minVersion` 1.5, so it goes out with the website, after the app.
 
+Its film is `1-5-card.mp4`: the standard icon in its own orange and green, the liquid moving, 16 seconds with no cut.
+With Reduce Motion the card is only words. It waits a second and a half after launch, until the window has settled.
+
 ## The clips
 
 Made with `website/scripts/whats-new-anim` like the others: 1600 × 1000, 30 frames a second, silent, looping. All six

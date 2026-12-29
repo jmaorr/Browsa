@@ -29,6 +29,7 @@ enum SpikeHarness {
 
     /// Before the library loads: honour a reset, swap in mock data, skip the intro.
     static func willMakeLibrary() {
+        crashQuietly()
         let env = ProcessInfo.processInfo.environment
         if defaults.bool(forKey: "spikeResetOnLaunch") || env["SPIKE_RESET"] == "1" {
             if let id = Bundle.main.bundleIdentifier { defaults.removePersistentDomain(forName: id) }
@@ -38,6 +39,16 @@ enum SpikeHarness {
         RadarSample.servers = SpikeMocks.servers
         if env["SPIKE_WELCOME"] != "1" { Preferences.hasSeenWelcome = true }
         if defaults.object(forKey: "agentsEnabled") == nil { defaults.set(true, forKey: "agentsEnabled") }
+    }
+
+    /// A crash here is often the thing being looked for, many times over. It ends the app with the reason on stderr, and
+    /// without macOS's "quit unexpectedly" window or a crash report.
+    private static func crashQuietly() {
+        NSSetUncaughtExceptionHandler { e in
+            FileHandle.standardError.write(Data("SPIKE CRASHED \(e.name.rawValue): \(e.reason ?? "")\n\(e.callStackSymbols.joined(separator: "\n"))\n".utf8))
+            _exit(3)
+        }
+        for number in [SIGABRT, SIGTRAP, SIGSEGV, SIGBUS, SIGILL] { signal(number) { _exit(128 + $0) } }
     }
 
     static func start(delegate: AppDelegate) {
