@@ -158,6 +158,8 @@ private struct AppIconEditor: View {
     private var footer: some View {
         HStack(spacing: 12) {
             Button(isCustomising ? "All Patterns" : "Customise") {
+                // Kept whether or not it's used, so picking another pattern doesn't lose it.
+                if isCustomising { switcher.keep(design) }
                 withAnimation(Motion.snappy) { isCustomising.toggle() }
             }
             .controlSize(.large)

@@ -23,7 +23,7 @@ final class AppIconSwitcher {
 
     private init() {
         // One at a time, so a shape from a newer Browsa doesn't lose the rest.
-        made = (UserDefaults.standard.stringArray(forKey: Self.madeKey) ?? []).compactMap(Self.design)
+        made = (UserDefaults.standard.stringArray(forKey: Self.madeKey) ?? []).compactMap(Self.design).filter(\.isCustomised)
         current = store.name.flatMap(Self.design)
     }
 
@@ -48,15 +48,19 @@ final class AppIconSwitcher {
         if let design {
             guard let light = png(design, dark: false), let dark = png(design, dark: true) else { return }
             store.save(name: Self.text(design), light: light, dark: dark, drawnBy: drawnBy)
-            if design.isCustomised, !made.contains(where: { $0.pattern == design.pattern }) {
-                made = Array(([design] + made).prefix(Self.mostMade))
-                saveMade()
-            }
+            keep(design)
         } else {
             store.clear()
         }
         current = design
         show()
+    }
+
+    /// Puts a customised pattern on the list, if it isn't there.
+    func keep(_ design: AppIconDesign) {
+        guard design.isCustomised, !made.contains(where: { $0.pattern == design.pattern }) else { return }
+        made = Array(([design] + made).prefix(Self.mostMade))
+        saveMade()
     }
 
     /// Takes one you made off the list. If it's the icon now, it stays the icon.

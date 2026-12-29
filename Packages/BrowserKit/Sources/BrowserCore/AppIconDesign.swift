@@ -17,7 +17,7 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
     public var glow: Double?
     public var light: Double?
 
-    public static let foldsRange = 0.6...4.0, swirlRange = 0.0...1.2, glowRange = 0.0...1.2, lightRange = 0.4...1.0
+    public static let foldsRange = 0.6...4.0, swirlRange = 0.0...0.85, glowRange = 0.0...1.2, lightRange = 0.4...1.0
     public static let mostMoment = OrbShape.period / 2
 
     public enum Color: Hashable, Sendable {
