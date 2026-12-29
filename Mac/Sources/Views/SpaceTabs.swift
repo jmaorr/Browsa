@@ -1230,6 +1230,7 @@ struct TabMenu: View {
             }
             .disabled(browser.isFavorite(url))
         }
+        AddToEaselMenu(tab: tab)
         Divider()
         MoveToMenu(tab: tab)
         Divider()

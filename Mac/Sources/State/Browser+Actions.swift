@@ -40,6 +40,8 @@ extension Browser {
         if LibraryPage.isLibrary(url) { openLibrary(LibraryPage.target(url)); return }
         if WhatsNew.isWhatsNew(url) { openWhatsNew(); return }
         if NotePage.isNote(url) { if let t = library.allTabs.first(where: { $0.url == url }) { select(t) } else { openNote(at: url) }; return }
+        if let invite = LiveInvite(url.absoluteString) { joinEasel(invite); return }
+        if EaselPage.isEasel(url) { openEasel(EaselPage.id(url)); return }
         if replacing, let tab = currentTab {
             if isReaderShowing { closeReader() }
             controller(for: tab).load(url, source: source)
@@ -354,6 +356,11 @@ extension Browser {
     /// Cmd-+ / Cmd-- / Cmd-0. Remembered per site.
     func zoom(_ direction: Int) {
         if isReaderShowing { reader?.zoom(by: direction); return }
+        if let id = EaselPage.id(currentTab?.url) {
+            let easel = Easel.with(id)
+            withAnimation(Motion.snappy) { easel.zoom(to: direction == 0 ? 1 : easel.scale * (direction > 0 ? 1.25 : 0.8)) }
+            return
+        }
         guard engine.info.capabilities.contains(.pageZoom), currentTab?.url != nil else { return }
         currentController?.zoom(by: direction)
     }

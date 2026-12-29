@@ -173,6 +173,13 @@ enum LibraryCatalog {
               abilities: [.init(symbol: "gauge.with.dots.needle.33percent", text: String(localized: "Measure the CPU and memory each tab uses"), sites: []),
                           .init(symbol: "exclamationmark.triangle", text: String(localized: "Point out a tab that’s stuck"), sites: [])]),
         // Easels
+        .init(id: "easels", title: String(localized: "Easels"), symbol: "scribble.variable", tint: .pink,
+              blurb: String(localized: "Put pages, notes and drawings on one canvas."),
+              surfaces: [String(localized: "Tab"), "⌘K"],
+              about: String(localized: "A canvas in a tab for pages, notes, to-do lists, pictures, PDFs and drawings. Stack them in columns, connect them with lines, and work on it live with people on the same network. Save it as a picture or a PDF. Kept on this Mac, or in a cloud folder you pick."),
+              abilities: [.init(symbol: "scribble.variable", text: String(localized: "Open a canvas for pages, notes and drawings as a tab"), sites: []),
+                          .init(symbol: "internaldrive", text: String(localized: "Save your easels on this Mac, and in a cloud folder if you pick one"), sites: []),
+                          .init(symbol: "network", text: String(localized: "Connect to other Macs on your network when you share an easel or join one"), sites: [])]),
         // Developer
         .init(id: "privacy-blocking", title: String(localized: "Ad & Tracker Blocker"), symbol: "hand.raised.fill", tint: .blue,
               blurb: String(localized: "Blocks ads and trackers on every site."),
@@ -1381,6 +1388,7 @@ private struct PluginDetail: View {
                     .opacity(on ? 1 : 0.5)
                 }
                 }
+                if plugin.id == "easels" { EaselPlaceRow().disabled(!on).opacity(on ? 1 : 0.5) }
                 FeatureDataRow(id: plugin.id, title: plugin.title, isOn: on)
             }
             .frame(maxWidth: 720, alignment: .leading)
@@ -1403,6 +1411,12 @@ private struct PluginDetail: View {
             return [
                 row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "Notes on this page and across the site."), isOn: nil),
                 row("cursorarrow.click.2", String(localized: "Add Note on right-click"), String(localized: "In every page's menu."), isOn: nil),
+                commandsRow,
+            ]
+        case "easels":
+            return [
+                row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "All your easels, to open or delete."), isOn: nil),
+                row("macwindow", String(localized: "Tab"), String(localized: "Each easel is a tab of its own."), isOn: nil),
                 commandsRow,
             ]
         case SmartFolders.id:

@@ -35,6 +35,11 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut(keys.shortcut(.privateTab))
             // Easels
+            if library.workbench.isEnabled("easels") {
+                Divider()
+                Button("New Easel") { browser?.openEasel() }.disabled(browser == nil)
+                Menu("Open Easel") { EaselMenuItems(browser: browser) }.disabled(browser == nil)
+            }
             if Scratchpad.shared.isOn {
                 Divider()
                 Button("New Scratchpad") { browser?.openNote() }.disabled(browser == nil)

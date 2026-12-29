@@ -15,6 +15,7 @@ struct FeatureData {
         case "boosts": FeatureData(files: [at("Browser/boosts.json")])
         case Scratchpad.id: FeatureData(files: [NotePage.folder])
         // Easels
+        case "easels": FeatureData(files: [at("Easels")])
         default: nil
         }
     }
@@ -26,6 +27,7 @@ struct FeatureData {
         case "boosts": for b in BoostStore.shared.boosts { BoostStore.shared.remove(b.id) }
         case Scratchpad.id: Scratchpad.shared.deleteAll(in: library)
         // Easels
+        case "easels": Easel.deleteAll()
         default: break
         }
     }
@@ -37,6 +39,7 @@ struct FeatureData {
         case "boosts": BoostStore.shared.boosts.isEmpty
         case Scratchpad.id: NotePage.isEmpty
         // Easels
+        case "easels": Easel.list().isEmpty
         default: true
         }
     }
