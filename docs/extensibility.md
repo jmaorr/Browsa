@@ -97,11 +97,11 @@ Passwords (shown ones too), card numbers and one-time codes are masked in what a
 screenshot, where a shown one is as readable as it is to you. Frames from another site can't be read; a
 screenshot shows them.
 
-**On the page.** While an agent works in a tab, light flows in over the page's edges and the agent has a
+**On the page.** While an agent works in a tab, it has a
 cursor of its own, in its own colour, that says what it's doing. The bar at the bottom has Take Over, which
 keeps the agent off that tab until you press Give Back, and Stop. With `page_handoff` the agent asks you to
 do a step itself, such as signing in, and carries on when you press Done. The drawing is in
-`Mac/Sources/Agents/AgentPresence.swift` and `AgentGlow.metal`, the page script in `AgentPageScript.swift`.
+`Mac/Sources/Agents/AgentPresence.swift`, the page script in `AgentPageScript.swift`.
 
 **Where a note points.** A note on an element stores several ways to find it, and `notes_list` gives
 an agent all of them, to use in this order:

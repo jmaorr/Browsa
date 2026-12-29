@@ -2,7 +2,7 @@ import SwiftUI
 import BrowserCore
 import Suggest
 
-/// Over a page an agent is using: the orb's light rising from the bottom, the agent's own cursor saying what it's doing,
+/// Over a page an agent is using: the agent's own cursor saying what it's doing,
 /// and a bar with Take Over and Stop. All of it is drawn over the page, never in it, so the page can't
 /// see it and it isn't in the agent's screenshots. Clicks go through to the page, except on the bar.
 struct AgentPresenceView: View {
@@ -14,7 +14,6 @@ struct AgentPresenceView: View {
         let presence = agents.presence[tab.id], hold = agents.holds[tab.id]
         ZStack(alignment: .bottom) {
             if let presence {
-                AgentGlowView(colors: SpacePalette.swatch(for: browser.space(containing: tab) ?? browser.currentSpace)).transition(.opacity)
                 AgentCursorView(presence: presence, host: tab.url.map(URLNormalizer.displayHost))
                     .transition(.opacity)
             }
@@ -25,53 +24,6 @@ struct AgentPresenceView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    }
-}
-
-/// The light behind the agent's bar: the orb's liquid, in the Space's colours like the orb itself.
-private struct AgentGlowView: View {
-    /// How far up the page it can reach.
-    private static let height: CGFloat = 170
-    let colors: [Color]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.self) private var environment
-    @State private var start = Date()
-    @State private var visible = true
-
-    var body: some View {
-        let ramp = OrbView.ramp(colors, in: environment)
-        GeometryReader { proxy in
-            // Keeps moving while another app is in front: that's when you glance over at an agent.
-            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion || !visible)) { context in
-                Rectangle().colorEffect(ShaderLibrary.agentGlow(
-                    .float2(proxy.size), .float(context.date.timeIntervalSince(start)), .floatArray(ramp)))
-            }
-        }
-        .frame(height: Self.height)
-        .background { WindowVisibility { visible = $0 } }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Says whether any of the window can be seen, so nothing is drawn for a window that's covered or minimised.
-private struct WindowVisibility: NSViewRepresentable {
-    let changed: (Bool) -> Void
-    func makeNSView(context: Context) -> Watcher { Watcher() }
-    func updateNSView(_ view: Watcher, context: Context) { view.changed = changed }
-
-    final class Watcher: NSView {
-        var changed: ((Bool) -> Void)?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            NotificationCenter.default.removeObserver(self)
-            guard let window else { return }
-            NotificationCenter.default.addObserver(self, selector: #selector(check), name: NSWindow.didChangeOcclusionStateNotification, object: window)
-            // Not while SwiftUI is still updating.
-            DispatchQueue.main.async { [weak self] in self?.check() }
-        }
-        @objc private func check() { if let window { changed?(window.occlusionState.contains(.visible)) } }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

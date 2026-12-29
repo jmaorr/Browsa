@@ -350,7 +350,7 @@ final class AgentBridge {
 
     // MARK: On the page
 
-    /// An agent at work in one tab: what the glow, the cursor and the bar on that page show.
+    /// An agent at work in one tab: what the cursor and the bar on that page show.
     struct Presence: Equatable {
         var caller: String
         /// "Clicking ‘Add to basket’".
