@@ -583,6 +583,8 @@ enum SpikeHarness {
         case "library":
             // {"page":"agents"}: that page of the Library. {"id":"agents","on":false}: turns a plugin on or off, as its switch does.
             if let id = j["id"] as? String { LibraryActions.set(id, on: j["on"] as? Bool ?? true, in: browser) }
+            // {"deleteData":"notes"}: deletes what a plugin has saved, as Delete does once you've said yes.
+            if let id = j["deleteData"] as? String { FeatureData.delete(id, in: browser.library) }
             if let page = j["page"] as? String { browser.openLibrary(page) }
         case "closeTabs":
             // {"title":"…"}: closes the current Space’s tabs with exactly that title, for clearing up after a test.

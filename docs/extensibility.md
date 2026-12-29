@@ -70,7 +70,8 @@ other agents, and what to check when one won't connect, is at
 Tools: `tabs_list`, `tab_open`, `tab_close`, `page_navigate`, `page_read`, `page_do`, `page_click`,
 `page_type`, `page_screenshot`, `page_handoff`, `page_eval` (localhost only), `notes_list`, `notes_add`,
 `notes_reply`, `notes_resolve`. Agents open pages in an **Agent** space, and can close only tabs there.
-Acting on a site asks once per site (localhost never asks), every call shows in the Agents panel, and Stop
+Nothing in the Agent space asks first, on any site, signed in as you; using one of your own tabs, or listing them,
+asks once until Browsa quits (`AgentAccess.swift`). Every call shows in the Agents panel, and Stop
 refuses everything that changes a page until resumed. The endpoint listens on 127.0.0.1 only, needs the
 bearer token, and refuses requests that carry a web page's Origin.
 
