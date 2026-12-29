@@ -335,6 +335,12 @@ import Testing
         #expect(AgentAccess.grants(target: .init(tabID: id, host: "localhost", inAgentSpace: false)) == [.yourTab(id, host: "localhost")])
     }
 
+    @Test func aGrantIsForOneSite() {
+        #expect(AgentAccess.site("www.Example.com") == "example.com")
+        #expect(AgentAccess.site("[::1]") == AgentAccess.site("::1"))
+        #expect(AgentAccess.site("mail.example.com") != AgentAccess.site("example.com"))
+    }
+
     @Test func loopbackIsThisMacOnly() {
         for h in ["localhost", "app.localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"] { #expect(AgentAccess.isLoopback(h), "\(h)") }
         for h in ["router.local", "localhost.evil.com", "127.0.0.1.evil.com", "10.0.0.1", "", "1270.0.0.1"] { #expect(!AgentAccess.isLoopback(h), "\(h)") }

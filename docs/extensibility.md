@@ -72,7 +72,10 @@ Tools: `tabs_list`, `tab_open`, `tab_close`, `page_navigate`, `page_read`, `page
 `page_type`, `page_screenshot`, `page_handoff`, `page_eval` (localhost only), `notes_list`, `notes_add`,
 `notes_reply`, `notes_resolve`. Agents open pages in an **Agent** space, and can close only tabs there.
 Nothing in the Agent space asks first, on any site, signed in as you; using one of your own tabs, or listing them,
-asks once until Browsa quits (`AgentAccess.swift`). Every call shows in the Agents panel, and Stop
+asks once until Browsa quits (`AgentAccess.swift`). A yes is for one tab on one site: if the tab goes to another,
+by the agent, a redirect or you, it asks again before the agent sees anything there. The page script checks the
+site itself, since a tab's address changes before its page does. After a no, the same thing isn't asked again for
+a minute. Every call shows in the Agents panel, and Stop
 refuses everything that changes a page until resumed. The endpoint listens on 127.0.0.1 only, needs the
 bearer token, and refuses requests that carry a web page's Origin.
 
@@ -86,7 +89,12 @@ bearer token, and refuses requests that carry a web page's Origin.
   first that fails.
 - An action answers with what changed on the page, so there's no need to read it again.
 
-Passwords and card numbers are masked in what an agent reads. Frames from another site can't be read; a
+While an agent works in a tab, its clicks can't start a call or an email, open another app, choose a file, put a
+window on your screen or move you to another tab. The agent is told what was held back, and what a page's dialog
+said when nobody was there to answer it.
+
+Passwords (shown ones too), card numbers and one-time codes are masked in what an agent reads, though not in a
+screenshot, where a shown one is as readable as it is to you. Frames from another site can't be read; a
 screenshot shows them.
 
 **On the page.** While an agent works in a tab, light flows in over the page's edges and the agent has a

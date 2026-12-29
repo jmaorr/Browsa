@@ -856,6 +856,16 @@ enum SpikeHarness {
             defaults.set(j["tab"] as? String ?? "general", forKey: "settingsTab")
         case "closeMenus":
             SpikeInput.closeMenus()
+        // {"allow":true}: answers the oldest thing an agent is asking for. Without "allow": what's waiting.
+        case "agentAsk":
+            let asks = library.agents.requests
+            let list = asks.map { "\($0.caller): \($0.action) \($0.grant)" }
+            if let allow = j["allow"] as? Bool, let first = asks.first { library.agents.answer(first.id, allow: allow) }
+            return .json(["ok": true, "asks": list])
+        case "agentForget":
+            library.agents.forgetGrants()
+        case "agentsEnabled":
+            library.agents.isEnabled = j["on"] as? Bool ?? true
         case "pauseAgents":
             (j["paused"] as? Bool ?? true) ? library.agents.stopAll() : library.agents.resume()
         case "clearActivity":

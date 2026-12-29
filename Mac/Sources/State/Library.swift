@@ -929,12 +929,14 @@ final class Library {
     func openPopup(from opener: BrowserTab, page: any EnginePage, url: URL?) -> TabController {
         let space = space(containing: opener) ?? regularSpaces[0]
         let tab = BrowserTab(url: url, isPrivate: opener.isPrivate)
-        let window = window(showing: opener) ?? activeWindow
+        let showing = window(showing: opener)
+        let window = showing ?? activeWindow
         tab.windowKey = window?.windowKey
         place(tab, in: space, at: indexForChild(of: opener, in: space), opener: opener)
         let c = TabController(tab: tab, library: self) { _ in page }
         adopt(c)
-        window?.select(tab)
+        // An agent's tab nobody is watching doesn't take you away from yours.
+        if showing != nil || !agents.isWorking(in: opener) { window?.select(tab) }
         scheduleSave()
         return c
     }

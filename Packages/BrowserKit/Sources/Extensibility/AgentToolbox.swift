@@ -99,6 +99,9 @@ public final class AgentToolbox {
         case deny(String)
     }
 
+    /// Who the tool that's running now is running for, for a question that comes up halfway.
+    @TaskLocal public static var currentCaller: AgentCaller?
+
     /// Asked before every call, reads included. Default: allow.
     public var authorize: @MainActor (AgentTool, JSONValue, AgentCaller) async -> Verdict = { _, _, _ in .allow }
     /// Every call, as it starts and as it ends.
@@ -257,7 +260,7 @@ public final class AgentToolbox {
             call.task = Task { @MainActor [weak self] in
                 let outcome: Outcome
                 do {
-                    let result = try await tool.handler(args, caller)
+                    let result = try await Self.$currentCaller.withValue(caller) { try await tool.handler(args, caller) }
                     outcome = Task.isCancelled ? .stopped : .finished(result)
                 } catch {
                     outcome = Task.isCancelled || error is CancellationError ? .stopped : .threw(error.localizedDescription)

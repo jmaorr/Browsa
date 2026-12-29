@@ -369,17 +369,28 @@ final class AgentSetup {
     private func write(_ client: AgentClient, _ change: (String) throws -> String) -> (State, changed: Bool) {
         guard let file = client.configFile(in: home) else { return (.failed(String(localized: "Nothing to write for \(client.rawValue).")), false) }
         let fm = FileManager.default
-        let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         do {
+            // A file that's there but can't be read isn't an empty one: writing would lose what's in it.
+            var old = ""
+            if fm.fileExists(atPath: file.path) {
+                guard let text = try? String(contentsOf: file, encoding: .utf8) else { throw Unreadable() }
+                old = text
+            }
             let new = try change(old)
             if new == old { return (.added, false) }
+            let isNew = !fm.fileExists(atPath: file.path)
             try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             // A copy of what was there, once, in case anyone wants it back.
             if !old.isEmpty {
                 let backup = file.appendingPathExtension("before-browsa")
-                if !fm.fileExists(atPath: backup.path) { try? old.write(to: backup, atomically: true, encoding: .utf8) }
+                // Copied, not written again, so it's as private as the file it's a copy of.
+                if !fm.fileExists(atPath: backup.path) { try? fm.copyItem(at: file.resolvingSymlinksInPath(), to: backup) }
             }
-            try new.write(to: file, atomically: true, encoding: .utf8)
+            // Through a link (settings kept in a dotfiles folder) to the file itself: writing in one go would
+            // otherwise put a plain file in the link's place.
+            try new.write(to: file.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
+            // It holds the token, so only you can read it.
+            if isNew { try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
             return (.added, true)
         } catch is Unreadable {
             return (.failed(String(localized: "\(file.path.replacingOccurrences(of: home.path, with: "~")) has comments or something else Browsa won't rewrite. Copy the setup below and paste it in yourself.")), false)
@@ -416,7 +427,7 @@ final class AgentSetup {
         for line in text.components(separatedBy: "\n") {
             let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if t.hasPrefix("[") {
-                let header = t.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+                let header = t.prefix { $0 != "]" }.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
                 skipping = header == table || header.hasPrefix(table + ".")
             }
             if !skipping { kept.append(line) }
@@ -438,7 +449,7 @@ final class AgentSetup {
         for line in text.components(separatedBy: "\n") {
             let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if t.hasPrefix("[") {
-                let header = t.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+                let header = t.prefix { $0 != "]" }.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
                 inside = header == table || header.hasPrefix(table + ".")
             }
             if inside { lines.append(line) }

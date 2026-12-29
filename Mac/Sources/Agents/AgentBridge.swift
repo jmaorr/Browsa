@@ -39,7 +39,10 @@ final class AgentBridge {
     static let idleAfter: TimeInterval = 10 * 60
 
     var isEnabled: Bool {
-        didSet { Preferences.agentsEnabled = isEnabled; isEnabled ? start() : stop() }
+        didSet {
+            Preferences.agentsEnabled = isEnabled
+            if isEnabled { start() } else { endCalls(); stop() }
+        }
     }
     /// After Stop: every call is refused, reads included, until resumed.
     private(set) var isPaused = false
@@ -159,7 +162,7 @@ final class AgentBridge {
     }
 
     /// Takes back everything allowed so far.
-    func forgetGrants() { grants.removeAll() }
+    func forgetGrants() { grants.removeAll(); declined.removeAll() }
 
     // MARK: Stop
 
@@ -167,9 +170,16 @@ final class AgentBridge {
     /// close as "Don't Allow", Agent space pages stop loading, and nothing runs until Resume.
     func stopAll() {
         isPaused = true
+        endCalls()
+    }
+
+    /// Ends what's running and what's waiting on you. Turning agents off does this too.
+    private func endCalls() {
         toolbox.stopAll()
         withAnimation(.easeInOut(duration: 0.4)) { presence.removeAll() }
         for id in requests.map(\.id) { answer(id, allow: false) }
+        // Closed by Stop, not refused by you.
+        declined.removeAll()
         if let space = existingAgentSpace {
             for tab in space.today where tab.isLoading { library.controller(for: tab).page.stopLoading() }
         }
@@ -398,7 +408,7 @@ final class AgentBridge {
 
     /// Closes a tab in the Agent space.
     func close(_ tab: BrowserTab) {
-        presence[tab.id] = nil; holds[tab.id] = nil; nextNumber[tab.id] = nil
+        presence[tab.id] = nil; holds[tab.id] = nil; nextNumber[tab.id] = nil; heldBack[tab.id] = nil
         library.close(tab)
     }
 
@@ -459,7 +469,9 @@ final class AgentBridge {
     /// Agents panel, which opens in the window you're using, so it never takes the keyboard.
     func ask(_ grant: AgentAccess.Grant, caller: String, action: String) async -> Bool {
         if grants.contains(grant) { return true }
-        if isPaused { return false }
+        if isPaused || !isEnabled { return false }
+        // An agent that tries again straight away doesn't get to ask you again.
+        if let at = declined[grant], Date().timeIntervalSince(at) < Self.declinedFor { return false }
         let request: AgentRequest
         if let existing = requests.first(where: { $0.grant == grant }) {
             request = existing
@@ -477,9 +489,48 @@ final class AgentBridge {
         guard let i = requests.firstIndex(where: { $0.id == id }) else { return }
         let request = requests.remove(at: i)
         if allow, !isPaused { grants.insert(request.grant) }
+        declined[request.grant] = allow ? nil : Date()
         for cont in waiting.removeValue(forKey: id) ?? [] { cont.resume(returning: allow && !isPaused) }
         updateDriving()
     }
+
+    /// What you said no to, and when.
+    @ObservationIgnored private var declined: [AgentAccess.Grant: Date] = [:]
+    private static let declinedFor: TimeInterval = 60
+
+    /// The site a script may run on in this tab, as the tab's address says now, once you've allowed it. Nil in
+    /// the Agent space, where any site is fine. The script checks it again in the page (`AgentPageScript.call`).
+    func allowedSite(in tab: BrowserTab, host: String? = nil) async throws -> String? {
+        guard !isInAgentSpace(tab) else { return nil }
+        let site = AgentAccess.site(host ?? tab.url?.host() ?? "")
+        let caller = AgentToolbox.currentCaller?.name ?? currentStep?.caller ?? "An agent"
+        guard await ask(.yourTab(tab.id, host: site), caller: caller, action: "Carry on") else {
+            throw Refused(site: site)
+        }
+        return site
+    }
+
+    /// Whether agents can use this tab as it is, without asking you.
+    func maySee(_ tab: BrowserTab) -> Bool {
+        isInAgentSpace(tab) || grants.contains(.yourTab(tab.id, host: AgentAccess.site(tab.url?.host() ?? "")))
+    }
+
+    /// One of your tabs went to a site you haven't let agents use it on.
+    struct Refused: LocalizedError {
+        let site: String
+        var errorDescription: String? { "The tab is on \(site.isEmpty ? "another page" : site) now, and the user declined that in Browsa." }
+    }
+
+    // MARK: What a page tries while an agent works in it
+
+    /// Whether an agent is at work in this tab, so what the page does next is probably the agent's doing.
+    func isWorking(in tab: BrowserTab) -> Bool { isEnabled && presence[tab.id] != nil }
+
+    /// Things Browsa kept a page from doing, to tell the agent with its next answer.
+    @ObservationIgnored private var heldBack: [UUID: [String]] = [:]
+
+    func holdBack(_ tab: BrowserTab, _ what: String) { heldBack[tab.id, default: []].append(what) }
+    func takeHeldBack(_ tab: BrowserTab) -> [String] { heldBack.removeValue(forKey: tab.id) ?? [] }
 
     private func title(of grant: AgentAccess.Grant) -> String? {
         guard case .yourTab(let id, _) = grant else { return nil }

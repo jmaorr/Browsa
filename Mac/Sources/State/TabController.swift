@@ -210,6 +210,11 @@ final class TabController: EnginePageDelegate {
         let url = request.url
         let scheme = url.scheme?.lowercased() ?? ""
         guard request.isMainFrame || request.kind == .link else { return }
+        // An agent's click isn't yours: it doesn't start a call or an email, or open an app you always let the site open.
+        if let agents = library?.agents, agents.isWorking(in: tab) {
+            agents.holdBack(tab, "The page wanted to open another app (\(scheme): link). Browsa doesn't open apps for agents. If it's needed, use page_handoff so the user can click it.")
+            return
+        }
         if scheme == "mailto" {
             // On the website you picked (in its Space, if it has a rule), or in the app you picked.
             if let page = EmailLinks.page(for: url), let window {
@@ -390,7 +395,8 @@ final class TabController: EnginePageDelegate {
     func page(_ page: any EnginePage, openedPopup popup: any EnginePage, url: URL?,
               features: PopupFeatures) -> (any EnginePageDelegate)? {
         guard let library else { return nil }
-        if features.wantsWindow { return library.openPopupWindow(from: tab, page: popup, features: features) }
+        // An agent works in tabs: a window of its own would land on your screen, and the agent couldn't use it.
+        if features.wantsWindow, !library.agents.isWorking(in: tab) { return library.openPopupWindow(from: tab, page: popup, features: features) }
         return library.openPopup(from: tab, page: popup, url: url)
     }
 
@@ -399,6 +405,16 @@ final class TabController: EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, show dialog: EngineDialog) async -> EngineDialogResponse {
+        // Nobody's looking, so nobody can answer. The agent hears what it said.
+        if let agents = library?.agents, agents.isWorking(in: tab), library?.window(showing: tab) == nil {
+            switch dialog {
+            case .alert(_, let message): agents.holdBack(tab, "The page said: “\(message.prefix(300))”")
+            case .confirm(_, let message), .prompt(_, let message, _):
+                agents.holdBack(tab, "The page asked: “\(message.prefix(300))” It got Cancel, as the user isn't watching this tab. If the answer should be yes, use page_handoff.")
+            case .credentials: agents.holdBack(tab, "The page wants a user name and password. Use page_handoff so the user can sign in.")
+            }
+            return .cancel
+        }
         guard let window else { return .cancel }
         return await window.ask(.dialog(dialog), from: tab)
     }
@@ -457,6 +473,10 @@ final class TabController: EnginePageDelegate {
     }
 
     func page(_ page: any EnginePage, chooseFiles request: FileChooserRequest) async -> [URL]? {
+        if let agents = library?.agents, agents.isWorking(in: tab) {
+            agents.holdBack(tab, "The page asked for a file. Browsa doesn't choose files for agents: use page_handoff so the user can.")
+            return nil
+        }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = request.allowsMultiple
         panel.canChooseDirectories = request.allowsDirectories

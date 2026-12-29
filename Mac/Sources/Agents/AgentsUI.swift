@@ -222,7 +222,8 @@ struct AgentAskBar: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(maxWidth: 640)
-        .background(.regularMaterial, in: .rect(cornerRadius: 12, style: .continuous))
+        // Solid: what you're allowing has to read over any page.
+        .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange.opacity(0.35)))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
         .transition(.move(edge: .top).combined(with: .opacity))
@@ -236,6 +237,7 @@ enum AgentAsk {
         switch action {
         case "Close a tab": String(localized: "close a tab")
         case "Navigate": String(localized: "navigate")
+        case "Carry on": String(localized: "carry on")
         case "Read the page": String(localized: "read the page")
         case "Screenshot": String(localized: "take a screenshot")
         case "Click": String(localized: "click")
@@ -258,7 +260,8 @@ enum AgentAsk {
 
     static func detail(_ r: AgentRequest) -> String {
         switch r.grant {
-        case .yourTab: String(localized: "It sees what you see here, signed in as you. Allowed for this tab until you quit.")
+        case .yourTab(_, let host) where host.isEmpty: String(localized: "It sees what you see here, signed in as you. Allowed for this tab until you quit.")
+        case .yourTab(_, let host): String(localized: "It sees what you see here, signed in as you. Allowed on \(host) in this tab until you quit.")
         case .yourTabs: String(localized: "Titles and addresses of tabs that aren't private. It still asks before using one.")
         }
     }
