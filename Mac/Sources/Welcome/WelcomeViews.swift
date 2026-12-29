@@ -129,7 +129,7 @@ enum WelcomeStop: String, CaseIterable, Identifiable {
         case .importing: String(localized: "Bring over your bookmarks and history, and from Arc, your spaces and tabs. Your old browser stays as it is.")
         case .tour: String(localized: "Browsa's film: Spaces, notes on any page, and your agents at work. Sound on.")
         case .library: String(localized: "Extras for when you want them. Everything else stays out of the way.")
-        case .look: String(localized: "Your tabs, your colour. See it here, then apply it to your window.")
+        case .look: String(localized: "Choose where your tabs and address bar go. See it here, then apply it.")
         case .makeDefault: String(localized: "Links from Mail, Slack and everywhere else will open here.")
         }
     }
@@ -582,7 +582,7 @@ private struct GalleryCard: View {
     private var height: CGFloat {
         switch stop {
         case .spaces: 320
-        case .look: narrow ? 572 : 338   // The window picture over its choices, or beside them.
+        case .look: LookPanel.shadowRoom + (narrow ? 372 : 392)   // The window picture over its choices.
         case .library: showsAllAddOns ? 440 : 330   // Room for its switches, and a question.
         default: 300
         }
@@ -610,7 +610,7 @@ private struct GalleryCard: View {
                     text
                     hero.frame(height: stackedHeight).frame(maxWidth: .infinity)
                         // The panels keep a margin on the right only, for beside the text.
-                        .padding(.leading, holdsPanel ? 20 : 0)
+                        .padding(.leading, holdsPanel && stop != .look ? 20 : 0)
                 }
             } else {
                 HStack(spacing: 0) {
@@ -823,7 +823,7 @@ private struct GalleryCard: View {
             instruction
         }
         .foregroundStyle(.primary)
-        .padding(EdgeInsets(top: 20, leading: 22, bottom: stop == .look ? 0 : 20, trailing: 20))
+        .padding(EdgeInsets(top: 20, leading: 22, bottom: stop == .look ? -LookPanel.shadowRoom : 20, trailing: 20))
     }
 
     // MARK: Instruction

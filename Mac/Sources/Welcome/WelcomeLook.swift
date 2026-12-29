@@ -1,173 +1,120 @@
 import BrowserCore
 import SwiftUI
 
-// The "Make it look like you" card: the layout, with the picture and switches of Settings › Appearance, then a colour,
-// light or dark, and Liquid Glass. The picture shows the choices, and the window only changes on Apply: this card is on
-// a page of that window, which would move under the pointer with every click. Anything finer is in Settings.
-
-/// What the card can change.
-private struct Look: Equatable {
-    var layout: LayoutPreferences
-    /// Nil is a Space whose colour isn't one of the card's: untouched, or a blend.
-    var hue: Double?
-    var appearance: String
-    var glass: Bool
-}
+// The "Make it look like you" card: where the tabs, the address bar and the sidebar go. The picture shows the choices,
+// and the window only changes on Apply: this card is on a page of that window, which would move under the pointer with
+// every click. Colour, light or dark and the rest are in Settings.
 
 struct LookPanel: View {
-    /// The picture goes over the choices instead of beside them.
+    /// The card cuts its hero off at the edges, so the window's shadow gets its room above in here.
+    static let shadowRoom: CGFloat = 12
+
+    /// The choices go in rows instead of side by side.
     let narrow: Bool
     let done: Bool
     let complete: () -> Void
     @Environment(Browser.self) private var browser
-    @AppStorage(BrowsaAppearance.key) private var appearance = ""
     /// The choices since the last Apply, or nil with none.
-    @State private var draft: Look?
+    @State private var draft: LayoutPreferences?
     @State private var debug = WelcomeDebug.shared
 
     private var library: Library { browser.library }
-    /// A private Space has no colour of its own.
-    private var space: Space { browser.currentSpace.isPrivate ? browser.regularSpaces[0] : browser.currentSpace }
-
-    /// How the window looks now.
-    private var current: Look {
-        Look(layout: library.layoutPreferences, hue: space.themeMix == nil ? space.themeHue : nil,
-             appearance: space.appearance ?? appearance, glass: library.liquidGlass)
-    }
-    private var look: Look { draft ?? current }
-    private var isChanged: Bool { look != current }
+    private var layout: LayoutPreferences { draft ?? library.layoutPreferences }
+    private var isChanged: Bool { layout != library.layoutPreferences }
 
     var body: some View {
-        VStack(spacing: 14) {
-            if narrow {
-                picture.frame(height: 210)
-                choices
-            } else {
-                HStack(spacing: 20) {
-                    picture.frame(maxHeight: .infinity)
-                    choices.frame(width: 352)
-                }
-            }
+        VStack(spacing: 16) {
+            picture
+            choices.frame(maxHeight: .infinity, alignment: .top)
             footer
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(.background.opacity(0.7), in: .rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
-        .padding(.bottom, 20)
-        .padding(.trailing, 20)
-        .onChange(of: space.id) { draft = nil }
+        .padding(EdgeInsets(top: Self.shadowRoom, leading: 20, bottom: 20, trailing: 20))
         .onChange(of: debug.act?.id) {
             guard let act = debug.act, act.stop == .look else { return }
             if act.choice == "apply" { apply() }
-            if act.choice == "glass" { choice(\.glass).wrappedValue.toggle() }
-            if let hue = act.choice.flatMap(Double.init) { choice(\.hue).wrappedValue = hue }
-            if act.choice == "light" || act.choice == "dark" { choice(\.appearance).wrappedValue = act.choice ?? "" }
-            if let layout = act.choice.flatMap(TabLayout.init(rawValue:)) { choice(\.layout.tabLayout).wrappedValue = layout }
+            if act.choice == "reset" { reset() }
+            if let layout = act.choice.flatMap(TabLayout.init(rawValue:)) { choice(\.tabLayout).wrappedValue = layout }
+            if let density = act.choice.flatMap(TabDensity.init(rawValue:)) { choice(\.tabDensity).wrappedValue = density }
         }
     }
 
-    // MARK: The picture
-
+    /// The top of the window, which is where the choices show, fading out below.
     private var picture: some View {
-        var glass = library.liquidGlassConfiguration
-        glass.setMaster(look.glass)
-        return LayoutPicture(space: previewSpace, layout: look.layout, glass: glass, inset: 14)
-            .environment(\.colorScheme, isDark ? .dark : .light)
-    }
-
-    /// The Space as it would be, for the picture alone: it's in no window and never saved.
-    private var previewSpace: Space {
-        guard look.hue != current.hue else { return space }
-        let preview = Space(name: space.name, colorIndex: space.colorIndex)
-        preview.themeHue = look.hue
-        preview.themeShade = space.themeShade
-        return preview
-    }
-
-    /// On System, the Mac's own setting: this window may be keeping to another.
-    private var isDark: Bool {
-        switch look.appearance {
-        case "light": false
-        case "dark": true
-        default: UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
-        }
+        Color.clear
+            .frame(height: narrow ? 170 : 250)
+            .overlay(alignment: .top) {
+                LayoutPicture(space: browser.currentSpace, layout: layout, glass: library.liquidGlassConfiguration)
+                    .aspectRatio(WindowPlan.size, contentMode: .fill)
+            }
+            .mask {
+                LinearGradient(stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .padding([.horizontal, .top], -20)   // Room for the window's shadow.
+            }
     }
 
     // MARK: The choices
 
-    private var choices: some View {
-        VStack(spacing: 9) {
-            row("Tabs") {
-                GlassTabs(selection: choice(\.layout.tabLayout), options: [.sidebar, .top], size: .small) {
-                    $0 == .top ? String(localized: "Traditional") : String(localized: "Sidebar")
-                }
+    /// The sidebar's is last, so the others stay where they are when it goes.
+    @ViewBuilder private var choices: some View {
+        if narrow {
+            VStack(spacing: 8) { options }
+        } else {
+            HStack(spacing: 28) {
+                options
+                Spacer(minLength: 0)
             }
-            // Dimmed and not taken away, so the choices under it stay where they are.
-            row("Sidebar") {
-                GlassTabs(selection: choice(\.layout.tabDensity), options: [.comfortable, .compact], size: .small) {
+        }
+    }
+
+    @ViewBuilder private var options: some View {
+        option("Tabs") {
+            GlassTabs(selection: choice(\.tabLayout), options: [.sidebar, .top], size: .small) {
+                $0 == .top ? String(localized: "Traditional") : String(localized: "Sidebar")
+            }
+        }
+        option("Address Bar") {
+            // A collapsed sidebar has one place for it. The rest are dimmed, so the sidebar's choice doesn't move.
+            let isFixed = layout.addressBarPlacements.count == 1
+            GlassTabs(selection: choice(\.addressBarPlacement),
+                      options: isFixed ? [.sidebar, .top, .floating, .integrated] : layout.addressBarPlacements, size: .small) { $0.title }
+                .disabled(isFixed)
+                .opacity(isFixed ? 0.45 : 1)
+        }
+        if layout.tabLayout == .sidebar {
+            option("Sidebar") {
+                GlassTabs(selection: choice(\.tabDensity), options: [.comfortable, .compact], size: .small) {
                     $0 == .compact ? String(localized: "Collapsed") : String(localized: "Expanded")
                 }
             }
-            .disabled(look.layout.tabLayout == .top)
-            .opacity(look.layout.tabLayout == .top ? 0.4 : 1)
-            row("Address Bar") {
-                let places = look.layout.addressBarPlacements
-                if places.count > 1 {
-                    GlassTabs(selection: choice(\.layout.addressBarPlacement), options: places, size: .small) { $0.title }
-                } else {
-                    Text(places[0].title).font(.system(size: 12.5)).foregroundStyle(.secondary)
-                }
-            }
-            Divider()
-            row("Colour") {
-                HStack(spacing: 9) { ForEach(SpacePalette.presets, id: \.name) { swatch($0.name, $0.hue) } }
-            }
-            row("Appearance") {
-                GlassTabs(selection: choice(\.appearance), options: [AppearanceChoice.auto, .light, .dark].map(\.rawValue), size: .small) {
-                    (AppearanceChoice(rawValue: $0) ?? .auto).title
-                }
-            }
-            row("Liquid Glass") {
-                Toggle("Liquid Glass", isOn: choice(\.glass))
-                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
-            }
+            .transition(.opacity)
         }
     }
 
-    private func row(_ title: LocalizedStringKey, @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            Text(title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-            control()
+    @ViewBuilder private func option(_ title: LocalizedStringKey, @ViewBuilder control: () -> some View) -> some View {
+        let label = Text(title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+        if narrow {
+            HStack(spacing: 8) {
+                label
+                Spacer(minLength: 0)
+                control()
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                label.padding(.leading, 4)
+                control()
+            }
         }
-        .frame(height: 30)
     }
 
     /// One choice in the draft. A layout that can't be is put right as the window would.
-    private func choice<Value: Equatable>(_ path: WritableKeyPath<Look, Value>) -> Binding<Value> {
-        Binding(get: { look[keyPath: path] }, set: { value in
-            var next = look
+    private func choice<Value: Equatable>(_ path: WritableKeyPath<LayoutPreferences, Value>) -> Binding<Value> {
+        Binding(get: { layout[keyPath: path] }, set: { value in
+            var next = layout
             next[keyPath: path] = value
-            next.layout = next.layout.validated()
-            withAnimation(Motion.snappy) { draft = next == current ? nil : next }
+            next = next.validated()
+            withAnimation(Motion.snappy) { draft = next == library.layoutPreferences ? nil : next }
         })
-    }
-
-    private func swatch(_ name: String, _ hue: Double) -> some View {
-        let chosen = look.hue == hue
-        return Button { choice(\.hue).wrappedValue = hue } label: {
-            Circle()
-                .fill(LinearGradient(colors: SpacePalette.swatch([ThemePoint(hue: hue)]), startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 18, height: 18)
-                .overlay(Circle().strokeBorder(.primary.opacity(chosen ? 0.6 : 0), lineWidth: 2).padding(-3))
-                .modifier(HoverGrow(isOff: chosen))
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .help(Text(LocalizedStringResource(stringLiteral: name)))
-        .accessibilityLabel(Text(LocalizedStringResource(stringLiteral: name)))
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     // MARK: Apply
@@ -181,9 +128,10 @@ struct LookPanel: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .contentTransition(.opacity)
+                .padding(.leading, narrow ? 0 : 4)
             Spacer(minLength: 0)
             if isChanged {
-                Button("Reset") { withAnimation(Motion.snappy) { draft = nil } }
+                Button("Reset", action: reset)
                     .buttonStyle(.glass)
                 Button("Apply", action: apply)
                     .buttonStyle(.glassProminent)
@@ -196,36 +144,17 @@ struct LookPanel: View {
         .frame(height: 34)
     }
 
-    /// Everything at once: the layout and colour in one move, then light or dark.
+    private func reset() { withAnimation(Motion.snappy) { draft = nil } }
+
     private func apply() {
-        let next = look, now = current
-        guard next != now else { return }
+        let next = layout
         withAnimation(Motion.snappy) {
             // The tabs first: the others are held to what fits them.
-            library.tabLayout = next.layout.tabLayout
-            library.tabDensity = next.layout.tabDensity
-            library.addressBarPlacement = next.layout.addressBarPlacement
-            if next.glass != now.glass { library.setLiquidGlassMaster(next.glass) }
-            if next.hue != now.hue {
-                space.themeHue = next.hue
-                space.themeMix = nil
-            }
+            library.tabLayout = next.tabLayout
+            library.tabDensity = next.tabDensity
+            library.addressBarPlacement = next.addressBarPlacement
             draft = nil
         }
-        if next.appearance != now.appearance {
-            appearance = next.appearance
-            // After the layout has moved. The fade is between two pictures of the whole window, and over a moving page
-            // it shows everything twice.
-            let space = space, browser = browser, moves = next.layout != now.layout
-            Task { @MainActor in
-                if moves { try? await Task.sleep(for: .seconds(0.4)) }
-                // A Space can keep a look of its own, which would hide this one.
-                space.appearance = nil
-                BrowsaAppearance.apply(next.appearance)
-                browser.scheduleSave()
-            }
-        }
-        browser.scheduleSave()
         complete()
     }
 }

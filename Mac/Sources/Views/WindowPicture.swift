@@ -29,28 +29,18 @@ struct WindowPicture: View {
     }
 }
 
-/// The window picture on a wash of the Space's colour: over the choices in Settings and in the
-/// welcome page's look card.
+/// The window picture in a Space's colour: over the choices in Settings and in the welcome page's look card.
 struct LayoutPicture: View {
     let space: Space?
     let layout: LayoutPreferences
     let glass: LiquidGlassConfiguration
-    var inset: CGFloat = 24
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let surface = space.map { SpacePalette.surface(for: $0, dark: colorScheme == .dark) }
-        let color = space.map { SpacePalette.color(for: $0) } ?? .accentColor
         WindowPicture(plan: WindowPlan(layout: layout.tabLayout, density: layout.tabDensity, address: layout.addressBarPlacement),
                       glass: glass,
                       tint: surface.map { Color(nsColor: $0.color) } ?? .clear, tintOpacity: surface?.opacity ?? 0)
-            .padding(inset)
-            .frame(maxWidth: .infinity)
-            .background {
-                LinearGradient(colors: [color.opacity(colorScheme == .dark ? 0.34 : 0.22), color.opacity(colorScheme == .dark ? 0.14 : 0.08)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-            .clipShape(.rect(cornerRadius: 14, style: .continuous))
     }
 }
 
