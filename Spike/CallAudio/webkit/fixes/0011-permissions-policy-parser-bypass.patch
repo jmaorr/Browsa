@@ -1,0 +1,311 @@
+From 3497e5c5a8563bae8c5365328e0d5b47c10eaeba Mon Sep 17 00:00:00 2001
+From: Jer Noble <jer.noble@apple.com>
+Date: Wed, 7 Oct 2026 20:22:09 -0700
+Subject: [PATCH] Match whole feature names in Permissions Policy
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Adapted to main: the table also has the five features main has added since (deferred-fetch, deferred-fetch-minimal, local-network, loopback-network, cross-origin-isolated).
+
+Apple's message:
+
+Permissions Policy parser issue leads to permission bypass
+rdar://175018632
+https://bugs.webkit.org/show_bug.cgi?id=313137
+
+Reviewed by Sihui Liu.
+
+The PermissionsPolicy::readFeatureIdentifier() parser checks
+whether the passed in string starts with a list of valid feature
+names, and splits the input if it finds a match. This leads to
+parameters like, e.g., `gamepad-x self` being split into `gamepad`
+and `-x self`. The `-x` is ignored as a invalid allow-list entry
+and collapses the result to be identical to `gamepad self`. The same
+is true of `gamepadself`.
+
+Update the parser algorithm to require whitespace between the
+feature-identifier and the allow-list portions of the parameter.
+
+Drive-by fix: Use a NeverDestroyed HashMap to replace the repeated
+string equality checks to map string values to an enumerated value.
+
+* LayoutTests/http/tests/fullscreen/fullscreen-feature-policy.html:
+* Source/WebCore/html/PermissionsPolicy.cpp:
+(WebCore::featureTokenMap):
+(WebCore::isFeatureIdentifierCharacter):
+(WebCore::readFeatureIdentifier):
+
+Originally-landed-as: 305413.795@safari-7624-branch (e69a1e368955). rdar://175018632
+* LayoutTests/http/tests/fullscreen/fullscreen-feature-policy-expected.txt:
+* LayoutTests/imported/w3c/web-platform-tests/web-share/disabled-by-permissions-policy-cross-origin.https.sub-expected.txt:
+
+Identifier: 321067.250@safari-7626-branch
+(cherry picked from commit e941e471651b7bddcd168bd9216edb06341b4851)
+---
+ .../fullscreen-feature-policy-expected.txt    |   4 +
+ .../fullscreen/fullscreen-feature-policy.html |   2 +
+ ...policy-cross-origin.https.sub-expected.txt |   2 +-
+ Source/WebCore/html/PermissionsPolicy.cpp     | 195 ++++++++----------
+ 4 files changed, 88 insertions(+), 115 deletions(-)
+
+diff --git a/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy-expected.txt b/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy-expected.txt
+index 67caabe8eb3..a446a7c3a6e 100644
+--- a/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy-expected.txt
++++ b/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy-expected.txt
+@@ -9,6 +9,8 @@ CONSOLE MESSAGE: Permission policy 'Fullscreen' check failed for document with o
+ CONSOLE MESSAGE: Permission policy 'Fullscreen' check failed for document with origin 'http://localhost:8000'.
+ CONSOLE MESSAGE: Permission policy 'Fullscreen' check failed for document with origin 'http://127.0.0.1:8000'.
+ CONSOLE MESSAGE: Permission policy 'Fullscreen' check failed for document with origin 'http://localhost:8000'.
++CONSOLE MESSAGE: Permission policy 'Fullscreen' check failed for document with origin 'http://localhost:8000'.
++CONSOLE MESSAGE: Permission policy 'Fullscreen' check failed for document with origin 'http://localhost:8000'.
+ PASS iframe with src="http://loc..." should have document.webkitFullscreenEnabled === false.
+ PASS iframe with src="../resourc..." should have document.webkitFullscreenEnabled === true.
+ PASS iframe with allow="fullscreen", src="http://loc..." should have document.webkitFullscreenEnabled === true.
+@@ -33,4 +35,6 @@ PASS iframe with allow="fullscreen 'none'", webkitallowfullscreen, src="http://l
+ PASS iframe with allow="fullscreen 'none'", webkitallowfullscreen, src="../resourc..." should have document.webkitFullscreenEnabled === false.
+ PASS iframe with allow="fullscreen 'self'", webkitallowfullscreen, src="http://loc..." should have document.webkitFullscreenEnabled === false.
+ PASS iframe with allow="fullscreen 'self'", webkitallowfullscreen, src="../resourc..." should have document.webkitFullscreenEnabled === true.
++PASS iframe with allow="fullscreen*", src="http://loc..." should have document.webkitFullscreenEnabled === false.
++PASS iframe with allow="fullscreen-x *", src="http://loc..." should have document.webkitFullscreenEnabled === false.
+ 
+diff --git a/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy.html b/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy.html
+index e8d83e691ab..bc70bd1bcb0 100644
+--- a/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy.html
++++ b/LayoutTests/http/tests/fullscreen/fullscreen-feature-policy.html
+@@ -72,4 +72,6 @@
+     <iframe allow="fullscreen 'none'" webkitallowfullscreen data-enabled="false" src="../resources/pointer-lock/inner-iframe.html"></iframe>
+     <iframe allow="fullscreen 'self'" webkitallowfullscreen data-enabled="false" src="http://localhost:8000/resources/pointer-lock/inner-iframe.html"></iframe>
+     <iframe allow="fullscreen 'self'" webkitallowfullscreen data-enabled="true" src="../resources/pointer-lock/inner-iframe.html"></iframe>
++    <iframe allow="fullscreen*" data-enabled="false" src="http://localhost:8000/resources/pointer-lock/inner-iframe.html"></iframe>
++    <iframe allow="fullscreen-x *" data-enabled="false" src="http://localhost:8000/resources/pointer-lock/inner-iframe.html"></iframe>
+ </body>
+diff --git a/LayoutTests/imported/w3c/web-platform-tests/web-share/disabled-by-permissions-policy-cross-origin.https.sub-expected.txt b/LayoutTests/imported/w3c/web-platform-tests/web-share/disabled-by-permissions-policy-cross-origin.https.sub-expected.txt
+index 99735991220..2b5151bdbd1 100644
+--- a/LayoutTests/imported/w3c/web-platform-tests/web-share/disabled-by-permissions-policy-cross-origin.https.sub-expected.txt
++++ b/LayoutTests/imported/w3c/web-platform-tests/web-share/disabled-by-permissions-policy-cross-origin.https.sub-expected.txt
+@@ -4,5 +4,5 @@ PASS share() is disabled explicitly by permissions policy for cross-origin ifram
+ PASS share() not allowed, as only allowed to share with self
+ PASS canShare() not allowed to share by default permissions policy cross-origin
+ PASS canShare() is allowed by permissions policy to share cross-origin on a particular origin
+-FAIL canShare() with self assert_equals: Expected true, at it can share with self. expected true but got false
++PASS canShare() with self
+ 
+diff --git a/Source/WebCore/html/PermissionsPolicy.cpp b/Source/WebCore/html/PermissionsPolicy.cpp
+index 0e885e4c2bc..e126ee69466 100644
+--- a/Source/WebCore/html/PermissionsPolicy.cpp
++++ b/Source/WebCore/html/PermissionsPolicy.cpp
+@@ -109,132 +109,99 @@ static ASCIILiteral toFeatureNameForLogging(PermissionsPolicy::Feature feature)
+     return ""_s;
+ }
+ 
+-// https://w3c.github.io/webappsec-permissions-policy/#serialized-policy-directive
+-static std::pair<PermissionsPolicy::Feature, StringView> readFeatureIdentifier(StringView value)
++static const HashMap<String, PermissionsPolicy::Feature>& featureTokenMap()
+ {
+-    value = value.trim(isASCIIWhitespace<char16_t>);
+-
+-    PermissionsPolicy::Feature feature = PermissionsPolicy::Feature::Invalid;
+-    StringView remainingValue;
+-
+-    constexpr auto cameraToken { "camera"_s };
+-    constexpr auto microphoneToken { "microphone"_s };
+-    constexpr auto speakerSelectionToken { "speaker-selection"_s };
+-    constexpr auto displayCaptureToken { "display-capture"_s };
+-    constexpr auto deferredFetchToken { "deferred-fetch"_s };
+-    constexpr auto deferredFetchMinimalToken { "deferred-fetch-minimal"_s };
+-    constexpr auto gamepadToken { "gamepad"_s };
+-    constexpr auto geolocationToken { "geolocation"_s };
+-    constexpr auto paymentToken { "payment"_s };
+-    constexpr auto screenWakeLockToken { "screen-wake-lock"_s };
+-    constexpr auto syncXHRToken { "sync-xhr"_s };
+-    constexpr auto fullscreenToken { "fullscreen"_s };
+-    constexpr auto webShareToken { "web-share"_s };
+-#if ENABLE(DEVICE_ORIENTATION)
+-    constexpr auto gyroscopeToken { "gyroscope"_s };
+-    constexpr auto accelerometerToken { "accelerometer"_s };
+-    constexpr auto magnetometerToken { "magnetometer"_s };
+-#endif
+-#if ENABLE(WEB_AUTHN)
+-    constexpr auto publickeyCredentialsGetRuleToken { "publickey-credentials-get"_s };
+-    constexpr auto digitalCredentialsGetRuleToken { "digital-credentials-get"_s };
+-#endif
+-#if ENABLE(WEBXR)
+-    constexpr auto xrSpatialTrackingToken { "xr-spatial-tracking"_s };
+-#endif
+-    constexpr auto privateTokenToken { "private-token"_s };
+-    constexpr auto storageAccessToken { "storage-access"_s };
+-    constexpr auto localNetworkToken { "local-network"_s };
+-    constexpr auto loopbackNetworkToken { "loopback-network"_s };
+-    constexpr auto crossOriginIsolatedToken { "cross-origin-isolated"_s };
+-
+-    if (value.startsWith(cameraToken)) {
+-        feature = PermissionsPolicy::Feature::Camera;
+-        remainingValue = value.substring(cameraToken.length());
+-    } else if (value.startsWith(microphoneToken)) {
+-        feature = PermissionsPolicy::Feature::Microphone;
+-        remainingValue = value.substring(microphoneToken.length());
+-    } else if (value.startsWith(speakerSelectionToken)) {
+-        feature = PermissionsPolicy::Feature::SpeakerSelection;
+-        remainingValue = value.substring(speakerSelectionToken.length());
+-    } else if (value.startsWith(displayCaptureToken)) {
+-        feature = PermissionsPolicy::Feature::DisplayCapture;
+-        remainingValue = value.substring(displayCaptureToken.length());
+-    } else if (value.startsWith(deferredFetchMinimalToken)) {
+-        feature = PermissionsPolicy::Feature::DeferredFetchMinimal;
+-        remainingValue = value.substring(deferredFetchMinimalToken.length());
+-    } else if (value.startsWith(deferredFetchToken)) {
+-        feature = PermissionsPolicy::Feature::DeferredFetch;
+-        remainingValue = value.substring(deferredFetchToken.length());
+-    } else if (value.startsWith(gamepadToken)) {
+-        feature = PermissionsPolicy::Feature::Gamepad;
+-        remainingValue = value.substring(gamepadToken.length());
+-    } else if (value.startsWith(geolocationToken)) {
+-        feature = PermissionsPolicy::Feature::Geolocation;
+-        remainingValue = value.substring(geolocationToken.length());
+-    } else if (value.startsWith(paymentToken)) {
+-        feature = PermissionsPolicy::Feature::Payment;
+-        remainingValue = value.substring(paymentToken.length());
+-    } else if (value.startsWith(screenWakeLockToken)) {
+-        feature = PermissionsPolicy::Feature::ScreenWakeLock;
+-        remainingValue = value.substring(screenWakeLockToken.length());
+-    } else if (value.startsWith(syncXHRToken)) {
+-        feature = PermissionsPolicy::Feature::SyncXHR;
+-        remainingValue = value.substring(syncXHRToken.length());
+-    } else if (value.startsWith(fullscreenToken)) {
+-        feature = PermissionsPolicy::Feature::Fullscreen;
+-        remainingValue = value.substring(fullscreenToken.length());
+-    } else if (value.startsWith(webShareToken)) {
+-        feature = PermissionsPolicy::Feature::WebShare;
+-        remainingValue = value.substring(webShareToken.length());
++    static NeverDestroyed<HashMap<String, PermissionsPolicy::Feature>> featureTokenMap = HashMap<String, PermissionsPolicy::Feature> {
++        { "camera"_s, PermissionsPolicy::Feature::Camera },
++        { "microphone"_s, PermissionsPolicy::Feature::Microphone },
++        { "speaker-selection"_s, PermissionsPolicy::Feature::SpeakerSelection },
++        { "display-capture"_s, PermissionsPolicy::Feature::DisplayCapture },
++        { "deferred-fetch"_s, PermissionsPolicy::Feature::DeferredFetch },
++        { "deferred-fetch-minimal"_s, PermissionsPolicy::Feature::DeferredFetchMinimal },
++        { "gamepad"_s, PermissionsPolicy::Feature::Gamepad },
++        { "geolocation"_s, PermissionsPolicy::Feature::Geolocation },
++        { "payment"_s, PermissionsPolicy::Feature::Payment },
++        { "screen-wake-lock"_s, PermissionsPolicy::Feature::ScreenWakeLock },
++        { "sync-xhr"_s, PermissionsPolicy::Feature::SyncXHR },
++        { "fullscreen"_s, PermissionsPolicy::Feature::Fullscreen },
++        { "web-share"_s, PermissionsPolicy::Feature::WebShare },
+ #if ENABLE(DEVICE_ORIENTATION)
+-    } else if (value.startsWith(gyroscopeToken)) {
+-        feature = PermissionsPolicy::Feature::Gyroscope;
+-        remainingValue = value.substring(gyroscopeToken.length());
+-    } else if (value.startsWith(accelerometerToken)) {
+-        feature = PermissionsPolicy::Feature::Accelerometer;
+-        remainingValue = value.substring(accelerometerToken.length());
+-    } else if (value.startsWith(magnetometerToken)) {
+-        feature = PermissionsPolicy::Feature::Magnetometer;
+-        remainingValue = value.substring(magnetometerToken.length());
++        { "gyroscope"_s, PermissionsPolicy::Feature::Gyroscope },
++        { "accelerometer"_s, PermissionsPolicy::Feature::Accelerometer },
++        { "magnetometer"_s, PermissionsPolicy::Feature::Magnetometer },
+ #endif
+ #if ENABLE(WEB_AUTHN)
+-    } else if (value.startsWith(publickeyCredentialsGetRuleToken)) {
+-        feature = PermissionsPolicy::Feature::PublickeyCredentialsGetRule;
+-        remainingValue = value.substring(publickeyCredentialsGetRuleToken.length());
+-    } else if (value.startsWith(digitalCredentialsGetRuleToken)) {
+-        feature = PermissionsPolicy::Feature::DigitalCredentialsGetRule;
+-        remainingValue = value.substring(digitalCredentialsGetRuleToken.length());
++        { "publickey-credentials-get"_s, PermissionsPolicy::Feature::PublickeyCredentialsGetRule },
++        { "digital-credentials-get"_s, PermissionsPolicy::Feature::DigitalCredentialsGetRule },
+ #endif
+ #if ENABLE(WEBXR)
+-    } else if (value.startsWith(xrSpatialTrackingToken)) {
+-        feature = PermissionsPolicy::Feature::XRSpatialTracking;
+-        remainingValue = value.substring(xrSpatialTrackingToken.length());
++        { "xr-spatial-tracking"_s, PermissionsPolicy::Feature::XRSpatialTracking },
+ #endif
+-    } else if (value.startsWith(privateTokenToken)) {
+-        feature = PermissionsPolicy::Feature::PrivateToken;
+-        remainingValue = value.substring(privateTokenToken.length());
+-    } else if (value.startsWith(storageAccessToken)) {
+-        feature = PermissionsPolicy::Feature::StorageAccess;
+-        remainingValue = value.substring(storageAccessToken.length());
+-    } else if (value.startsWith(loopbackNetworkToken)) {
+-        feature = PermissionsPolicy::Feature::LoopbackNetwork;
+-        remainingValue = value.substring(loopbackNetworkToken.length());
+-    } else if (value.startsWith(localNetworkToken)) {
+-        feature = PermissionsPolicy::Feature::LocalNetwork;
+-        remainingValue = value.substring(localNetworkToken.length());
+-    } else if (value.startsWith(crossOriginIsolatedToken)) {
+-        feature = PermissionsPolicy::Feature::CrossOriginIsolated;
+-        remainingValue = value.substring(crossOriginIsolatedToken.length());
+-    }
++        { "private-token"_s, PermissionsPolicy::Feature::PrivateToken },
++        { "storage-access"_s, PermissionsPolicy::Feature::StorageAccess },
++        { "local-network"_s, PermissionsPolicy::Feature::LocalNetwork },
++        { "loopback-network"_s, PermissionsPolicy::Feature::LoopbackNetwork },
++        { "cross-origin-isolated"_s, PermissionsPolicy::Feature::CrossOriginIsolated },
++    };
++    return featureTokenMap;
++}
++
++template<WTF::Character CharacterType> constexpr bool isFeatureIdentifierCharacter(CharacterType c)
++{
++    return isASCIIAlphanumeric(c) || c == '-';
++}
+ 
++// https://w3c.github.io/webappsec-permissions-policy/#serialized-policy-directive
++static std::pair<PermissionsPolicy::Feature, StringView> readFeatureIdentifier(StringView value)
++{
++    value = value.trim(isASCIIWhitespace<char16_t>);
++
++    // Consume the feature-identifier: 1*(ALPHA / DIGIT / "-")
++    size_t featureEnd = 0;
++    while (featureEnd < value.length() && isFeatureIdentifierCharacter(value[featureEnd]))
++        ++featureEnd;
++
++    if (!featureEnd)
++        return { PermissionsPolicy::Feature::Invalid, { } };
++
++    auto featureToken = value.left(featureEnd);
++    auto feature = featureTokenMap().getOptional(featureToken.toStringWithoutCopying());
++    if (!feature)
++        return { PermissionsPolicy::Feature::Invalid, { } };
++
++    // NOTE: The spec ABNF requires a whitespace (`RWS`) between `feature-identifier` and
++    // a required `allow-list`. Issue #146 of the  webappsec-permissions-policy spec points
++    // out that the ABNF does not match the definition of the "allow" attribute; the latter
++    // specifies that the allowlist may be empty, while the former does not.
++    if (featureEnd == value.length())
++        return { *feature,  { } };
++
++    // NOTE, ctd: However, if there is any non-whitespace character after `feature-identifier`,
++    // it must be separated from `feature-identifier` by a whitespace. E.g., "feature-name*"
++    // is not a valid `serialized-policy-directive`.
+     // FIXME: webkit.org/b/274159.
+     // Using colon as delimiter is no longer standard behavior. We should drop this,
+     // update tests and use splitOnAsciiWhiteSpace to read feature identifier.
+-    if (remainingValue.startsWith(":"_s))
+-        remainingValue = remainingValue.substring(1);
++    size_t whitespaceEnd;
++    bool sawColon = false;
++    for (whitespaceEnd = featureEnd; whitespaceEnd < value.length(); ++whitespaceEnd) {
++        if (isASCIIWhitespace(value[whitespaceEnd]))
++            continue;
++
++        if (value[whitespaceEnd] == ':' && !sawColon) {
++            sawColon = true;
++            continue;
++        }
++
++        break;
++    }
++
++    if (whitespaceEnd == featureEnd)
++        return { PermissionsPolicy::Feature::Invalid, { } };
++
++    auto allowListToken = value.substring(whitespaceEnd);
+ 
+-    return { feature, remainingValue };
++    return { *feature, allowListToken };
+ }
+ 
+ static ASCIILiteral defaultAllowlistValue(PermissionsPolicy::Feature feature)

@@ -1,0 +1,261 @@
+From d6153bbe201aeb45e7973eac06cfba6f1e9adc9e Mon Sep 17 00:00:00 2001
+From: Dan Glastonbury <djg@apple.com>
+Date: Sun, 4 Oct 2026 00:51:48 -0700
+Subject: [PATCH] Never upload uninitialized memory to a WebGL texture
+
+Apple's own fix, on safari-7626-branch and not on main when Browsa took this
+base. Any RC_REMOVE_SEC_ACCEL guards around it are dropped, so it is always on.
+
+Apple's message:
+
+Cherry-pick 3c34c56544a0. rdar://189046211
+
+    [WebGL] texSubImage2D on an unsized GL_RGB texture uploads uninitialized memory
+    https://bugs.webkit.org/show_bug.cgi?id=323067
+    rdar://180465858
+
+    Reviewed by Kimmo Kinnunen.
+
+    ES3 table 3.3 admits both GL_UNSIGNED_BYTE and GL_UNSIGNED_SHORT_5_6_5 against a
+    texture defined with the unsized internal format GL_RGB, so texSubImage2D may use
+    either regardless of which one created the level. The load functions tables are keyed
+    on the effective sized format instead, and GL_RGB8 -> R8G8B8A8_UNORM has no
+    GL_UNSIGNED_SHORT_5_6_5 entry, so the lookup takes the default arm and returns
+    UnreachableLoadFunction, which writes nothing once NDEBUG is set.
+    convertAndSetPerSliceSubImage cannot tell that placeholder from a real converter, so
+    it uploads the still-uninitialized conversionRow, disclosing GPU process heap that the
+    page reads back with readPixels.
+
+    Map the pair to LoadR5G6B5ToRGBA8, which already serves GL_RGB565 -> R8G8B8A8_UNORM,
+    and zero conversionRow after allocating it so a future table gap discloses zeros
+    rather than stale heap. Both are guarded with RC_REMOVE_SEC_ACCEL_3.
+
+    The added tests cover all four (create type, update type) pairs table 3.3 admits for
+    unsized GL_RGB, and check that the sized GL_RGB8 equivalent is still rejected. The
+    level is created holding magenta and updated with a multi-colour pattern whose
+    channels all differ, so a conversion that never runs, that zeroes, or that swaps a
+    channel is caught as readily as one that runs correctly. Verified by disabling the
+    fix: in Release the test fails on create(GL_UNSIGNED_BYTE) with
+    update(GL_UNSIGNED_SHORT_5_6_5) alone, and in Debug it trips the UNREACHABLE.
+
+    That one pair is skipped under RC_REMOVE_SEC_ACCEL_3, since it is the pair the removed
+    load function serves. It has to be skipped rather than given a relaxed expectation,
+    because reaching the lookup at all trips the UNREACHABLE in a Debug build. The other
+    three pairs resolve through GL_RGB565, whose tables cover both types, so they still run
+    there, as does the GL_RGB8 rejection test.
+
+    This is covered as an ANGLE end-to-end test rather than as a layout test. The defect is
+    entirely inside ANGLE's load function tables, so nothing above texSubImage2D is needed
+    to reach it; the gtest can also be held to the RC_REMOVE_SEC_ACCEL_3 guard above, which
+    a layout test cannot, and it upstreams as-is.
+
+    * Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_data.json:
+    * Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_table_autogen.cpp:
+    * Source/ThirdParty/ANGLE/scripts/code_generation_hashes/ANGLE_load_functions_table.json:
+    Only the RC_REMOVE_SEC_ACCEL_3 guard is hand-added, so regenerating would drop it.
+
+    * Source/ThirdParty/ANGLE/src/libANGLE/renderer/metal/TextureMtl.mm:
+    (TextureMtl::convertAndSetPerSliceSubImage):
+
+    * Source/ThirdParty/ANGLE/src/tests/gl_tests/TextureUploadFormatTest.cpp:
+    (TextureUploadFormatTest_ES3.UnsizedRGBSubImageTypeChange): Added.
+    (TextureUploadFormatTest_ES3.SizedRGB8RejectsShort565SubImage): Added.
+
+    Identifier: 316606.616@safari-7625-branch
+
+Identifier: 321067.176@safari-7626-branch
+(cherry picked from commit c4a17e4ced64215a722bd57b4a7709570c7948bd)
+---
+ .../renderer/load_functions_data.json         |   3 +-
+ .../renderer/load_functions_table_autogen.cpp |   2 +
+ .../src/libANGLE/renderer/metal/TextureMtl.mm |   3 +
+ .../gl_tests/TextureUploadFormatTest.cpp      | 135 ++++++++++++++++++
+ 4 files changed, 142 insertions(+), 1 deletion(-)
+
+diff --git a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_data.json b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_data.json
+index 65a31e06905..e7e951b9c09 100644
+--- a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_data.json
++++ b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_data.json
+@@ -314,7 +314,8 @@
+   "GL_RGB8": {
+     "R8G8B8A8_UNORM": {
+       "GL_UNSIGNED_BYTE": "LoadToNative3To4<GLubyte, 0xFF>",
+-      "GL_UNSIGNED_INT_2_10_10_10_REV": "LoadRGB10A2ToRGBA8"
++      "GL_UNSIGNED_INT_2_10_10_10_REV": "LoadRGB10A2ToRGBA8",
++      "GL_UNSIGNED_SHORT_5_6_5": "LoadR5G6B5ToRGBA8"
+     },
+     "B8G8R8A8_UNORM": {
+       "GL_UNSIGNED_BYTE": "LoadRGB8ToBGRX8"
+diff --git a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_table_autogen.cpp b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_table_autogen.cpp
+index dc3403a8213..9b3b8363a4b 100644
+--- a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_table_autogen.cpp
++++ b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/load_functions_table_autogen.cpp
+@@ -3363,6 +3363,8 @@ LoadImageFunctionInfo RGB8_to_R8G8B8A8_UNORM(GLenum type)
+             return LoadImageFunctionInfo(LoadToNative3To4<GLubyte, 0xFF>, true);
+         case GL_UNSIGNED_INT_2_10_10_10_REV:
+             return LoadImageFunctionInfo(LoadRGB10A2ToRGBA8, true);
++        case GL_UNSIGNED_SHORT_5_6_5:
++            return LoadImageFunctionInfo(LoadR5G6B5ToRGBA8, true);
+         default:
+             UNREACHABLE();
+             return LoadImageFunctionInfo(UnreachableLoadFunction, true);
+diff --git a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/metal/TextureMtl.mm b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/metal/TextureMtl.mm
+index 608bedfeb02..fcccdc4c714 100644
+--- a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/metal/TextureMtl.mm
++++ b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/metal/TextureMtl.mm
+@@ -2709,6 +2709,9 @@ angle::Result TextureMtl::convertAndSetPerSliceSubImage(const gl::Context *conte
+             // Create scratch row buffer
+             angle::MemoryBuffer conversionRow;
+             ANGLE_CHECK_GL_ALLOC(contextMtl, conversionRow.resize(dstRowPitch));
++            // Zero it so that a converter which does not write every destination byte cannot
++            // disclose uninitialized heap contents through the texture.
++            conversionRow.fill(0);
+ 
+             // Convert row by row:
+             MTLRegion mtlRow   = mtlArea;
+diff --git a/Source/ThirdParty/ANGLE/src/tests/gl_tests/TextureUploadFormatTest.cpp b/Source/ThirdParty/ANGLE/src/tests/gl_tests/TextureUploadFormatTest.cpp
+index adf944274dd..5a17e9cd6bb 100644
+--- a/Source/ThirdParty/ANGLE/src/tests/gl_tests/TextureUploadFormatTest.cpp
++++ b/Source/ThirdParty/ANGLE/src/tests/gl_tests/TextureUploadFormatTest.cpp
+@@ -711,6 +711,141 @@ TEST_P(TextureUploadFormatTest, InvalidTypeAndFormat)
+     }
+ }
+ 
++// ES3 table 3.3 admits both GL_UNSIGNED_BYTE and GL_UNSIGNED_SHORT_5_6_5 against a texture
++// defined with the unsized internal format GL_RGB, so glTexSubImage2D may use either type
++// regardless of which one created the level. Backends that convert during upload key their load
++// function tables on the effective sized format instead, where GL_RGB8 had no
++// GL_UNSIGNED_SHORT_5_6_5 entry; the lookup fell through to a load function that writes nothing,
++// so the texture kept whatever the scratch conversion row already held.
++TEST_P(TextureUploadFormatTest_ES3, UnsizedRGBSubImageTypeChange)
++{
++    constexpr GLsizei kSize  = 4;
++    constexpr size_t kTexels = kSize * kSize;
++    constexpr GLColor kTolerance{1, 1, 1, 0};
++
++    // Every channel differs between these, so a conversion that swaps or drops one fails as
++    // loudly as a conversion that never runs.
++    constexpr std::array<uint16_t, 4> kColors{0xF800, 0x07E0, 0x001F, 0x4D18};
++
++    // Uploaded by glTexImage2D and then covered by each sub-upload. No pattern colour decodes to
++    // magenta, so a sub-upload that never reaches the texture reads back as this.
++    constexpr uint16_t kPrime565 = 0xF81F;
++
++    // 5:6:5 -> 8:8:8 as ES3 2.1.6.1 defines it. Bit replication, which is what the load functions
++    // actually do, differs from this by at most one, hence kTolerance.
++    const auto expand565 = [](uint16_t rgb565) {
++        const unsigned r = (rgb565 >> 11) & 0x1F;
++        const unsigned g = (rgb565 >> 5) & 0x3F;
++        const unsigned b = rgb565 & 0x1F;
++        return GLColor(static_cast<GLubyte>((r * 255 + 15) / 31),
++                       static_cast<GLubyte>((g * 255 + 31) / 63),
++                       static_cast<GLubyte>((b * 255 + 15) / 31), 255);
++    };
++
++    // The same image in both types. Expanding the 5:6:5 pattern to bytes rather than the other way
++    // round keeps one expectation valid for both destinations, because a level created as 5:6:5
++    // requantizes the byte source back to exactly the pattern it came from.
++    std::array<uint16_t, kTexels> pattern565;
++    std::array<GLubyte, kTexels * 3> patternRGB8;
++    std::array<GLColor, kTexels> patternExpected;
++    std::array<uint16_t, kTexels> prime565;
++    std::array<GLubyte, kTexels * 3> primeRGB8;
++    std::array<GLColor, kTexels> primeExpected;
++    for (size_t i = 0; i < kTexels; ++i)
++    {
++        const size_t x = i % kSize, y = i / kSize;
++
++        pattern565[i]          = kColors[(x + y) % kColors.size()];
++        patternExpected[i]     = expand565(pattern565[i]);
++        patternRGB8[i * 3 + 0] = patternExpected[i].R;
++        patternRGB8[i * 3 + 1] = patternExpected[i].G;
++        patternRGB8[i * 3 + 2] = patternExpected[i].B;
++
++        prime565[i]          = kPrime565;
++        primeExpected[i]     = expand565(kPrime565);
++        primeRGB8[i * 3 + 0] = primeExpected[i].R;
++        primeRGB8[i * 3 + 1] = primeExpected[i].G;
++        primeRGB8[i * 3 + 2] = primeExpected[i].B;
++    }
++
++    struct UploadType
++    {
++        const char *name;
++        GLenum type;
++        const void *pattern;
++        const void *prime;
++    };
++    const std::array<UploadType, 2> kTypes{
++        UploadType{"GL_UNSIGNED_BYTE", GL_UNSIGNED_BYTE, patternRGB8.data(), primeRGB8.data()},
++        UploadType{"GL_UNSIGNED_SHORT_5_6_5", GL_UNSIGNED_SHORT_5_6_5, pattern565.data(),
++                   prime565.data()},
++    };
++
++    GLFramebuffer fbo;
++    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++
++    for (const UploadType &create : kTypes)
++    {
++        for (const UploadType &update : kTypes)
++        {
++            const std::string info =
++                std::string("create(") + create.name + ") update(" + update.name + ")";
++
++            GLTexture texture;
++            glBindTexture(GL_TEXTURE_2D, texture);
++            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, kSize, kSize, 0, GL_RGB, create.type,
++                         create.prime);
++            ASSERT_GL_NO_ERROR() << info;
++
++            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
++            ASSERT_GLENUM_EQ(GL_FRAMEBUFFER_COMPLETE, glCheckFramebufferStatus(GL_FRAMEBUFFER))
++                << info;
++
++            const auto checkRect = [&](const std::array<GLColor, kTexels> &expected,
++                                       const char *stage) {
++                std::array<GLColor, kTexels> actual;
++                glReadPixels(0, 0, kSize, kSize, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
++                EXPECT_GL_NO_ERROR() << info;
++                for (size_t i = 0; i < kTexels; ++i)
++                {
++                    EXPECT_TRUE(actual[i].ExpectNear(expected[i], kTolerance))
++                        << info << " " << stage << " texel " << i;
++                }
++            };
++
++            // Without this the sub-upload below could not tell "wrote the right thing" apart from
++            // "wrote nothing over a level that was already correct".
++            checkRect(primeExpected, "prime");
++
++            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kSize, kSize, GL_RGB, update.type,
++                            update.pattern);
++            EXPECT_GL_NO_ERROR() << info;
++
++            checkRect(patternExpected, "update");
++        }
++    }
++}
++
++// ES3 table 3.2 pairs GL_UNSIGNED_SHORT_5_6_5 with the sized internal format GL_RGB565 alone, and
++// table 3.3 does not apply to sized internal formats, so the sub-upload that
++// UnsizedRGBSubImageTypeChange requires to succeed must still be rejected against GL_RGB8.
++TEST_P(TextureUploadFormatTest_ES3, SizedRGB8RejectsShort565SubImage)
++{
++    constexpr GLsizei kSize = 4;
++    constexpr std::array<GLubyte, kSize * kSize * 3> kRGB8{};
++    constexpr std::array<uint16_t, kSize * kSize> k565{};
++
++    GLTexture texture;
++    glBindTexture(GL_TEXTURE_2D, texture);
++    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, kSize, kSize, 0, GL_RGB, GL_UNSIGNED_BYTE,
++                 kRGB8.data());
++    ASSERT_GL_NO_ERROR();
++
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kSize, kSize, GL_RGB, GL_UNSIGNED_SHORT_5_6_5,
++                    k565.data());
++    EXPECT_GL_ERROR(GL_INVALID_OPERATION);
++}
++
+ ANGLE_INSTANTIATE_TEST_ES2_AND_ES3(TextureUploadFormatTest);
+ 
+ GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(TextureUploadFormatTest_ES3);
