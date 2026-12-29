@@ -131,6 +131,10 @@ enum LibraryCatalog {
               blurb: String(localized: "Folders that name themselves, and tabs sorted by topic."),
               surfaces: [String(localized: "Sidebar"), "⌘K"],
               about: String(localized: "Uses Apple Intelligence, on this Mac only: page titles and site names are read here and sent nowhere. New folders get a name and an icon, and Tidy Tabs sorts by topic instead of by site. Browsa doesn't use Apple Intelligence for anything while this is off.")),
+        .init(id: "scratchpad", title: String(localized: "Scratchpad"), symbol: "square.and.pencil", tint: .brown,
+              blurb: String(localized: "A blank page to write on, beside what you’re reading."),
+              surfaces: [String(localized: "Tabs"), String(localized: "File menu"), "⌘K"],
+              about: String(localized: "Opens a page of plain text as a tab, or next to the page you’re on in Split View, where it offers links to related pages you have open or visited. What you write is saved as you type and stays on this Mac.")),
         .init(id: "performance", title: String(localized: "Performance Monitor"), symbol: "gauge.with.dots.needle.33percent", tint: .red,
               blurb: String(localized: "See which tabs are slowing Browsa down."),
               surfaces: [String(localized: "Panel"), "⌘K"],
@@ -191,6 +195,7 @@ enum LibraryActions {
         case "live-folders": return library.liveFoldersOn
         case "space-routing": return SpaceRouter.shared.isEnabled
         case SmartFolders.id: return SmartFolders.shared.isOn
+        case Scratchpad.id: return Scratchpad.shared.isOn
         case "agents": return library.agents.isEnabled   // Whether agents can connect, not just whether the panel shows.
         default: return library.workbench.isEnabled(id)
         }
@@ -204,6 +209,7 @@ enum LibraryActions {
         case "privacy-links": library.settings.cleanLinks = on
         case "site-optimisations": SiteOptimisationsSwitch.shared.isOn = on
         case SmartFolders.id: SmartFolders.shared.isOn = on
+        case Scratchpad.id: Scratchpad.shared.isOn = on
         case "space-routing":
             SpaceRouter.shared.spacesProvider = { [library] in library.regularSpaces }
             SpaceRouter.shared.isEnabled = on
@@ -282,7 +288,8 @@ struct LibraryView: View {
     private var packs: [PluginPack] { LibraryCatalog.packs.filter { matches($0.title, $0.blurb, "pack") } }
     private var tools: [PluginInfo] {
         let extra = ["live-folders": "github gitlab pull requests merge requests rss feed follow", "boosts": "site styles css script zap font",
-                     "space-routing": "routing rules work personal air traffic control little window links", "smart-folders": "apple intelligence ai model tidy sort name"]
+                     "space-routing": "routing rules work personal air traffic control little window links", "smart-folders": "apple intelligence ai model tidy sort name",
+                     "scratchpad": "notes write text jot document"]
         return LibraryCatalog.toolPlugins.filter { matches($0.title, $0.blurb, extra[$0.id] ?? "") }
     }
     private var privacy: [PluginInfo] { LibraryCatalog.privacyPlugins.filter { matches($0.title, $0.blurb, "privacy performance speed") } }
@@ -1294,6 +1301,11 @@ private struct PluginDetail: View {
                 row("folder.badge.plus", String(localized: "New folders"), String(localized: "Named, with an icon, when you put tabs together. A name you type stays."), isOn: nil),
                 row("rectangle.3.group", String(localized: "Tidy Tabs"), String(localized: "Sorts loose tabs by topic. In the sidebar's menu and ⌘K."), isOn: nil),
                 row("character.cursor.ibeam", String(localized: "Suggest Name and Icon"), String(localized: "In a folder's right-click menu."), isOn: nil),
+            ]
+        case Scratchpad.id:
+            return [
+                row("menubar.rectangle", String(localized: "New Scratchpad"), String(localized: "In the File menu and ⌘K."), isOn: nil),
+                row("rectangle.split.2x1", String(localized: "Scratchpad Beside This Page"), String(localized: "Opens in Split View. In ⌘K."), isOn: nil),
             ]
         case "agents":
             return [

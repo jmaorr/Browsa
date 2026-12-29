@@ -132,8 +132,10 @@ extension Browser {
         if let last = recentlyClosed.last {
             out.append(BrowserCommand(id: "reopen", title: String(localized: "Reopen Closed Tab"), subtitle: last.displayTitle, keywords: ["undo", "restore"]))
         }
-        out.append(BrowserCommand(id: "new-note", title: String(localized: "New Note"), keywords: ["write", "text", "document"]))
-        if currentTab != nil { out.append(BrowserCommand(id: "note-beside", title: String(localized: "Note Beside This Page"), subtitle: String(localized: "Split View"), keywords: ["write", "split"])) }
+        if Scratchpad.shared.isOn {
+            out.append(BrowserCommand(id: "new-note", title: String(localized: "New Scratchpad"), keywords: ["write", "text", "document", "note"]))
+            if currentTab != nil { out.append(BrowserCommand(id: "note-beside", title: String(localized: "Scratchpad Beside This Page"), subtitle: String(localized: "Split View"), keywords: ["write", "split", "note"])) }
+        }
         if !library.closedWindows.isEmpty { out.append(BrowserCommand(id: "reopen-window", title: String(localized: "Reopen Closed Window"), keywords: ["undo", "restore"])) }
         out.append(BrowserCommand(id: "sidebar", title: isSidebarDocked ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar"), keywords: ["toggle"]))
         for layout in ToolbarLayout.allCases {

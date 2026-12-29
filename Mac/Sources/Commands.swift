@@ -34,9 +34,11 @@ struct BrowserCommands: Commands {
                 if let browser { browser.run(command: "private") } else { library.openWindow(.privateTab) }
             }
             .keyboardShortcut(keys.shortcut(.privateTab))
-            Divider()
             // Easels
-            Button("New Note") { browser?.openNote() }.disabled(browser == nil)
+            if Scratchpad.shared.isOn {
+                Divider()
+                Button("New Scratchpad") { browser?.openNote() }.disabled(browser == nil)
+            }
             Divider()
             Button("Open Location…") { newTab(.editCurrent) }
                 .keyboardShortcut(keys.shortcut(.openLocation))

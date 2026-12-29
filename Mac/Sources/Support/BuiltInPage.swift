@@ -16,7 +16,7 @@ enum BuiltInPage {
     static func title(_ url: URL?) -> String {
         switch kind(url) {
         case "chat": String(localized: "Chat")
-        case "note": String(localized: "Note")
+        case "note": String(localized: "Scratchpad")
         case "easel": String(localized: "Easel")
         default: String(localized: "Library")
         }
@@ -39,11 +39,12 @@ extension Browser {
     }
 
     func openNote(beside: Bool = false) {
-        let tab = openBuiltIn(NotePage.url(UUID()), title: String(localized: "New Note"), select: !beside)
+        guard Scratchpad.shared.isOn else { return openLibrary(Scratchpad.id) }
+        let tab = openBuiltIn(NotePage.url(UUID()), title: String(localized: "Scratchpad"), select: !beside)
         if beside { putBeside(tab) }
     }
 
-    /// A note whose tab was closed, from its link. A new one if there's nothing written at that address.
+    /// A scratchpad page whose tab was closed, from its link. A new one if there's nothing written at that address.
     func openNote(at url: URL) {
         let text = NotePage.read(url)
         guard !text.isEmpty else { return openNote() }
