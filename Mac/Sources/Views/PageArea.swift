@@ -543,12 +543,20 @@ struct ProgressLine: View, @MainActor Animatable {
     /// Page timing (ease-out sweeps) for the page beam and for any field that follows it.
     private var pageTiming: Bool { !insideField || pageSpan != nil }
 
+    /// None in a little window, which belongs to no Space.
+    @Environment(Browser.self) private var browser: Browser?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
     @State private var displayedProgress = 0.0
     @State private var shown = false
     @State private var startedAt = Date()
     @State private var finishTask: Task<Void, Never>?
+
+    /// A Space with a theme colours its line; any other keeps the Mac's accent.
+    private var colour: AnyShapeStyle {
+        guard let space = browser?.currentSpace, !space.isPrivate, SpaceColors.isThemed(space) else { return AnyShapeStyle(.tint) }
+        return AnyShapeStyle(SpacePalette.color(for: space))
+    }
 
     private static let completionDuration = 0.50
     private static let fieldCompletionDuration = 0.90
@@ -566,7 +574,7 @@ struct ProgressLine: View, @MainActor Animatable {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0,
                                     paused: !shown || reduceMotion || activeState == .inactive)) { context in
                 Rectangle()
-                    .fill(.tint)
+                    .fill(colour)
                     .colorEffect(ShaderLibrary.loadingBeam(
                         .float2(proxy.size),
                         .float(max(0.05, displayedProgress)),
