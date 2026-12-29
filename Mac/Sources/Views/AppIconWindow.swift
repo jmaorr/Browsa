@@ -129,6 +129,8 @@ private struct AppIconEditor: View {
     @State private var isCustomising = false
     @State private var isDark = AppIconSwitcher.shared.systemStyle == .dark
     @State private var player = OrbPlayer()
+    /// The design as it was when Customise was opened.
+    @State private var opened: AppIconDesign?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -168,12 +170,23 @@ private struct AppIconEditor: View {
         .frame(width: 780, height: 576)
     }
 
+    private func startCustomising() {
+        opened = design
+        if !Motion.reduced { player.play() }
+    }
+
+    private func finishCustomising() {
+        // It plays by itself, so only looking isn't a change: the pattern goes back to how it was.
+        if design.pattern == opened?.pattern { player.stop() }
+        player.pause(&design)
+        // Kept whether or not it's used, so picking another pattern doesn't lose it.
+        switcher.keep(design)
+    }
+
     private var footer: some View {
         HStack(spacing: 12) {
             Button(isCustomising ? "All Patterns" : "Customise") {
-                // Kept whether or not it's used, so picking another pattern doesn't lose it.
-                player.pause(&design)
-                if isCustomising { switcher.keep(design) }
+                if isCustomising { finishCustomising() } else { startCustomising() }
                 withAnimation(Motion.snappy) { isCustomising.toggle() }
             }
             .controlSize(.large)
@@ -181,7 +194,8 @@ private struct AppIconEditor: View {
             .disabled(isStandard)
             if isCustomising {
                 Button("Reset") {
-                    player.pause(&design)
+                    // Still playing if it was, from the start.
+                    if player.isPlaying { player.play() }
                     withAnimation(Motion.snappy) { design = AppIconDesign(shape: design.shape, color: design.color, highlights: design.highlights) }
                 }
                 .controlSize(.large)

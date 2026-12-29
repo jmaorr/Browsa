@@ -17,6 +17,9 @@ final class OrbPlayer {
         return design.moment(afterPlaying: max(date.timeIntervalSince(startedAt), 0))
     }
 
+    /// Stops, leaving the design as it was before it played.
+    func stop() { startedAt = nil }
+
     /// Stops, leaving the design where it had got to.
     func pause(_ design: inout AppIconDesign) {
         guard isPlaying else { return }
@@ -170,6 +173,7 @@ private struct Scrubber: View {
     let player: OrbPlayer
     let mould: Mould
     @State private var resumes: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let range = -AppIconDesign.mostMoment...AppIconDesign.mostMoment
 
@@ -178,10 +182,9 @@ private struct Scrubber: View {
         GeometryReader { proxy in
             ZStack {
                 mould.sunken(Capsule(), by: 5)
-                TimelineView(.animation(paused: !player.isPlaying)) { context in
+                TimelineView(.animation(paused: reduceMotion && !player.isPlaying)) { context in
                     let moment = player.moment(of: design, at: context.date)
-                    // Twelve waves to a full turn, so they meet where it starts again.
-                    Liquid(level: Self.range.fraction(of: moment), phase: moment * .pi / 2, edge: .trailing)
+                    Liquid(level: Self.range.fraction(of: moment), time: Liquid.time(context.date, isStill: reduceMotion), edge: .trailing)
                         .fill(LinearGradient(colors: colors, startPoint: .bottomTrailing, endPoint: .topLeading))
                 }
                 .clipShape(.capsule)
@@ -208,19 +211,23 @@ private struct Scrubber: View {
 private struct LightTube: View {
     @Binding var design: AppIconDesign
     let mould: Mould
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var light: Binding<Double> { Binding { design.light ?? design.orb?.form[5] ?? 0 } set: { design.light = $0 } }
 
     var body: some View {
         let level = AppIconDesign.lightRange.fraction(of: light.wrappedValue)
+        let colors = [Color(design.ramp[4]), Color(design.ramp[6])]
         VStack(spacing: 12) {
             GeometryReader { proxy in
                 ZStack {
                     mould.sunken(Capsule(), by: 5)
                     // It never runs dry, so there's always something to take hold of.
-                    Liquid(level: 0.10 + 0.84 * level, phase: level * 9, edge: .top)
-                        .fill(LinearGradient(colors: [Color(design.ramp[4]), Color(design.ramp[6])], startPoint: .bottom, endPoint: .top))
-                        .clipShape(.capsule)
+                    TimelineView(.animation(paused: reduceMotion)) { context in
+                        Liquid(level: 0.10 + 0.84 * level, time: Liquid.time(context.date, isStill: reduceMotion), edge: .top)
+                            .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
+                    }
+                    .clipShape(.capsule)
                     mould.rim(Capsule(), by: 4)
                 }
                 .contentShape(.capsule)
@@ -342,18 +349,20 @@ private struct HighlightsTrack: View {
 
 // MARK: Parts
 
-/// Liquid filling a channel up to `level`, with a wave along its surface.
+/// Liquid filling a channel up to `level`. Its surface rolls gently by the clock, whatever the level is doing.
 private struct Liquid: Shape {
     var level: Double
-    var phase: Double
+    var time: Double
     /// The way it fills: `.top` from the bottom, `.trailing` from the leading end.
     let edge: Edge
+
+    static func time(_ date: Date, isStill: Bool) -> Double { isStill ? 0 : date.timeIntervalSinceReferenceDate }
 
     func path(in rect: CGRect) -> Path {
         let isUpright = edge == .top
         let length = isUpright ? rect.height : rect.width, across = isUpright ? rect.width : rect.height
-        // The wave dies away at both ends, so full is full and empty is empty.
-        let surface = length * level, height = min(3.5, surface, length - surface)
+        // The roll dies away at both ends, so full is full and empty is empty.
+        let surface = length * level, height = min(1, surface / 4, (length - surface) / 4)
         var path = Path()
         func add(_ along: CGFloat, _ over: CGFloat) {
             let point = isUpright ? CGPoint(x: rect.minX + over, y: rect.maxY - along) : CGPoint(x: rect.minX + along, y: rect.minY + over)
@@ -362,7 +371,9 @@ private struct Liquid: Shape {
         add(0, 0)
         for step in 0...24 {
             let place = Double(step) / 24
-            add(surface + height * sin(place * 5 + phase), across * place)
+            // Two slow swells going opposite ways, so it never quite repeats.
+            let swell = 1.1 * sin(place * 3.6 - time * 1.3) + 0.6 * sin(place * 5.4 + time * 0.8)
+            add(surface + height * swell, across * place)
         }
         add(0, across)
         path.closeSubpath()

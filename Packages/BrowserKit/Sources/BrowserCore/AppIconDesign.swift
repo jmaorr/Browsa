@@ -17,6 +17,8 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
 
     public static let foldsRange = 0.6...4.0, swirlRange = 0.0...0.85, lightRange = 0.4...1.0
     public static let mostMoment = OrbShape.period / 2
+    /// How many of its seconds pass in one of ours when it's played: once round in 16.
+    public static let playingSpeed = 3.0
 
     public enum Color: Hashable, Sendable {
         /// The standard icon's: red through orange and yellow, to green and blue.
@@ -71,7 +73,7 @@ public struct AppIconDesign: Codable, Hashable, Sendable {
     /// Where its moment gets to when it's played from here. Shapes that loop go round and round. The simple ones don't
     /// meet up again, so they go to one end and back, slowing as they turn.
     public func moment(afterPlaying seconds: Double) -> Double {
-        let most = Self.mostMoment, run = seconds * 2
+        let most = Self.mostMoment, run = seconds * Self.playingSpeed
         guard let orb, orb.form[7] < 0.5 else {
             let place = (moment + most + run).truncatingRemainder(dividingBy: 2 * most)
             return place - most

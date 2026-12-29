@@ -101,6 +101,6 @@ struct AppIconDesignTests {
             }
         }
         // A shape that loops is back where it started after one time round.
-        #expect(abs(AppIconDesign(shape: "breaker", color: .gold, moment: 7).moment(afterPlaying: OrbShape.period / 2) - 7) < 0.0001)
+        #expect(abs(AppIconDesign(shape: "breaker", color: .gold, moment: 7).moment(afterPlaying: OrbShape.period / AppIconDesign.playingSpeed) - 7) < 0.0001)
     }
 }
