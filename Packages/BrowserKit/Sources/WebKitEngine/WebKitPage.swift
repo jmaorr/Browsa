@@ -919,6 +919,33 @@ extension WebKitPage: WKUIDelegate {
 @MainActor
 public enum PageMenuItems {
     public static var provider: ((NSView, CGPoint) -> [NSMenuItem])?
+
+    /// A link's items, in the order other browsers have taught people to expect. WebKit starts with Open Link.
+    private static let linkOrder = ["OpenLinkInNewWindow", "OpenLink", "CopyLink", "DownloadLinkedFile"]
+
+    /// Puts a link's items in `linkOrder` and the app's own items after the page's main ones, never first:
+    /// at the end of the link's group, or else in a group of their own after the one with Copy in it.
+    static func arrange(_ menu: NSMenu, adding items: [NSMenuItem]) {
+        func index(_ name: String) -> Int? {
+            menu.items.firstIndex { $0.identifier?.rawValue == "WKMenuItemIdentifier" + name }
+        }
+        func groupEnd(_ start: Int) -> Int {
+            menu.items[start...].firstIndex(where: \.isSeparatorItem) ?? menu.items.count
+        }
+        let links = linkOrder.compactMap { index($0).map { menu.items[$0] } }
+        if let top = links.map({ menu.index(of: $0) }).min() {
+            for item in links { menu.removeItem(item) }
+            for (offset, item) in (links + items).enumerated() { menu.insertItem(item, at: top + offset) }
+            return
+        }
+        guard !items.isEmpty else { return }
+        var at = groupEnd(["Copy", "CopyImage", "CopyMediaLink"].lazy.compactMap(index).first ?? 0)
+        if at > 0 {
+            menu.insertItem(.separator(), at: at)
+            at += 1
+        }
+        for (offset, item) in items.enumerated() { menu.insertItem(item, at: at + offset) }
+    }
 }
 
 /// WKWebView with Browsa's link menu wording: windows are tabs here.
@@ -952,10 +979,7 @@ final class BrowsaWebView: WKWebView {
         var p = convert(event.locationInWindow, from: nil)
         if !isFlipped { p.y = bounds.height - p.y }
         p = CGPoint(x: p.x / pageZoom, y: p.y / pageZoom)
-        if let items = PageMenuItems.provider?(self, p), !items.isEmpty {
-            menu.insertItem(.separator(), at: 0)
-            for item in items.reversed() { menu.insertItem(item, at: 0) }
-        }
+        PageMenuItems.arrange(menu, adding: PageMenuItems.provider?(self, p) ?? [])
         if #available(macOS 15.4, *) { markExtensionItems(in: menu) }
         for item in menu.items {
             switch item.identifier?.rawValue {
