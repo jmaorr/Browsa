@@ -556,6 +556,10 @@ enum SpikeHarness {
                let page = all(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
                 page.contentView.scroll(to: NSPoint(x: 0, y: j["y"] as? Double ?? 0)); page.reflectScrolledClipView(page.contentView)
             }
+        case "language":
+            // {"code":"nl","restart":true}: Settings › General › Language. An empty code follows the Mac.
+            AppLanguage.chosen = (j["code"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            if j["restart"] as? Bool == true { Task { AppRestart.now() } }
         case "scrollTrace":
             // {"dy":40,"steps":60}: scrolls the native page a step a frame (up when negative). Says where it didn't land where it
             // should, where the page changed height on the way, and how long the main thread took over each step.

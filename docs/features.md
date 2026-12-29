@@ -53,6 +53,7 @@ from the repository root.
 | AppleScript, and Raycast script commands | Yes | **1.5** | `Mac/Resources/Browsa.sdef`, `Mac/Sources/State/Scripting.swift`, [`tools/raycast`](../tools/raycast/README.md). Private tabs are never listed. |
 | Address bar in the page, in the page's own colour (Integrated) | Yes | **1.5** | `Mac/Sources/Views/PageSurface.swift`, Settings › Appearance › Address bar |
 | Grain in a Space's theme | Yes | **1.5** | `themeGrain` in `Packages/BrowserKit/Sources/BrowserCore/Models.swift`, `SurfaceGrain` in `Mac/Sources/Support/Style.swift`; synced |
+| 35 languages, chosen in Settings › General › Language | No | #169 | `Mac/Resources/Localizable.xcstrings`, `Mac/Sources/Support/AppLanguage.swift`, `docs/languages.md` |
 | Arc, Dia, Zen and Firefox shortcut presets | Yes | **1.5** | `Mac/Sources/State/Shortcuts.swift` |
 | Turn features on and off during onboarding, AI included and never needed; an add-on asks one question at most | Yes | **1.5** | `Mac/Sources/Welcome/WelcomeLibrary.swift`, `WelcomeQuestions.swift` |
 | Pick a layout during onboarding: tabs, address bar and sidebar, tried in a picture and then applied | Yes | **1.5** | `Mac/Sources/Welcome/WelcomeLook.swift` |
