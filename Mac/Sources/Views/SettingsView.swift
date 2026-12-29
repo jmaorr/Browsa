@@ -299,7 +299,6 @@ private struct AppearanceSettings: View {
     var body: some View {
         @Bindable var browser = browser
         Form {
-            Section { AppIconCard() }
             Section {
                 LayoutPictureRow()
                 TabPlacementPicker(selection: $browser.tabLayout)
@@ -350,6 +349,7 @@ private struct AppearanceSettings: View {
             if browser.tabLayout == .sidebar, browser.tabDensity == .compact {
                 CollapsedSidebarSettings()
             }
+            Section { AppIconCard() }
         }
         .formStyle(.grouped)
     }
