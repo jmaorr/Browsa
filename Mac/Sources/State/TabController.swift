@@ -357,7 +357,6 @@ final class TabController: EnginePageDelegate {
         library?.syncCoordinator?.pageFinishedLoading(tabID: tab.id)
         library?.scheduleSave()
         library?.liveFolderPageFinished(url, in: tab)
-        Compatibility.shared.check(page, of: tab, in: window)
         Task { [weak self] in
             guard let self else { return }
             await self.library?.detectPageFeed(page, url: url, in: self.tab)
@@ -389,7 +388,6 @@ final class TabController: EnginePageDelegate {
         if diedRecently {
             tab.loadError = LoadError(url: tab.url, error: NSError(domain: "Browsa", code: 1,
                                                                    userInfo: [NSLocalizedDescriptionKey: String(localized: "This page keeps crashing.")]))
-            if let window, let url = tab.url { Compatibility.shared.offer(tab, url: url, because: String(localized: "This page keeps crashing"), in: window) }
         } else {
             page.reload()
         }
