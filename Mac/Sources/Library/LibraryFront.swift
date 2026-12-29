@@ -72,7 +72,7 @@ struct LibraryArtView: View {
             }
             .clipped()
             .contentShape(.rect)
-            .onHover { h in if !plays { withAnimation(.easeInOut(duration: 0.3)) { hovering = h } } }
+            .onRestingHover { h in if !plays { withAnimation(.easeInOut(duration: 0.3)) { hovering = h } } }
             .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
             #if SPIKE
             // The test harness can't move the real pointer.
@@ -390,7 +390,7 @@ struct PluginArtCard: View {
         .offset(y: hovering ? -2 : 0)
         .contentShape(.rect)
         .onTapGesture(perform: open)
-        .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
+        .onRestingHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .modifier(FocusRing(on: isFocused, radius: 20))
     }
 
@@ -403,6 +403,41 @@ struct PluginArtCard: View {
                 LinearGradient(colors: [plugin.tint.opacity(0.35), plugin.tint.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 PluginIcon(plugin: plugin, size: 72)
             }
+        }
+    }
+}
+
+/// The buttons on the Library's cards: the shape and size of the glass ones, drawn flat. A glass button works out
+/// its glass again whenever it moves, and with one or two on every card the page scrolled at about 35 frames a second.
+struct CardButtonStyle: ButtonStyle {
+    var isProminent = false
+    var isCircle = false
+    var height: CGFloat = 28
+    /// The label's colour, when it's more than plain text.
+    var colour: Color?
+
+    func makeBody(configuration: Configuration) -> some View { Face(style: self, configuration: configuration) }
+
+    private struct Face: View {
+        let style: CardButtonStyle
+        let configuration: Configuration
+        @Environment(\.controlActiveState) private var activeState
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            // Like the system's own, it goes grey in a window behind another.
+            let filled = style.isProminent && activeState != .inactive
+            configuration.label
+                .foregroundStyle(filled ? Color.white : style.colour ?? .primary)
+                .padding(.horizontal, style.isCircle ? 0 : 12)
+                .frame(minWidth: style.height, minHeight: style.height)
+                .background(filled ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(hovering ? 0.14 : 0.08)), in: .capsule)
+                .overlay(Capsule().fill(.white.opacity(filled && hovering ? 0.12 : 0)))
+                .overlay(Capsule().fill(.black.opacity(configuration.isPressed ? 0.15 : 0)))
+                .opacity(isEnabled ? 1 : 0.5)
+                .contentShape(.capsule)
+                .onHover { hovering = $0 }
         }
     }
 }
@@ -424,8 +459,7 @@ struct LibrarySwitchButton: View {
             }
             .font(.system(size: 12, weight: .semibold))
         }
-        .buttonStyle(.glass).buttonBorderShape(.capsule)
-        .tint(on && !hovering ? Color.green : nil)
+        .buttonStyle(CardButtonStyle(height: 24, colour: on && !hovering ? .green : nil))
         .fixedSize()
         .onHover { hovering = $0 }
         .help(on ? Text("Turn off") : Text("Turn on"))
