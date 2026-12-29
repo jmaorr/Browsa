@@ -166,6 +166,9 @@ import Testing
         #expect(FavoriteRules.add(url: url, title: "A", to: &list, in: one, onlyThere: true) != nil)
         #expect(FavoriteRules.shown(list, in: one).count == 1)
         #expect(FavoriteRules.shown(list, in: two).isEmpty)
+        // Its Space is there: still only there. Its Space is gone: everywhere, rather than nowhere.
+        #expect(FavoriteRules.shown(list, in: two, of: [Space(id: one, name: "One"), Space(id: two, name: "Two")]).isEmpty)
+        #expect(FavoriteRules.shown(list, in: two, of: [Space(id: two, name: "Two")]).count == 1)
         // Another Space can have it too, and adding it for all of them leaves one.
         #expect(FavoriteRules.add(url: url, title: "A", to: &list, in: two, onlyThere: true) != nil)
         #expect(list.count == 2)

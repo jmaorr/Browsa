@@ -423,6 +423,7 @@ final class AgentBridge {
     func clicked(in tab: BrowserTab) { presence[tab.id]?.clicks += 1 }
 
     private func show(_ id: UUID, caller: String, text: String) {
+        library.noteInUse([id])
         var p = presence[id] ?? Presence(caller: caller, text: text)
         p.caller = caller; p.text = text; p.at = Date()
         if presence[id] == nil { withAnimation(.easeOut(duration: 0.45)) { presence[id] = p } } else { presence[id] = p }

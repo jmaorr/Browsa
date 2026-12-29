@@ -293,13 +293,13 @@ public enum UnloadRules {
 
     /// The one list of choices, shortest first and Never last.
     public static let periods: [UnloadPeriod] = [
-        UnloadPeriod(minutes: 5, title: "5 minutes"),
-        UnloadPeriod(minutes: 15, title: "15 minutes"),
-        UnloadPeriod(minutes: 30, title: "30 minutes"),
-        UnloadPeriod(minutes: 60, title: "1 hour"),
-        UnloadPeriod(minutes: 120, title: "2 hours"),
-        UnloadPeriod(minutes: 360, title: "6 hours"),
-        UnloadPeriod(minutes: never, title: "Never"),
+        UnloadPeriod(minutes: 5, title: String(localized: "5 minutes")),
+        UnloadPeriod(minutes: 15, title: String(localized: "15 minutes")),
+        UnloadPeriod(minutes: 30, title: String(localized: "30 minutes")),
+        UnloadPeriod(minutes: 60, title: String(localized: "1 hour")),
+        UnloadPeriod(minutes: 120, title: String(localized: "2 hours")),
+        UnloadPeriod(minutes: 360, title: String(localized: "6 hours")),
+        UnloadPeriod(minutes: never, title: String(localized: "Never")),
     ]
 
     /// A name for an unload-after value the picker's list doesn't offer (a later build's), or nil
@@ -307,7 +307,8 @@ public enum UnloadRules {
     public static func unlistedTitle(_ minutes: Double) -> String? {
         guard !periods.contains(where: { $0.minutes == minutes }) else { return nil }
         let whole = Int(minutes)
-        return whole % 60 == 0 && whole >= 120 ? "\(whole / 60) hours" : (whole == 1 ? "1 minute" : "\(whole) minutes")
+        return whole % 60 == 0 && whole >= 120 ? String(localized: "\(whole / 60) hours")
+            : (whole == 1 ? String(localized: "1 minute") : String(localized: "\(whole) minutes"))
     }
 
     /// Whether a tab last looked at at `lastActive` has been left alone too long. "Never" leaves

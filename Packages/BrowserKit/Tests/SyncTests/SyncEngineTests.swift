@@ -228,6 +228,23 @@ import Suggest
         #expect(r9 == .added(0))
     }
 
+    /// Folders in Today stay on the device, so nothing else brings them along when a Space joins the account's of
+    /// the same name and becomes a new Space here.
+    @Test func firstJoinKeepsTodayFolders() {
+        var engine = SyncEngine(state: SyncState(accountID: "u"), exclusions: ex)
+        var local = Fx.rich()
+        let folder = PinnedFolder(id: Fx.id(90), name: "Trip", color: "teal")
+        local.spaces[0].todayFolders = [folder]
+        local.spaces[0].today[0].todayFolderID = folder.id
+        let inIt = local.spaces[0].today[0].id
+        var live = local.spaces.map(Space.init), archive: [BrowserTab] = [], favourites: [Favorite] = [], saved: [SavedSite] = [], settings = BrowserSettings()
+        let joined = engine.firstJoin(account: account(), snapshot: local).snapshot
+        SnapshotMerge.apply(joined, to: &live, archive: &archive, favorites: &favourites, saved: &saved, settings: &settings)
+        let home = live.first { $0.id == Fx.id(200) }
+        #expect(home?.todayFolders.map(\.id) == [folder.id])
+        #expect(home?.today.first { $0.id == inIt }?.todayFolderID == folder.id)
+    }
+
     @Test func rejoinDropsWhatTheServerLostAndUploadsWhatNeverSynced() {
         var engine = synced(Fx.rich())
         var local = Fx.rich()

@@ -285,7 +285,7 @@ final class Browser {
     var regularSpaces: [Space] { library.regularSpaces }
     var privateSpace: Space? { library.privateSpace }
     /// The current Space's: the ones every Space shows, and its own.
-    var favorites: [Favorite] { FavoriteRules.shown(library.favorites, in: currentSpace.id) }
+    var favorites: [Favorite] { FavoriteRules.shown(library.favorites, in: currentSpace.id, of: library.spaces) }
     var sortedFavorites: [Favorite] { FavoriteRules.sorted(favorites) }
     var archive: [BrowserTab] { library.archive }
     var settings: BrowserSettings {
@@ -670,7 +670,7 @@ final class Browser {
     /// came to, once, however many steps the change took.
     private func changingShownTab(_ change: () -> Void) {
         // The tabs being left were on screen until now, so their idle time starts here.
-        if shownChangeDepth == 0 { library.wereOnScreen(shownTabIDs) }
+        if shownChangeDepth == 0 { library.noteInUse(shownTabIDs) }
         if shownChangeDepth == 0 { tabBeforeChange = currentTab; spaceBeforeChange = currentSpace.id }
         shownChangeDepth += 1
         change()

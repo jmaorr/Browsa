@@ -285,10 +285,9 @@ final class Library {
     @ObservationIgnored var liveTask: Task<Void, Never>?
     /// The periodic check that unloads idle tabs' pages (`startTabUnloader`).
     @ObservationIgnored private var unloadLoop: Task<Void, Never>?
-    /// When each tab was last on screen: set when you leave it, and by the check above while it shows.
-    /// `lastActive` is only set when a tab is picked, so without this a page read for two hours would count
-    /// as two hours idle the moment you left it.
-    @ObservationIgnored private var lastOnScreen: [UUID: Date] = [:]
+    /// When each tab was last on screen or used by an agent. `lastActive` is only set when a tab is picked, so
+    /// without this a page read for two hours would count as two hours idle the moment you left it.
+    @ObservationIgnored private var lastInUse: [UUID: Date] = [:]
     /// The last github.com page each tab showed, to notice a pull request just opened from its compare page.
     @ObservationIgnored var lastGitHubPage: [UUID: String] = [:]
     @ObservationIgnored var lastGitLabPage: [UUID: String] = [:]
@@ -539,7 +538,7 @@ final class Library {
     func unregister(_ window: Browser) {
         // AppKit's close and SwiftUI's onDisappear both land here; the first one counts.
         guard windowsByAge.contains(where: { $0 === window }) else { return }
-        wereOnScreen(window.shownTabIDs)
+        noteInUse(window.shownTabIDs)
         windows.removeAll { $0 === window }
         windowsByAge.removeAll { $0 === window }
         if let observer = window.closeObserver { NotificationCenter.default.removeObserver(observer) }
@@ -882,31 +881,37 @@ final class Library {
         }
     }
 
-    /// Unloads the pages of tabs left unlooked-at for longer than `unloadAfterMinutes`: the
-    /// back/forward list and scroll position stay on the tab, and the page reloads when you go
-    /// back to it. Never a page on screen, nor a pinned tab's (a pinned tab is kept
-    /// alive on purpose), nor one with a video floated out, nor one a call runs on (another
-    /// engine), nor a busy one (a call, playing audio, a half-written message) — the same
-    /// protection the page limit gives.
+    /// Unloads the pages of tabs left alone for longer than `unloadAfterMinutes`. The back/forward list and scroll
+    /// position stay on the tab, and the page loads again when you go back to it.
     func unloadIdleTabs(now: Date = .now) {
-        let onScreen = Set(windows.flatMap { $0.shownTabIDs })
         // Kept up while unloading is off too, so turning it on doesn't unload what you've just read.
-        lastOnScreen = lastOnScreen.filter { controllers[$0.key] != nil }
-        wereOnScreen(onScreen, at: now)
+        lastInUse = lastInUse.filter { controllers[$0.key] != nil }
+        noteInUse(Set(windows.flatMap { $0.shownTabIDs }), at: now)
         guard unloadAfterMinutes > UnloadRules.never else { return }
-        let idle = controllers.values.filter { c in
-            !onScreen.contains(c.tab.id) && !c.tab.isPinned && !c.tab.media.isPictureInPicture
-                && c.engineID == engine.info.id && !c.page.state.isBusy
-                && UnloadRules.isIdle(lastActive: max(c.tab.lastActive, lastOnScreen[c.tab.id] ?? .distantPast),
-                                       now: now, afterMinutes: unloadAfterMinutes)
+        let idle = controllers.values.map(\.tab).filter { tab in
+            UnloadRules.isIdle(lastActive: max(tab.lastActive, lastInUse[tab.id] ?? .distantPast), now: now, afterMinutes: unloadAfterMinutes)
+                && !staysLoaded(tab)
         }
         guard !idle.isEmpty else { return }
-        for c in idle { unload(c.tab.id) }
+        for tab in idle {
+            for window in windows { window.cancelPrompts(for: tab.id) }
+            unload(tab.id)
+        }
         scheduleSave()
     }
 
-    func wereOnScreen(_ ids: Set<UUID>, at now: Date = .now) {
-        for id in ids { lastOnScreen[id] = now }
+    /// Tabs whose page is there on purpose, or would lose something: pinned tabs and favourites, one an agent
+    /// handed you, a site you let send notifications (they stop with its page), and whatever offloading by hand
+    /// refuses too (on screen, in a call, playing, half-written).
+    private func staysLoaded(_ tab: BrowserTab) -> Bool {
+        tab.isPinned || tab.favoriteID != nil || agents.holds[tab.id] != nil
+            || tab.url?.host().map { sitePermissions(for: $0, isPrivate: tab.isPrivate)[EnginePermission.notifications.rawValue] == true } == true
+            || offloadStatus(for: tab) != .ready
+    }
+
+    /// On screen, or an agent is working in it.
+    func noteInUse(_ ids: Set<UUID>, at now: Date = .now) {
+        for id in ids { lastInUse[id] = now }
     }
 
     /// Looks for idle tabs once a minute. The first look comes a minute after launch, so pages

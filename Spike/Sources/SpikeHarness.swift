@@ -599,6 +599,22 @@ enum SpikeHarness {
             // {"new":true} opens a window with a tab at "url"; {"close":true} closes the one in front unless it's the last.
             if j["new"] != nil { library.openWindow(.externalLink(URL(string: j["url"] as? String ?? "https://example.com")!)) }
             if j["close"] != nil { guard library.windows.count > 1 else { return .error("The last window") }; browser.nsWindow?.close() }
+        case "idle":
+            // {"minutes":61}: unloads idle tabs as if that much time had passed. {"after":5} sets the choice in Settings.
+            // Answers with the tabs whose page is still there.
+            // {"notifies":"localhost"} lets that site send notifications.
+            if let host = j["notifies"] as? String { library.setSitePermission(EnginePermission.notifications.rawValue, true, for: host, isPrivate: false) }
+            if let after = j["after"] as? Double { library.unloadAfterMinutes = after }
+            if let minutes = j["minutes"] as? Double { library.unloadIdleTabs(now: .now.addingTimeInterval(minutes * 60)) }
+            return .json(["after": library.unloadAfterMinutes, "loaded": library.allTabs.filter { library.existingController(for: $0) != nil }
+                .map { "\($0.isPinned ? "pinned " : "")\($0.favoriteID != nil ? "favourite " : "")\($0.url?.absoluteString ?? "")" }])
+        case "applescript":
+            // Runs {"script":"count tabs"} against SpikeBrowsa from the inside, so macOS has no reason to ask first.
+            guard let script = j["script"] as? String, let id = Bundle.main.bundleIdentifier else { return .error("Give script") }
+            var problem: NSDictionary?
+            let answer = NSAppleScript(source: "tell application id \"\(id)\"\n\(script)\nend tell")?.executeAndReturnError(&problem)
+            let items = answer.map { a in a.numberOfItems > 0 ? (1...a.numberOfItems).map { a.atIndex($0)?.stringValue ?? "?" } : [a.stringValue ?? ""] } ?? []
+            return .json(["answer": items, "error": problem?[NSAppleScript.errorMessage] as? String ?? ""])
         case "tabs":
             // Several tabs at once: {"pick":[0,1]}, {"folder":true}, {"command":"id"}, {"state":true}.
             if let n = j["pick"] as? [Int] { browser.pickedTabs = Set(n.compactMap { browser.orderedTabs.indices.contains($0) ? browser.orderedTabs[$0].id : nil }) }

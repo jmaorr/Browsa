@@ -408,13 +408,13 @@ private struct TabsSettings: View {
                     Text("Below the current tab").tag(true)
                 }
                 Picker("Unload inactive tabs after", selection: $browser.unloadAfterMinutes) {
-                    ForEach(UnloadRules.periods) { Text(LocalizedStringKey($0.title)).tag($0.minutes) }
+                    ForEach(UnloadRules.periods) { Text($0.title).tag($0.minutes) }
                     // A value the list doesn't have (a later build's) is shown as it is, and left alone.
                     if let other = UnloadRules.unlistedTitle(browser.unloadAfterMinutes) {
                         Text(other).tag(browser.unloadAfterMinutes)
                     }
                 }
-                .help("The page reloads where you left it. Pinned tabs, and ones playing or with unsent text, stay.")
+                .help("The page reloads where you left it. Pinned tabs and favourites stay, and so do tabs that are playing, have unsent text or can send you notifications.")
                 Picker("Archive tabs after", selection: $browser.settings.archiveAfterHours) {
                     // The one list both apps offer (`ArchiveRules.periods`), so a synced choice is always one
                     // this Mac could have made.
