@@ -104,9 +104,10 @@ static float orbSimpleHeight(float2 p, float4 seed, float time, OrbForm form, fl
     return mix(orbSheet(p, seed.xy, time, form) + crest, orbSheet(p * 0.9, seed.zw, time, form), smoothstep(-soft, soft, line));
 }
 
-/// Paints the orb over `position`. `swell` lifts the liquid there. Nothing is drawn outside the orb.
+/// Paints the orb over `position`. `swell` lifts the liquid there. `calm` lets its middle sink to one deep, still colour,
+/// for words to sit on. Nothing is drawn outside the orb.
 static half4 orb(float2 position, float2 center, float radius, float turn, float4 seed, OrbForm form, float swell,
-                 float shown, device const float *ramp) {
+                 float calm, float shown, device const float *ramp) {
     const float2 q = (position - center) / radius;
     const float d = length(q);
     const float cover = 1.0 - smoothstep(1.0 - 1.0 / radius, 1.0 + 0.5 / radius, d);
@@ -118,6 +119,7 @@ static half4 orb(float2 position, float2 center, float radius, float turn, float
     float h = form.loops > 0.5 ? orbHeight(q / wide, seed, turn, form, pixel)
                                : orbSimpleHeight(q / wide, seed, turn * 48.0 / (2.0 * M_PI_F), form, pixel);
     h += swell;
+    h = mix(h, 0.10, calm * (1.0 - smoothstep(0.62, 0.98, d)));
     // The edge comes back to one height all the way round.
     h = mix(h, form.rim, pow(1.0 - z, 1.7));
 
@@ -134,15 +136,15 @@ static half4 orb(float2 position, float2 center, float radius, float turn, float
 /// swells toward `pointer` by `reach`, and all over as `wake` goes to 1. `ramp` is `OrbColors.ramp`, three
 /// numbers a colour.
 [[ stitchable ]] half4 emptyOrb(float2 position, half4 color, float2 center, float radius, float turn, float4 seed,
-                                float2 pointer, float reach, float wake, float shown, device const float *ramp, int count) {
+                                float2 pointer, float reach, float wake, float calm, float shown, device const float *ramp, int count) {
     if (count < 33) { return half4(0.0h); }
     const float2 away = (position - pointer) / radius;
-    return orb(position, center, radius, turn, seed, orbFolded, 0.20 * reach * exp(-dot(away, away) * 5.0) + 0.12 * wake, shown, ramp);
+    return orb(position, center, radius, turn, seed, orbFolded, 0.20 * reach * exp(-dot(away, away) * 5.0) + 0.12 * wake, calm, shown, ramp);
 }
 
 /// Any orb, held still: the app icon's. `form` and `tone` are `OrbShape.form`, four numbers each.
 [[ stitchable ]] half4 iconOrb(float2 position, half4 color, float2 center, float radius, float turn, float4 seed,
                                float4 form, float4 tone, device const float *ramp, int count) {
     if (count < 33) { return half4(0.0h); }
-    return orb(position, center, radius, turn, seed, OrbForm { form.x, form.y, form.z, form.w, tone.x, tone.y, tone.z, tone.w }, 0.0, 1.0, ramp);
+    return orb(position, center, radius, turn, seed, OrbForm { form.x, form.y, form.z, form.w, tone.x, tone.y, tone.z, tone.w }, 0.0, 0.0, 1.0, ramp);
 }

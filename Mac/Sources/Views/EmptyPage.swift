@@ -13,7 +13,9 @@ struct EmptyPage: View {
             let size = proxy.size
             let narrow = size.width < 560
             ZStack(alignment: narrow ? .topLeading : .bottomLeading) {
-                EmptyOrbView(size: size, pointer: pointer, isAwake: browser.commandBar != nil, colors: SpacePalette.swatch(for: space))
+                // Three quarters of it in view, whatever the shape of the page.
+                let radius = max(min(size.height * 0.60, size.width * 0.44), 60)
+                OrbView(center: CGPoint(x: size.width - radius * 0.42, y: size.height - radius * 0.34), radius: radius, pointer: pointer, isAwake: browser.commandBar != nil, colors: SpacePalette.swatch(for: space))
                 VStack(alignment: .leading, spacing: 14) {
                     Label {
                         Text(space.name).lineLimit(1)
@@ -47,12 +49,15 @@ struct EmptyPage: View {
 
 /// The orb, drawn by `emptyOrb`. It only moves while there's something to see: once nobody has touched it for a
 /// while it slows to a stop and stops drawing, and it doesn't move behind another app.
-struct EmptyOrbView: View {
-    let size: CGSize
-    let pointer: CGPoint?
+struct OrbView: View {
+    let center: CGPoint
+    let radius: CGFloat
+    var pointer: CGPoint?
     let isAwake: Bool
     /// The Space's colours, one to three. The first is the orb's body; any others are in its highlights.
     let colors: [Color]
+    /// How far its middle settles into one deep colour, 0 to 1, for words to sit on.
+    var calm = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.self) private var environment
@@ -60,16 +65,13 @@ struct EmptyOrbView: View {
     @State private var isResting = false
 
     var body: some View {
-        // Three quarters of it in view, whatever the shape of the page.
-        let radius = max(min(size.height * 0.60, size.width * 0.44), 60)
-        let center = CGPoint(x: size.width - radius * 0.42, y: size.height - radius * 0.34)
         let ramp = ramp
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || isResting || activeState == .inactive)) { context in
             let now = motion.step(to: context.date, pointer: pointer, isAwake: isAwake, isStill: reduceMotion || activeState == .inactive)
             Rectangle().colorEffect(ShaderLibrary.emptyOrb(
                 .float2(CGPoint(x: center.x, y: center.y + radius * 0.30 * (1 - now.shown))), .float(radius), .float(now.turn),
                 .float4(OrbMotion.shape.0, OrbMotion.shape.1, OrbMotion.shape.2, OrbMotion.shape.3),
-                .float2(now.pointer), .float(now.reach), .float(now.wake), .float(now.shown), .floatArray(ramp)))
+                .float2(now.pointer), .float(now.reach), .float(now.wake), .float(calm), .float(now.shown), .floatArray(ramp)))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

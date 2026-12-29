@@ -275,7 +275,8 @@ struct OnePasswordTip: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if setup.appURL != nil {
                     Button("Open 1Password") { setup.openApp() }
-                        .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.small)
+                        // Glass can't be seen on this flat card.
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
                         .fixedSize()
                         .padding(.top, 6)
                 }

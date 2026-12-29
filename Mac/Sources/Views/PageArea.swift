@@ -686,7 +686,7 @@ private struct ErrorPage: View {
 
     var body: some View {
         PageMessage(symbol: isOwnServer ? "powerplug" : error.symbol, title: isOwnServer ? String(localized: "Nothing's running here") : error.title,
-                    detail: detail, subject: error.url?.absoluteString, note: note, tint: tint, light: error.kind == .offline ? 0.35 : 1) {
+                    detail: detail, subject: error.url?.absoluteString, note: note, tint: tint) {
             if error.canRetry {
                 Button("Try Again") { browser.reload() }
                     .keyboardShortcut(.defaultAction)
@@ -702,11 +702,13 @@ private struct ErrorPage: View {
         }
     }
 
-    private var tint: Color {
+    /// A warning has a colour of its own, and with no internet there's none. The rest are in the Space's.
+    private var tint: Color? {
         switch error.kind {
         case .insecure: .red
         case .unencrypted: .orange
-        default: .white
+        case .offline: Color(white: 0.55)
+        default: nil
         }
     }
 
@@ -739,8 +741,7 @@ private struct ShownElsewherePage: View {
     var body: some View {
         PageMessage(symbol: "macwindow.on.rectangle", title: String(localized: "This tab is in another window"),
                     detail: String(localized: "A page can only be in one window at a time."),
-                    subject: tab.title.isEmpty ? tab.url?.host() : tab.title,
-                    tint: SpacePalette.color(for: browser.currentSpace)) {
+                    subject: tab.title.isEmpty ? tab.url?.host() : tab.title) {
             Button("Show Here") { browser.select(tab) }
             Button("Go to Window") { other.nsWindow?.makeKeyAndOrderFront(nil) }
         }

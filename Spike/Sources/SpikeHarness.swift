@@ -400,6 +400,10 @@ enum SpikeHarness {
             if j["visit"] != nil { browser.visitAnyway() }
             // {"lookups":"quad9"}, or anything else for off. {"clear":true} asks to clear this site's data. {"panel":true} opens the certificate.
             if let name = j["lookups"] as? String { library.lookupService = LookupService(rawValue: name) }
+            // {"fail":-1009}: the page for that system error, without having to cause it.
+            if let code = j["fail"] as? Int, let tab = browser.currentTab {
+                tab.loadError = LoadError(url: tab.url, error: URLError(URLError.Code(rawValue: code)) as NSError)
+            }
             // {"blocking":false,"protect":true}: the Settings switches for blocking and for private windows.
             if let on = j["blocking"] as? Bool { library.settings.blockContent = on; library.applyBlocking(); await library.blockingApplied() }
             if let on = j["protect"] as? Bool { library.protectsPrivateWindows = on; await library.blockingApplied() }
