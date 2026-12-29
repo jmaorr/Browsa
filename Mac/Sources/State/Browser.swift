@@ -606,6 +606,8 @@ final class Browser {
             return
         }
         guard let space = space(containing: tab) else { return }
+        // Zap points at the page you were on.
+        if tab.id != currentTab?.id { ZapPicker.stop(in: nsWindow) }
         // A Today tab no open window owns becomes this window's.
         if !tab.isPinned, tab.favoriteID == nil, tab.windowKey != windowKey { tab.windowKey = windowKey }
         changingShownTab {

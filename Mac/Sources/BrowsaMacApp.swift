@@ -372,6 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Choosing an area to capture: Escape calls it off, wherever the keyboard is.
             if browser.isSelectingCaptureArea { browser.isSelectingCaptureArea = false; return true }
+            if browser.commandBar == nil, ZapPicker.stop(in: window) { return true }
             if browser.find != nil { browser.closeFind(); return true }
             if browser.isReaderShowing, browser.commandBar == nil { browser.closeReader(); return true }
             if browser.currentTab?.isLoading == true, browser.commandBar == nil { browser.stopLoading(); return false }
