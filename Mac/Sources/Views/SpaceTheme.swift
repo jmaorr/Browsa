@@ -165,8 +165,9 @@ struct SpaceThemeButton: View {
             HStack(spacing: 6) {
                 Circle()
                     .fill(LinearGradient(colors: SpacePalette.swatch(for: space), startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay { SurfaceGrain(amount: SpacePalette.grain(of: space)).clipShape(.circle) }
+                    .overlay { SurfaceGrain(amount: SpacePalette.grain(of: space)) }
                     .frame(width: 16, height: 16)
+                    .clipShape(.circle)
                     .overlay(Circle().strokeBorder(.primary.opacity(0.15)))
                     .overlay(alignment: .bottomTrailing) {
                         if space.appearance != nil {

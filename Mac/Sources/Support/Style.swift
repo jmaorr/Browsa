@@ -112,8 +112,10 @@ enum SpacePalette {
     static let symbols = SpaceSymbols.all
 }
 
-/// Fine film grain over a space's colour: light and dark specks, one to a screen pixel, so it reads as
-/// texture rather than dirt. Drawn from one small tile, made once.
+/// Fine film grain over a space's colour: specks one to a screen pixel, so it reads as texture rather than dirt.
+/// Overlaid, so each speck is a lighter or darker shade of the colour under it: laid on plainly, black and white specks
+/// grey the colour. Clip what it's drawn over, not the grain itself, which would then have nothing to blend with.
+/// Drawn from one small tile, made once.
 struct SurfaceGrain: View {
     let amount: Double
     @Environment(\.displayScale) private var scale
@@ -123,6 +125,7 @@ struct SurfaceGrain: View {
             Image(decorative: Self.tile, scale: max(1, scale))
                 .resizable(resizingMode: .tile)
                 .opacity(amount)
+                .blendMode(.overlay)
                 .allowsHitTesting(false)
         }
     }
@@ -139,7 +142,7 @@ struct SurfaceGrain: View {
         for i in 0..<(side * side) {
             // Two added together: mostly faint specks, a few strong ones.
             let speck = random() + random() - 1
-            let alpha = min(1, abs(speck)) * 0.34
+            let alpha = min(1, abs(speck)) * 0.6
             let value: Double = speck > 0 ? alpha : 0
             for c in 0..<3 { pixels[i * 4 + c] = UInt8(value * 255) }
             pixels[i * 4 + 3] = UInt8(alpha * 255)
