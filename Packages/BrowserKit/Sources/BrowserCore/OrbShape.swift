@@ -69,6 +69,11 @@ public struct OrbShape: Identifiable, Equatable, Sendable {
         return OrbShape(id: "n\(number)", name: "", style: .folded, seed: (0..<4).map { _ in next() * 6 - 3 }, moment: 0)
     }
 
+    /// The one in the corner of an empty Space.
+    public static let emptySpace = named("breaker") ?? all[0]
+    /// The one behind an error, or anything else said in place of a page. The icon's own family, with a hollow for the words.
+    public static let pageMessage = named("harbour") ?? all[0]
+
     public static let all: [OrbShape] = [
         OrbShape(id: "breaker", name: "Breaker", style: .folded, seed: [-2.866982, 0.195388, 2.137608, 1.209655], moment: 28),
         OrbShape(id: "ribbon", name: "Ribbon", style: .ribbon, seed: [-0.852572, -1.043123, 1.212228, 2.134833], moment: 27.5),

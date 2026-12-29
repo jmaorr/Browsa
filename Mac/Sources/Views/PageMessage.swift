@@ -1,8 +1,8 @@
 import SwiftUI
 import BrowserCore
 
-/// Said in place of a page, when it can't load or is somewhere else: Browsa's orb, with the words
-/// inside. New Tab's orb sits in the corner of an empty Space (`EmptyPage`).
+/// Said in place of a page, when it can't load or is somewhere else: the app icon's orb, with
+/// the words inside. New Tab's orb sits in the corner of an empty Space (`EmptyPage`).
 struct PageMessage<Actions: View>: View {
     let symbol: String
     let title: String
@@ -22,10 +22,10 @@ struct PageMessage<Actions: View>: View {
         GeometryReader { proxy in
             let size = proxy.size
             // In a narrow pane the edge runs off the sides, and the words stay inside it.
-            let radius = min(max(min(size.width, size.height) * 0.43, 260), 350)
+            let radius = min(max(min(size.width, size.height) * 0.43, 225), 350)
             ZStack {
                 OrbView(center: CGPoint(x: size.width / 2, y: size.height / 2), radius: radius, isAwake: isBusy,
-                        colors: tint.map { [$0] } ?? SpacePalette.swatch(for: browser.currentSpace), calm: 1)
+                        colors: tint.map { [$0] } ?? SpacePalette.swatch(for: browser.currentSpace), shape: .pageMessage, light: 0.9, highlights: 0.6, calm: 0.78)
                 words(radius: radius)
                     .frame(maxWidth: min(radius * 1.24, max(size.width - 40, 0)))
             }
@@ -49,12 +49,12 @@ struct PageMessage<Actions: View>: View {
                 .accessibilityAddTraits(.isHeader)
             Text(detail)
                 .font(.system(size: 14))
-                .foregroundStyle(.primary.opacity(0.8))
+                .foregroundStyle(.primary.opacity(0.88))
                 .padding(.top, 8)
             if let subject, !subject.isEmpty {
                 Text(subject)
                     .font(.callout)
-                    .foregroundStyle(.primary.opacity(0.6))
+                    .foregroundStyle(.primary.opacity(0.72))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .padding(.top, 8)
@@ -67,7 +67,7 @@ struct PageMessage<Actions: View>: View {
             if let note {
                 Text(note)
                     .font(.caption)
-                    .foregroundStyle(.primary.opacity(0.6))
+                    .foregroundStyle(.primary.opacity(0.72))
                     .padding(.top, 14)
                     // The orb is narrower down here.
                     .frame(maxWidth: radius)

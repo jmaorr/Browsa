@@ -56,7 +56,13 @@ struct OrbView: View {
     let isAwake: Bool
     /// The Space's colours, one to three. The first is the orb's body; any others are in its highlights.
     let colors: [Color]
-    /// How far its middle settles into one deep colour, 0 to 1, for words to sit on.
+    /// Which orb.
+    var shape = OrbShape.emptySpace
+    /// The highest place on the run of colours it reaches, where that isn't the shape's own (`OrbShape.form`).
+    var light: Double?
+    /// How far a single colour's highlights turn round the wheel. See `OrbColors.ramp`.
+    var highlights = 0.4
+    /// How far its middle sinks into the deeper colours, 0 to 1, for words to sit on.
     var calm = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
@@ -65,12 +71,13 @@ struct OrbView: View {
     @State private var isResting = false
 
     var body: some View {
-        let ramp = ramp
+        let ramp = ramp, form = shape.form
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || isResting || activeState == .inactive)) { context in
-            let now = motion.step(to: context.date, pointer: pointer, isAwake: isAwake, isStill: reduceMotion || activeState == .inactive)
+            let now = motion.step(to: context.date, shape: shape, pointer: pointer, isAwake: isAwake, isStill: reduceMotion || activeState == .inactive)
             Rectangle().colorEffect(ShaderLibrary.emptyOrb(
                 .float2(CGPoint(x: center.x, y: center.y + radius * 0.30 * (1 - now.shown))), .float(radius), .float(now.turn),
-                .float4(OrbMotion.shape.0, OrbMotion.shape.1, OrbMotion.shape.2, OrbMotion.shape.3),
+                .float4(shape.seed[0], shape.seed[1], shape.seed[2], shape.seed[3]),
+                .float4(form[0], form[1], form[2], form[3]), .float4(form[4], light ?? form[5], form[6], form[7]),
                 .float2(now.pointer), .float(now.reach), .float(now.wake), .float(calm), .float(now.shown), .floatArray(ramp)))
         }
         .allowsHitTesting(false)
@@ -89,7 +96,7 @@ struct OrbView: View {
             return SpaceRGB(red: Double(c.red), green: Double(c.green), blue: Double(c.blue))
         }
         guard let first = rgb.first else { return [] }
-        return OrbColors.ramp(from: first, blend: Array(rgb.dropFirst())).flatMap { [Float($0.red), Float($0.green), Float($0.blue)] }
+        return OrbColors.ramp(from: first, blend: Array(rgb.dropFirst()), turn: highlights).flatMap { [Float($0.red), Float($0.green), Float($0.blue)] }
     }
 
     private struct Activity: Equatable { let pointer: CGPoint?; let isAwake: Bool }
@@ -100,13 +107,11 @@ struct OrbView: View {
 @MainActor
 private final class OrbMotion {
     static let restsAfter = 24.0
-    /// Which of the endless orbs this is, and the moment in its movement it's first seen at: the one named Breaker.
-    static let shape: (Double, Double, Double, Double) = (-2.866982, 0.195388, 2.137608, 1.209655)
-    private static let firstTurn = 2 * Double.pi * 28 / 48
-    /// Seconds for the liquid to come back to where it began.
-    private static let period = 96.0
+    /// How many of the orb's seconds pass in one of ours.
+    private static let speed = 0.5
 
-    private(set) var turn = firstTurn
+    /// The orb's seconds since it was first seen.
+    private var run = 0.0
     private(set) var pointer = CGPoint.zero
     private(set) var reach = 0.0
     private(set) var wake = 0.0
@@ -115,12 +120,17 @@ private final class OrbMotion {
     private var lastTarget: CGPoint?
     private var quiet = 0.0
 
-    func step(to date: Date, pointer target: CGPoint?, isAwake: Bool, isStill: Bool)
+    func step(to date: Date, shape: OrbShape, pointer target: CGPoint?, isAwake: Bool, isStill: Bool)
         -> (turn: Double, pointer: CGPoint, reach: Double, wake: Double, shown: Double) {
+        // First seen at its best moment. The simple ones don't loop, so they go out and back.
+        func turn() -> Double {
+            let most = OrbShape.period / 2
+            return 2 * .pi * (shape.moment + (shape.form[7] > 0.5 ? run : most * sin(run / most))) / OrbShape.period
+        }
         if isStill {
             // Reduce Motion, or behind another app (where it's drawn once): no movement, and nothing follows the pointer.
             shown = 1
-            return (turn, pointer, 0, isAwake ? 1 : 0, 1)
+            return (turn(), pointer, 0, isAwake ? 1 : 0, 1)
         }
         let dt = min(max(last.map { date.timeIntervalSince($0) } ?? 0, 0), 0.1)
         last = date
@@ -128,7 +138,7 @@ private final class OrbMotion {
         lastTarget = target
         // Slows down before it stops.
         let pace = (1 + 1.2 * wake) * min(max((Self.restsAfter - quiet) / 6, 0), 1)
-        turn = (turn + 2 * .pi * dt * pace / Self.period).truncatingRemainder(dividingBy: 2 * .pi)
+        run += dt * pace * Self.speed
         if let target {
             // The swell starts where the pointer comes in, and follows it from there.
             let follow = reach < 0.02 ? 1 : 1 - exp(-dt * 4.5)
@@ -138,6 +148,6 @@ private final class OrbMotion {
         wake += ((isAwake ? 1 : 0) - wake) * (1 - exp(-dt * 2.4))
         shown += (1 - shown) * (1 - exp(-dt * 3.2))
         if shown > 0.999 { shown = 1 }
-        return (turn, pointer, reach, wake, shown)
+        return (turn(), pointer, reach, wake, shown)
     }
 }
