@@ -110,6 +110,13 @@ enum LibraryCatalog {
     }
 
     static let plugins: [PluginInfo] = [
+        .init(id: "chat", title: String(localized: "Chat"), symbol: "sparkles", tint: .purple,
+              blurb: String(localized: "Ask AI about the page you're on."),
+              surfaces: [String(localized: "Panel"), "⌘K"],
+              about: String(localized: "Summarizes and explains the page in front, or answers anything else. Apple Intelligence does it on this Mac; add your own Claude, ChatGPT, Gemini or Mistral key below to use those instead. Pages in private tabs are never sent to them."),
+              abilities: [.init(symbol: "doc.text", text: String(localized: "Read the page in front when you ask about it"), sites: []),
+                          .init(symbol: "network", text: String(localized: "Send what you ask to an AI service, only if you add one"), sites: []),
+                          .init(symbol: "hand.raised", text: String(localized: "Ask you before it uses a site or a connected app"), sites: [])]),
         .init(id: "notes", title: String(localized: "Notes"), symbol: "text.bubble.fill", tint: Color(red: 0.96, green: 0.71, blue: 0.04),
               blurb: String(localized: "Notes on any page, for you and your agents."),
               surfaces: [String(localized: "Panel"), "⌘K", String(localized: "Agent tools")],
@@ -155,7 +162,7 @@ enum LibraryCatalog {
         .init(id: "smart-folders", title: String(localized: "Smart Folders"), symbol: "folder.fill", tint: .mint,
               blurb: String(localized: "Folders that name themselves, and tabs sorted by topic."),
               surfaces: [String(localized: "Sidebar"), "⌘K"],
-              about: String(localized: "Uses Apple Intelligence, on this Mac only: page titles and site names are read here and sent nowhere. New folders get a name and an icon, and Tidy Tabs sorts by topic instead of by site. Browsa doesn't use Apple Intelligence for anything while this is off."), author: "Leon",
+              about: String(localized: "Uses Apple Intelligence, on this Mac only: page titles and site names are read here and sent nowhere. New folders get a name and an icon, and Tidy Tabs sorts by topic instead of by site. Only this and Chat use Apple Intelligence, and only while they're on."), author: "Leon",
               abilities: [.init(symbol: "apple.intelligence", text: String(localized: "Read page titles and site names with Apple Intelligence, on this Mac only"), sites: []),
                           .init(symbol: "folder", text: String(localized: "Give new folders a name and an icon"), sites: []),
                           .init(symbol: "rectangle.3.group", text: String(localized: "Sort tabs by topic when you use Tidy Tabs"), sites: [])]),
@@ -303,6 +310,7 @@ enum LibraryActions {
         default:
             library.workbench.setEnabled(id, on)
             if id == "agents" { library.agents.isEnabled = on }   // Agents is the MCP endpoint itself.
+            if id == "chat", !on { ChatSession.stopAll() }
             if id == "radar", on, !library.workbench.sidebarToolIDs.contains("radar") { library.workbench.toggleSidebar("radar") }
             if !on, browser.panel == id { browser.panel = nil }
         }
@@ -1298,8 +1306,8 @@ private struct PluginDetail: View {
     }
 
     var body: some View {
-        if plugin.id == "space-routing" {
-            // Its sets and rules are a settings form, at its full height: the page scrolls, not a strip under the header.
+        if plugin.id == "space-routing" || plugin.id == "chat" {
+            // Its settings are a form, at its full height: the page scrolls, not a strip under the header.
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 24) {
@@ -1314,7 +1322,9 @@ private struct PluginDetail: View {
                     .padding(.horizontal, 40)
                     .frame(maxWidth: .infinity)
                     // Off, still shown (greyed) so you can see what you'd be turning on.
-                    SpaceRoutingSettings(showsSwitch: false)
+                    Group {
+                        if plugin.id == "chat" { ChatLibrarySettings() } else { SpaceRoutingSettings(showsSwitch: false) }
+                    }
                         .environment(browser.library)
                         .scrollDisabled(true)
                         .scrollContentBackground(.hidden)
@@ -1325,6 +1335,12 @@ private struct PluginDetail: View {
                         .frame(maxWidth: 760)
                         .padding(.horizontal, 20)
                         .frame(maxWidth: .infinity)
+                    if plugin.id == "chat" {
+                        FeatureDataRow(id: plugin.id, title: plugin.title, isOn: on)
+                            .frame(maxWidth: 720, alignment: .leading)
+                            .padding(.horizontal, 40)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
                 .padding(.vertical, 32)
             }

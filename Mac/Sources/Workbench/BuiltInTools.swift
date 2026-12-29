@@ -10,6 +10,20 @@ enum BuiltInTools {
     static func register(in workbench: Workbench) {
         // This is the order in the panel and the Tools menu: everyday ones first, then what you do to a site, then development.
         workbench.register(Tool(
+            id: "chat", title: String(localized: "Chat"), symbol: "sparkles",
+            summary: String(localized: "Ask AI about this page, or anything else"),
+            panel: { AnyView(ChatPanel()) },
+            commands: [
+                ToolCommand(id: "summarize", title: String(localized: "Summarize This Page"), symbol: "sparkles", keywords: ["ai", "chat", "summary", "ask"]) { browser in
+                    guard ChatSession.canRead(browser.currentTab?.url) else { browser.showToast(String(localized: "Open a web page first")); return }
+                    browser.showPanel("chat")
+                    let session = ChatSession.session(for: browser)
+                    session.includesPage = true
+                    session.ask(String(localized: "Summarize This Page"), in: browser)
+                },
+            ]))
+
+        workbench.register(Tool(
             id: "notes", title: String(localized: "Notes"), symbol: "text.bubble",
             summary: String(localized: "Notes on this page, for you and your agents"),
             panel: { AnyView(MarginPanel()) },

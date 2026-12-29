@@ -145,6 +145,8 @@ struct PageCardView: View {
                 WelcomePage()
             } else if tab.map({ LibraryPage.isLibrary($0.url) }) == true {
                 LibraryView()
+            } else if let tab, ChatTab.isChat(tab.url) {
+                ChatTabView(tab: tab).id(tab.id)
             } else if tab.map({ WhatsNew.isWhatsNew($0.url) }) == true {
                 WhatsNewPage()
             } else if let tab, NotePage.isNote(tab.url) {

@@ -65,6 +65,14 @@ final class Workbench {
         // Radar shows by default while it is being designed.
         sidebarToolIDs = UserDefaults.standard.stringArray(forKey: "sidebarTools") ?? ["radar"]
         // Chat
+        // It came later than the saved list of what’s off as well. AI is off until someone switches it on, unless they had already connected a service of their own.
+        if !UserDefaults.standard.bool(forKey: "knowsChat") {
+            UserDefaults.standard.set(true, forKey: "knowsChat")
+            if !UserDefaults.standard.dictionaryRepresentation().keys.contains(where: { $0.hasPrefix("chatModelList.") }) {
+                disabledIDs.insert("chat")
+                UserDefaults.standard.set(Array(disabledIDs), forKey: "disabledTools")
+            }
+        }
     }
 
     func register(_ tool: Tool) {
@@ -83,6 +91,7 @@ final class Workbench {
     /// the pack (onboarding offers it; so does the Library). Everything that uses AI starts off too.
     static let offByDefault = [
         "notes", "agents", "radar",
+        "chat",
     ]
     private(set) var disabledIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "disabledTools") ?? Workbench.offByDefault) {
         didSet { UserDefaults.standard.set(Array(disabledIDs), forKey: "disabledTools") }

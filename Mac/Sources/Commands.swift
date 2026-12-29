@@ -34,6 +34,10 @@ struct BrowserCommands: Commands {
                 if let browser { browser.run(command: "private") } else { library.openWindow(.privateTab) }
             }
             .keyboardShortcut(keys.shortcut(.privateTab))
+            if AIFeature.chat.isOn(in: library) {
+                Divider()
+                Button("New Chat in a Tab") { browser?.openChat() }.disabled(browser == nil)
+            }
             // Easels
             if Scratchpad.shared.isOn {
                 Divider()
@@ -294,6 +298,7 @@ struct BrowserCommands: Commands {
     /// The key of a tool that has one.
     private static func key(for tool: Tool) -> ShortcutAction? {
         switch tool.id {
+        case "chat": .chat
         case "notes": .notes
         case "downloads": .downloads
         default: nil

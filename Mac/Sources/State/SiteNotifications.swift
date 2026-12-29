@@ -97,6 +97,17 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// A scheduled task is done, or waits for a yes. Clicking opens its chat.
+    func show(chat: UUID, title: String, body: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = [Key.chat: chat.uuidString]
+        guard await systemAllows() else { tellOff(in: library?.activeWindow); return }
+        try? await center.add(UNNotificationRequest(identifier: "chat|\(chat.uuidString)", content: content, trigger: nil))
+    }
+
     func close(tab: UUID, id: String, tag: String?) {
         let identifier = Self.identifier(tab: tab, id: id, tag: tag)
         center.removeDeliveredNotifications(withIdentifiers: [identifier])
@@ -112,10 +123,18 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        if let chat = (info[Key.chat] as? String).flatMap(UUID.init(uuidString:)) { await openChat(chat); return }
         let tab = (info[Key.tab] as? String).flatMap(UUID.init(uuidString:))
         let id = info[Key.id] as? String
         guard let tabID = tab, let id else { return }
         await clicked(tab: tabID, id: id)
+    }
+
+    private func openChat(_ id: UUID) {
+        NSApp.activate()
+        guard let window = library?.activeWindow else { return }
+        window.openChat(id)
+        window.nsWindow?.makeKeyAndOrderFront(nil)
     }
 
     private func clicked(tab tabID: UUID, id: String) {
@@ -133,6 +152,7 @@ final class SiteNotifications: NSObject, UNUserNotificationCenterDelegate {
     // MARK: Helpers
 
     private enum Key {
+        static let chat = "browsaChat"
         static let tab = "browsaTab"
         static let id = "browsaNotification"
     }

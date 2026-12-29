@@ -469,6 +469,7 @@ final class Library {
         startTabUnloader()
         NotesUI.installPageMenu(library: self)
         startLiveFolders()
+        ChatTasks.shared.start(library: self)
         SystemScreenshots.shared.start(library: self)
         sharePinnedTabs()
         #if !SPIKE
@@ -1358,6 +1359,8 @@ final class Library {
         // With Sync running, clearing on quit leaves the shared archive alone (`HistoryClearing`).
         let plan = HistoryClearing.plan(fromSettings: bySettings, syncRunning: syncCoordinator != nil)
         await history.clearAll()
+        // Clearing on quit is for leaving nothing behind; the button in Settings is about pages visited.
+        if !bySettings { ChatHistory.shared.deleteAll() }
         if plan.tellOtherDevices { syncCoordinator?.historyCleared() }
         if plan.clearArchive { archive.removeAll() }
         if plan.markBulkDelete { syncCoordinator?.userRemovesManyAtOnce() }

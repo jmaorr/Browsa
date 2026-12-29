@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "BrowserEngine", targets: ["BrowserEngine"]),
         .library(name: "WebKitEngine", targets: ["WebKitEngine"]),
         .library(name: "Extensibility", targets: ["Extensibility"]),
+        .library(name: "ChatKit", targets: ["ChatKit"]),
         .library(name: "Sync", targets: ["Sync"]),
         .library(name: "Account", targets: ["Account"]),
         .library(name: "SyncWiring", targets: ["SyncWiring"]),
@@ -66,6 +67,8 @@ let package = Package(
 
         // Chat's parts that don't need the app: each AI's message format, tool calls, connectors (MCP over
         // HTTP, with sign-in), skills and schedules. Foundation only.
+        .target(name: "ChatKit", dependencies: ["Extensibility"]),
+        .testTarget(name: "ChatKitTests", dependencies: ["ChatKit"]),
 
         // Browsa Sync's client: records, change detection, merging and the socket. No UI and no app
         // code, so both apps share it. See docs/superpowers/plans/2026-11-30-sync-client-core.md.
