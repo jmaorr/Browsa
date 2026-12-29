@@ -47,7 +47,7 @@ struct WhatsNewPage: View {
                         .padding(.bottom, 12)
                     layouts(isNarrow: isNarrow)
                     pair(isNarrow: isNarrow) { appIcon } _: { themes }
-                    plugins
+                    plugins(isNarrow: isNarrow)
                     pair(isNarrow: isNarrow) { performance } _: { security }
                     more(isNarrow: isNarrow)
                 }
@@ -71,6 +71,9 @@ struct WhatsNewPage: View {
 
     // MARK: The big things
 
+    /// The films' own shape, width over height.
+    private static let clip: CGFloat = 1.6
+
     private func layouts(isNarrow: Bool) -> some View {
         WhatsNewCard(title: "New layouts", detail: "Tabs down the side or across the top. The address bar in the sidebar, above the page, or floating over it.",
                      button: "Choose a Layout", artHeight: isNarrow ? 230 : 400) {
@@ -92,25 +95,25 @@ struct WhatsNewPage: View {
         } art: { ThemesArt() }
     }
 
-    private var plugins: some View {
+    private func plugins(isNarrow: Bool) -> some View {
         WhatsNewCard(title: "New plugins", detail: "Scratchpad is a page to write on beside what you’re reading. Smart Folders name themselves, on this Mac only.",
-                     button: "Open Library", artHeight: 240) {
+                     button: "Open Library", artShape: isNarrow ? Self.clip : 1.87) {
             browser.openLibrary()
-        } art: { PluginsArt() }
+        } art: { ClipArt(name: "plugins") }
     }
 
     private var performance: some View {
         WhatsNewCard(title: "Lighter with lots of tabs", detail: "Tabs you haven’t looked at for an hour give their memory back, and reload when you return.",
-                     button: "Tab Settings") {
+                     button: "Tab Settings", artShape: Self.clip) {
             browser.library.openSettings(pane: "tabs")
-        } art: { RestingTabsArt() }
+        } art: { ClipArt(name: "tabs-at-rest") }
     }
 
     private var security: some View {
         WhatsNewCard(title: "Tighter security", detail: "Browsa asks before opening a site with no encryption, and new extensions see a site only when you click them there.",
-                     button: "Privacy Settings") {
+                     button: "Privacy Settings", artShape: Self.clip) {
             browser.library.openSettings(pane: "privacy")
-        } art: { SecurityArt() }
+        } art: { ClipArt(name: "security") }
     }
 
     // MARK: The rest
@@ -150,6 +153,8 @@ private struct WhatsNewCard<Art: View>: View {
     let detail: LocalizedStringKey
     let button: LocalizedStringKey
     var artHeight: CGFloat = 270
+    /// Width over height, for art that has a shape of its own. It's used in place of the height.
+    var artShape: CGFloat?
     let open: () -> Void
     @ViewBuilder let art: Art
 
@@ -158,8 +163,7 @@ private struct WhatsNewCard<Art: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Over a clear box, so a picture bigger than the card is cut off and never widens it.
-            Color.clear
-                .frame(height: artHeight)
+            space
                 .overlay(alignment: .topLeading) { art }
                 .clipped()
                 .accessibilityHidden(true)
@@ -182,6 +186,15 @@ private struct WhatsNewCard<Art: View>: View {
         .background(.primary.opacity(0.045), in: shape)
         .clipShape(shape)
         .overlay(shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+    }
+
+    @ViewBuilder private var space: some View {
+        if let artShape {
+            // As tall as the card's width asks for, however much height is on offer.
+            Color.clear.aspectRatio(artShape, contentMode: .fit).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Color.clear.frame(height: artHeight)
+        }
     }
 
     private var words: some View {

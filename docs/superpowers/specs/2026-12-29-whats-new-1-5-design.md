@@ -41,7 +41,9 @@ go on the website. The page in the app uses the last three, and its own live par
    comes. Grain slides up. A swipe shows the next Space in its own theme.
 4. **Plugins** (11 s). An article; Scratchpad opens beside it and a line is typed. Then a loose handful of tabs gathers
    into a folder, which names itself and takes an icon.
-5. **Tabs at rest** (8 s). A long sidebar. Tabs left alone dim one by one. A click on one brings its page back.
+5. **Tabs at rest** (8 s). Every tab's page fanned out behind the window. A clock runs an hour, and the pages you haven't
+   looked at go back into their tabs one by one. A click on one brings its page back. The tabs themselves never change,
+   because in the app a resting tab looks like any other.
 6. **Security** (9 s). An address with no encryption: Browsa asks first. Then an extension that sees nothing until it's
    clicked.
 

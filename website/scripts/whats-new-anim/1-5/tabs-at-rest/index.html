@@ -1,0 +1,53 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/win.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../../library/shared/library.js"></script><script src="../shared/win.js"></script><script src="../shared/orb.js"></script>
+<style>
+  .card { position:absolute; left:0; top:0; width:768px; height:628px; border-radius:12px; overflow:hidden; background:#fff; transform-origin:50% 50%; box-shadow:0 0 0 .5px rgb(0 0 0 / .16), 0 18px 40px -14px rgb(0 0 0 / .5); }
+  .clock { position:absolute; width:104px; height:104px; border-radius:50%; background:rgb(255 255 255 / .92); box-shadow:0 0 0 .5px rgb(0 0 0 / .2), 0 16px 34px -12px rgb(0 0 0 / .5); }
+  .clock i { position:absolute; left:50%; top:50%; border-radius:3px; background:#1d1d1f; transform-origin:50% 100%; }
+  .beam { position:absolute; left:0; bottom:0; height:2px; border-radius:1px; background:#5856d6; }
+  .song { position:absolute; inset:0; background:linear-gradient(160deg,#1f4d35,#101513 62%); color:#fff; padding:60px; font-size:17px; } .song b { display:block; font-size:44px; margin:18px 0 26px; } .song .art0 { width:180px; height:180px; border-radius:10px; background:linear-gradient(135deg,#7ee0a5,#1c8a52); } .song p { margin:0; padding:13px 0; border-top:1px solid rgb(255 255 255 / .12); opacity:.8; }
+  .food { position:absolute; inset:0; padding:46px 60px; font:18px/1.6 Georgia, serif; } .food h1 { font-size:44px; line-height:1.1; margin:0 0 22px; } .food .ph0 { height:250px; border-radius:6px; margin-bottom:20px; background:radial-gradient(circle at 30% 45%,#e2492f 0 12%,transparent 13%),radial-gradient(circle at 55% 60%,#c9331f 0 15%,transparent 16%),radial-gradient(circle at 75% 35%,#ee6a3d 0 11%,transparent 12%),radial-gradient(circle at 45% 25%,#d63e25 0 9%,transparent 10%),#f1d9b8; }
+  .stay { position:absolute; inset:0; padding:40px 48px; font-size:16px; } .stay h1 { font-size:30px; margin:0 0 20px; } .stay .g { display:grid; grid-template-columns:1fr 1fr; gap:22px; } .stay .im { height:196px; border-radius:14px; background:url(../../library/shared/wallpaper.jpg) var(--p)/260%; } .stay b { display:block; margin-top:10px; } .stay span { color:#6b6b6b; }
+</style></head><body><div class="stage"><div class="wall"></div><div class="cam" id="cam"></div></div>
+<script>
+// Every tab's page is out, behind the window. An hour goes by and the ones you haven't looked at put theirs away in
+// their tab. The tabs themselves don't change: in the app a resting one looks like any other. Click one and it's back.
+const song = `<div class="song"><div class="art0"></div><b>Focus playlist</b><p>1 &nbsp; Slow Tide</p><p>2 &nbsp; North Window</p><p>3 &nbsp; Paper Boats</p><p>4 &nbsp; Low Sun</p></div>`;
+const food = `<div class="food"><h1>Slow-roast tomatoes</h1><div class="ph0"></div>Halve them, salt them well and leave them in a low oven until the edges catch. Two hours is right, three is better.</div>`;
+const stay = `<div class="stay"><h1>Cabins in Lofoten</h1><div class="g">${[["52% 30%", "Below the mountain", "Reine"], ["6% 42%", "House above the bay", "Hamnøy"], ["96% 50%", "Boathouse for two", "Å"], ["30% 58%", "Farmhouse", "Leknes"]].map(([p, a, b]) => `<div><div class="im" style="--p:${p}"></div><b>${a}</b><span>${b}</span></div>`).join("")}</div></div>`;
+const PAGES = { 1: stay, 2: site("linear"), 3: site("notion"), 4: food, 5: song }, IDS = [1, 2, 3, 4, 5];
+const tabs = [TABS[0], TABS[1], TABS[2], ["notion.so", "Standup notes", 0], TABS[5], TABS[6]];
+IDS.slice().reverse().forEach((i) => $("cam").insertAdjacentHTML("beforeend", `<div class="card" id="c${i}">${PAGES[i]}</div>`));
+$("cam").insertAdjacentHTML("beforeend", `<div class="clock" id="clock" style="left:1252px;top:-88px">${Array.from({ length: 12 }, (_, i) => `<i style="width:2px;height:${i % 3 ? 5 : 8}px;margin:-46px 0 0 -1px;transform-origin:50% 46px;transform:rotate(${i * 30}deg);opacity:.5"></i>`).join("")}<i id="hh" style="width:5px;height:26px;margin:-26px 0 0 -2.5px"></i><i id="mm" style="width:3.500px;height:38px;margin:-38px 0 0 -1.750px"></i><i style="width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%"></i></div>`);
+const win = new Win($("cam"), { page: `<div id="p0">${wiki()}</div><div id="p1" style="position:absolute;inset:0;background:#fff">${stay}</div>`, tabs });
+win.k.ad.insertAdjacentHTML("beforeend", `<div class="beam" id="beam"></div>`);
+const u = win.k.ad.querySelector(".u"), pic = win.k.ad.querySelector("img"), src = pic.src;
+$("cam").insertAdjacentHTML("beforeend", `<div class="ring" id="ring"></div><div class="ptr" id="ptr">${POINTER("#161513")}</div>`);
+const P = win.place("side"), ROW = (i) => [26, 148 + 36 * i];
+// The fan behind the window: each a little further out and further back.
+const fan = (n) => ({ x: 340 + 74 * n, y: 6 + 0 * n, s: 0.94 - 0.055 * n });
+const GO = { 5: 1.2, 4: 1.75, 3: 2.3, 2: 2.85, 1: 3.4 };
+window.TOTAL = 8.2;
+window.render = (t) => {
+  win.show(P);
+  const back = t > 5.75; win.select(back ? 1 : 0);
+  IDS.forEach((i, n) => {
+    const f = fan(n + 1), m = eio(ph(t, GO[i], 0.75)), [rx, ry] = ROW(i), cx = f.x + 384, cy = f.y + 314, e = $("c" + i);
+    // Up and over on its way to its tab.
+    const x = mix(cx, rx, m), y = mix(cy, ry, m) - 90 * Math.sin(Math.PI * m), s = Math.exp(mix(Math.log(f.s), Math.log(0.024), m));
+    e.style.transform = `translate(${x - 384}px,${y - 314}px) scale(${s})`; e.style.opacity = 1 - ph(m, 0.93, 0.07); e.style.zIndex = m > 0.02 ? 5 : "";
+    const hit = ph(t, GO[i] + 0.7, 0.35), icon = win.k["t" + i].querySelector(".i"); icon.style.transform = hit > 0 && hit < 1 ? `scale(${1 + 0.35 * Math.sin(Math.PI * hit)})` : "";
+  });
+  // An hour in three seconds.
+  const h = eio(ph(t, 0.4, 3.6)) * 60; $("mm").style.transform = `rotate(${h * 6}deg)`; $("hh").style.transform = `rotate(${300 + h / 2}deg)`;
+  $("clock").style.opacity = 1 - ph(t, 4.7, 0.4);
+  // Clicked: its page loads again.
+  $("p1").style.opacity = back ? eo(ph(t, 6.25, 0.3)) : 0; $("p0").style.opacity = back ? 1 - ph(t, 5.75, 0.15) : 1;
+  u.textContent = back ? "airbnb.com/lofoten/cabins" : "en.wikipedia.org/wiki/Lofoten"; pic.src = back ? src.replace("wikipedia.org", "airbnb.com") : src;
+  $("beam").style.width = (back ? eo(ph(t, 5.8, 0.6)) * 100 : 0) + "%"; $("beam").style.opacity = back ? 1 - ph(t, 6.4, 0.25) : 0;
+  point(t, [[4.8, 380, 420], [5.7, 118, ROW(1)[1] + 4, 1, 0.85], [7.2, 420, 380]], 4.6, 7.6);
+  follow(t, [[0, 700, 292, 1530], [5.5, 430, 300, 1010]], 1.3);
+  $("cam").style.opacity = loopFade(t, TOTAL);
+};
+render(0);
+</script></body></html>

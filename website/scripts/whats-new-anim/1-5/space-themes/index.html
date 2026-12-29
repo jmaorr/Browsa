@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/win.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../../library/shared/library.js"></script><script src="../shared/win.js"></script><script src="../shared/orb.js"></script>
+<style>
+  .th { position:absolute; inset:0; } .w15 .pg { z-index:3; }
+  .panel { position:absolute; left:336px; top:34px; width:296px; height:546px; border-radius:18px; background:#fff; box-shadow:0 0 0 .5px rgb(0 0 0 / .2), 0 30px 60px -16px rgb(0 0 0 / .55); font-size:11.5px; color:#808080; box-sizing:border-box; padding:16px; transform-origin:0 100%; z-index:3; }
+  .pad2 { position:relative; height:216px; border-radius:15px; overflow:hidden; box-shadow:inset 0 0 0 .5px rgb(255 255 255 / .3); }
+  .pad2 .grn, .wheel .grn { position:absolute; inset:0; mix-blend-mode:overlay; }
+  .wheel { position:absolute; left:38px; top:16px; width:188px; height:188px; border-radius:50%; overflow:hidden; background:radial-gradient(circle, rgb(160 160 165 / .75), rgb(160 160 165 / 0) 72%), conic-gradient(from 90deg, hsl(0 68% 58%), hsl(60 68% 60%), hsl(120 65% 60%), hsl(180 62% 66%), hsl(240 68% 66%), hsl(300 68% 62%), hsl(360 68% 58%)); box-shadow:0 0 0 1px rgb(255 255 255 / .35), 0 4px 14px rgb(0 0 0 / .25); }
+  .pad2 svg { position:absolute; left:0; top:0; width:264px; height:216px; overflow:visible; }
+  .hd3 { position:absolute; width:24px; height:24px; margin:-12px 0 0 -12px; border-radius:50%; border:3.500px solid #fff; box-sizing:border-box; box-shadow:0 1px 4px rgb(0 0 0 / .35); }
+  .rb { position:absolute; width:26px; height:26px; border-radius:50%; background:rgb(0 0 0 / .32); color:#fff; display:grid; place-items:center; font-size:17px; line-height:1; }
+  .sw { margin:16px 0 17px; border-radius:14px; background:#f1f1f2; padding:10px 12px; display:grid; grid-template-columns:repeat(8,20px); justify-content:space-between; row-gap:14px; } .sw i { width:20px; height:20px; border-radius:50%; }
+  .lb { display:flex; justify-content:space-between; margin-bottom:9px; } .lb b { color:#1d1d1f; font-size:12.5px; font-weight:600; }
+  .tk { height:22px; display:flex; align-items:center; justify-content:space-between; margin-bottom:17px; } .tk i { border-radius:2px; }
+  .md { display:flex; justify-content:space-between; text-align:center; } .md span { width:80px; } .md i { display:block; height:42px; border-radius:7px; margin-bottom:5px; } .md b { color:#1d1d1f; font-weight:600; } .md span:first-child i { box-shadow:0 0 0 2px #fff, 0 0 0 4.500px #4a86f7; }
+</style></head><body><div class="stage"><div class="wall"></div><div class="cam" id="cam"></div></div>
+<script>
+// A theme made by hand: one colour dragged round the wheel, a second and a third joined on, some grain. The window
+// takes each as it's made. Then a swipe to the next Space, which has its own.
+const win = new Win($("cam"), { page: wiki(), tabs: TABS.slice(0, 6) }), P = win.place("side");
+const next = [["linear.app", "My issues"], ["github.com", "Pull requests"], ["figma.com", "Icons"], ["notion.so", "Release notes"], ["vercel.com", "Deployments"]];
+const GRAIN = getComputedStyle(win.el.querySelector(".gr")).backgroundImage;
+win.el.insertAdjacentHTML("afterbegin", `<div class="th" id="th1"></div><div class="th" id="th2" style="background:linear-gradient(170deg,#a9dccb,#a5cbe6 55%,#b3bdf0)"></div>`);
+win.el.insertAdjacentHTML("beforeend", next.map(([f, n], i) => `<div class="a tab" id="n${i}" style="width:246px;height:34px"><div class="bg" style="opacity:${i ? 0 : 1}"></div><span class="i" style="left:16px">${FAV(f)}</span><span class="l" style="left:34px">${n}</span></div>`).join(""));
+win.k.pg.insertAdjacentHTML("beforeend", `<div id="p2" style="position:absolute;inset:0;background:#fff">${site("linear")}</div>`);
+const SINGLE = [0, 28, 48, 125, 210, 236, 272, 322], BLEND = [[236, 300, 28], [340, 24], [48, 95], [100, 160], [165, 215], [200, 228, 265], [262, 330], [150, 215, 290]], hs = (h, s = 55, l = 56) => `hsl(${h} ${s}% ${l}%)`;
+$("cam").insertAdjacentHTML("beforeend", `<div class="panel" id="panel"><div class="pad2" id="pad2"><div class="grn" id="g1" style='background:${GRAIN.replace(/'/g, "&#39;")}'></div><div class="wheel"></div><svg><path id="ln" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" opacity=".85"/></svg>
+  ${[0, 1, 2].map((i) => `<div class="hd3" id="h${i}"></div>`).join("")}<div class="rb" style="left:12px;bottom:12px">−</div><div class="rb" style="right:12px;bottom:12px">+</div><div class="rb" style="right:12px;top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="position:static;width:14px;height:14px"><path d="M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-3"/></svg></div></div>
+  <div class="sw">${SINGLE.map((h) => `<i style="background:${hs(h)}"></i>`).join("")}${BLEND.map((b) => `<i style="background:linear-gradient(135deg,${b.map((h) => hs(h, 58, 60)).join(",")})"></i>`).join("")}</div>
+  <div class="lb"><span>Lighter</span><b>Shade</b><span>Darker</span></div><div class="tk" id="tk1"></div><div class="lb"><span>None</span><b>Grain</b><span>Strong</span></div><div class="tk" id="tk2"></div>
+  <div class="md"><span><i style="background:linear-gradient(90deg,#b9cbe6 50%,#2a2468 50%)"></i><b>System</b></span><span><i style="background:linear-gradient(135deg,#cfd6e4,#6d9bd8)"></i>Light</span><span><i style="background:linear-gradient(135deg,#4a3db0,#141a55)"></i>Dark</span></div></div>
+  <div class="ring" id="ring" style="z-index:9"></div><div class="ptr" id="ptr" style="z-index:9">${POINTER("#161513")}</div>`);
+// Handles: where they are in the pad, and the colour there.
+const C = [132, 110], at = (a, r) => [C[0] + 94 * r * Math.cos((a * Math.PI) / 180), C[1] + 94 * r * Math.sin((a * Math.PI) / 180)], ORIGIN = [352, 50];
+const turned = (h, r, l) => `hsl(${h} ${(22 + 48 * r).toFixed(1)}% ${l}%)`;
+window.TOTAL = 10.4;
+window.render = (t) => {
+  win.show(P);
+  // First handle goes round; the second and third grow out of the one before and settle.
+  const a0 = mix(150, 236, eio(ph(t, 0.95, 1.15))), r0 = mix(0.55, 0.72, eio(ph(t, 0.95, 1.15)));
+  const j1 = eo(ph(t, 2.95, 0.55)), j2 = eo(ph(t, 4.15, 0.55)), a1 = mix(a0, 302, j1), a2 = mix(a1, 388, j2), r1 = mix(r0, 0.64, j1), r2 = mix(r1, 0.7, j2);
+  const H = [[a0, r0, 1], [a1, r1, j1], [a2, r2, j2]], pts = H.map(([a, r]) => at(a, r));
+  H.forEach(([a, r, o], i) => { const e = $("h" + i); e.style.left = pts[i][0] + "px"; e.style.top = pts[i][1] + "px"; e.style.opacity = o ? 1 : 0; e.style.background = turned(a, r, 57); e.style.transform = `scale(${o ? 1 : 0})`; });
+  $("ln").setAttribute("d", "M" + pts.map((p) => p.join(" ")).join("L"));
+  const line = (l) => `linear-gradient(170deg, ${H.map(([a, r], i) => turned(a, r, l) + " " + [2, 52, 100][i] + "%").join(",")})`;
+  $("th1").style.background = line(82); $("pad2").style.background = line(33).replace("170deg", "115deg");
+  const g = eio(ph(t, 5.45, 0.95)) * 0.62; win.el.querySelector(".gr").style.opacity = g * 1.5; $("g1").style.opacity = 0.2 + g * 1.2;
+  const N = 41, tint = turned(a0, 0.9, 38);
+  $("tk1").innerHTML = Array.from({ length: N }, (_, i) => `<i style="width:2.500px;height:${8 + 13 * Math.exp(-(((i - 16) / 2.2) ** 2))}px;background:${i <= 16 ? tint : "#d8d8da"}"></i>`).join("");
+  const k = g * (N - 1); $("tk2").innerHTML = Array.from({ length: N }, (_, i) => { const s = 1.5 + 2.2 * (i / N) + 3 * Math.exp(-(((i - k) / 1.6) ** 2)); return `<i style="width:${s}px;height:${s}px;border-radius:50%;background:${i <= k ? tint : "#d2d2d5"};transform:translateY(${Math.sin(i * 2.3) * 4 * (i / N)}px)"></i>`; }).join("");
+  // The editor closes, and the Spaces slide.
+  const shut = eio(ph(t, 6.85, 0.3)), pop = eo(ph(t, 0.15, 0.35)); $("panel").style.opacity = pop * (1 - shut); $("panel").style.transform = `scale(${0.94 + 0.06 * pop * (1 - shut)})`;
+  const m = eio(ph(t, 7.35, 0.7)); win.space = m > 0.5 ? 1 : 0;
+  for (let i = 0; i < 6; i++) { const p = P["t" + i]; win.set("t" + i, [p[0] - 262 * m, p[1], p[2], p[3], 1, 16, 1]); }
+  next.forEach((_, i) => { $("n" + i).style.transform = `translate(${10 + 262 * (1 - m)}px,${P.t0[1] + 36 * i}px)`; $("n" + i).style.opacity = m ? 1 : 0; });
+  $("th2").style.opacity = m; win.el.querySelector(".gr").style.opacity = g * 1.5 * (1 - m); $("p2").style.opacity = ph(m, 0.42, 0.16);
+  const late = m > 0.5; win.k.ad.querySelector(".u").textContent = late ? "linear.app/browsa/my-issues" : "en.wikipedia.org/wiki/Lofoten"; const im = win.k.ad.querySelector("img"), want = late ? "linear.app" : "wikipedia.org"; if (!im.src.includes(want)) im.src = im.src.replace(late ? "wikipedia.org" : "linear.app", want);
+  const O = (p) => [ORIGIN[0] + p[0], ORIGIN[1] + p[1]], [hx, hy] = O(pts[0]), PLUS = O([239, 191]), gy = 34 + 16 + 216 + 16 + 74 + 17 + 25 + 22 + 17 + 25 + 9, gx = (f) => 352 + 264 * f;
+  point(t, [[0.3, 560, 420], [0.9, ...O(at(150, 0.55)), 1, 0.6], [2.75, ...PLUS, 1, 0.6], [3.95, ...PLUS, 1], [5.35, gx(0.02), gy, 1, 0.8], [6.4, gx(0.62), gy, 0, 0.95], [7.2, 170, 380, 0, 0.7]], 0.1, 8.6);
+  if (t >= 0.95 && t < 2.15) $("ptr").style.transform = `translate(${hx - 2}px,${hy - 2}px)`;
+  else if (t >= 2.15 && t < 2.75) { const f = eio(ph(t, 2.15, 0.6)); $("ptr").style.transform = `translate(${mix(hx, PLUS[0], f) - 2}px,${mix(hy, PLUS[1], f) - 2}px)`; }
+  follow(t, [[0, 400, 320, 1040], [8.2, 450, 320, 1180]], 1.2);
+  $("cam").style.opacity = loopFade(t, TOTAL);
+};
+render(0);
+</script></body></html>

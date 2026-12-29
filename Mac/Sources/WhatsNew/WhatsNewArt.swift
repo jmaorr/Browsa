@@ -1,17 +1,14 @@
 import SwiftUI
 import BrowserCore
 
-// The moving pictures on What's New, made of the app's own parts. Each moves only while it's on screen in the window
+// The moving pictures on What's New: some made of the app's own parts, some short films. Each moves only while it's on screen in the window
 // in front, and holds still with Reduce Motion.
 
-/// Steps through a picture's scenes while there's someone to see them.
-private struct Scenes<Content: View>: View {
-    let count: Int
-    let every: Double
-    @ViewBuilder let content: (Int, _ isMoving: Bool) -> Content
+/// Tells a picture whether there's someone to see it move.
+private struct WhileSeen<Content: View>: View {
+    @ViewBuilder let content: (_ isMoving: Bool) -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
-    @State private var scene = 0
     @State private var isVisible = false
 
     private var isForced: Bool {
@@ -23,16 +20,29 @@ private struct Scenes<Content: View>: View {
     }
 
     var body: some View {
-        let isMoving = isVisible && !reduceMotion && (activeState != .inactive || isForced)
-        content(scene, isMoving)
+        content(isVisible && !reduceMotion && (activeState != .inactive || isForced))
             .onScrollVisibilityChange(threshold: 0.3) { isVisible = $0 }
-            .task(id: isMoving) {
-                while isMoving, !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(every))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(.smooth(duration: 0.9)) { scene = (scene + 1) % count }
+    }
+}
+
+/// Steps through a picture's scenes while it's seen.
+private struct Scenes<Content: View>: View {
+    let count: Int
+    let every: Double
+    @ViewBuilder let content: (Int, _ isMoving: Bool) -> Content
+    @State private var scene = 0
+
+    var body: some View {
+        WhileSeen { isMoving in
+            content(scene, isMoving)
+                .task(id: isMoving) {
+                    while isMoving, !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(every))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.smooth(duration: 0.9)) { scene = (scene + 1) % count }
+                    }
                 }
-            }
+        }
     }
 }
 
@@ -108,68 +118,24 @@ struct ThemesArt: View {
     }
 }
 
-/// The plugins that are new, each a tile.
-struct PluginsArt: View {
-    private static let new = ["scratchpad", "smart-folders"]
+/// A short film of a feature, silent and looping, over a still of it. The still is all there is with Reduce Motion. The
+/// films are drawn in `website/scripts/whats-new-anim/1-5`, and the website has larger copies.
+struct ClipArt: View {
+    let name: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let plugins = Self.new.compactMap(LibraryCatalog.plugin)
-        HStack(spacing: 44) {
-            ForEach(plugins) { plugin in
-                VStack(spacing: 14) {
-                    PluginIcon(plugin: plugin, size: 96)
-                    Text(plugin.title).font(.system(size: 14, weight: .medium))
+        let id = "whats-new-\(name)"
+        WhileSeen { isMoving in
+            Color.clear
+                .overlay {
+                    if let still = LibraryArt.poster(id) { Image(nsImage: still).resizable().aspectRatio(contentMode: .fill) }
                 }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { StageColour(colours: plugins.map(\.tint)) }
-    }
-}
-
-/// Tabs going to rest one after another, and one waking.
-struct RestingTabsArt: View {
-    private static let tabs: [(name: String, colour: Color)] = [
-        ("Studio", .orange), ("Projects", .indigo), ("Brand Kit", .pink), ("Field Radio", .teal), ("Atlas", .green),
-    ]
-
-    var body: some View {
-        Scenes(count: 6, every: 1.5) { scene, _ in
-            VStack(spacing: 8) {
-                ForEach(Self.tabs.indices, id: \.self) { i in
-                    // The first is the one you're on.
-                    row(i, isResting: i > 0 && scene >= Self.tabs.count - i && scene < 5)
+                .overlay {
+                    if !reduceMotion, let url = LibraryArt.clip(id) { LoopingPlayer(url: url, playing: isMoving) }
                 }
-            }
-            .frame(width: 270)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
         }
-        .background { StageColour(colours: [.teal, .indigo]) }
-    }
-
-    private func row(_ i: Int, isResting: Bool) -> some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Self.tabs[i].colour.gradient).frame(width: 18, height: 18)
-                .saturation(isResting ? 0 : 1)
-            Text(verbatim: Self.tabs[i].name).font(.system(size: 13, weight: .medium))
-            Spacer()
-            Image(systemName: "moon.fill").font(.system(size: 11)).foregroundStyle(.secondary).opacity(isResting ? 1 : 0)
-        }
-        .opacity(isResting ? 0.5 : 1)
-        .padding(.horizontal, 12).frame(height: 38)
-        .background(Color(nsColor: .textBackgroundColor).opacity(isResting ? 0.35 : 0.85), in: .rect(cornerRadius: 11, style: .continuous))
-    }
-}
-
-/// The lock, and what it stands for.
-struct SecurityArt: View {
-    var body: some View {
-        Image(systemName: "lock.shield.fill")
-            .font(.system(size: 112, weight: .regular))
-            .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(.blue)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { StageColour(colours: [.blue, .cyan]) }
     }
 }
 
