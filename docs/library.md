@@ -15,9 +15,9 @@ Code: `Mac/Sources/Library/LibraryPage.swift`. On/off goes through `LibraryActio
 
 ### Adding a plugin
 
-The first time a plugin is turned on, from its card, its page or ⌘K, a sheet says who made it and what it will do, and asks (`AddPluginSheet`, `AddSheet.swift`). A pack's sheet lists the same for each of its plugins. After that its switch works straight away, and so do the privacy features, which start on. Onboarding and announcement buttons don't ask, since they say what they turn on. Switches go through `LibraryActions.flip` and `flipPack`; `set` changes a plugin without asking.
+Our own plugins and packs switch on straight away. The first time a plugin made by someone else is turned on, from its card, its page or ⌘K, a sheet says who made it and what it will do, and asks (`AddPluginSheet`, `AddSheet.swift`); a pack with one in it does the same (`AddPackSheet`). After that its switch works straight away. Onboarding and announcement buttons don't ask, since they say what they turn on. Switches go through `LibraryActions.flip` and `flipPack`; `set` changes a plugin without asking.
 
-Each plugin says who made it: `PluginInfo.author`, "Browsa" unless set. A plugin by someone else is still part of the app, reviewed like the rest. `PluginInfo.abilities` are the lines on the sheet: keep them true when the plugin changes.
+Each plugin says who made it: `PluginInfo.author`, "Browsa" unless set. A plugin by someone else is still part of the app, reviewed like the rest. `PluginInfo.abilities` are listed on every plugin's page under "What it can do", ours included, and on the sheet: keep them true when the plugin changes.
 
 ## Verified extensions
 

@@ -107,7 +107,7 @@ struct AddSheetButtons: View {
 
 // MARK: - The sheets
 
-/// "Add “Radar” to Browsa?", the first time a plugin is turned on.
+/// "Add “Radar” to Browsa?", the first time a plugin someone else made is turned on.
 struct AddPluginSheet: View {
     let plugin: PluginInfo
     let answer: (Bool) -> Void
@@ -121,8 +121,7 @@ struct AddPluginSheet: View {
                 .font(.callout).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             AddSheetCard { AbilityList(title: String(localized: "It will"), lines: plugin.abilities) }
-            Text(plugin.isByBrowsa ? String(localized: "You can turn it off in the Library at any time.")
-                 : String(localized: "Made by \(plugin.author), checked by Browsa and part of the app. You can turn it off in the Library at any time."))
+            Text("Made by \(plugin.author), checked by Browsa and part of the app. You can turn it off in the Library at any time.")
                 .font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +132,7 @@ struct AddPluginSheet: View {
     }
 }
 
-/// The same for a pack: what each of its plugins will do.
+/// The same for a pack with one of those in it: what each of its plugins will do.
 struct AddPackSheet: View {
     let pack: PluginPack
     let answer: (Bool) -> Void

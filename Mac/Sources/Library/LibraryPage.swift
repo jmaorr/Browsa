@@ -66,7 +66,7 @@ struct PluginInfo: Identifiable, Hashable {
     var about = ""
     /// Who made it. Every plugin is part of the app and checked by Browsa, whoever that is.
     var author = "Browsa"
-    /// What it will do once it's on, for the sheet that asks before adding it.
+    /// What it does while it's on: listed on its page, and on the sheet that asks before adding someone else's.
     var abilities: [PermissionSummary] = []
 
     var isByBrowsa: Bool { author == "Browsa" }
@@ -177,19 +177,27 @@ enum LibraryCatalog {
         .init(id: "privacy-blocking", title: String(localized: "Ad & Tracker Blocker"), symbol: "hand.raised.fill", tint: .blue,
               blurb: String(localized: "Blocks ads and trackers on every site."),
               surfaces: [String(localized: "Every page")], kind: .privacy,
-              about: String(localized: "Uses well-known filter lists, updated in the background. Turn it off for a single site from the site menu in the address bar.")),
+              about: String(localized: "Uses well-known filter lists, updated in the background. Turn it off for a single site from the site menu in the address bar."),
+              abilities: [.init(symbol: "hand.raised", text: String(localized: "Block ads and trackers as pages load"), sites: []),
+                          .init(symbol: "arrow.down.circle", text: String(localized: "Keep its filter lists up to date in the background"), sites: []),
+                          .init(symbol: "slider.horizontal.3", text: String(localized: "Leave out the sites you turn it off for"), sites: [])]),
         .init(id: "privacy-cookies", title: String(localized: "Cookie Banner Decliner"), symbol: "checkmark.shield.fill", tint: .indigo,
               blurb: String(localized: "Says no to cookie banners for you."),
               surfaces: [String(localized: "Every page")], kind: .privacy,
-              about: String(localized: "Uses DuckDuckGo's open-source Autoconsent to pick the most private choice on cookie banners and dismiss them.")),
+              about: String(localized: "Uses DuckDuckGo's open-source Autoconsent to pick the most private choice on cookie banners and dismiss them."),
+              abilities: [.init(symbol: "checkmark.shield", text: String(localized: "Answer cookie banners with the most private choice"), sites: []),
+                          .init(symbol: "cursorarrow.click", text: String(localized: "Click a banner’s own buttons on the page to do it"), sites: [])]),
         .init(id: "privacy-links", title: String(localized: "Clean Links"), symbol: "link", tint: .teal,
               blurb: String(localized: "Removes tracking from links you open."),
               surfaces: [String(localized: "Every link")], kind: .privacy,
-              about: String(localized: "Removes known tracking parameters before a page loads, so sites can't follow you from link to link.")),
+              about: String(localized: "Removes known tracking parameters before a page loads, so sites can't follow you from link to link."),
+              abilities: [.init(symbol: "link", text: String(localized: "Take known tracking codes off links before they load"), sites: [])]),
         .init(id: "site-optimisations", title: String(localized: "Site Optimisations"), symbol: "bolt.fill", tint: .yellow,
               blurb: String(localized: "Small fixes that make some sites run faster."),
               surfaces: [String(localized: "Some sites")], kind: .privacy,
-              about: String(localized: "Browsa carries small fixes for sites that run slowly in WebKit, such as typing on ElevenLabs. They change how a page runs, never what it shows or sends. Turning this on or off applies to tabs you open next.")),
+              about: String(localized: "Browsa carries small fixes for sites that run slowly in WebKit, such as typing on ElevenLabs. They change how a page runs, never what it shows or sends. Turning this on or off applies to tabs you open next."),
+              abilities: [.init(symbol: "bolt", text: String(localized: "Change how some slow sites run, never what they show or send"), sites: []),
+                          .init(symbol: "macwindow", text: String(localized: "Apply to tabs you open after switching it"), sites: [])]),
     ]
 
     static var toolPlugins: [PluginInfo] { plugins.filter { $0.kind == .tool } }
@@ -243,12 +251,12 @@ enum LibraryActions {
         set { UserDefaults.standard.set(newValue.sorted(), forKey: addedKey) }
     }
 
-    /// Whether turning it on should say what it does first. Built-in privacy features don't: they start on.
+    /// Whether turning it on should say what it does first: only for a plugin someone else made. Ours say it on their pages.
     private static func asksFirst(_ id: String, in browser: Browser) -> Bool {
-        LibraryCatalog.plugin(id)?.kind == .tool && !added.contains(id) && !isOn(id, in: browser)
+        LibraryCatalog.plugin(id)?.isByBrowsa == false && !added.contains(id) && !isOn(id, in: browser)
     }
 
-    /// A switch in the Library or ⌘K. The first time a plugin is turned on, a sheet says what it does and asks.
+    /// A switch in the Library or ⌘K. The first time someone else's plugin is turned on, a sheet says what it does and asks.
     static func flip(_ id: String, on: Bool, in browser: Browser) {
         guard on, asksFirst(id, in: browser), let plugin = LibraryCatalog.plugin(id) else {
             return withAnimation(Motion.snappy) { set(id, on: on, in: browser) }
@@ -1299,6 +1307,7 @@ private struct PluginDetail: View {
                         header
                         DetailArt(id: plugin.id, height: 220)
                         Text(plugin.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                        PluginAbilities(plugin: plugin)
                         if !on { offNote }
                     }
                     .frame(maxWidth: 720, alignment: .leading)
@@ -1345,6 +1354,7 @@ private struct PluginDetail: View {
                 DetailArt(id: plugin.id)
                 if !on { offNote }
                 Text(plugin.about).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                PluginAbilities(plugin: plugin)
                 if plugin.id == SmartFolders.id, let problem = AppleModel.problem {
                     Label(problem, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.secondary)
                 }
@@ -1437,6 +1447,28 @@ private struct PluginDetail: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10))
+    }
+}
+
+/// What a plugin does while it's on, on its page: the same lines its add sheet would show.
+private struct PluginAbilities: View {
+    let plugin: PluginInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("What it can do").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(plugin.abilities, id: \.self) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(systemName: line.symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 20)
+                        Text(line.text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.primary.opacity(0.035), in: .rect(cornerRadius: 12, style: .continuous))
+        }
     }
 }
 
