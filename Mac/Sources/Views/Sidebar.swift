@@ -1476,6 +1476,7 @@ struct FavoriteTile: View {
     var isLifted = false
     @State private var hovering = false
     @Environment(SidebarDragging.self) private var dragging
+    @Environment(\.colorScheme) private var colorScheme
 
     /// Showing its own tab (even after the site redirected elsewhere), or a tab on the same address.
     private var isCurrent: Bool {
@@ -1502,9 +1503,9 @@ struct FavoriteTile: View {
             .background {
                 let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
                 if glass {
-                    // Glass has no fill of its own to deepen, so hovering lays a wash on it, under the icon. In the
-                    // text's colour, as white didn't show on light glass. One shape that fades, never swapped out.
-                    shape.fill(.primary).opacity(hovering && !isLifted ? 0.08 : 0)
+                    // Glass has no fill of its own to brighten, so hovering lays a white wash on it, under the icon.
+                    // Light glass is nearly white already and needs far more of it to show.
+                    shape.fill(.white).opacity(hovering && !isLifted ? (colorScheme == .dark ? 0.09 : 0.35) : 0)
                 } else {
                     shape.fill(isCurrent ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0.05)))
                 }
