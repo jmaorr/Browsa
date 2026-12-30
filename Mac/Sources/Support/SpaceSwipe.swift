@@ -39,8 +39,13 @@ struct SpaceSwipeArea: NSViewRepresentable {
         var excludedScreenRightEdge: CGFloat = 0
         var takesTouch = true
         private var touchFired = false
+        /// A swipe on the screen can also reach the window as scrolling. It's one swipe, so it switches once.
+        private var touchSwitchedAt = Date.distantPast
+        private var scrollSwitchedAt = Date.distantPast
+        private static func isRecent(_ date: Date) -> Bool { Date.now.timeIntervalSince(date) < 0.5 }
         /// How far fingers go for a swipe.
         private static let threshold: CGFloat = 50
+        private static let touchThreshold: CGFloat = 40
         private var monitor: Any?
         private var dx: CGFloat = 0
         private var dy: CGFloat = 0
@@ -84,6 +89,8 @@ struct SpaceSwipeArea: NSViewRepresentable {
             if event.phase == .ended || event.phase == .cancelled { dx = 0; dy = 0; return false }
             guard !fired, abs(dx) > Self.threshold, abs(dx) > abs(dy) * 2 else { return abs(dx) > abs(dy) * 2 && abs(dx) > 8 }
             fired = true
+            guard !touchFired, !Self.isRecent(touchSwitchedAt) else { return true }
+            scrollSwitchedAt = .now
             // Fingers moving left bring in the space to the right.
             onSwipe?(dx < 0 ? 1 : -1)
             return true
@@ -100,8 +107,10 @@ struct SpaceSwipeArea: NSViewRepresentable {
 
         /// One switch each time a finger goes down, as with the trackpad.
         func touchPanMoved(by dx: CGFloat) {
-            guard !touchFired, abs(dx) > Self.threshold else { return }
+            guard !touchFired, abs(dx) > Self.touchThreshold else { return }
             touchFired = true
+            guard !Self.isRecent(scrollSwitchedAt) else { return }
+            touchSwitchedAt = .now
             onSwipe?(dx * ReadingDirection.sign < 0 ? 1 : -1)
         }
 

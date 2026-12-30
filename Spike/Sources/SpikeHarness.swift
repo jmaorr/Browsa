@@ -528,9 +528,9 @@ enum SpikeHarness {
             found.delegate?.menuWillOpen?(found)
             return .json(["menu": found.items.map { $0.isSeparatorItem ? "—" : "\($0.image == nil ? "[no icon]" : "[icon]") \($0.title)" }])
         case "touch":
-            // {"x":100,"y":300,"dx":-120}: a finger put down there (from the top left) and lifted, panned by dx if given.
+            // {"x":100,"y":300,"dx":-120}: a finger put down there (from the top left) and lifted, panned by dx and dy if given.
             guard let w = browser.nsWindow, let content = w.contentView, let x = j["x"] as? Double, let y = j["y"] as? Double else { return .error("Give x and y") }
-            let did = TouchInput.shared.spikeTouch(in: w, at: NSPoint(x: x, y: content.bounds.height - y), dx: j["dx"] as? Double ?? 0)
+            let did = TouchInput.shared.spikeTouch(in: w, at: NSPoint(x: x, y: content.bounds.height - y), dx: j["dx"] as? Double ?? 0, dy: j["dy"] as? Double ?? 0)
             return .json(["did": did, "active": TouchInput.shared.isActive, "space": browser.currentSpace.name, "panel": browser.panel ?? "",
                           "peeking": browser.isSidebarPeeking, "sidebar": browser.effectiveSidebarWidth, "panelWidth": browser.panelWidth,
                           "tab": browser.currentTab?.displayTitle ?? "", "widths": browser.splitTabs.map { browser.splitWidths($0) } ?? [],

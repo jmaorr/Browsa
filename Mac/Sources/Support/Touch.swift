@@ -5,9 +5,28 @@ import AppKit
 // nothing here is ever attached, so nothing in the app changes.
 //
 // Fingers don't arrive as events: no event monitor, tracking area or hover ever hears of them, only gesture
-// recognizers do. So each window has two, both for touch alone. One only watches, and tells the parts of the
-// window that otherwise learn of a click from an event monitor. The other handles one-finger pans that belong to
-// an area of the window rather than to a control: swiping between Spaces, the window's edges, and the dividers.
+// recognizers do. So each window has two, both for touch alone. One only watches: it tells the parts of the window
+// that otherwise learn of a click from an event monitor, and spots swipes between Spaces, which nothing under the
+// finger can then take away. The other handles one-finger pans from the window's edges and on the dividers.
+
+#if DEBUG
+/// What fingers did since launch, for working out why a gesture missed: `touch.log` in the app's caches. Test builds only.
+private let touchLog: FileHandle? = {
+    guard let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appending(path: Bundle.main.bundleIdentifier ?? "Browsa") else { return nil }
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "touch.log")
+    try? Data().write(to: file)
+    return try? FileHandle(forWritingTo: file)
+}()
+#endif
+
+private func trace(_ line: @autoclosure () -> String) {
+    #if DEBUG
+    let time = Date.now.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3)))
+    try? touchLog?.write(contentsOf: Data("\(time) \(line())\n".utf8))
+    #endif
+}
 
 /// Whether the person is using their fingers, and what the fingers are doing.
 @MainActor @Observable
@@ -30,6 +49,11 @@ final class TouchInput {
 
     @ObservationIgnored private var lastTouch = Date.distantPast
     @ObservationIgnored private var pointerMonitor: Any?
+    /// How far the pointer has gone since it last stood still.
+    @ObservationIgnored private var pointerTravel: (from: Date, last: Date, steps: Int, distance: CGFloat)?
+    @ObservationIgnored private var swipe: Swipe?
+    /// A finger rested on something and picked it up, so where it goes next is no swipe.
+    @ObservationIgnored fileprivate var isHolding = false
     @ObservationIgnored private let watchers = NSHashTable<NSView>.weakObjects()
     @ObservationIgnored private let panTargets = NSHashTable<NSView>.weakObjects()
 
@@ -51,10 +75,34 @@ final class TouchInput {
         isDown = true
         count += 1
         lastTouch = .now
+        isHolding = false
+        swipe = nil
+        if let found = panTarget(in: window, at: point) {
+            trace("down \(Int(point.x)),\(Int(point.y)) \(found.kind)")
+            if found.kind == .swipe { swipe = Swipe(target: found.target, start: point) }
+        } else {
+            trace("down \(Int(point.x)),\(Int(point.y)) nothing to pan")
+        }
         onTouch?(window, point)
         for case let watcher as any TouchWatcher in watchers.allObjects
         where watcher.window === window && !watcher.isHiddenOrHasHiddenAncestor {
             watcher.touchBegan(at: point)
+        }
+    }
+
+    /// The first finger is at `point`. A swipe is judged over all of its way, so it can start slowly or at a slant.
+    fileprivate func moved(to point: NSPoint) {
+        guard let swipe, !swipe.isOver else { return }
+        let dx = point.x - swipe.start.x, dy = point.y - swipe.start.y
+        if isHolding {
+            swipe.isOver = true
+            trace("no swipe: picked something up")
+        } else if abs(dy) > Swipe.drift, abs(dy) > abs(dx) {
+            swipe.isOver = true
+            trace("no swipe: up or down \(Int(dx)),\(Int(dy))")
+        } else if abs(dx) > abs(dy) * 1.5 {
+            if abs(dx) > Swipe.drift { trace("swipe \(Int(dx)),\(Int(dy))") }
+            swipe.target?.touchPanMoved(by: dx)
         }
     }
 
@@ -63,18 +111,39 @@ final class TouchInput {
     fileprivate func ended() {
         isDown = false
         lastTouch = .now
+        pointerTravel = nil
+        isHolding = false
+        swipe?.target?.touchPanEnded(cancelled: false)
+        swipe = nil
+        trace("up")
         guard !isActive else { return }
         withAnimation(Motion.snappy) { isActive = true }
         pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
-            let moved = event.deltaX != 0 || event.deltaY != 0
-            MainActor.assumeIsolated { if moved { TouchInput.shared.pointerMoved() } }
+            let distance = hypot(event.deltaX, event.deltaY)
+            MainActor.assumeIsolated { TouchInput.shared.pointerMoved(by: distance) }
             return event
         }
     }
 
-    private func pointerMoved() {
-        // Not a pointer put where the finger was.
-        guard !isDown, Date.now.timeIntervalSince(lastTouch) > 0.3 else { return }
+    /// The system moves the pointer about after a touch too, in a jump or a twitch. A hand on the mouse or trackpad
+    /// moves it a little at a time, for a while.
+    private func pointerMoved(by distance: CGFloat) {
+        let now = Date.now
+        guard distance > 0, !isDown, now.timeIntervalSince(lastTouch) > 0.5 else { return }
+        guard distance < 80 else {
+            trace("pointer jumped \(Int(distance))")
+            pointerTravel = nil
+            return
+        }
+        var travel = pointerTravel ?? (now, now, 0, 0)
+        if now.timeIntervalSince(travel.last) > 0.25 { travel = (now, now, 0, 0) }
+        travel.last = now
+        travel.steps += 1
+        travel.distance += distance
+        pointerTravel = travel
+        guard travel.steps >= 4, travel.distance > 20, now.timeIntervalSince(travel.from) > 0.05 else { return }
+        trace("pointer took over: \(travel.steps) steps, \(Int(travel.distance)) points")
+        pointerTravel = nil
         if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
         pointerMonitor = nil
         withAnimation(Motion.snappy) { isActive = false }
@@ -94,16 +163,36 @@ final class TouchInput {
     #if SPIKE
     /// SpikeBrowsa: a touch that doesn't move, or one that pans by `dx`. Nothing can post a real one. It goes past
     /// the recognizers, straight to what they call.
-    func spikeTouch(in window: NSWindow, at point: NSPoint, dx: CGFloat = 0) -> String {
+    func spikeTouch(in window: NSWindow, at point: NSPoint, dx: CGFloat = 0, dy: CGFloat = 0) -> String {
         began(in: window, at: point)
         defer { ended() }
         guard dx != 0 else { return "touched" }
         guard let (target, kind) = panTarget(in: window, at: point) else { return "nothing to pan" }
+        if kind == .swipe {
+            for step in 1...10 { moved(to: NSPoint(x: point.x + dx * CGFloat(step) / 10, y: point.y + dy * CGFloat(step) / 10)) }
+            return "\(kind) \(type(of: target))"
+        }
         for step in 1...10 { target.touchPanMoved(by: dx * CGFloat(step) / 10) }
         target.touchPanEnded(cancelled: false)
         return "\(kind) \(type(of: target))"
     }
     #endif
+}
+
+/// A touch that may turn out to be a swipe.
+@MainActor private final class Swipe {
+    /// How far a finger wanders before its direction means something.
+    static let drift: CGFloat = 24
+
+    weak var target: (any TouchPanTarget)?
+    let start: NSPoint
+    /// It turned out to be something else.
+    var isOver = false
+
+    init(target: any TouchPanTarget, start: NSPoint) {
+        self.target = target
+        self.start = start
+    }
 }
 
 /// A view that wants to know about touches anywhere in its window, as it does about clicks from an event monitor.
@@ -114,7 +203,7 @@ final class TouchInput {
 
 /// How a pan started by one finger is told apart from scrolling. Later ones win where areas overlap.
 enum TouchPanKind: Int {
-    /// Quick and sideways, over an area that has things to tap, hold and scroll.
+    /// Sideways, over an area that has things to tap, hold and scroll.
     case swipe
     /// Sideways from an edge of the window.
     case edge
@@ -122,7 +211,7 @@ enum TouchPanKind: Int {
     case divider
 }
 
-/// A view with an area that can be panned sideways with one finger.
+/// A view with an area that can be panned sideways with a finger.
 @MainActor protocol TouchPanTarget: NSView {
     /// What a finger put down here would start, if anything. `point` is in the window's coordinates.
     func touchPan(startingAt point: NSPoint) -> TouchPanKind?
@@ -135,6 +224,8 @@ enum TouchPanKind: Int {
 @available(macOS 27, *)
 private final class TouchObserver: NSGestureRecognizer, NSGestureRecognizerDelegate {
     private var start: NSPoint?
+    /// The finger that went down first.
+    private var finger: (any NSCopying & NSObjectProtocol)?
 
     init() {
         super.init(target: nil, action: nil)
@@ -156,14 +247,20 @@ private final class TouchObserver: NSGestureRecognizer, NSGestureRecognizerDeleg
         super.touchesBegan(with: event)
         guard let view, let window = view.window, let touch = event.touches(matching: .began, in: view).first else { return }
         let point = view.convert(touch.location(in: view), to: nil)
-        if start == nil { start = point }
+        // More fingers are part of the same touch.
+        guard start == nil else { return }
+        start = point
+        finger = touch.identity
         TouchInput.shared.began(in: window, at: point)
     }
 
     override func touchesMoved(with event: NSEvent) {
         super.touchesMoved(with: event)
-        guard let view, let start, let touch = event.touches(matching: .moved, in: view).first else { return }
-        if abs(view.convert(touch.location(in: view), to: nil).y - start.y) > 6 { UserScroll.noteTouch() }
+        guard let view, let start,
+              let touch = event.touches(matching: .moved, in: view).first(where: { $0.identity.isEqual(finger) }) else { return }
+        let point = view.convert(touch.location(in: view), to: nil)
+        if abs(point.y - start.y) > 6 { UserScroll.noteTouch() }
+        TouchInput.shared.moved(to: point)
     }
 
     override func touchesEnded(with event: NSEvent) {
@@ -187,11 +284,13 @@ private final class TouchObserver: NSGestureRecognizer, NSGestureRecognizerDeleg
         super.reset()
         guard start != nil else { return }
         start = nil
+        finger = nil
         TouchInput.shared.ended()
     }
 }
 
-/// One-finger pans that belong to an area of the window (see `TouchPanTarget`).
+/// One-finger pans from the window's edges and on its dividers (see `TouchPanTarget`). Over a swipe area it only keeps
+/// the list from scrolling under a sideways finger; the swipe itself is `TouchInput.moved(to:)`.
 @available(macOS 27, *)
 private final class WindowTouchPan: NSPanGestureRecognizer, NSGestureRecognizerDelegate {
     private weak var panned: (any TouchPanTarget)?
@@ -242,7 +341,7 @@ private final class WindowTouchPan: NSPanGestureRecognizer, NSGestureRecognizerD
         let moved = translation(in: view)
         switch kind {
         // A finger that rested first is picking something up.
-        case .swipe: return abs(moved.x) > abs(moved.y) * 1.5 && Date.now.timeIntervalSince(touchedAt) < TouchInput.hold
+        case .swipe: return abs(moved.x) > abs(moved.y) * 1.5 && !TouchInput.shared.isHolding && Date.now.timeIntervalSince(touchedAt) < TouchInput.hold
         case .edge, .divider: return abs(moved.x) > abs(moved.y)
         }
     }
@@ -258,6 +357,8 @@ private final class WindowTouchPan: NSPanGestureRecognizer, NSGestureRecognizerD
     }
 
     @objc private func panChanged() {
+        if state == .began { trace("pan took it: \(kind)") }
+        guard kind != .swipe else { return }
         switch state {
         case .began, .changed: panned?.touchPanMoved(by: translation(in: view).x)
         case .ended: finish(cancelled: false)
@@ -310,6 +411,7 @@ struct PickUpGesture: ViewModifier {
             }
         }
         .onChange(of: held) { _, now in
+            if now, TouchInput.shared.isDown { TouchInput.shared.isHolding = true }
             guard !now else { return }
             fingerMoved = false
             lost()
