@@ -128,6 +128,8 @@ final class LinkDownloadUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).tap()
         // The first tap may only close the menu.
         let close = app.buttons["Close"].firstMatch
+        // It isn't there to find until the menu has gone.
+        _ = close.waitForExistence(timeout: 5)
         for _ in 0..<3 where close.exists {
             touch(close)
             _ = close.waitForNonExistence(timeout: 3)
