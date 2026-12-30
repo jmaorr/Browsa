@@ -5,12 +5,12 @@ feature, the version it arrived in, and where the evidence is: the source, a tes
 has a short clip on [browsa.app/whats-new](https://browsa.app/whats-new/)). The rows that say **No** are as
 deliberate as the ones that say Yes.
 
-Current release: **1.5** (30 December 2026). Release notes: [`docs/release-notes/mac`](release-notes/mac/). Paths are
+Current release: **1.5.1** (30 December 2026). Release notes: [`docs/release-notes/mac`](release-notes/mac/). Paths are
 from the repository root.
 
 ## Organising tabs
 
-| Feature | In 1.5 | Since | Evidence |
+| Feature | In 1.5.1 | Since | Evidence |
 |---|---|---|---|
 | Vertical sidebar, hideable | Yes | 1.0 | `Mac/Sources/Views/Sidebar.swift`, `Mac/Sources/Views/BrowserWindow.swift` |
 | **Tabs across the top** (a tab bar above the page; with folders as chips that open in place) | Yes | **1.5** | `Mac/Sources/Views/TopTabBar.swift`, `TabLayout` in `Packages/BrowserKit/Sources/BrowserCore/TabLayout.swift` (tests `TabLayoutTests.swift`); Settings › Tabs & Windows › "Show tabs in", the Tabs menu, ⌘K "Tabs in Top Bar" |
@@ -32,7 +32,7 @@ from the repository root.
 
 ## Browsing
 
-| Feature | In 1.5 | Since | Evidence |
+| Feature | In 1.5.1 | Since | Evidence |
 |---|---|---|---|
 | **Split View** (two or three tabs side by side, one row in the sidebar; works in the top-bar layout too, since the panes live in the page area) | **Yes** | **1.3** | `Mac/Sources/State/SplitView.swift`, `Mac/Sources/Views/SplitPages.swift`; `website/whats-new/2026-11-25-split-view.md` |
 | A name, colour and icon for a split; its sidebar row takes the colour, at a strength from 1 to 10 | Yes | **1.5** | `Mac/Sources/Views/SplitStyle.swift`, kept with the split in `Mac/Sources/State/SplitView.swift` (this Mac only). Right-click a split's tab › Name and Colour…, or Style in a pane's controls. Not for private tabs |
@@ -63,6 +63,7 @@ from the repository root.
 | **Boosts** (a site's font, colour and look; zap parts of a page; your own CSS and scripts) | **Yes** | **1.2.1, make your own 1.3** | `Packages/BrowserKit/Sources/BrowserEngine/Boosts.swift`, `Mac/Sources/State/UserBoosts.swift`, `Mac/Sources/Views/BoostPanel.swift`, [`docs/boosts.md`](boosts.md); `website/whats-new/2026-11-25-your-own-boosts.md` |
 | **Picture in picture when you leave a playing video** | **Yes** | **1.3** | `Mac/Sources/VideoPiP.swift`; `website/whats-new/2026-11-25-picture-in-picture.md`. Calls float in their own window (`Mac/Sources/CallPiP.swift`). |
 | **Controls in the sidebar for media playing in a tab you left** (a mini player) | **Yes** | **1.3** | Part of Picture in Picture, same What's New entry: playing tabs get a play and pause button in the sidebar, and a tab playing out of sight shows as a card there (`NowPlaying` in `Mac/Sources/Views/MediaControls.swift`, placed in `Mac/Sources/Views/Sidebar.swift`) |
+| Browsa's own controls with a finger, on a touch-screen Mac or an iPad used as a second display: scroll and drag tabs, swipe between Spaces, size panels and splits | Yes | **1.5.1** | `Mac/Sources/Support/Touch.swift`, `SpaceSwipe.swift`, `PanelEdgeSwipe.swift`; `website/whats-new/2026-12-30-touch.md`. Tried on an iPad with Sidecar, not yet on a touch-screen Mac. Sites themselves see a mouse, not touches. |
 | Swipe back and forward | Yes | 1.0 | `Packages/BrowserKit/Sources/WebKitEngine/WebKitPage.swift` |
 | **⌃Tab in recently used order** (hold Control and press Tab again to go further back) | **Yes** | **1.3.1** | `Mac/Sources/State/Browser.swift` (`// MARK: ⌃Tab`, `cycleRecentTab`); on by default, Settings › Tabs & Windows turns it back to sidebar order; `website/whats-new/2026-11-26-improvements-1-3-1.md` |
 | Copy a clean link (⇧⌘C) | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/LinkCleaner.swift`; tests `LinkCleanerTests.swift` |
@@ -75,7 +76,7 @@ from the repository root.
 
 ## Compatibility and moving in
 
-| Feature | In 1.5 | Since | Evidence |
+| Feature | In 1.5.1 | Since | Evidence |
 |---|---|---|---|
 | Import from Arc (Spaces, pinned and open tabs, favourites) | Yes | 1.0 | `Mac/Sources/Import/BrowserImport.swift` |
 | Chrome Web Store extensions | Yes | 1.0 | `Packages/BrowserKit/Sources/WebKitEngine/WebKitExtensions.swift`, `ExtensionCompat.swift`; tested extensions and results, failures included: [`docs/web-extensions.md`](web-extensions.md). 1Password, Proton Pass, Proton VPN, Save to Cosmos, Lighthouse, Mailtrack, Grammarly, uBlock Origin Lite and Dark Reader work. |
@@ -87,7 +88,7 @@ from the repository root.
 
 ## Extras
 
-| Feature | In 1.5 | Since | Evidence |
+| Feature | In 1.5.1 | Since | Evidence |
 |---|---|---|---|
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Puzzle piece with extensions, Capture, Boost and Zap as tiles | Yes | **1.5** | `Mac/Sources/Views/PagePanel.swift` |
@@ -106,7 +107,7 @@ from the repository root.
 
 ## Extension formats
 
-| Format | In 1.5 | Evidence |
+| Format | In 1.5.1 | Evidence |
 |---|---|---|
 | Manifest V3 | Yes | [`docs/web-extensions.md`](web-extensions.md) |
 | Manifest V2 | Not tested | The manifest reader accepts it (`Packages/BrowserKit/Sources/Extensibility/ExtensionManifest.swift`); no MV2 extension has been tried |
