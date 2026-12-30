@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Draws the app icons people can pick on iPhone and iPad (HomeIcon in BrowserCore) into App/Icons.xcassets, with the
-# same code that draws them in the app. They're about 30 MB, so they're made here and not kept in the repository.
+# same code that draws them in the app. They're about 40 MB, so they're made here and not kept in the repository.
 # XcodeGen runs this each time it makes the project (preGenCommand in project.yml). It takes about 15 seconds the first
 # time, and does nothing until something it draws from changes.
 set -euo pipefail

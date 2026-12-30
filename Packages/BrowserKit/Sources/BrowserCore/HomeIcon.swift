@@ -45,7 +45,7 @@ public enum AppIconColor: String, CaseIterable, Sendable {
 /// the app is built by `tools/make-ios-icons.sh`: a few of the Mac's patterns, each in every ready colour.
 public struct HomeIcon: Hashable, Sendable {
     /// `OrbShape` IDs.
-    public static let shapes = ["breaker", "harbour", "switchback"]
+    public static let shapes = ["breaker", "harbour", "switchback", "ridge"]
     public static let all = shapes.flatMap { shape in AppIconColor.allCases.map { HomeIcon(shape: shape, color: $0) } }
 
     public var shape: String

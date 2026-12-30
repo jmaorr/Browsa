@@ -122,8 +122,8 @@ struct AppIconSettings: View {
     }
 
     private var patterns: some View {
-        // Four across, or two when the names are large.
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: typeSize.isAccessibilitySize ? 2 : 4)
+        // All across, or two when the names are large.
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: typeSize.isAccessibilitySize ? 2 : HomeIcon.shapes.count + 1)
         return LazyVGrid(columns: columns, spacing: 8) {
             tile(nil)
             ForEach(HomeIcon.shapes, id: \.self) { tile(HomeIcon(shape: $0, color: color)) }
@@ -134,7 +134,7 @@ struct AppIconSettings: View {
         let isPicked = shape == icon?.shape
         return Button { shape = icon?.shape } label: {
             VStack(spacing: 8) {
-                HomeIconPreview(icon: icon, isDark: isDark, side: 60)
+                HomeIconPreview(icon: icon, isDark: isDark, side: 52)
                 Text(icon?.title ?? "Standard")
                     .font(.caption)
                     .foregroundStyle(isPicked ? .primary : .secondary)
