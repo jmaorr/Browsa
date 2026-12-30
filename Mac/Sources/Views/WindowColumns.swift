@@ -741,6 +741,7 @@ final class ColumnsSplitView: NSSplitView, TouchPanTarget {
     /// A finger took hold of a divider, or let go of it.
     var onTouchDrag: (_ divider: Int, _ held: Bool) -> Void = { _, _ in }
     private var touched: (index: Int, position: CGFloat)?
+    private var touchedColumn = false
     /// What a drag by touch has to put right at its end. Nil until the finger moves the divider.
     private var touchDrag: (webViews: [NSView], before: [NSRect])?
 
@@ -771,8 +772,14 @@ final class ColumnsSplitView: NSSplitView, TouchPanTarget {
         let point = convert(point, from: nil)
         guard touchDrag == nil, bounds.contains(point) else { return nil }
         touched = touchDivider(point)
-        return touched == nil ? nil : .divider
+        guard let touched else { return nil }
+        let divider = ReadingDirection.isRightToLeft ? bounds.width - touched.position : touched.position
+        touchedColumn = abs(point.x - divider) > 8
+        return .divider
     }
+
+    /// Further over the column there are tabs to hold. On the divider itself there's nothing else to do.
+    var touchPanYieldsToHold: Bool { touchedColumn }
 
     func touchPanMoved(by dx: CGFloat) {
         guard let touched else { return }

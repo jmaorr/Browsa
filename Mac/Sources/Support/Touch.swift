@@ -9,25 +9,6 @@ import AppKit
 // that otherwise learn of a click from an event monitor, and spots swipes between Spaces, which nothing under the
 // finger can then take away. The other handles one-finger pans from the window's edges and on the dividers.
 
-#if DEBUG
-/// What fingers did since launch, for working out why a gesture missed: `touch.log` in the app's caches. Test builds only.
-private let touchLog: FileHandle? = {
-    guard let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-        .appending(path: Bundle.main.bundleIdentifier ?? "Browsa") else { return nil }
-    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let file = folder.appending(path: "touch.log")
-    try? Data().write(to: file)
-    return try? FileHandle(forWritingTo: file)
-}()
-#endif
-
-private func trace(_ line: @autoclosure () -> String) {
-    #if DEBUG
-    let time = Date.now.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3)))
-    try? touchLog?.write(contentsOf: Data("\(time) \(line())\n".utf8))
-    #endif
-}
-
 /// Whether the person is using their fingers, and what the fingers are doing.
 @MainActor @Observable
 final class TouchInput {
@@ -77,11 +58,11 @@ final class TouchInput {
         lastTouch = .now
         isHolding = false
         swipe = nil
-        if let found = panTarget(in: window, at: point) {
-            trace("down \(Int(point.x)),\(Int(point.y)) \(found.kind)")
-            if found.kind == .swipe { swipe = Swipe(target: found.target, start: point) }
+        if let found = panTarget(in: window, at: point), found.kind == .swipe {
+            swipe = Swipe(target: found.target, start: point)
         } else {
-            trace("down \(Int(point.x)),\(Int(point.y)) nothing to pan")
+            // A finger on a divider, an edge or a slider never swipes, even if it rests first.
+            settledTouch = count
         }
         onTouch?(window, point)
         for case let watcher as any TouchWatcher in watchers.allObjects
@@ -109,16 +90,10 @@ final class TouchInput {
     fileprivate func moved(to point: NSPoint) {
         guard let swipe, !swipe.isOver else { return }
         let dx = point.x - swipe.start.x, dy = point.y - swipe.start.y
-        if isHolding {
+        if isHolding || (abs(dy) > Swipe.drift && abs(dy) > abs(dx)) {
             swipe.isOver = true
             settledTouch = count
-            trace("no swipe: picked something up")
-        } else if abs(dy) > Swipe.drift, abs(dy) > abs(dx) {
-            swipe.isOver = true
-            settledTouch = count
-            trace("no swipe: up or down \(Int(dx)),\(Int(dy))")
         } else if abs(dx) > abs(dy) * 1.5 {
-            if abs(dx) > Swipe.drift { trace("swipe \(Int(dx)),\(Int(dy))") }
             swipe.target?.touchPanMoved(by: dx)
         }
     }
@@ -132,7 +107,6 @@ final class TouchInput {
         isHolding = false
         swipe?.target?.touchPanEnded(cancelled: false)
         swipe = nil
-        trace("up")
         guard !isActive else { return }
         withAnimation(Motion.snappy) { isActive = true }
         pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
@@ -148,7 +122,6 @@ final class TouchInput {
         let now = Date.now
         guard distance > 0, !isDown, now.timeIntervalSince(lastTouch) > 0.5 else { return }
         guard distance < 80 else {
-            trace("pointer jumped \(Int(distance))")
             pointerTravel = nil
             return
         }
@@ -159,7 +132,6 @@ final class TouchInput {
         travel.distance += distance
         pointerTravel = travel
         guard travel.steps >= 4, travel.distance > 20, now.timeIntervalSince(travel.from) > 0.05 else { return }
-        trace("pointer took over: \(travel.steps) steps, \(Int(travel.distance)) points")
         pointerTravel = nil
         if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
         pointerMonitor = nil
@@ -235,6 +207,12 @@ enum TouchPanKind: Int {
     /// How far the finger is from where it went down. Positive is to the right.
     func touchPanMoved(by dx: CGFloat)
     func touchPanEnded(cancelled: Bool)
+    /// A finger resting here may be holding something else, so the pan gives way to it.
+    var touchPanYieldsToHold: Bool { get }
+}
+
+extension TouchPanTarget {
+    var touchPanYieldsToHold: Bool { true }
 }
 
 /// Sees every touch in the window and takes none of them.
@@ -287,21 +265,7 @@ private final class TouchObserver: NSGestureRecognizer, NSGestureRecognizerDeleg
 
     override func touchesCancelled(with event: NSEvent) {
         super.touchesCancelled(with: event)
-        trace("taken away by \(rivals)")
         finishIfLifted(event)
-    }
-
-    /// The gestures under the finger that have started, for the notes.
-    private var rivals: String {
-        guard let content = view, let start else { return "?" }
-        var under = content.hitTest(content.superview?.convert(start, from: nil) ?? start)
-        var names: [String] = []
-        while let v = under {
-            names += v.gestureRecognizers.filter { $0 !== self && $0.state != .possible }
-                .map { "\(type(of: $0)) \($0.name ?? "") state \($0.state.rawValue)" }
-            under = v.superview
-        }
-        return names.isEmpty ? "nothing we can see" : names.joined(separator: ", ")
     }
 
     /// It never recognizes anything, so "failed" is how it says it's done.
@@ -355,7 +319,7 @@ private final class WindowTouchPan: NSPanGestureRecognizer, NSGestureRecognizerD
         kind = found.kind
         touchedAt = .now
         // Everything else waits for this pan while it could still be one.
-        if kind != .swipe {
+        if kind != .swipe, found.target.touchPanYieldsToHold {
             giveUp?.cancel()
             giveUp = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Self.patience))
@@ -388,7 +352,6 @@ private final class WindowTouchPan: NSPanGestureRecognizer, NSGestureRecognizerD
     }
 
     @objc private func panChanged() {
-        if state == .began { trace("pan took it: \(kind)") }
         guard kind != .swipe else { return }
         switch state {
         case .began, .changed: panned?.touchPanMoved(by: translation(in: view).x)
@@ -490,7 +453,6 @@ extension View {
                         // The strip along the top moves the window.
                         guard value.startLocation.y > SpaceSwipeArea.titleStrip,
                               abs(dx) > SpaceSwipeArea.touchThreshold, abs(dx) > abs(dy) * 1.5, TouchInput.shared.takeSwipe() else { return }
-                        trace("swipe by the area's own gesture \(Int(dx)),\(Int(dy))")
                         swiped(dx < 0 ? 1 : -1)
                     })
         } else {
