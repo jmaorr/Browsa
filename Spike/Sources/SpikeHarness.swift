@@ -576,6 +576,17 @@ enum SpikeHarness {
                let page = all(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
                 page.contentView.scroll(to: NSPoint(x: 0, y: j["y"] as? Double ?? 0)); page.reflectScrolledClipView(page.contentView)
             }
+        case "scrollPace":
+            // {"dy":12,"seconds":4}: scrolls the native page on every refresh of the screen, back and forth, and says how far
+            // apart the refreshes the main thread kept up with were.
+            func paced(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(paced) }
+            guard let root = browser.nsWindow?.contentView,
+                  let page = paced(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return .error("No page") }
+            let pacer = ScrollPacer(page: page, root: root, dy: j["dy"] as? Double ?? 12)
+            if let h = j["hover"] as? Double { pacer.hover = h }
+            pacer.start()
+            try? await Task.sleep(for: .seconds(j["seconds"] as? Double ?? 4))
+            return .json(pacer.stop())
         case "scrollTrace":
             // {"dy":40,"steps":60}: scrolls the native page a step a frame (up when negative). Says where it didn't land where it
             // should, where the page changed height on the way, and how long the main thread took over each step.
@@ -965,5 +976,43 @@ enum SpikeHarness {
             "radar": RadarSample.servers.map { ["port": $0.port, "project": $0.project, "branch": $0.branch, "up": $0.isUp] },
             "tools": library.workbench.tools.map(\.id),
         ]
+    }
+}
+
+
+@MainActor private final class ScrollPacer: NSObject {
+    let page: NSScrollView, root: NSView
+    /// Where the pointer rests, as a part of the page's width. Nil has none.
+    var hover: Double?
+    var dy: Double, stamps: [Double] = [], work: [Double] = [], link: CADisplayLink?
+    init(page: NSScrollView, root: NSView, dy: Double) { self.page = page; self.root = root; self.dy = dy }
+    func start() {
+        link = root.displayLink(target: self, selector: #selector(tick))
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link?.add(to: .main, forMode: .common)
+    }
+    @objc func tick(_ link: CADisplayLink) {
+        let start = CACurrentMediaTime()
+        stamps.append(start)
+        let y = page.contentView.bounds.minY, limit = (page.documentView?.frame.height ?? 0) - page.contentView.bounds.height
+        if y + dy > limit || y + dy < 0 { dy = -dy }
+        if dy != 0 {
+            let middle = root.convert(NSPoint(x: page.bounds.midX, y: page.bounds.midY), from: page)
+            SpikeInput.scroll(x: middle.x, y: root.isFlipped ? middle.y : root.bounds.height - middle.y, dx: 0, dy: dy)
+            if let hover {
+                let at = root.convert(NSPoint(x: page.bounds.width * hover, y: page.bounds.midY), from: page)
+                SpikeInput.hover(x: at.x, y: root.isFlipped ? at.y : root.bounds.height - at.y)
+            }
+        }
+        root.layoutSubtreeIfNeeded(); CATransaction.flush()
+        work.append((CACurrentMediaTime() - start) * 1000)
+    }
+    func stop() -> [String: Any] {
+        link?.invalidate()
+        let gaps = zip(stamps.dropFirst(), stamps).map { ($0 - $1) * 1000 }.sorted(), w = work.sorted()
+        guard gaps.count > 4 else { return ["frames": stamps.count, "visible": root.window?.occlusionState.contains(.visible) ?? false] }
+        return ["fps": Int(1000 * Double(gaps.count) / gaps.reduce(0, +)), "gap95": gaps[gaps.count * 95 / 100], "gapWorst": gaps.last!,
+                "workMedian": w[w.count / 2], "work95": w[w.count * 95 / 100], "late": gaps.filter { $0 > 12.5 }.count, "frames": gaps.count,
+                "visible": root.window?.occlusionState.contains(.visible) ?? false]
     }
 }

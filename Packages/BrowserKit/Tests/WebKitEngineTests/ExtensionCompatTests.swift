@@ -141,6 +141,32 @@ import Testing
         #expect((0...50).contains(remaining))
     }
 
+    /// Proton Pass puts a Proxy over chrome and browser in its page script. WebKit finds the script's listeners through
+    /// those two, so its own must still be there afterwards, or a picked login never arrives.
+    @Test func contentCompatKeepsWebKitsOwnGlobals() throws {
+        let resource = try #require(Bundle.module.url(forResource: "extension-content-compat", withExtension: "js"))
+        let prelude = try String(contentsOf: resource, encoding: .utf8)
+        let run = { (globals: String) throws -> String in
+            let context = try #require(JSContext())
+            context.evaluateScript(globals)
+            context.evaluateScript(prelude)
+            return try #require(context.evaluateScript("""
+            (() => {
+              const own = { chrome: globalThis.chrome, browser: globalThis.browser };
+              const guard = (o) => new Proxy(o, { get() { return undefined; }, set() { return false; } });
+              for (const key of ['chrome', 'browser']) globalThis[key] = guard(own[key]);
+              const kept = ['chrome', 'browser'].map((key) => globalThis[key] === own[key]);
+              const wrapper = { runtime: { id: 'abc' } };
+              globalThis.chrome = wrapper; globalThis.browser = wrapper;
+              return [...kept, globalThis.chrome === wrapper, globalThis.browser === own.browser].join();
+            })()
+            """)?.toString())
+        }
+        #expect(try run("globalThis.chrome = { runtime: { id: 'abc' } }; globalThis.browser = { runtime: { id: 'abc' } };") == "true,true,true,true")
+        // A page's own chrome, in the MAIN world, stays the page's to change.
+        #expect(try run("globalThis.chrome = { app: {} }; globalThis.browser = {};") == "false,false,true,false")
+    }
+
     /// WebKit hides the address and title of a tab on a site the extension can't open, everywhere but in a full list.
     @Test func hiddenTabsAreFilledInFromTheList() throws {
         let resource = try #require(Bundle.module.url(forResource: "extension-compat", withExtension: "js"))

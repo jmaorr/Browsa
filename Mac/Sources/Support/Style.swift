@@ -653,6 +653,49 @@ struct TabCloseGlyph: View {
 
 // MARK: - Scroll bars
 
+/// Whether the page is scrolling. Not observed on purpose: nothing needs drawing again when it changes.
+@MainActor final class PageMotion { var isScrolling = false }
+
+extension EnvironmentValues {
+    /// Set by `SteadyScrollView` for what's in it.
+    @Entry var pageMotion: PageMotion?
+}
+
+extension View {
+    /// `onHover`, but not for what only passes under the pointer while the page scrolls: that waits until it stops.
+    func onRestingHover(_ action: @escaping (Bool) -> Void) -> some View { modifier(RestingHover(action: action)) }
+}
+
+private struct RestingHover: ViewModifier {
+    @Environment(\.pageMotion) private var motion
+    let action: (Bool) -> Void
+    @State private var waiting: Task<Void, Never>?
+    @State private var isOver = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { over in
+                waiting?.cancel()
+                waiting = nil
+                guard over, motion?.isScrolling == true else { set(over); return }
+                waiting = Task {
+                    while motion?.isScrolling == true {
+                        try? await Task.sleep(for: .milliseconds(80))
+                        if Task.isCancelled { return }
+                    }
+                    set(true)
+                }
+            }
+            .onDisappear { waiting?.cancel() }
+    }
+
+    private func set(_ over: Bool) {
+        guard over != isOver else { return }
+        isOver = over
+        action(over)
+    }
+}
+
 /// A scroll view for pages of different lengths that take each other's place. With a mouse, macOS's
 /// scroll bar takes room beside the content, and only once there's something to scroll, so a long page
 /// sat further left than a short one. Here the content is always as wide as if the bar were there,
@@ -661,6 +704,7 @@ struct TabCloseGlyph: View {
 struct SteadyScrollView<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var style = NSScroller.preferredScrollerStyle
+    @State private var motion = PageMotion()
 
     var body: some View {
         let bar = style == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
@@ -671,7 +715,9 @@ struct SteadyScrollView<Content: View>: View {
                     .padding(.leading, bar)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .onScrollPhaseChange { _, phase in motion.isScrolling = phase.isScrolling }
         }
+        .environment(\.pageMotion, motion)
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
             style = NSScroller.preferredScrollerStyle
         }

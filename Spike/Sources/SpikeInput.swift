@@ -30,6 +30,11 @@ enum SpikeInput {
             original(w, #selector(getter: NSWindow.isKeyWindow)) || (w.isVisible && w.className.contains("AppKitWindow"))
         }
         method_setImplementation(real, imp_implementationWithBlock(answer))
+        // Nor covered by another app's window, so what rests while nobody can see it goes on.
+        if let covered = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.occlusionState)) {
+            let visible: @convention(block) (NSWindow) -> UInt = { _ in NSWindow.OcclusionState.visible.rawValue }
+            method_setImplementation(covered, imp_implementationWithBlock(visible))
+        }
         if let active = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive)) {
             let yes: @convention(block) (NSApplication) -> Bool = { _ in true }
             method_setImplementation(active, imp_implementationWithBlock(yes))

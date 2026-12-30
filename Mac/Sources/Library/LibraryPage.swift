@@ -1105,11 +1105,11 @@ private struct VerifiedCard: View {
                 Button { browser.newTab(url: ext.storeURL) } label: {
                     Label("View in Chrome Web Store", systemImage: "arrow.up.forward.app").labelStyle(.iconOnly)
                 }
-                .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.circle)
+                .buttonStyle(CardButtonStyle(isCircle: true))
                 .help("View in Chrome Web Store")
                 if !added {
                     Button(safariOnly ? String(localized: "Use Chrome Version") : String(localized: "Add"), action: add)
-                        .buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
+                        .buttonStyle(CardButtonStyle(isProminent: true))
                 }
             }
             .fixedSize()
