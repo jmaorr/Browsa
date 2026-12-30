@@ -26,6 +26,8 @@ struct SplitPages: View {
     /// The pane being moved by its controls, how far it's been pulled, and the place it would take. The split itself
     /// only changes once it has landed.
     @State private var movingPane: UUID?
+    /// The pane whose controls the pointer is on.
+    @State private var pointedControls: UUID?
     @State private var pull: CGFloat = 0
     @State private var landing = 0
     @State private var isSettling = false
@@ -50,6 +52,7 @@ struct SplitPages: View {
                               isMoving: movingPane == tab.id,
                               onMove: { movePane(tab, i, by: $0, widths: widths.map { available * $0 }, gap: gap) },
                               onLand: { landPane(tab, i, widths: widths.map { available * $0 }, gap: gap) },
+                              onPoint: { if $0 { pointedControls = tab.id } else if pointedControls == tab.id { pointedControls = nil } },
                               panelOpen: Binding(get: { panelPane == i }, set: { open in
                                   withAnimation(Motion.snappy) {
                                       if open {
@@ -104,6 +107,14 @@ struct SplitPages: View {
                     .modifier(SplitStylePopover(tabs: tabs, fromSidebar: false, edge: .bottom))
             }
             .onChange(of: tabs.map(\.id)) { panelPane = nil; handlePane = nil; closingPane = nil }
+            // The controls are in the strip along the top that macOS moves the window by. It decides that at the press,
+            // before any gesture, so the window is held still from when the pointer arrives. A finger never arrives:
+            // with those in use it's held for as long as any controls are out.
+            .onChange(of: pointedControls != nil || movingPane != nil
+                      || (TouchInput.shared.isActive && (handlePane != nil || panelPane != nil))) { _, hold in
+                browser.nsWindow?.isMovable = !hold
+            }
+            .onDisappear { browser.nsWindow?.isMovable = true }
         }
     }
 
@@ -210,10 +221,10 @@ private struct SplitPane: View {
     let isMoving: Bool
     let onMove: (CGFloat) -> Void
     let onLand: () -> Void
+    /// The pointer came onto the controls, or left them.
+    let onPoint: (Bool) -> Void
     @Binding var panelOpen: Bool
     @GestureState private var held = false
-    /// The pointer is on the controls.
-    @State private var overControls = false
     @State private var radii = PageCardRadii.flat(PageCard.radius)
 
     var body: some View {
@@ -237,11 +248,8 @@ private struct SplitPane: View {
                         // A drag can end without saying so.
                         .onChange(of: held) { _, now in if !now { onLand() } }
                         .pointerStyle(isMoving ? .grabActive : nil)
-                        // They're in the strip along the top that macOS moves the window by. It decides that at the
-                        // press, before any gesture, so the window is held still from when the pointer arrives.
-                        .onHover { overControls = $0 }
-                        .onChange(of: overControls || isMoving) { _, hold in browser.nsWindow?.isMovable = !hold }
-                        .onDisappear { overControls = false; browser.nsWindow?.isMovable = true }
+                        .onHover(perform: onPoint)
+                        .onDisappear { onPoint(false) }
                         .padding(.top, 6 + (browser.displayedUsesIntegratedAddressBar ? IntegratedAddressBar.height : 0))
                         .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .top)))
                 }
@@ -448,10 +456,21 @@ struct PageHoverTracker: NSViewRepresentable {
 
     func updateNSView(_ view: Tracker, context: Context) { view.onMove = onMove }
 
-    final class Tracker: NSView {
+    final class Tracker: NSView, TouchWatcher {
         var onMove: (CGPoint?) -> Void = { _ in }
 
         override var isFlipped: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { TouchInput.shared.add(self) }
+        }
+
+        /// Fingers have no way to come near, so a tap there counts as that, until one lands elsewhere.
+        func touchBegan(at point: NSPoint) {
+            let p = convert(point, from: nil)
+            onMove(bounds.contains(p) ? p : nil)
+        }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
@@ -473,7 +492,7 @@ struct PageHoverTracker: NSViewRepresentable {
     }
 }
 
-/// Calls back on Escape, or a click anywhere outside this view's frame, while it's on screen.
+/// Calls back on Escape, or a click or touch anywhere outside this view's frame, while it's on screen.
 /// The click still goes where it was headed.
 struct OutsideClickWatcher: NSViewRepresentable {
     let onOutside: () -> Void
@@ -488,7 +507,7 @@ struct OutsideClickWatcher: NSViewRepresentable {
 
     static func dismantleNSView(_ view: Watcher, coordinator: ()) { view.stop() }
 
-    final class Watcher: NSView {
+    final class Watcher: NSView, TouchWatcher {
         var onOutside: () -> Void = {}
         private var monitor: Any?
 
@@ -496,6 +515,7 @@ struct OutsideClickWatcher: NSViewRepresentable {
             super.viewDidMoveToWindow()
             stop()
             guard window != nil else { return }
+            TouchInput.shared.add(self)
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
                 let isEscape = event.type == .keyDown && event.keyCode == 53
                 if event.type == .keyDown && !isEscape { return event }
@@ -510,6 +530,10 @@ struct OutsideClickWatcher: NSViewRepresentable {
                 }
                 return swallow ? nil : event
             }
+        }
+
+        func touchBegan(at point: NSPoint) {
+            if !bounds.contains(convert(point, from: nil)) { onOutside() }
         }
 
         func stop() {
@@ -543,11 +567,14 @@ private struct SplitDivider: NSViewRepresentable {
         view.onDoubleClick = onDoubleClick
     }
 
-    final class Handle: NSView {
+    final class Handle: NSView, TouchPanTarget {
         var onDrag: (CGFloat) -> Void = { _ in }
         var onEnd: () -> Void = {}
         var onDoubleClick: () -> Void = {}
         private var startX: CGFloat?
+        private var isTouched = false
+        /// Across, for a finger. The pointer's own zone is much narrower, since it covers the edges of both pages.
+        private static let touchWidth: CGFloat = 36
         private let grabber = CALayer()
         private var hovering = false { didSet { updateGrabber() } }
         private var dragging = false { didSet { updateGrabber() } }
@@ -601,7 +628,32 @@ private struct SplitDivider: NSViewRepresentable {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
 
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { TouchInput.shared.add(self) }
+        }
+
+        func touchPan(startingAt point: NSPoint) -> TouchPanKind? {
+            bounds.insetBy(dx: min(0, (bounds.width - Self.touchWidth) / 2), dy: 0).contains(convert(point, from: nil)) ? .divider : nil
+        }
+
+        func touchPanMoved(by dx: CGFloat) {
+            // macOS can send a finger's drag as the mouse's too. One of them is enough.
+            startX = nil
+            isTouched = true
+            dragging = true
+            onDrag(dx * ReadingDirection.sign)
+        }
+
+        func touchPanEnded(cancelled: Bool) {
+            guard isTouched else { return }
+            isTouched = false
+            dragging = false
+            onEnd()
+        }
+
         override func mouseDown(with event: NSEvent) {
+            guard !isTouched else { return }
             if event.clickCount == 2 { onDoubleClick(); return }
             startX = event.locationInWindow.x
             dragging = true
@@ -638,7 +690,7 @@ private struct PaneClickWatcher: NSViewRepresentable {
 
     static func dismantleNSView(_ view: Watcher, coordinator: ()) { view.stop() }
 
-    final class Watcher: NSView {
+    final class Watcher: NSView, TouchWatcher {
         var onClick: () -> Void = {}
         private var monitor: Any?
 
@@ -646,6 +698,7 @@ private struct PaneClickWatcher: NSViewRepresentable {
             super.viewDidMoveToWindow()
             stop()
             guard window != nil else { return }
+            TouchInput.shared.add(self)
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
                 MainActor.assumeIsolated {
                     guard let self, let window = self.window, event.window === window, !self.isHiddenOrHasHiddenAncestor else { return }
@@ -654,6 +707,10 @@ private struct PaneClickWatcher: NSViewRepresentable {
                 }
                 return event
             }
+        }
+
+        func touchBegan(at point: NSPoint) {
+            if bounds.contains(convert(point, from: nil)) { onClick() }
         }
 
         func stop() {
@@ -765,14 +822,16 @@ private struct SplitTabSegment: View {
             } else if tab.media.showsControls, !isLifted {
                 TabMediaControls(tab: tab, hovering: hovering)
             }
-            if hovering, !isLifted {
+            if hovering || (TouchInput.shared.isActive && tab.id == browser.currentTab?.id), !isLifted {
                 Button { withAnimation(Motion.snappy) { browser.closeFromRow(tab) } } label: {
                     TabCloseGlyph(tab: tab)
                         .font(.system(size: 9, weight: .bold))
                         .frame(width: 16, height: 16)
                         .background(.primary.opacity(0.08), in: .rect(cornerRadius: 4, style: .continuous))
+                        .touchTarget(x: 8, y: 6)
                 }
                 .buttonStyle(.plain)
+                .touchRoom(x: 8, y: 6)
                 .foregroundStyle(.secondary)
                 .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
                 .transition(.opacity)

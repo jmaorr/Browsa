@@ -38,7 +38,7 @@ struct BrowserWindow: View {
         .overlay(alignment: .topLeading) {
             WindowProgressGlow(browser: browser, topChromeHeight: topChromeHeight)
         }
-        // Two-finger swipes at the screen's right edge open and close the right-hand panel.
+        // Swipes at the right edge open and close the right-hand panel, and by touch the left one brings out the sidebar.
         .overlay { PanelEdgeSwipe() }
         // Near that edge, a small handle says the panel is there; a click or a pull opens it.
         .overlay(alignment: .trailing) {
@@ -217,7 +217,8 @@ struct BrowserWindow: View {
                     popoverOpen: sidebarPopoverOpen,
                     // A menu or a drag runs the main run loop in this mode until it ends.
                     tracking: RunLoop.main.currentMode == .eventTracking,
-                    heldOpen: browser.isSidebarPeekHeld || browser.isDraggingTab)
+                    heldOpen: browser.isSidebarPeekHeld || browser.isDraggingTab
+                        || (browser.isSidebarOutByTouch && TouchInput.shared.isInUse))
                 away = SidebarPeek.away(after: holds, previous: away, step: SidebarPeek.checkEvery)
                 if SidebarPeek.shouldHide(away: away) {
                     withAnimation(Motion.peek) { browser.isSidebarPeeking = false }
@@ -258,6 +259,7 @@ struct BrowserWindow: View {
             let other = browser.library.windows.first { $0 !== browser }?.nsWindow
             WindowSizing.attach(window, isNew: browser.isNewWindow, like: other)
         }
+        TouchInput.watch(window)
         // Only what changed: this runs on every update of the window's view, and resetting title bar
         // properties makes AppKit lay the title bar out again (in full screen, a visible flicker).
         if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }

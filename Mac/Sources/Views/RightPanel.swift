@@ -276,8 +276,10 @@ struct PanelIconButton: View {
                 .frame(width: box, height: box)
                 .background(isDestructive ? Color.red.opacity(hovering ? 0.16 : 0) : Color.primary.opacity(hovering ? 0.1 : 0), in: shape)
                 .contentShape(shape)
+                .touchTarget(x: 4, y: 6)
         }
         .buttonStyle(.plain)
+        .touchRoom(x: 4, y: 6)
         .foregroundStyle(isDestructive && hovering ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .help(help)

@@ -8,6 +8,10 @@ import AppKit
 /// swipes anywhere else keep their meaning — back/forward, space switching, page scrolling. The
 /// monitor observes scroll-wheel events without consuming them unless a swipe is under way, the
 /// same pattern as the space swipe in `SpaceSwipe.swift`.
+///
+/// On a touch display one finger does it, from the edges of the window rather than the screen, whose own edge is
+/// macOS's. From the right it opens the panel. From the left it brings out a hidden sidebar, which has no other way
+/// out without a pointer to push against that edge.
 struct PanelEdgeSwipe: NSViewRepresentable {
     @Environment(Browser.self) private var browser
 
@@ -25,13 +29,18 @@ struct PanelEdgeSwipe: NSViewRepresentable {
     }
     func updateNSView(_ probe: Probe, context: Context) { probe.browser = browser }
 
-    final class Probe: NSView {
+    final class Probe: NSView, TouchPanTarget, TouchWatcher {
         var browser: Browser?
         private var monitor: Any?
         private var dx: CGFloat = 0
         private var dy: CGFloat = 0
         private var fired = false
         private var lastEventAt: Date = .distantPast
+        /// The side a finger started from, until the swipe has done its work.
+        private var touchSide: Side?
+        private enum Side { case leading, trailing }
+        /// Narrower than the panel's: a page's own swipe back often starts near this edge.
+        private static let sidebarEdge: CGFloat = 20
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -39,6 +48,8 @@ struct PanelEdgeSwipe: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             guard window != nil else { return }
+            TouchInput.shared.add(self as any TouchPanTarget)
+            TouchInput.shared.add(self as any TouchWatcher)
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
             }
@@ -80,6 +91,39 @@ struct PanelEdgeSwipe: NSViewRepresentable {
                 browser.togglePanel()
             }
             return true
+        }
+
+        // MARK: Touch
+
+        func touchPan(startingAt point: NSPoint) -> TouchPanKind? {
+            touchSide = nil
+            guard let browser, let window, window.frame.height - point.y > 50 else { return nil }
+            let x = ReadingDirection.x(point.x, in: window.frame.width)
+            if browser.panel == nil, window.frame.width - x <= PanelEdgeSwipe.edgeZone { touchSide = .trailing }
+            if x <= Self.sidebarEdge, !browser.isSidebarDocked, !browser.displayedShowsTopTabBar, !browser.isSidebarPeeking { touchSide = .leading }
+            return touchSide == nil ? nil : .edge
+        }
+
+        func touchPanMoved(by dx: CGFloat) {
+            let inwards = dx * ReadingDirection.sign * (touchSide == .leading ? 1 : -1)
+            guard let browser, let side = touchSide, inwards > PanelEdgeSwipe.threshold else { return }
+            touchSide = nil
+            switch side {
+            case .trailing:
+                if browser.panel == nil { browser.togglePanel() }
+            case .leading:
+                browser.isSidebarOutByTouch = true
+                withAnimation(Motion.peek) { browser.isSidebarPeeking = true }
+            }
+        }
+
+        func touchPanEnded(cancelled: Bool) { touchSide = nil }
+
+        func touchBegan(at point: NSPoint) {
+            guard let browser, browser.isSidebarOutByTouch, let window,
+                  ReadingDirection.x(point.x, in: window.frame.width) > browser.effectiveSidebarWidth + 12 else { return }
+            browser.isSidebarOutByTouch = false
+            withAnimation(Motion.peek) { browser.isSidebarPeeking = false }
         }
     }
 }

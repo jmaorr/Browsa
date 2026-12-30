@@ -494,7 +494,6 @@ private struct DraggableRailRow: View {
     let space: Space
     /// Being dragged: folded to nothing, but kept so its gesture lives on.
     let collapsed: Bool
-    @GestureState private var held = false
 
     var body: some View {
         let row = CompactTabRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
@@ -502,14 +501,14 @@ private struct DraggableRailRow: View {
             .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                 if !collapsed { dragging.rowFrames[tab.id] = $0 }
             }
-            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
-                .updating($held) { _, held, _ in held = true }
-                .onChanged { dragging.changed(tab, $0, in: space, browser: browser) }
-                .onEnded { _ in dragging.ended(tab, in: space, browser: browser) })
-            // A drag the system cancels (no onEnded) still puts the tab down.
-            .onChange(of: held) { _, now in
-                if !now, dragging.isLifted(tab.id) { dragging.ended(tab, in: space, browser: browser) }
-            }
+            .modifier(PickUpGesture(coordinateSpace: SidebarDragging.coordinateSpace) {
+                dragging.changed(tab, from: $0, to: $1, in: space, browser: browser)
+            } ended: {
+                dragging.ended(tab, in: space, browser: browser)
+            } lost: {
+                // A drag the system cancels still puts the tab down.
+                if dragging.isLifted(tab.id) { dragging.ended(tab, in: space, browser: browser) }
+            })
             .modifier(FolderDropHint(shown: dragging.target == .tab(tab.id), iconSize: 9))
             .frame(height: collapsed ? 0 : nil, alignment: .top)
             .opacity(collapsed ? 0 : 1)
@@ -556,9 +555,10 @@ struct SidebarIconButton: View {
                 .frame(width: 28, height: 26)
                 .background(hovering && enabled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                             in: .rect(cornerRadius: radius, style: .continuous))
-                .contentShape(.rect)
+                .touchTarget(x: 1, y: 5)
         }
         .buttonStyle(.plain)
+        .touchRoom(x: 1, y: 5)
         .foregroundStyle(enabled ? .secondary : .quaternary)
         .disabled(!enabled)
         .onHover { inside in withAnimation(Motion.snappy) { hovering = inside } }
@@ -1475,7 +1475,6 @@ struct FavoriteTile: View {
     var isLifted = false
     @State private var hovering = false
     @Environment(SidebarDragging.self) private var dragging
-    @GestureState private var held = false
 
     /// Showing its own tab (even after the site redirected elsewhere), or a tab on the same address.
     private var isCurrent: Bool {
@@ -1527,14 +1526,14 @@ struct FavoriteTile: View {
             .accessibilityAction { browser.open(favorite) }
             .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
             .help(favorite.displayName)
-            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
-                .updating($held) { _, held, _ in held = true }
-                .onChanged { dragging.changed(favorite, from: $0.startLocation, to: $0.location, in: browser.currentSpace, browser: browser) }
-                .onEnded { _ in dragging.ended(favorite, in: browser.currentSpace, browser: browser) })
-            // A drag the system cancels (no onEnded) still puts it down.
-            .onChange(of: held) { _, now in
-                if !now, dragging.isLiftedFavourite(favorite.id) { dragging.ended(favorite, in: browser.currentSpace, browser: browser) }
-            }
+            .modifier(PickUpGesture(coordinateSpace: SidebarDragging.coordinateSpace) {
+                dragging.changed(favorite, from: $0, to: $1, in: browser.currentSpace, browser: browser)
+            } ended: {
+                dragging.ended(favorite, in: browser.currentSpace, browser: browser)
+            } lost: {
+                // A drag the system cancels still puts it down.
+                if dragging.isLiftedFavourite(favorite.id) { dragging.ended(favorite, in: browser.currentSpace, browser: browser) }
+            })
             .contextMenu {
                 let offloadStatus = browser.offloadStatus(for: favorite)
                 Button("Open in New Tab", systemImage: "plus.square.on.square") { browser.newTab(url: favorite.url, in: browser.currentSpace, source: .bookmark) }

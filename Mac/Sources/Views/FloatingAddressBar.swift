@@ -142,8 +142,14 @@ struct FloatingAddressBar: View {
     private static var last = Date.distantPast
     private static var monitor: Any?
 
-    /// The page reports a scroll up to 50 ms after it, and later when it's busy.
-    static var isRecent: Bool { Date.now.timeIntervalSince(last) < 0.3 }
+    private static var lastTouch = Date.distantPast
+
+    /// The page reports a scroll up to 50 ms after it, and later when it's busy. The run-out of a finger's flick isn't
+    /// reported at all, so a finger counts for longer.
+    static var isRecent: Bool { Date.now.timeIntervalSince(last) < 0.3 || Date.now.timeIntervalSince(lastTouch) < 1.5 }
+
+    /// A finger moved up or down. It sends no scroll events (see `TouchInput`).
+    static func noteTouch() { lastTouch = .now }
 
     static func watch() {
         guard monitor == nil else { return }

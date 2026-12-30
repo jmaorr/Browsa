@@ -74,7 +74,7 @@ struct TopTabBar: View {
         // No bar-owned glass: the window's shared surface continues behind the controls and into
         // the page, keeping one color across the bar and frame. Only the selected chip carries glass.
         // Swiping sideways across the bar changes space, as in the sidebar.
-        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+        .background { SpaceSwipeArea(takesTouch: false) { browser.selectAdjacentSpace($0) } }
         .contentShape(.rect)
         .gesture(WindowDragGesture())
     }
@@ -123,9 +123,13 @@ struct TopTabBar: View {
             .scrollFade(place, axis: .horizontal)
             // A drag that ends anywhere but on a chip doesn't say so, and would leave its chip dimmed.
             .task(id: draggingID) {
+                let touch = TouchInput.shared
+                let touched = touch.count
                 while draggingID != nil, !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(100))
                     guard NSEvent.pressedMouseButtons & 1 == 0 else { continue }
+                    // A finger holds no button, and the drag takes its touch away from the window: over by the next one.
+                    if touch.isInUse, touch.count == touched { continue }
                     withAnimation(Motion.snappy) { draggingID = nil; targetID = nil }
                 }
             }
@@ -291,7 +295,7 @@ private struct TabChip: View {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "ChipForceClose") { return true }
         #endif
-        return hovered
+        return hovered || (selected && TouchInput.shared.isActive)
     }
 
     var body: some View {
@@ -317,8 +321,10 @@ private struct TabChip: View {
                     .frame(width: 18, height: 18)
                     .background(.primary.opacity(closeHovering ? 0.16 : 0.08),
                                 in: .rect(cornerRadius: 5, style: .continuous))
+                    .touchTarget(x: 9, y: 8)
             }
             .buttonStyle(.plain)
+            .touchRoom(x: 9, y: 8)
             .foregroundStyle(.secondary)
             .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
             .onHover { closeHovering = $0 }
@@ -419,9 +425,10 @@ private struct TopBarButton: View {
                 .frame(width: 26, height: 24)
                 .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
                             in: .rect(cornerRadius: 6, style: .continuous))
-                .contentShape(.rect)
+                .touchTarget(x: 5, y: 6)
         }
         .buttonStyle(.plain)
+        .touchRoom(x: 5, y: 6)
         .foregroundStyle(.secondary)
         .onHover { h in withAnimation(Motion.snappy) { hovering = h } }
         .help(help)

@@ -281,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.notePageTouched(event) }
             return event
         }
+        TouchInput.shared.onTouch = { [weak self] window, point in self?.notePageTouched(in: window, at: point) }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
                                                                          queue: .main) { [weak sync] _ in
             MainActor.assumeIsolated { sync?.nudge() }
@@ -296,13 +297,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The tab whose page `event` landed on, if any, is the user's.
     private func notePageTouched(_ event: NSEvent) {
-        guard let sync, let window = event.window, let browser = library.window(for: window) else { return }
-        let target: NSView? = event.type == .keyDown
-            ? window.firstResponder as? NSView
-            : window.contentView.flatMap { content in
+        guard let window = event.window else { return }
+        notePageTouched(in: window, at: event.type == .keyDown ? nil : event.locationInWindow)
+    }
+
+    /// The same for a place in the window, a finger's included, or nil for wherever typing goes.
+    private func notePageTouched(in window: NSWindow, at point: NSPoint?) {
+        guard let sync, let browser = library.window(for: window) else { return }
+        let target: NSView? = if let point {
+            window.contentView.flatMap { content in
                 // hitTest takes a point in the view's superview's coordinates.
-                content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+                content.hitTest(content.superview?.convert(point, from: nil) ?? point)
             }
+        } else {
+            window.firstResponder as? NSView
+        }
         guard let target else { return }
         for tab in browser.shownTabs {
             guard let view = library.existingController(for: tab)?.page.view else { continue }
@@ -316,6 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopWatchingForReconnects() {
         if let touchMonitor { NSEvent.removeMonitor(touchMonitor) }
         touchMonitor = nil
+        TouchInput.shared.onTouch = nil
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
         pathMonitor?.cancel()

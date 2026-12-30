@@ -218,6 +218,11 @@ final class ColumnsController: NSSplitViewController {
             sidebarGrip.dragEnded()
             panelGrip.dragEnded()
         }
+        split.touchDivider = { [weak self] in self?.divider(touchedAt: $0) }
+        split.onTouchDrag = { [weak self] divider, held in
+            guard let self else { return }
+            (divider == 0 ? sidebarGrip : panelGrip).hold(held)
+        }
         splitView = split
         super.loadView()
     }
@@ -245,6 +250,22 @@ final class ColumnsController: NSSplitViewController {
             grip.frame = CGRect(x: gap - Self.gripOverhang, y: 0,
                                 width: splitView.dividerThickness + 2 * Self.gripOverhang, height: splitView.bounds.height)
         }
+    }
+
+    /// The divider of an open column with a finger at `point`, and where it is now. A finger can land well over the
+    /// column, but hardly over the page, whose own swipes start at its edges.
+    private func divider(touchedAt point: NSPoint) -> (index: Int, position: CGFloat)? {
+        for (index, grip) in [sidebarGrip, panelGrip].enumerated() where !grip.isHidden {
+            let gap = grip.frame.insetBy(dx: Self.gripOverhang, dy: 0)
+            let columnOnLeft = (index == 0) != ReadingDirection.isRightToLeft
+            // The rail is mostly icons, with little edge to spare.
+            let over: CGFloat = index == 0 && compact ? 10 : 22
+            let left: CGFloat = columnOnLeft ? over : 8, right: CGFloat = columnOnLeft ? 8 : over
+            guard point.x >= gap.minX - left, point.x <= gap.maxX + right else { continue }
+            return (index, index == 0 ? sidebarItem.viewController.view.frame.width
+                        : splitView.bounds.width - panelItem.viewController.view.frame.width - splitView.dividerThickness)
+        }
+        return nil
     }
 
     /// How far a divider can be caught past the gap on either side.
@@ -679,6 +700,9 @@ private final class DividerGrip: NSView {
         show(true)
     }
 
+    /// Shown while a finger drags the divider.
+    func hold(_ held: Bool) { show(held) }
+
     /// After a drag, which ends without telling this view where the pointer is.
     func dragEnded() {
         guard let window, isShown else { return }
@@ -706,12 +730,19 @@ private final class DividerGrip: NSView {
 
 /// The split view itself: clear dividers as wide as the gap around the page, and live-resize
 /// signalling to the web views while one drags.
-final class ColumnsSplitView: NSSplitView {
+final class ColumnsSplitView: NSSplitView, TouchPanTarget {
     var pageView: () -> NSView? = { nil }
     /// Called before AppKit starts tracking the divider, including a plain click.
     var onDragBegan: () -> Void = {}
     /// After a click on a divider: whether it actually moved anything.
     var onDragEnded: (_ moved: Bool) -> Void = { _ in }
+    /// The divider a finger at a point in this view would take hold of, and its position.
+    var touchDivider: (NSPoint) -> (index: Int, position: CGFloat)? = { _ in nil }
+    /// A finger took hold of a divider, or let go of it.
+    var onTouchDrag: (_ divider: Int, _ held: Bool) -> Void = { _, _ in }
+    private var touched: (index: Int, position: CGFloat)?
+    /// What a drag by touch has to put right at its end. Nil until the finger moves the divider.
+    private var touchDrag: (webViews: [NSView], before: [NSRect])?
 
     override var dividerThickness: CGFloat { PageCard.inset }
     override var dividerColor: NSColor { .clear }
@@ -719,6 +750,7 @@ final class ColumnsSplitView: NSSplitView {
 
     /// NSSplitView tracks a divider drag inside `mouseDown`, so this brackets the whole drag.
     override func mouseDown(with event: NSEvent) {
+        guard touchDrag == nil else { return }
         onDragBegan()
         let webViews = beginLiveResize()
         let before = subviews.map(\.frame)
@@ -726,6 +758,39 @@ final class ColumnsSplitView: NSSplitView {
         Self.endLiveResize(webViews)
         // A plain click on a divider (or the gap around the page) mustn't touch the app's state.
         onDragEnded(subviews.map(\.frame) != before)
+    }
+
+    // MARK: Touch. A finger never gets to `mouseDown`'s tracking in a way that can be counted on, so it has its own.
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { TouchInput.shared.add(self) }
+    }
+
+    func touchPan(startingAt point: NSPoint) -> TouchPanKind? {
+        let point = convert(point, from: nil)
+        guard touchDrag == nil, bounds.contains(point) else { return nil }
+        touched = touchDivider(point)
+        return touched == nil ? nil : .divider
+    }
+
+    func touchPanMoved(by dx: CGFloat) {
+        guard let touched else { return }
+        if touchDrag == nil {
+            onDragBegan()
+            touchDrag = (beginLiveResize(), subviews.map(\.frame))
+            onTouchDrag(touched.index, true)
+        }
+        setPosition(touched.position + dx * ReadingDirection.sign, ofDividerAt: touched.index)
+    }
+
+    func touchPanEnded(cancelled: Bool) {
+        guard let touched, let drag = touchDrag else { return }
+        self.touched = nil
+        touchDrag = nil
+        Self.endLiveResize(drag.webViews)
+        onTouchDrag(touched.index, false)
+        onDragEnded(subviews.map(\.frame) != drag.before)
     }
 
     /// Tells every web view in the page column that a live resize has started, like a window resize.
@@ -808,7 +873,7 @@ struct CompactTopBar: View {
         // No bar-owned background or glass: the window's shared surface continues behind the
         // controls and into the page, leaving the URL pill as the only glass element here.
         // Swiping sideways across the bar changes space, as in the sidebar and the top tab bar.
-        .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+        .background { SpaceSwipeArea(takesTouch: false) { browser.selectAdjacentSpace($0) } }
     }
 }
 
