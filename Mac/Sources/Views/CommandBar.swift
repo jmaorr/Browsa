@@ -120,12 +120,19 @@ final class CommandBarModel {
     }
 
     private func show(_ r: SuggestResults) {
-        let picked = highlighted.flatMap { rows.indices.contains($0) ? rows[$0].id : nil }
-        results = r.holdingRemote(from: results)
+        let picked = highlighted.flatMap { rows.indices.contains($0) ? rows[$0] : nil }
+        var shown = r.holdingRemote(from: results)
+        // A held row that's picked stays until the next keystroke, even if the new suggestions don't have it:
+        // otherwise Return would open the top row instead of the one that was lit.
+        if let picked, results?.remote.contains(where: { $0.id == picked.id }) == true,
+           !shown.all.contains(where: { $0.id == picked.id }) {
+            shown.remote.insert(picked, at: 0)
+        }
+        results = shown
         inline = r.inline
         // The row across the top is gone now, and a picked row stays picked wherever it moved to.
         toolHighlighted = nil
-        highlighted = picked.flatMap { id in rows.firstIndex { $0.id == id } }
+        highlighted = picked.flatMap { row in rows.firstIndex { $0.id == row.id } }
     }
 
     /// The row Return would open with nothing picked: shown selected, and where ↓ and ↑ start from.
@@ -180,8 +187,10 @@ final class CommandBarModel {
     /// The pointer is over a row. Only a pointer that moved picks it: rows also change under one that's
     /// lying still while you type, and that took the selection, and Return, away from the top row.
     func pointerSeen(at point: CGPoint, onRow i: Int) {
-        defer { pointer = point }
-        guard let pointer, hypot(point.x - pointer.x, point.y - pointer.y) >= 1 else { return }
+        // Measured from where it was lying, so a slow move counts too.
+        guard let start = pointer else { pointer = point; return }
+        guard hypot(point.x - start.x, point.y - start.y) >= 1 else { return }
+        pointer = point
         if highlighted != i { highlighted = i }
         if toolHighlighted != nil { toolHighlighted = nil }
     }
@@ -1106,7 +1115,7 @@ struct CommandField: NSViewRepresentable {
             let next = inserted ? lastInline?.advanced(to: text) : nil
             lastInline = nil
             parent?.onChange(text, inserted)
-            if let next, (field.currentEditor() as? NSTextView)?.hasMarkedText() == false { applyInline(next, to: field) }
+            if let next { applyInline(next, to: field) }
         }
 
         /// Shows the completion after what was typed, selected so the next key replaces it.
@@ -1114,6 +1123,8 @@ struct CommandField: NSViewRepresentable {
             guard let inline else { return removeInline(from: field) }
             guard inline != lastInline, inline.typed == typed, !inline.completion.isEmpty,
                   let editor = field.currentEditor() as? NSTextView,
+                  // Not while an input method is still composing (Pinyin, Japanese): changing the text would end it.
+                  !editor.hasMarkedText(),
                   editor.selectedRange().location == (typed as NSString).length else { return }
             lastInline = inline
             field.stringValue = inline.fullText

@@ -248,6 +248,7 @@ private struct SplitPane: View {
                         // A drag can end without saying so.
                         .onChange(of: held) { _, now in if !now { onLand() } }
                         .pointerStyle(isMoving ? .grabActive : nil)
+                        .ownCursorOverPage()
                         .onHover(perform: onPoint)
                         .onDisappear { onPoint(false) }
                         .padding(.top, 6 + (browser.displayedUsesIntegratedAddressBar ? IntegratedAddressBar.height : 0))

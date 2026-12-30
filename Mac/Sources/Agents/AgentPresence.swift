@@ -19,6 +19,7 @@ struct AgentPresenceView: View {
             }
             if presence != nil || hold != nil {
                 AgentPageBar(tab: tab, presence: presence, hold: hold)
+                    .ownCursorOverPage()
                     .padding(.horizontal, 12).padding(.bottom, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }

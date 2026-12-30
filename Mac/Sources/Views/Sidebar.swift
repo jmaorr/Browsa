@@ -1476,6 +1476,7 @@ struct FavoriteTile: View {
     var isLifted = false
     @State private var hovering = false
     @Environment(SidebarDragging.self) private var dragging
+    @Environment(\.colorScheme) private var colorScheme
 
     /// Showing its own tab (even after the site redirected elsewhere), or a tab on the same address.
     private var isCurrent: Bool {
@@ -1500,21 +1501,16 @@ struct FavoriteTile: View {
             }
             .frame(maxWidth: .infinity, minHeight: 50)
             .background {
-                if !glass {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(isCurrent ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0.05)))
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                if glass {
+                    // Glass has no fill of its own to brighten, so hovering lays a white wash on it, under the icon.
+                    // Light glass is nearly white already and needs far more of it to show.
+                    shape.fill(.white).opacity(hovering && !isLifted ? (colorScheme == .dark ? 0.09 : 0.35) : 0)
+                } else {
+                    shape.fill(isCurrent ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0.05)))
                 }
             }
             .liquidGlass(glass, in: .rect(cornerRadius: 12, style: .continuous))
-            // Glass draws no fill of its own to brighten, so hovering lays a light wash over it.
-            .overlay {
-                if glass, hovering, !isLifted {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(.white.opacity(0.08))
-                        .allowsHitTesting(false)
-                }
-            }
-            .animation(Motion.snappy, value: hovering)
             .shadow(color: .black.opacity(isCurrent && !glass ? 0.08 : 0), radius: 2, y: 1)
             .opacity(isLifted ? 0 : 1)
             .background { if isLifted { SunkenSlot(cornerRadius: 12, active: dragging.target?.isFavourite == true) } }

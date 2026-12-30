@@ -35,12 +35,13 @@ struct PageArea: View {
                     .background(PanelFill(), in: .capsule)
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
                     .overlay(Capsule().strokeBorder(.primary.opacity(0.1)))
+                    .ownCursorOverPage()
                     .padding(.bottom, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .id(toast)
             }
         }
-        .overlay(alignment: .bottomTrailing) { CallCapsule().padding(12) }
+        .overlay(alignment: .bottomTrailing) { CallCapsule().ownCursorOverPage().padding(12) }
         // A tab held over the page: where it would open.
         .overlay {
             if let place = browser.splitDrop { SplitDropPreview(place: place, panes: shown.count + 1).transition(.opacity) }
@@ -162,9 +163,9 @@ struct PageCardView: View {
                              takesKeys: inSplit && isFront, radii: radii)
                 }
                 if let server = RadarStore.shared.server(for: tab.url), !server.isUp, !reading {
-                    RadarStoppedPage(server: server).clipShape(PageCardShape(radii: radii))
+                    RadarStoppedPage(server: server).ownCursorOverPage().clipShape(PageCardShape(radii: radii))
                 } else if let error = tab.loadError, !reading {
-                    ErrorPage(error: error).clipShape(PageCardShape(radii: radii))
+                    ErrorPage(error: error).ownCursorOverPage().clipShape(PageCardShape(radii: radii))
                 }
             } else {
                 EmptyPage()
@@ -187,7 +188,7 @@ struct PageCardView: View {
         .overlay {
             if let tab, !reading, !heldElsewhere { AgentPresenceView(tab: tab).clipShape(PageCardShape(radii: radii)) }
         }
-        .overlay(alignment: .top) { if isFront { AgentPageOverlay() } }
+        .overlay(alignment: .top) { if isFront { AgentPageOverlay().ownCursorOverPage() } }
         .overlay {
             // Over everything else on the card, so the whole page can be dragged across.
             if isFront, browser.isSelectingCaptureArea, tab != nil {
@@ -197,15 +198,17 @@ struct PageCardView: View {
             }
         }
         .overlay(alignment: .top) {
-            if let url = tab?.url, !reading { StoreInstallBanner(pageURL: url, pageTitle: tab?.title ?? "").padding(.top, 10) }
+            if let url = tab?.url, !reading { StoreInstallBanner(pageURL: url, pageTitle: tab?.title ?? "").ownCursorOverPage().padding(.top, 10) }
         }
         .overlay(alignment: .topTrailing) {
             if isFront, browser.find != nil {
                 FindBar()
+                    .ownCursorOverPage()
                     .padding(10)
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else if reading {
                 ReaderControls()
+                    .ownCursorOverPage()
                     .padding(10)
                     .transition(.opacity)
             }

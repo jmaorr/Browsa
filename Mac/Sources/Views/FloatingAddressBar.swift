@@ -59,6 +59,7 @@ struct FloatingAddressBar: View {
             .liquidGlass(isGlass, in: shape, floats: true)
             .background { if open { OutsideClickWatcher { browser.setFloatingBar(open: false) } } }
             .contentShape(shape)
+            .ownCursorOverPage()
             .onHover { hovering = $0 }
             .animation(Motion.snappy, value: hovering)
     }
