@@ -3,7 +3,7 @@
 using namespace metal;
 
 // The Performance panel's status card: the "Velaris" living gradient from 21st.dev, ported from its
-// WebGL fragment shader to a SwiftUI colour effect. Three layers of 2D simplex noise, each pushed by
+// WebGL fragment shader. Three layers of 2D simplex noise, each pushed by
 // the last, blend four colours over a dark background, with a centre glow, a vignette and film
 // grain. Same noise and colour layering as the original. Changes: GLSL to Metal syntax, y flipped (SwiftUI's
 // origin is top-left), the vignette measured on the card's own shape (Velaris's, on a wide card,
@@ -43,8 +43,8 @@ float snoise(float2 v) {
 
 /// size: the card in points. time: seconds times speed (Velaris's u_time). grain: 0...1.
 /// c0...c3: the four colours, light to dark. bg: the background under them. All colours 0...1 RGB.
-[[ stitchable ]] half4 performanceGlow(float2 position, half4 color, float2 size, float time, float grain,
-                                       float3 c0, float3 c1, float3 c2, float3 c3, float3 bg) {
+static half4 glow(float2 position, float2 size, float time, float grain,
+                  float3 c0, float3 c1, float3 c2, float3 c3, float3 bg) {
     float2 uv = float2(position.x / max(size.x, 1.0), 1.0 - position.y / max(size.y, 1.0));
     float ratio = size.x / max(size.y, 1.0);
     float2 p = uv - 0.5;
@@ -86,4 +86,31 @@ float snoise(float2 v) {
     col += (g - 0.5) * grain * 0.1;
 
     return half4(half3(saturate(col)), 1.0h);
+}
+
+/// As a SwiftUI colour effect, for a folder's look (FolderLook.swift).
+[[ stitchable ]] half4 performanceGlow(float2 position, half4 color, float2 size, float time, float grain,
+                                       float3 c0, float3 c1, float3 c2, float3 c3, float3 bg) {
+    return glow(position, size, time, grain, c0, c1, c2, c3, bg);
+}
+
+// PerformanceGlow (PerformancePanel.swift) draws it over a whole Metal layer, with no SwiftUI layout per frame.
+
+/// The same fields in the same order as PerformanceGlow.Uniforms.
+struct PerformanceGlowUniforms {
+    float4 c0, c1, c2, c3;
+    /// The card in points.
+    float2 size;
+    /// Pixels in a point.
+    float scale;
+    float time;
+};
+
+/// One triangle that covers the layer.
+vertex float4 performanceGlowVertex(uint id [[vertex_id]]) {
+    return float4(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}
+
+fragment half4 performanceGlowFragment(float4 position [[position]], constant PerformanceGlowUniforms &u [[buffer(0)]]) {
+    return glow(position.xy / u.scale, u.size, u.time, 0.3, u.c0.rgb, u.c1.rgb, u.c2.rgb, u.c3.rgb, float3(0.0));
 }

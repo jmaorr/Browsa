@@ -909,13 +909,22 @@ private struct PageColumn: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether the right panel is open. Closed, its last tool stays as it was (a half-written note, say), so a tool
+    /// that measures or animates stops itself.
+    @Entry var isPanelShown = true
+}
+
 /// The right panel's column. It keeps showing the last tool while it slides shut.
 private struct PanelColumn: View {
     @Environment(Browser.self) private var browser
     @State private var lastTool = Preferences.lastPanelTool
+    /// Open, or still sliding shut.
+    @State private var isShown = false
 
     var body: some View {
         RightPanel(toolID: browser.panel ?? lastTool)
+            .environment(\.isPanelShown, isShown || browser.panel != nil)
             // Never wider than the column: content that wants more is clipped, so the panel keeps its
             // left edge at any width.
             .frame(minWidth: 0, maxWidth: .infinity)
@@ -923,6 +932,11 @@ private struct PanelColumn: View {
             // the window's edge.
             .padding(.leading, -PageCard.inset)
             .onChange(of: browser.panel) { _, new in if let new { lastTool = new } }
+            .task(id: browser.panel == nil) {
+                if browser.panel != nil { isShown = true; return }
+                try? await Task.sleep(for: .seconds(0.6))
+                if !Task.isCancelled { isShown = false }
+            }
     }
 }
 
