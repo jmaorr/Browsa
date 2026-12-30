@@ -70,6 +70,10 @@ struct SettingsView: View {
                     Text("Automatic follows your device. Websites with a dark mode follow this too.")
                 }
 
+                if UIApplication.shared.supportsAlternateIcons {
+                    Section { AppIconRow() }
+                }
+
                 Section {
                     Picker("Search engine", selection: engineBinding) {
                         ForEach(SearchEngine.allCases, id: \.identifier) { Text($0.name).tag($0.identifier) }

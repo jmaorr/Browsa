@@ -8,6 +8,11 @@ using namespace metal;
 /// the part of the ramp it uses, how much of a second sheet there is, and whether it moves in a loop.
 struct OrbForm { float folds, swirl, lift, rim, low, high, layers, loops; };
 
+/// How strong the grain is. tools/make-ios-icons.sh turns it off: it can't be seen on an icon, and it nearly doubles the files.
+#ifndef ORB_GRAIN
+#define ORB_GRAIN (1.0 / 160.0)
+#endif
+
 static float orbGrain(float2 p) {
     float3 q = fract(float3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -125,7 +130,7 @@ static half4 orb(float2 position, float2 center, float radius, float turn, float
     const float3 deep = orbColor(0.20, ramp).rgb;
     const float3 wall = mix(deep * 0.16, deep * 0.75, 0.75 * pow(1.0 - z, 1.4));
     // A trace of grain, too fine to see, so the long soft fades have no rings in them.
-    const float3 body = c.rgb * c.a + wall * (1.0 - c.a) + (orbGrain(position) - 0.5) / 160.0;
+    const float3 body = c.rgb * c.a + wall * (1.0 - c.a) + (orbGrain(position) - 0.5) * ORB_GRAIN;
     return half4(half3(saturate(body)), 1.0h) * half(cover * shown);
 }
 
