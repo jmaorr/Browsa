@@ -1500,21 +1500,16 @@ struct FavoriteTile: View {
             }
             .frame(maxWidth: .infinity, minHeight: 50)
             .background {
-                if !glass {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(isCurrent ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0.05)))
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                if glass {
+                    // Glass has no fill of its own to deepen, so hovering lays a wash on it, under the icon. In the
+                    // text's colour, as white didn't show on light glass. One shape that fades, never swapped out.
+                    shape.fill(.primary).opacity(hovering && !isLifted ? 0.08 : 0)
+                } else {
+                    shape.fill(isCurrent ? AnyShapeStyle(SelectedFill()) : AnyShapeStyle(.primary.opacity(hovering ? 0.09 : 0.05)))
                 }
             }
             .liquidGlass(glass, in: .rect(cornerRadius: 12, style: .continuous))
-            // Glass draws no fill of its own to brighten, so hovering lays a light wash over it.
-            .overlay {
-                if glass, hovering, !isLifted {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(.white.opacity(0.08))
-                        .allowsHitTesting(false)
-                }
-            }
-            .animation(Motion.snappy, value: hovering)
             .shadow(color: .black.opacity(isCurrent && !glass ? 0.08 : 0), radius: 2, y: 1)
             .opacity(isLifted ? 0 : 1)
             .background { if isLifted { SunkenSlot(cornerRadius: 12, active: dragging.target?.isFavourite == true) } }

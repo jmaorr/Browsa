@@ -19,7 +19,7 @@ packages:
   # In-app updates for the Developer ID build (Mac only). See docs/mac-releases.md.
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    from: "2.10.0"
+    from: "2.11.1"
 targets:
   Browsa:
     type: application
