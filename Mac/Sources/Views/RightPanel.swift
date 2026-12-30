@@ -35,6 +35,7 @@ struct RightPanel: View {
         // Horizontal two-finger swipes move through the visible tools. The screen's outer edge
         // keeps its existing open/close gesture in PanelEdgeSwipe.
         .background { SpaceSwipeArea(excludedScreenRightEdge: PanelEdgeSwipe.edgeZone) { browser.selectAdjacentPanelTool($0) } }
+        .touchSwipe { browser.selectAdjacentPanelTool($0) }
         .clipped()
         .spaceContrast()
     }

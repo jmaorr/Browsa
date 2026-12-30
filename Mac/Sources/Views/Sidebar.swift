@@ -66,6 +66,7 @@ struct Sidebar: View {
         // transitions keep the outgoing rail/full sidebar from crossfading over its replacement.
         .animation(Motion.dock, value: browser.displayedLayout)
         .background { SpaceSwipeArea { browser.selectAdjacentSpace($0) } }
+        .touchSwipe { browser.selectAdjacentSpace($0) }
         .overlay(alignment: .topLeading) { LiftedTabRow() }
         // Inside the named space (before the coordinateSpace modifier), so the frame resolves in it.
         .onGeometryChange(for: CGSize.self) { $0.sidebarFrame.size } action: { dragging.containerSize = $0 }

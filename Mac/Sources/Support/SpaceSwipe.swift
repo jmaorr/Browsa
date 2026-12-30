@@ -20,6 +20,11 @@ struct SpaceSwipeArea: NSViewRepresentable {
         self.onSwipe = onSwipe
     }
 
+    /// How far a finger goes for a swipe.
+    static let touchThreshold: CGFloat = 40
+    /// The top of the window, where one finger moves it.
+    static let titleStrip: CGFloat = 40
+
     func makeNSView(context: Context) -> Probe {
         let v = Probe()
         v.onSwipe = onSwipe
@@ -39,13 +44,8 @@ struct SpaceSwipeArea: NSViewRepresentable {
         var excludedScreenRightEdge: CGFloat = 0
         var takesTouch = true
         private var touchFired = false
-        /// A swipe on the screen can also reach the window as scrolling. It's one swipe, so it switches once.
-        private var touchSwitchedAt = Date.distantPast
-        private var scrollSwitchedAt = Date.distantPast
-        private static func isRecent(_ date: Date) -> Bool { Date.now.timeIntervalSince(date) < 0.5 }
         /// How far fingers go for a swipe.
         private static let threshold: CGFloat = 50
-        private static let touchThreshold: CGFloat = 40
         private var monitor: Any?
         private var dx: CGFloat = 0
         private var dy: CGFloat = 0
@@ -89,8 +89,9 @@ struct SpaceSwipeArea: NSViewRepresentable {
             if event.phase == .ended || event.phase == .cancelled { dx = 0; dy = 0; return false }
             guard !fired, abs(dx) > Self.threshold, abs(dx) > abs(dy) * 2 else { return abs(dx) > abs(dy) * 2 && abs(dx) > 8 }
             fired = true
-            guard !touchFired, !Self.isRecent(touchSwitchedAt) else { return true }
-            scrollSwitchedAt = .now
+            // A swipe on the screen can also reach the window as scrolling. It's one swipe, so it switches once.
+            guard Date.now.timeIntervalSince(TouchInput.shared.swipedAt) > 0.5 else { return true }
+            TouchInput.shared.scrollSwiped()
             // Fingers moving left bring in the space to the right.
             onSwipe?(dx < 0 ? 1 : -1)
             return true
@@ -100,17 +101,16 @@ struct SpaceSwipeArea: NSViewRepresentable {
 
         func touchPan(startingAt point: NSPoint) -> TouchPanKind? {
             // The strip along the top of the sidebar moves the window, as the bars do.
-            guard takesTouch, let window, window.frame.height - point.y > 40,
+            guard takesTouch, let window, window.frame.height - point.y > SpaceSwipeArea.titleStrip,
                   bounds.contains(convert(point, from: nil)), !Self.hasOwnSideways(at: point, in: window) else { return nil }
             return .swipe
         }
 
         /// One switch each time a finger goes down, as with the trackpad.
         func touchPanMoved(by dx: CGFloat) {
-            guard !touchFired, abs(dx) > Self.touchThreshold else { return }
+            guard !touchFired, abs(dx) > SpaceSwipeArea.touchThreshold else { return }
             touchFired = true
-            guard !Self.isRecent(scrollSwitchedAt) else { return }
-            touchSwitchedAt = .now
+            guard TouchInput.shared.takeSwipe() else { return }
             onSwipe?(dx * ReadingDirection.sign < 0 ? 1 : -1)
         }
 

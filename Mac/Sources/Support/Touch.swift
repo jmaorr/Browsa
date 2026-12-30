@@ -90,15 +90,32 @@ final class TouchInput {
         }
     }
 
+    /// Which touch last swiped, or turned out to be something else. Two things watch for swipes and only one may act.
+    @ObservationIgnored private var settledTouch = 0
+    @ObservationIgnored private(set) var swipedAt = Date.distantPast
+
+    /// Whether this touch may swipe. Once a touch.
+    func takeSwipe() -> Bool {
+        guard settledTouch != count, !isHolding else { return false }
+        settledTouch = count
+        swipedAt = .now
+        return true
+    }
+
+    /// Scrolling just swiped, which may have been this touch passed on by the system.
+    func scrollSwiped() { settledTouch = count }
+
     /// The first finger is at `point`. A swipe is judged over all of its way, so it can start slowly or at a slant.
     fileprivate func moved(to point: NSPoint) {
         guard let swipe, !swipe.isOver else { return }
         let dx = point.x - swipe.start.x, dy = point.y - swipe.start.y
         if isHolding {
             swipe.isOver = true
+            settledTouch = count
             trace("no swipe: picked something up")
         } else if abs(dy) > Swipe.drift, abs(dy) > abs(dx) {
             swipe.isOver = true
+            settledTouch = count
             trace("no swipe: up or down \(Int(dx)),\(Int(dy))")
         } else if abs(dx) > abs(dy) * 1.5 {
             if abs(dx) > Swipe.drift { trace("swipe \(Int(dx)),\(Int(dy))") }
@@ -270,7 +287,21 @@ private final class TouchObserver: NSGestureRecognizer, NSGestureRecognizerDeleg
 
     override func touchesCancelled(with event: NSEvent) {
         super.touchesCancelled(with: event)
+        trace("taken away by \(rivals)")
         finishIfLifted(event)
+    }
+
+    /// The gestures under the finger that have started, for the notes.
+    private var rivals: String {
+        guard let content = view, let start else { return "?" }
+        var under = content.hitTest(content.superview?.convert(start, from: nil) ?? start)
+        var names: [String] = []
+        while let v = under {
+            names += v.gestureRecognizers.filter { $0 !== self && $0.state != .possible }
+                .map { "\(type(of: $0)) \($0.name ?? "") state \($0.state.rawValue)" }
+            under = v.superview
+        }
+        return names.isEmpty ? "nothing we can see" : names.joined(separator: ", ")
     }
 
     /// It never recognizes anything, so "failed" is how it says it's done.
@@ -441,6 +472,30 @@ struct PickUpGesture: ViewModifier {
                 changed(drag.startLocation, drag.location)
             }
             .onEnded { _ in if fingerMoved { ended() } }
+    }
+}
+
+// MARK: - Swiping
+
+extension View {
+    /// Goes with `SpaceSwipeArea`, for the empty space in it. A finger on something with gestures of its own is followed
+    /// all the way, but on empty space the system soon takes the finger to scroll or press with, and the watching
+    /// recognizer hears no more. A gesture here keeps it. `swiped` gets -1 for the previous item, +1 for the next.
+    @ViewBuilder func touchSwipe(_ swiped: @escaping (Int) -> Void) -> some View {
+        if #available(macOS 27, *) {
+            contentShape(.rect)
+                .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global, inputKinds: .directTouch)
+                    .onChanged { value in
+                        let dx = value.translation.width * ReadingDirection.sign, dy = value.translation.height
+                        // The strip along the top moves the window.
+                        guard value.startLocation.y > SpaceSwipeArea.titleStrip,
+                              abs(dx) > SpaceSwipeArea.touchThreshold, abs(dx) > abs(dy) * 1.5, TouchInput.shared.takeSwipe() else { return }
+                        trace("swipe by the area's own gesture \(Int(dx)),\(Int(dy))")
+                        swiped(dx < 0 ? 1 : -1)
+                    })
+        } else {
+            self
+        }
     }
 }
 
