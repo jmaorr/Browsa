@@ -149,6 +149,55 @@ private func engine(history: [HistoryEntry] = [],
         #expect(InlineAutocomplete.completion(for: "git", lastEditWasInsertion: false, top: top) == nil)
         #expect(InlineAutocomplete.completion(for: "git hub", lastEditWasInsertion: true, top: top) == nil)
     }
+
+    /// Typing through a completion keeps the rest of it, in the case it was typed in.
+    @Test func completionMovesAlongAsItIsTyped() throws {
+        let c = try #require(InlineAutocomplete.completion(for: "Git", lastEditWasInsertion: true, top: top))
+        let next = try #require(c.advanced(to: "GitH"))
+        #expect(next.typed == "GitH")
+        #expect(next.completion == "ub.com")
+        #expect(next.url == c.url)
+        #expect(c.advanced(to: "Gitl") == nil)
+        #expect(c.advanced(to: "Gi") == nil)
+        #expect(c.advanced(to: "Github.com") == nil)
+        #expect(c.advanced(to: "Github.com/a") == nil)
+    }
+}
+
+/// What keeps the list from shrinking and growing back on every keystroke.
+@Suite struct HeldRemoteTests {
+    private func search(_ q: String, _ kind: SuggestionKind = .searchSuggestion) -> Suggestion {
+        Suggestion(kind: kind, title: q, action: .search(q), score: 0)
+    }
+
+    private func results(_ q: String, remote: [String] = [], isComplete: Bool) -> SuggestResults {
+        SuggestResults(query: q, local: [], primary: search(q, .searchQuery), remote: remote.map { search($0) },
+                       inline: nil, isComplete: isComplete)
+    }
+
+    @Test func remoteRowsStayUntilTheNextOnesArrive() {
+        let old = results("swi", remote: ["swift", "swiss air", "swim"], isComplete: true)
+        let held = results("swif", isComplete: false).holdingRemote(from: old)
+        #expect(held.query == "swif")
+        #expect(held.remote.map(\.title) == ["swift", "swiss air", "swim"])
+        #expect(!held.isComplete)
+        // And through a second keystroke before any answer.
+        #expect(results("swift ", isComplete: false).holdingRemote(from: held).remote.count == 3)
+    }
+
+    /// The list keeps its height when a suggestion is typed out, and every row still has its own id.
+    @Test func aSuggestionTypedOutKeepsItsRow() {
+        let old = results("swif", remote: ["swift", "swift ui"], isComplete: true)
+        let held = results("swift", isComplete: false).holdingRemote(from: old)
+        #expect(held.remote.map(\.title) == ["swift", "swift ui"])
+        #expect(Set(held.all.map(\.id)).count == held.all.count)
+    }
+
+    @Test func finishedResultsReplaceThem() {
+        let old = results("swi", remote: ["swift"], isComplete: true)
+        #expect(results("swiz", isComplete: true).holdingRemote(from: old).remote.isEmpty)
+        #expect(results("swiz", remote: ["swizzle"], isComplete: true).holdingRemote(from: old).remote.map(\.title) == ["swizzle"])
+    }
 }
 
 @Suite struct ZeroStateTests {
