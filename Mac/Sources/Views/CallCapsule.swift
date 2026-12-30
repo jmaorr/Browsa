@@ -33,7 +33,7 @@ struct CallCapsule: View {
 
     private func capsule(_ tab: BrowserTab, _ state: TabCall) -> some View {
         HStack(spacing: 8) {
-            if hovering {
+            if hovering || TouchInput.shared.isActive {
                 Button {
                     hiddenFor = tab.id
                 } label: {

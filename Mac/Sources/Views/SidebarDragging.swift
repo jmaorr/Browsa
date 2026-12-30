@@ -197,7 +197,7 @@ final class SidebarDragging {
         lastMove = .now
         Task { @MainActor [weak self] in
             while let self, lift != nil {
-                if NSEvent.pressedMouseButtons & 1 != 0 || holdsWithoutButton {
+                if NSEvent.pressedMouseButtons & 1 != 0 || TouchInput.shared.isDown || holdsWithoutButton {
                     lastMove = .now
                 } else if Date.now.timeIntervalSince(lastMove) > 1 {
                     withAnimation(Motion.snappy) { lift = nil; target = nil; settling = false; leaving = false }
@@ -206,10 +206,6 @@ final class SidebarDragging {
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
-    }
-
-    func changed(_ tab: BrowserTab, _ value: DragGesture.Value, in space: Space, browser: Browser) {
-        changed(tab, from: value.startLocation, to: value.location, in: space, browser: browser)
     }
 
     func changed(_ tab: BrowserTab, from start: CGPoint, to point: CGPoint, in space: Space, browser: Browser) {

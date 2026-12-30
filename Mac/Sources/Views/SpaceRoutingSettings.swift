@@ -319,7 +319,7 @@ private struct SiteRow<Trailing: View, MoveItems: View>: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Options for \(pattern)")
-            .opacity(hovering && !focused ? 1 : 0)
+            .opacity((hovering || TouchInput.shared.isActive) && !focused ? 1 : 0)
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }

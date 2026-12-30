@@ -281,21 +281,20 @@ private struct DraggableTabRow: View {
     let collapsed: Bool
     /// Set in by the folders it's in.
     var inset: CGFloat = 0
-    @GestureState private var held = false
 
     var body: some View {
         SidebarRow(tab: tab, selected: browser.rowTabs(tab).contains { $0.id == browser.selectedTabID(in: space) })
             .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
                 if !collapsed { dragging.rowFrames[tab.id] = $0 }
             }
-            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
-                .updating($held) { _, held, _ in held = true }
-                .onChanged { dragging.changed(tab, $0, in: space, browser: browser) }
-                .onEnded { _ in dragging.ended(tab, in: space, browser: browser) })
-            // A drag the system cancels (no onEnded) still puts the tab down.
-            .onChange(of: held) { _, now in
-                if !now, dragging.isLifted(tab.id) { dragging.ended(tab, in: space, browser: browser) }
-            }
+            .modifier(PickUpGesture(coordinateSpace: SidebarDragging.coordinateSpace) {
+                dragging.changed(tab, from: $0, to: $1, in: space, browser: browser)
+            } ended: {
+                dragging.ended(tab, in: space, browser: browser)
+            } lost: {
+                // A drag the system cancels still puts the tab down.
+                if dragging.isLifted(tab.id) { dragging.ended(tab, in: space, browser: browser) }
+            })
             .modifier(FolderDropHint(shown: dragging.target == .tab(tab.id)))
             .frame(height: collapsed ? 0 : nil, alignment: .top)
             .opacity(collapsed ? 0 : 1)
@@ -317,7 +316,6 @@ private struct DraggableFolderRow: View {
     let space: Space
     let collapsed: Bool
     var inset: CGFloat = 0
-    @GestureState private var held = false
     @State private var hovering = false
     @State private var draft: String?
     @State private var customising = false
@@ -360,13 +358,13 @@ private struct DraggableFolderRow: View {
         .onGeometryChange(for: CGRect.self) { $0.sidebarFrame } action: {
             if !collapsed { dragging.rowFrames[folder.id] = $0 }
         }
-        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(SidebarDragging.coordinateSpace))
-            .updating($held) { _, held, _ in held = true }
-            .onChanged { dragging.changed(folder: folder.id, from: $0.startLocation, to: $0.location, in: space, browser: browser) }
-            .onEnded { _ in dragging.ended(folder: folder.id, in: space, browser: browser) }, isEnabled: draft == nil)
-        .onChange(of: held) { _, now in
-            if !now, dragging.isLifted(folder.id) { dragging.ended(folder: folder.id, in: space, browser: browser) }
-        }
+        .modifier(PickUpGesture(coordinateSpace: SidebarDragging.coordinateSpace, isEnabled: draft == nil) {
+            dragging.changed(folder: folder.id, from: $0, to: $1, in: space, browser: browser)
+        } ended: {
+            dragging.ended(folder: folder.id, in: space, browser: browser)
+        } lost: {
+            if dragging.isLifted(folder.id) { dragging.ended(folder: folder.id, in: space, browser: browser) }
+        })
         .animation(Motion.snappy, value: targeted)
         .onAppear { if browser.renamingFolderID == folder.id { startRename() } }
         .onChange(of: browser.renamingFolderID) { _, id in if id == folder.id { startRename() } }
@@ -840,7 +838,7 @@ struct TabRow: View {
                 CallBadge(call: call)
                     .transition(.scale.combined(with: .opacity))
             } else if tab.media.showsControls, !isLifted {
-                TabMediaControls(tab: tab, hovering: hovering)
+                TabMediaControls(tab: tab, hovering: showsClose)
                     .transition(.scale.combined(with: .opacity))
             }
             if browser.library.isMuted(tab), tab.media.isAudible || tab.media.hasPlayed, !isLifted {
@@ -883,14 +881,16 @@ struct TabRow: View {
                 .help(notes == 1 ? String(localized: "1 open note. Click to show it.") : String(localized: "\(notes) open notes. Click to show them."))
                 .transition(.scale.combined(with: .opacity))
             }
-            if isHovered {
+            if showsClose {
                 Button { withAnimation(Motion.snappy) { browser.closeFromRow(tab) } } label: {
                     TabCloseGlyph(tab: tab)
                         .font(.system(size: 10, weight: .bold))
                         .frame(width: 18, height: 18)
                         .background(.primary.opacity(0.12), in: .rect(cornerRadius: 5, style: .continuous))
+                        .touchTarget(x: 9, y: 8)
                 }
                 .buttonStyle(.plain)
+                .touchRoom(x: 9, y: 8)
                 .foregroundStyle(.secondary)
                 .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
                 .transition(.scale.combined(with: .opacity))
@@ -926,6 +926,9 @@ struct TabRow: View {
         // than one that covers the tab list.
         .tabHoverPreview(tab: tab, browser: browser, arrowEdge: .trailing)
     }
+
+    /// With the pointer on the row. Fingers never are, so while they're in use the tab in front keeps its own out.
+    private var showsClose: Bool { isHovered || (selected && !isLifted && TouchInput.shared.isActive) }
 
     private var isHovered: Bool {
         #if DEBUG
@@ -976,6 +979,9 @@ struct CompactTabRow: View {
         #endif
         return hovering && !isLifted
     }
+
+    /// As in the full row: under the pointer, or on the tab in front while fingers are in use.
+    private var showsClose: Bool { showHover || (selected && !isLifted && TouchInput.shared.isActive) }
 
     /// Enters claim the hover; exits are judged geometrically by the poller below. The badge
     /// overhangs the row's frame and the button on top of it occludes the hover catcher, so
@@ -1092,7 +1098,7 @@ struct CompactTabRow: View {
                     .padding(.top, badgeTucked ? Self.badgeOverhang : 0)
             }
             .overlay(alignment: .topTrailing) {
-                if showHover {
+                if showsClose {
                     Button { withAnimation(Motion.snappy) { browser.closeFromRow(tab) } } label: {
                         TabCloseGlyph(tab: tab)
                             .font(.system(size: 8, weight: .bold))
@@ -1110,9 +1116,10 @@ struct CompactTabRow: View {
                             // The grey box is the button, not just the glyph: without an explicit
                             // shape SwiftUI hit-tests the image's narrower bounds, leaving the
                             // badge's lower-left (and other glyph-free) pixels dead.
-                            .contentShape(.rect)
+                            .touchTarget(x: 9, y: 9)
                     }
                     .buttonStyle(.plain)
+                    .touchRoom(x: 9, y: 9)
                     .foregroundStyle(.primary)
                     .help(tab.isPinned ? String(localized: "Offload Tab (⌘-click to close it)") : Shortcuts.shared.help(String(localized: "Close Tab"), .close))
                     .onHover { h in if h { claimHover() } }

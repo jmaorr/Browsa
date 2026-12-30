@@ -527,6 +527,26 @@ enum SpikeHarness {
             found.delegate?.menuNeedsUpdate?(found)
             found.delegate?.menuWillOpen?(found)
             return .json(["menu": found.items.map { $0.isSeparatorItem ? "—" : "\($0.image == nil ? "[no icon]" : "[icon]") \($0.title)" }])
+        case "under":
+            // {"x":100,"y":300}: the views there, innermost first, with the gesture recognizers a finger would meet.
+            guard let w = browser.nsWindow, let content = w.contentView, let x = j["x"] as? Double, let y = j["y"] as? Double else { return .error("Give x and y") }
+            let place = NSPoint(x: x, y: content.bounds.height - y)
+            var view = content.hitTest(content.superview?.convert(place, from: nil) ?? place)
+            var found: [String] = []
+            while let v = view {
+                let gestures = v.gestureRecognizers.map { "\(type(of: $0)) \($0.name ?? "") \($0.allowedTouchTypes.rawValue)" }
+                found.append("\(type(of: v)) movesWindow=\(v.mouseDownCanMoveWindow) \(gestures)")
+                view = v.superview
+            }
+            return .json(["views": found, "movable": w.isMovable, "byBackground": w.isMovableByWindowBackground])
+        case "touch":
+            // {"x":100,"y":300,"dx":-120}: a finger put down there (from the top left) and lifted, panned by dx and dy if given.
+            guard let w = browser.nsWindow, let content = w.contentView, let x = j["x"] as? Double, let y = j["y"] as? Double else { return .error("Give x and y") }
+            let did = TouchInput.shared.spikeTouch(in: w, at: NSPoint(x: x, y: content.bounds.height - y), dx: j["dx"] as? Double ?? 0, dy: j["dy"] as? Double ?? 0)
+            return .json(["did": did, "active": TouchInput.shared.isActive, "space": browser.currentSpace.name, "panel": browser.panel ?? "",
+                          "peeking": browser.isSidebarPeeking, "sidebar": browser.effectiveSidebarWidth, "panelWidth": browser.panelWidth,
+                          "tab": browser.currentTab?.displayTitle ?? "", "widths": browser.splitTabs.map { browser.splitWidths($0) } ?? [],
+                          "recognizers": content.gestureRecognizers.map { String(describing: type(of: $0)) }])
         case "divider":
             // {"dx":0,"dy":60}: moves the pointer over the split's divider, that far from its middle. Says what takes a click there.
             func find(_ v: NSView) -> NSView? { String(reflecting: type(of: v)).contains("SplitDivider.Handle") ? v : v.subviews.lazy.compactMap(find).first }

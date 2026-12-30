@@ -61,6 +61,8 @@ final class Browser {
     /// Browsa slid the sidebar out itself, to show something in it, and will slide it back. Until
     /// then it stays out wherever the pointer is.
     var isSidebarPeekHeld = false
+    /// A finger brought the sidebar out. It stays until one lands outside it, or the pointer is back in use.
+    @ObservationIgnored var isSidebarOutByTouch = false
     /// The floating address bar is out. The rest of the time only its handle shows, near the top of the page.
     var floatingBarOpen = false
     /// Its handle shows: the pointer is near the top of the page.

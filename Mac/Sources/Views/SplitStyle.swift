@@ -250,7 +250,7 @@ private struct SplitPageRow: View {
                 PanelIconButton(symbol: "xmark", help: String(localized: "Take Out of Split"), size: 10) {
                     withAnimation(Motion.snappy) { browser.removeFromSplit(tab) }
                 }
-                .padding(.trailing, 4).opacity(hovering ? 1 : 0)
+                .padding(.trailing, 4).opacity(hovering || TouchInput.shared.isActive ? 1 : 0)
             }
         }
         .onHover { hovering = $0 }

@@ -1,7 +1,8 @@
 import SwiftUI
 import AppKit
+import WebKit
 
-/// Two-finger horizontal swipes in a marked area invoke its action.
+/// Horizontal swipes in a marked area invoke its action: two fingers on the trackpad, or one on the screen.
 ///
 /// A local scroll-wheel monitor, so vertical scrolling is untouched. The probe view marks where the
 /// gesture belongs; swipes elsewhere (over the page) are left to the page.
@@ -10,27 +11,41 @@ struct SpaceSwipeArea: NSViewRepresentable {
     let onSwipe: @MainActor (Int) -> Void
     /// A strip at the screen's right edge owned by another gesture, left untouched.
     let excludedScreenRightEdge: CGFloat
+    /// Off for the bars along the top of the window, where one finger moves the window, as in any title bar.
+    let takesTouch: Bool
 
-    init(excludedScreenRightEdge: CGFloat = 0, onSwipe: @escaping @MainActor (Int) -> Void) {
+    init(excludedScreenRightEdge: CGFloat = 0, takesTouch: Bool = true, onSwipe: @escaping @MainActor (Int) -> Void) {
         self.excludedScreenRightEdge = excludedScreenRightEdge
+        self.takesTouch = takesTouch
         self.onSwipe = onSwipe
     }
+
+    /// How far a finger goes for a swipe.
+    static let touchThreshold: CGFloat = 40
+    /// The top of the window, where one finger moves it.
+    static let titleStrip: CGFloat = 40
 
     func makeNSView(context: Context) -> Probe {
         let v = Probe()
         v.onSwipe = onSwipe
         v.excludedScreenRightEdge = excludedScreenRightEdge
+        v.takesTouch = takesTouch
         return v
     }
 
     func updateNSView(_ v: Probe, context: Context) {
         v.onSwipe = onSwipe
         v.excludedScreenRightEdge = excludedScreenRightEdge
+        v.takesTouch = takesTouch
     }
 
-    final class Probe: NSView {
+    final class Probe: NSView, TouchPanTarget {
         var onSwipe: (@MainActor (Int) -> Void)?
         var excludedScreenRightEdge: CGFloat = 0
+        var takesTouch = true
+        private var touchFired = false
+        /// How far fingers go for a swipe.
+        private static let threshold: CGFloat = 50
         private var monitor: Any?
         private var dx: CGFloat = 0
         private var dy: CGFloat = 0
@@ -42,6 +57,7 @@ struct SpaceSwipeArea: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             guard window != nil else { return }
+            TouchInput.shared.add(self)
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
             }
@@ -71,11 +87,46 @@ struct SpaceSwipeArea: NSViewRepresentable {
             dx += event.scrollingDeltaX * ReadingDirection.sign
             dy += event.scrollingDeltaY
             if event.phase == .ended || event.phase == .cancelled { dx = 0; dy = 0; return false }
-            guard !fired, abs(dx) > 50, abs(dx) > abs(dy) * 2 else { return abs(dx) > abs(dy) * 2 && abs(dx) > 8 }
+            guard !fired, abs(dx) > Self.threshold, abs(dx) > abs(dy) * 2 else { return abs(dx) > abs(dy) * 2 && abs(dx) > 8 }
             fired = true
+            // A swipe on the screen can also reach the window as scrolling. It's one swipe, so it switches once.
+            guard Date.now.timeIntervalSince(TouchInput.shared.swipedAt) > 0.5 else { return true }
+            TouchInput.shared.scrollSwiped()
             // Fingers moving left bring in the space to the right.
             onSwipe?(dx < 0 ? 1 : -1)
             return true
+        }
+
+        // MARK: Touch
+
+        func touchPan(startingAt point: NSPoint) -> TouchPanKind? {
+            // The strip along the top of the sidebar moves the window, as the bars do.
+            guard takesTouch, let window, window.frame.height - point.y > SpaceSwipeArea.titleStrip,
+                  bounds.contains(convert(point, from: nil)), !Self.hasOwnSideways(at: point, in: window) else { return nil }
+            return .swipe
+        }
+
+        /// One switch each time a finger goes down, as with the trackpad.
+        func touchPanMoved(by dx: CGFloat) {
+            guard !touchFired, abs(dx) > SpaceSwipeArea.touchThreshold else { return }
+            touchFired = true
+            guard TouchInput.shared.takeSwipe() else { return }
+            onSwipe?(dx * ReadingDirection.sign < 0 ? 1 : -1)
+        }
+
+        func touchPanEnded(cancelled: Bool) { touchFired = false }
+
+        /// Something here is itself moved sideways: a slider, text being selected, a page, or a list that scrolls that way.
+        private static func hasOwnSideways(at point: NSPoint, in window: NSWindow?) -> Bool {
+            guard let content = window?.contentView else { return false }
+            var view = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+            while let v = view {
+                if v is NSSlider || v is NSTextView || v is WKWebView { return true }
+                if let scroll = v as? NSScrollView, let document = scroll.documentView,
+                   document.frame.width > scroll.contentView.bounds.width + 1 { return true }
+                view = v.superview
+            }
+            return false
         }
     }
 }
