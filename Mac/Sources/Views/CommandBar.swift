@@ -24,13 +24,16 @@ final class CommandBarModel {
     /// Return would open (the one already shown as selected).
     var fieldText = ""
 
-    var inline: InlineCompletion? { results?.inline }
+    /// The completion for what's typed now. It moves along as you type through it, ahead of the results.
+    private(set) var inline: InlineCompletion?
     var isTyping: Bool { !typed.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Whether the list is for what's typed. After the first letter, what was there before you typed
+    /// stays until the first results arrive, so the card doesn't blink away.
+    var showsMatches: Bool { isTyping && (commandSource != nil || results != nil) }
 
     var rows: [Suggestion] {
         if commandSource != nil { return commandRows }
-        if isTyping {
-            guard let r = results else { return [] }
+        if isTyping, let r = results {
             let primary = r.primary.map { [$0] } ?? []
             // Without an inline completion, Return searches, so that row leads, like Arc.
             return r.inline == nil ? primary + r.local + r.remote : r.local + primary + r.remote
@@ -56,6 +59,8 @@ final class CommandBarModel {
     /// Commands shown before you type in ⌘K mode, by id, in order.
     private let featured: [String]
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Where the pointer was last seen over the list since the last keystroke.
+    @ObservationIgnored private var pointer: CGPoint?
 
     init(engine: SuggestEngine, isPrivate: Bool, commands: (@MainActor () -> [BrowserCommand])? = nil, featured: [String] = []) {
         self.engine = engine
@@ -99,29 +104,43 @@ final class CommandBarModel {
         fieldText = text
         highlighted = nil
         toolHighlighted = nil
+        pointer = nil
         task?.cancel()
         guard commandSource == nil else { return }
-        guard !text.isEmpty else { results = nil; return }
+        guard isTyping else { results = nil; inline = nil; return }
+        inline = lastEditWasInsertion ? inline?.advanced(to: text) : nil
         // Private typing stays on the Mac.
         let stream = engine.results(for: text, lastEditWasInsertion: lastEditWasInsertion, includeRemote: !isPrivate)
         task = Task { [weak self] in
             for await r in stream {
                 guard !Task.isCancelled, let self, self.typed == r.query else { return }
-                self.results = r
+                self.show(r)
             }
         }
     }
 
+    private func show(_ r: SuggestResults) {
+        let picked = highlighted.flatMap { rows.indices.contains($0) ? rows[$0].id : nil }
+        results = r.holdingRemote(from: results)
+        inline = r.inline
+        // The row across the top is gone now, and a picked row stays picked wherever it moved to.
+        toolHighlighted = nil
+        highlighted = picked.flatMap { id in rows.firstIndex { $0.id == id } }
+    }
+
     /// The row Return would open with nothing picked: shown selected, and where ↓ and ↑ start from.
+    /// Worked out from the query the rows are for, not the text in the field: that's a moment ahead after
+    /// each keystroke, and matching the two made the selection blink.
     var implicitTarget: Int? {
-        // The field shows the inline completion too, so Return's target includes it.
-        let shown = inline.map { $0.typed == fieldText ? $0.fullText : fieldText } ?? fieldText
-        guard isTyping, let a = submitAction(fieldText: shown) else { return nil }
+        guard showsMatches else { return nil }
+        if commandSource != nil { return rows.isEmpty ? nil : 0 }
+        guard let r = results,
+              let a = r.inline.map({ .open($0.url) }) ?? r.defaultAction ?? Self.typedAction(r.query) else { return nil }
         return rows.firstIndex { $0.action == a }
     }
 
     /// Whether the row across the top is showing, so ↓ from the field goes into it first.
-    var hasToolRow: Bool { !isTyping && toolCount > 0 }
+    var hasToolRow: Bool { !showsMatches && toolCount > 0 }
 
     /// ↓ and ↑. Order: field, then ⌘K's tool row (if showing), then the list. With nothing picked,
     /// they start from the row shown as selected, so the first ↓ moves off it rather than onto it.
@@ -158,7 +177,14 @@ final class CommandBarModel {
         return true
     }
 
-    func highlight(_ i: Int?) { highlighted = i; if i != nil { toolHighlighted = nil } }
+    /// The pointer is over a row. Only a pointer that moved picks it: rows also change under one that's
+    /// lying still while you type, and that took the selection, and Return, away from the top row.
+    func pointerSeen(at point: CGPoint, onRow i: Int) {
+        defer { pointer = point }
+        guard let pointer, hypot(point.x - pointer.x, point.y - pointer.y) >= 1 else { return }
+        if highlighted != i { highlighted = i }
+        if toolHighlighted != nil { toolHighlighted = nil }
+    }
 
     /// Back to nothing picked, as when ⌘K switches between Search and Library.
     func resetHighlight() { highlighted = nil; toolHighlighted = nil }
@@ -169,8 +195,13 @@ final class CommandBarModel {
         // ⌘K: Return runs the best match.
         if commandSource != nil { return isTyping ? rows.first?.action : nil }
         if let inline, inline.fullText == fieldText { return .open(inline.url) }
-        if let d = results?.defaultAction, fieldText == typed { return d }
-        let t = fieldText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = results, r.query == typed, let d = r.defaultAction, fieldText == typed { return d }
+        return Self.typedAction(fieldText)
+    }
+
+    /// Opens the text if it's an address, else searches for it.
+    private static func typedAction(_ text: String) -> SuggestionAction? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         return URLNormalizer.openAction(for: t) ?? .search(t)
     }
@@ -341,7 +372,7 @@ struct CommandBar: View {
     // MARK: Chips
 
     private var showsChips: Bool {
-        guard model?.isTyping != true else { return false }
+        guard model?.showsMatches != true else { return false }
         switch mode {
         case .commands: return place == .search
         case .newTab: return !browser.favorites.isEmpty
@@ -390,15 +421,17 @@ struct CommandBar: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 1) {
-                        if !model.isTyping {
+                        if !model.showsMatches {
                             sectionLabel(mode == .commands ? String(localized: "Suggested") : model.rows.first?.kind == .favorite ? String(localized: "Favourites") : String(localized: "Jump back in"))
                         }
                         ForEach(Array(model.rows.enumerated()), id: \.element.id) { i, row in
                             SuggestionRow(suggestion: row, highlighted: target == i,
-                                          inSearch: model.isTyping, symbol: commandSymbol(row), hint: commandHint(row))
+                                          inSearch: model.showsMatches, symbol: commandSymbol(row), hint: commandHint(row))
                                 .id(i)
                                 .onTapGesture { perform(row.action) }
-                                .onHover { if $0 { model.highlight(i) } }
+                                .onContinuousHover(coordinateSpace: .global) { phase in
+                                    if case .active(let point) = phase { model.pointerSeen(at: point, onRow: i) }
+                                }
                         }
                     }
                     .padding(6)
@@ -1068,18 +1101,34 @@ struct CommandField: NSViewRepresentable {
             let text = field.stringValue
             let inserted = text.count > typed.count && text.hasPrefix(typed)
             typed = text
+            // Typing through the completion replaced its selected tail: put the rest back right away,
+            // rather than when the results arrive a frame or two later.
+            let next = inserted ? lastInline?.advanced(to: text) : nil
             lastInline = nil
             parent?.onChange(text, inserted)
+            if let next, (field.currentEditor() as? NSTextView)?.hasMarkedText() == false { applyInline(next, to: field) }
         }
 
         /// Shows the completion after what was typed, selected so the next key replaces it.
         func applyInline(_ inline: InlineCompletion?, to field: NSTextField) {
-            guard let inline, inline != lastInline, inline.typed == typed, !inline.completion.isEmpty,
+            guard let inline else { return removeInline(from: field) }
+            guard inline != lastInline, inline.typed == typed, !inline.completion.isEmpty,
                   let editor = field.currentEditor() as? NSTextView,
                   editor.selectedRange().location == (typed as NSString).length else { return }
             lastInline = inline
             field.stringValue = inline.fullText
             editor.setSelectedRange(NSRange(location: (typed as NSString).length, length: (inline.completion as NSString).length))
+        }
+
+        /// Takes back a completion the results no longer offer, unless it has been accepted since.
+        private func removeInline(from field: NSTextField) {
+            guard let last = lastInline else { return }
+            lastInline = nil
+            let start = (typed as NSString).length
+            guard last.typed == typed, field.stringValue == last.fullText, let editor = field.currentEditor(),
+                  editor.selectedRange == NSRange(location: start, length: (last.completion as NSString).length) else { return }
+            field.stringValue = typed
+            editor.selectedRange = NSRange(location: start, length: 0)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

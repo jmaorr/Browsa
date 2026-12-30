@@ -10,6 +10,14 @@ public struct InlineCompletion: Equatable, Sendable {
     public let url: URL
 
     public var fullText: String { typed + completion }
+
+    /// The same completion after more of it has been typed ("git|hub.com", then "gith|ub.com"), so it can
+    /// stay on screen while the next results are worked out. Nil once the text leaves it or reaches its end.
+    public func advanced(to text: String) -> InlineCompletion? {
+        guard text.count > typed.count, text.count < fullText.count,
+              fullText.lowercased().hasPrefix(text.lowercased()) else { return nil }
+        return InlineCompletion(typed: text, completion: String(fullText.dropFirst(text.count)), url: url)
+    }
 }
 
 public enum InlineAutocomplete {

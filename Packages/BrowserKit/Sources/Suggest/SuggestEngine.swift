@@ -26,6 +26,16 @@ public struct SuggestResults: Sendable, Equatable {
     public var defaultAction: SuggestionAction? = nil
 
     public var all: [Suggestion] { local + (primary.map { [$0] } ?? []) + remote }
+
+    /// These results with the last query's remote rows under them until their own arrive. Without them the
+    /// list shrinks to its local rows and grows back on every keystroke. One that repeats a row above stays
+    /// too: typing a suggestion out to its end would otherwise take a row away for a moment.
+    public func holdingRemote(from previous: SuggestResults?) -> SuggestResults {
+        guard !isComplete, remote.isEmpty, let previous else { return self }
+        var held = self
+        held.remote = previous.remote
+        return held
+    }
 }
 
 public final class SuggestEngine: Sendable {
