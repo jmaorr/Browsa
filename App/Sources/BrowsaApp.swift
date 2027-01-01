@@ -113,6 +113,7 @@ struct BrowsaApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                browser.recoverPageOnScreen()
                 if let sync {
                     sync.enterForeground()
                     browser.loadPendingRemotePageOnScreen()

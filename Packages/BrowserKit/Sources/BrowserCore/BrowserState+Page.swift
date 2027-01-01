@@ -146,6 +146,11 @@ extension BrowserState {
 
     // MARK: Current page actions
 
+    /// You're back in Browsa: loads the page on screen again if iOS ended it meanwhile.
+    public func recoverPageOnScreen() {
+        currentTab.flatMap { pool.existingSession(for: $0.id) }?.recoverIfNeeded()
+    }
+
     /// The tab a link opened this one from, while it's still there.
     func opener(of tab: BrowserTab) -> BrowserTab? {
         BackRules.opener(of: tab, in: spaces.flatMap(\.allTabs))

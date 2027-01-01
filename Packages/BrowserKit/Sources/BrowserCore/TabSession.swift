@@ -15,7 +15,7 @@ public final class TabSession: NSObject {
     /// Set when the user navigates from the address bar so history records a "typed" visit.
     var pendingVisitSource: Frecency.VisitSource?
     private var chromeTracker = ScrollChromeTracker()
-    /// iOS killed the web process while this tab was out of sight. Reload when it's next shown.
+    /// iOS killed the web process while this tab was out of sight, or Browsa was. Reload when it's next seen.
     private var needsRecovery = false
     private var lastTermination: Date?
     /// What the main page asked for as it started loading, and the same for the page that's showing.
@@ -223,9 +223,10 @@ public final class TabSession: NSObject {
         }
     }
 
-    /// Called whenever the tab comes on screen.
+    /// Called whenever the tab comes on screen, and for the tab on screen when you come back to Browsa.
     func recoverIfNeeded() {
-        guard needsRecovery else { return }
+        // The layout can also ask in the background, when iOS has it redrawn.
+        guard needsRecovery, UIApplication.shared.applicationState != .background else { return }
         needsRecovery = false
         recover()
     }
@@ -241,7 +242,9 @@ public final class TabSession: NSObject {
     func reloadOrLoad() {
         if let failed = tab.loadError?.url, failed != webView.url {
             load(failed, source: .reload)
-        } else if webView.url != nil {
+        } else if webView.url != nil || webView.backForwardList.currentItem != nil {
+            // Once iOS has killed a page, WebKit has no address for it, but still knows which page to bring back.
+            // Loading it as a new one would put it in the history twice.
             webView.reload()
         } else if let url = tab.url {
             webView.load(URLRequest(url: url))
@@ -452,6 +455,13 @@ extension TabSession: WKNavigationDelegate {
         // so a low-memory phone isn't reloading every tab at once.
         guard webView.window != nil else {
             needsRecovery = true
+            return
+        }
+        // With Browsa in the background, a reload would take back the memory iOS just asked for, and being killed for
+        // that again isn't the page crashing. Its last picture stands in until you're back.
+        guard UIApplication.shared.applicationState == .active else {
+            needsRecovery = true
+            tab.isAwaitingFirstPaint = true
             return
         }
         // Dying again straight after a reload is the page itself, and reloading would loop forever.
