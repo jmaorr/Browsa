@@ -26,6 +26,9 @@ public final class BrowserTab: Identifiable {
     /// The tab whose link or popup opened this one, while this session lasts (not saved). Closing this
     /// tab goes back there, if you came straight from it, like Chrome and Firefox.
     public var openerID: UUID?
+    /// A link or popup opened this tab from `openerID`, rather than you asking for a new tab there. On iPhone and
+    /// iPad, Back on its first page goes to that tab. Not saved.
+    public var isOpenedByLink = false
     /// Mac, while pinned tabs are shared across Spaces: the pin this tab stands for in its Space. Every
     /// Space's copy of the pin has the same key (`SharedPins`). Kept on this device only, never synced.
     public var pinKey: UUID?

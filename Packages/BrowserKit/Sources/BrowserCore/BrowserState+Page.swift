@@ -14,7 +14,7 @@ extension BrowserState {
         let tab = newTab(url: nil)
         tab.openerID = origin?.id
         let loading = session(for: tab)
-        loading.isOpenedByLink = true
+        tab.isOpenedByLink = true
         loading.load(url, source: .link)
     }
 
@@ -26,7 +26,7 @@ extension BrowserState {
         selection.placement.place(tab, in: space, at: opener.map { selection.placement.indexForChild(of: $0, in: space) } ?? 0,
                                   opener: opener)
         let loading = session(for: tab)
-        loading.isOpenedByLink = true
+        tab.isOpenedByLink = true
         loading.load(url, source: .link)
         // Loading made it most-recently-used in the pool; the visible tab must stay ahead of it.
         if let current = currentTab { _ = session(for: current) }
@@ -146,7 +146,28 @@ extension BrowserState {
 
     // MARK: Current page actions
 
-    public func goBack() { currentTab.map { session(for: $0).webView.goBack() } }
+    /// The tab a link opened this one from, while it's still there.
+    func opener(of tab: BrowserTab) -> BrowserTab? {
+        BackRules.opener(of: tab, in: spaces.flatMap(\.allTabs))
+    }
+
+    /// Where Back goes when the tab on screen has nothing further back itself: the tab whose link opened it.
+    public var tabToGoBackTo: BrowserTab? {
+        currentTab.flatMap { $0.canGoBack ? nil : opener(of: $0) }
+    }
+
+    /// Back a page, or from the first page of a tab a link opened, back to the tab it came from. As in Safari,
+    /// that closes this one (Reopen Closed Tab brings it back).
+    public func goBack() {
+        guard let tab = currentTab else { return }
+        let page = session(for: tab).webView
+        if !page.canGoBack, let opener = tabToGoBackTo {
+            select(opener)
+            close(tab)
+        } else {
+            page.goBack()
+        }
+    }
     public func goForward() { currentTab.map { session(for: $0).webView.goForward() } }
     public func reload() { currentTab.map { session(for: $0).reloadOrLoad() } }
     public func stopLoading() { currentTab.map { session(for: $0).webView.stopLoading() } }

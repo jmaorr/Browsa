@@ -369,7 +369,7 @@ struct WebsiteSettingsView: View {
                 case .cameraAndMicrophone: "Camera and microphone"
                 case .motion: "Motion"
                 }
-            } ?? perm
+            } ?? AppLinks.scheme(ofKey: perm).map { "Open \($0) links" } ?? perm
             parts.append("\(name): \(allowed ? "Allow" : "Deny")")
         }
         return parts.joined(separator: " · ")

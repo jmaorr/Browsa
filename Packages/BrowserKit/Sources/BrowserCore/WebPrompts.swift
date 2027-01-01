@@ -11,6 +11,8 @@ public struct WebPrompt: Identifiable, Sendable {
         case textInput(defaultText: String)
         case permission(SitePermission)
         case credentials(realm: String?)
+        /// A link that opens another app. Without a site to remember it for, there's no Always Open.
+        case openApp(scheme: String, canRemember: Bool)
     }
 
     public let id = UUID()
@@ -24,6 +26,8 @@ public struct WebPrompt: Identifiable, Sendable {
 public enum WebPromptResponse: Equatable, Sendable {
     case ok
     case cancel
+    /// Yes, and don't ask this site again.
+    case always
     /// Nobody answered: the page went away, or its tab isn't the one showing.
     case unanswered
     case text(String)
@@ -78,9 +82,7 @@ extension BrowserState {
     /// A remembered answer, or asks and remembers it. An answer given in a private tab lasts until the private
     /// tabs close and isn't saved, as that would record where you'd been.
     func decide(_ permission: SitePermission, host: String, tab: BrowserTab) async -> WKPermissionDecision {
-        var answers = settings.sitePermissions[host] ?? [:]
-        if tab.isPrivate { answers.merge(privateSitePermissions[host] ?? [:]) { _, mine in mine } }
-        if let saved = permission.answer(in: answers) { return saved ? .grant : .deny }
+        if let saved = permission.answer(in: sitePermissions(for: host, in: tab)) { return saved ? .grant : .deny }
         let answer = await ask(.permission(permission), host: host,
                                message: String(localized: "Allow \(host) to \(permission.title)?"), from: tab)
         // Don't remember a "no" that nobody gave.
@@ -92,6 +94,20 @@ extension BrowserState {
             permission.remember(granted, in: &settings.sitePermissions[host, default: [:]])
         }
         return granted ? .grant : .deny
+    }
+
+    /// A site's remembered answers, as this tab sees them: a private tab also has its own.
+    func sitePermissions(for host: String, in tab: BrowserTab) -> [String: Bool] {
+        let saved = settings.sitePermissions[host] ?? [:]
+        return tab.isPrivate ? saved.merging(privateSitePermissions[host] ?? [:]) { _, mine in mine } : saved
+    }
+
+    func rememberPermission(_ key: String, _ allowed: Bool, for host: String, in tab: BrowserTab) {
+        if tab.isPrivate {
+            privateSitePermissions[host, default: [:]][key] = allowed
+        } else {
+            settings.sitePermissions[host, default: [:]][key] = allowed
+        }
     }
 
     public func forgetPermissions(for host: String) {

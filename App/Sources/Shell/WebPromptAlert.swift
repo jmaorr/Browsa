@@ -29,6 +29,10 @@ struct WebPromptAlert: ViewModifier {
             case .permission:
                 Button("Don't Allow", role: .cancel) { browser.answer(.cancel) }
                 Button("Allow") { browser.answer(.ok) }
+            case .openApp(_, let canRemember):
+                Button("Not Now", role: .cancel) { browser.answer(.cancel) }
+                Button("Open") { browser.answer(.ok) }
+                if canRemember { Button("Always Open") { browser.answer(.always) } }
             case .credentials:
                 TextField("User Name", text: $user)
                     .textContentType(.username)
@@ -46,6 +50,11 @@ struct WebPromptAlert: ViewModifier {
                 Text(browser.currentTab?.isPrivate == true
                      ? "Browsa forgets your answer when you close your private tabs."
                      : "You can change this later in Settings › Website settings.")
+            case .openApp(let scheme, let canRemember):
+                let link = "It's a “\(scheme)” link, which Browsa can't open itself."
+                Text(!canRemember ? link : browser.currentTab?.isPrivate == true
+                     ? "\(link) Browsa forgets Always Open when you close your private tabs."
+                     : "\(link) You can undo Always Open in Settings › Website settings.")
             case .credentials(let realm): Text(realm.map { "The site says: “\($0)”" } ?? "Your login is sent to \(p.host).")
             default: Text(p.message)
             }
@@ -59,7 +68,7 @@ struct WebPromptAlert: ViewModifier {
     private func title(for p: WebPrompt?) -> String {
         guard let p else { return "" }
         switch p.kind {
-        case .permission: return p.message
+        case .permission, .openApp: return p.message
         case .credentials: return "Sign in to \(p.host)"
         default: return p.host
         }

@@ -11,7 +11,7 @@ public final class TabSession: NSObject {
     public let tab: BrowserTab
     public let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
-    private weak var browser: BrowserState?
+    private(set) weak var browser: BrowserState?
     /// Set when the user navigates from the address bar so history records a "typed" visit.
     var pendingVisitSource: Frecency.VisitSource?
     private var chromeTracker = ScrollChromeTracker()
@@ -36,8 +36,11 @@ public final class TabSession: NSObject {
     private var zoomedHost: String?
     /// Addresses this tab was sent a file for, not a web page. Kept because going back to one doesn't ask again.
     private var fileAddresses: Set<URL> = []
-    /// Opened by a link. If the link turns out to be a download, no page ever comes, and the tab closes.
-    var isOpenedByLink = false
+    /// The address you asked for yourself, until it's dealt with: one that opens another app needn't ask.
+    var typedAddress: URL?
+    /// Sites told "Not Now" about opening an app in this tab, as "host scheme", and the ones being asked about now.
+    var declinedApps: Set<String> = []
+    var askingApps: Set<String> = []
 
     private struct PageRequest {
         /// Nil until a page has asked.
@@ -161,6 +164,7 @@ public final class TabSession: NSObject {
     public func load(_ url: URL, source: Frecency.VisitSource = .typed) {
         pendingVisitSource = source
         guessedAddress = source == .address ? url : nil
+        typedAddress = source == .typed || source == .address ? url : nil
         browser?.pageObserver?.userStartedNavigation(tabID: tab.id)
         if browser?.pendingRemoteLoads.isEmpty == false { browser?.pendingRemoteLoads[tab.id] = nil }
         webView.load(URLRequest(url: url))
@@ -232,9 +236,12 @@ public final class TabSession: NSObject {
         reloadOrLoad()
     }
 
-    /// A web view that has no page of its own has nothing for `reload()` to act on, and does nothing.
+    /// A web view that has no page of its own has nothing for `reload()` to act on, and does nothing. One showing
+    /// an error still has the page from before, so it's the address that failed that's tried again.
     func reloadOrLoad() {
-        if webView.url != nil {
+        if let failed = tab.loadError?.url, failed != webView.url {
+            load(failed, source: .reload)
+        } else if webView.url != nil {
             webView.reload()
         } else if let url = tab.url {
             webView.load(URLRequest(url: url))
@@ -501,8 +508,8 @@ extension TabSession: WKNavigationDelegate {
             }
             return (.allow, preferences)
         }
-        // tel:, mailto:, App Store links, universal app schemes -> hand to the system.
-        _ = await UIApplication.shared.open(url)
+        // tel:, mailto:, App Store links, other apps' own links.
+        openInApp(url, scheme: scheme, action: navigationAction)
         return (.cancel, preferences)
     }
 
@@ -544,9 +551,10 @@ extension TabSession: WKNavigationDelegate {
         }
     }
 
-    /// A link opened this tab and turned out to be a download, so there's no page to show: back to where it came from.
-    private func closeIfNothingToShow() {
-        guard isOpenedByLink, webView.backForwardList.currentItem == nil else { return }
+    /// A link opened this tab and turned out to be a download or another app's, so there's no page to show: back to
+    /// where it came from.
+    func closeIfNothingToShow() {
+        guard tab.isOpenedByLink, webView.backForwardList.currentItem == nil else { return }
         // After WebKit has finished handing the download over.
         Task { [weak self] in
             guard let self, let browser, webView.backForwardList.currentItem == nil else { return }

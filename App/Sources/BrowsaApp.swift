@@ -149,7 +149,7 @@ struct BrowsaApp: App {
             CommandMenu("Page") {
                 Button("Back") { browser.goBack() }
                     .keyboardShortcut("[", modifiers: .command)
-                    .disabled(!(browser.currentTab?.canGoBack ?? false))
+                    .disabled(!(browser.currentTab?.canGoBack ?? false) && browser.tabToGoBackTo == nil)
                 Button("Forward") { browser.goForward() }
                     .keyboardShortcut("]", modifiers: .command)
                     .disabled(!(browser.currentTab?.canGoForward ?? false))

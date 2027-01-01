@@ -12,7 +12,9 @@ struct HistoryButton: View {
 
     var body: some View {
         let tab = browser.currentTab
-        let canGo = forward ? (tab?.canGoForward ?? false) : (tab?.canGoBack ?? false)
+        // A link opened this tab, and this is its first page: back to the tab it came from.
+        let opener = forward ? nil : browser.tabToGoBackTo
+        let canGo = opener != nil || (forward ? (tab?.canGoForward ?? false) : (tab?.canGoBack ?? false))
         // The page is out of sight behind the tab gallery.
         let enabled = canGo && !browser.tabGridCoversPage
         Menu {
@@ -26,6 +28,12 @@ struct HistoryButton: View {
                     } label: {
                         Text(item.title?.isEmpty == false ? item.title! : URLNormalizer.displayHost(item.url))
                         Text(URLNormalizer.displayHost(item.url))
+                    }
+                }
+                if let opener {
+                    Button { browser.goBack() } label: {
+                        Text(opener.displayTitle)
+                        if let url = opener.url { Text(URLNormalizer.displayHost(url)) }
                     }
                 }
             }
