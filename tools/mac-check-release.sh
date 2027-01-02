@@ -7,6 +7,7 @@
 # - no call recording: no "Record calls for tuning" in the app, no dump code in any bundled WebCore
 # - no Chromium (CEF and its helpers went with 1954f68)
 # - with a bundled WebKit: the launcher, Browsa-system and a Browsa-webkit-<major> per Frameworks/WebKit-<major>
+# - passkeys: the entitlement, its provisioning profile and BrowsaHasBrowserEntitlement all present or all absent
 # Gatekeeper's verdict is printed too: before notarisation it says "Unnotarized Developer ID", which is expected.
 set -euo pipefail
 app="${1:?usage: mac-check-release.sh <Browsa.app> [--any-identity]}"
@@ -31,7 +32,9 @@ for exe in $executables; do
   rel="${exe#$app/}"
   info=$(codesign -dv --verbose=2 "$exe" 2>&1 || true)
   ents=$(codesign -d --entitlements - --xml "$exe" 2>/dev/null || true)
-  [[ "$info" == *"(runtime)"* ]] || bad "$rel: no Hardened Runtime"
+  # flags=…(runtime): ad-hoc builds print (adhoc,runtime), Developer ID prints (runtime); "Runtime
+  # Version=" (also in -dv output) must not match.
+  [[ "$info" == *"flags="*runtime* ]] || bad "$rel: no Hardened Runtime"
   exe_authority=$(sed -n 's/^Authority=//p' <<< "$info" | head -1)
   [[ "$exe_authority" == "$authority" ]] || bad "$rel: signed by ${exe_authority:-nobody}, not $authority"
   for key in allow-dyld-environment-variables disable-library-validation get-task-allow allow-unsigned-executable-memory; do
@@ -66,6 +69,48 @@ if (( ${#majors} )); then
   done
 else
   echo "     no bundled WebKit (Apple's WebKit everywhere)"
+fi
+
+# Passkeys for websites: the entitlement, Apple's provisioning profile and the Info.plist flag are
+# all present or all absent. With the entitlement but no profile macOS refuses to launch the app, and
+# an Info.plist flag that disagrees with the signature misreports the engine's capability
+# (WebKitEngine.swift reads BrowsaHasBrowserEntitlement). tools/mac-passkeys.sh puts both in; this
+# checks the finished app, whatever signed it.
+entitlement="com.apple.developer.web-browser.public-key-credential"
+with_ent=0; without_ent=0
+for exe in "$app"/Contents/MacOS/*(N); do
+  [[ -x "$exe" ]] || continue
+  if codesign -d --entitlements - --xml "$exe" 2>/dev/null | grep -q "$entitlement"; then with_ent=$((with_ent + 1)); else without_ent=$((without_ent + 1)); fi
+done
+flag=$(defaults read "$app/Contents/Info.plist" BrowsaHasBrowserEntitlement 2>/dev/null || echo NO)
+if (( with_ent )); then
+  (( without_ent == 0 )) && ok "passkey entitlement on all $with_ent executables" || bad "passkey entitlement on $with_ent executables, missing on $without_ent (WebKit runs pages in one of them)"
+  profile="$app/Contents/embedded.provisionprofile"
+  if [[ -f "$profile" ]]; then
+    decoded=$(mktemp); trap 'rm -f "$decoded"' EXIT
+    if security cms -D -i "$profile" > "$decoded" 2>/dev/null; then
+      team=$(codesign -dvv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p' | head -1)
+      [[ "$team" == "not set" ]] && team=""  # ad-hoc: no team; Apple-signed builds always have one
+      bundle_id=$(defaults read "$app/Contents/Info.plist" CFBundleIdentifier)
+      profile_team=$(plutil -extract TeamIdentifier.0 raw -o - -- "$decoded" 2>/dev/null || true)
+      [[ "$profile_team" == "$team" ]] && ok "profile is for the signing team (${team:-no team})" || bad "profile is for team ${profile_team:-unknown}, app is ${team:-no team}"
+      app_id=$(plutil -extract Entitlements.application-identifier raw -o - -- "$decoded" 2>/dev/null || true)
+      [[ -n "$app_id" ]] || app_id=$(plutil -extract application-identifier.0 raw -o - -- "$decoded" 2>/dev/null || true)
+      [[ "$app_id" == "$team.$bundle_id" || "$app_id" == "$team.*" ]] \
+        && ok "profile covers $bundle_id" || bad "profile covers ${app_id:-no app ID}, not $bundle_id"
+      (( $(plutil -extract Entitlements json -o - -- "$decoded" 2>/dev/null | grep -c "\"$entitlement\":true" || true) )) \
+        && ok "profile provisions the passkey entitlement" || bad "profile doesn't provision $entitlement"
+    else
+      bad "embedded provisioning profile doesn't decode"
+    fi
+  else
+    bad "passkey entitlement but no embedded provisioning profile: macOS refuses to launch the app"
+  fi
+  [[ "$flag" == YES ]] && ok "Info.plist says BrowsaHasBrowserEntitlement" || bad "passkey entitlement but BrowsaHasBrowserEntitlement is $flag"
+elif [[ "$flag" == YES ]]; then
+  bad "Info.plist says BrowsaHasBrowserEntitlement but no executable carries the passkey entitlement"
+else
+  echo "     no passkey entitlement (passkeys for websites arrive with Apple's grant; docs/mac-releases.md)"
 fi
 
 echo "     Gatekeeper: $(spctl --assess --type execute -vv "$app" 2>&1 | tr '\n' ' ')"

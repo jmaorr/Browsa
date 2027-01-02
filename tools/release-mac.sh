@@ -11,6 +11,14 @@
 #   BROWSA_BUNDLE_WEBKIT="26=<webkit build folder> 27=<webkit build folder>" tools/release-mac.sh ...
 # with release WebKit builds from Spike/CallAudio/webkit/build-release-webkit.sh. Without it, the app is as before.
 #
+# Passkeys for websites (the com.apple.developer.web-browser.public-key-credential entitlement, which Apple
+# grants on request) go into the app only when asked for, because the entitlement without its provisioning
+# profile makes macOS refuse to launch the app:
+#   BROWSA_PASSKEYS=1 BROWSA_PASSKEY_PROFILE=<Developer ID profile> tools/release-mac.sh ...
+# The profile is the one Apple issues with the entitlement (docs/mac-releases.md, "Passkeys for websites").
+# The build then reports the capability too (BrowsaHasBrowserEntitlement in Info.plist) and
+# tools/mac-passkeys.sh puts the entitlement and the profile into the app.
+#
 # Signing and notarisation go through the Xcode account (team UAU4449Y7J) with a cloud-managed
 # Developer ID certificate, so no certificate, app-specific password or notarytool profile is needed.
 # The Sparkle EdDSA private key is read from the login keychain (made once with generate_keys).
@@ -31,6 +39,17 @@ download_prefix="https://browsa.app/mac/releases/"
 work="$HOME/Library/Caches/com.orriginal.browsa.release"
 (( local_only )) && work="$work-local"
 bundle_webkit=(${=BROWSA_BUNDLE_WEBKIT:-})
+passkeys=0
+[[ "${BROWSA_PASSKEYS:-}" == 1 ]] && passkeys=1
+passkey_profile="${BROWSA_PASSKEY_PROFILE:-}"
+if (( passkeys == 0 && ${#passkey_profile} )); then
+  echo "BROWSA_PASSKEY_PROFILE is set but BROWSA_PASSKEYS isn't 1: pass both or neither (docs/mac-releases.md, Passkeys for websites)" >&2
+  exit 1
+fi
+if (( passkeys )) && [[ -z "$passkey_profile" ]]; then
+  echo "BROWSA_PASSKEYS=1 needs BROWSA_PASSKEY_PROFILE: the Developer ID profile Apple issues with the entitlement (docs/mac-releases.md, Passkeys for websites)" >&2
+  exit 1
+fi
 src="$work/src"
 derived="$work/DerivedData"
 archive="$work/Browsa.xcarchive"
@@ -63,10 +82,12 @@ git -C "$repo" archive "$commit" | tar -x -C "$src"
 echo "==> Archiving"
 cd "$src"
 xcodegen generate --quiet
+build_settings=(MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" BROWSA_UPDATES=YES)
+(( passkeys )) && build_settings+=(BROWSA_PASSKEYS=YES)
 xcodebuild -project Browsa.xcodeproj -scheme BrowsaMac -configuration Release \
   -destination 'generic/platform=macOS' -derivedDataPath "$derived" -archivePath "$archive" \
   -allowProvisioningUpdates -quiet \
-  MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" BROWSA_UPDATES=YES \
+  "${build_settings[@]}" \
   archive
 
 plist="$archive/Products/Applications/Browsa.app/Contents/Info.plist"
@@ -77,6 +98,12 @@ plist="$archive/Products/Applications/Browsa.app/Contents/Info.plist"
 clerk_key="$(defaults read "$plist" BrowsaClerkPublishableKey 2>/dev/null || true)"
 sync_url="$(defaults read "$plist" BrowsaSyncServerURL 2>/dev/null || true)"
 [[ "$clerk_key" != pk_test_* && "$sync_url" != *staging* ]] || { echo "the build uses Clerk's development instance or the staging sync server" >&2; exit 1; }
+if (( passkeys )); then
+  [[ "$(defaults read "$plist" BrowsaHasBrowserEntitlement 2>/dev/null)" == "YES" ]] \
+    || { echo "BROWSA_PASSKEYS=YES didn't reach the build: no BrowsaHasBrowserEntitlement in the Info.plist" >&2; exit 1; }
+  echo "==> Adding the passkey entitlement ($(basename "$passkey_profile"))"
+  "$src/tools/mac-passkeys.sh" "$archive/Products/Applications/Browsa.app" "$passkey_profile"
+fi
 
 if (( ${#bundle_webkit} )); then
   echo "==> Bundling Browsa's WebKit (${bundle_webkit[*]})"
