@@ -174,6 +174,13 @@ enum LibraryCatalog {
                           .init(symbol: "exclamationmark.triangle", text: String(localized: "Point out a tab that’s stuck"), sites: [])]),
         // Easels
         // Developer
+        .init(id: "developer", title: String(localized: "Developer"), symbol: "hammer.fill", tint: .blue,
+              blurb: String(localized: "Inspect, tweak and understand any page."),
+              surfaces: [String(localized: "Panel"), "⌘K"],
+              about: String(localized: "SEO insights, design attributes, a color picker, CSS inspection with live tweaking, a media gallery and responsive previews, all for the page in this tab. Hover any element to inspect it, click to pin, and tweak styles live."),
+              abilities: [.init(symbol: "doc.text.magnifyingglass", text: String(localized: "Read the page in front: its styles, headings, media and size"), sites: []),
+                          .init(symbol: "paintbrush.pointed", text: String(localized: "Change its styles while you try things, until you reload"), sites: []),
+                          .init(symbol: "link", text: String(localized: "Visit the page’s links when you check for broken ones"), sites: [])]),
         .init(id: "privacy-blocking", title: String(localized: "Ad & Tracker Blocker"), symbol: "hand.raised.fill", tint: .blue,
               blurb: String(localized: "Blocks ads and trackers on every site."),
               surfaces: [String(localized: "Every page")], kind: .privacy,
@@ -211,7 +218,13 @@ enum LibraryCatalog {
         plugins: ["radar", "notes", "agents"],
         about: String(localized: "Radar finds your dev servers, Notes holds your feedback on pages, and Agents lets Claude Code, Codex or Cursor work through Browsa while you watch."))
 
-    static let packs = [agentPack]
+    static let developerPack = PluginPack(
+        id: "developer-pack", title: String(localized: "Developer Pack"),
+        blurb: String(localized: "Inspect any page, and keep an eye on your servers."),
+        plugins: ["radar", "developer", "performance"],
+        about: String(localized: "Radar finds the dev servers on this Mac and reloads their tabs when they come back. Developer shows a page's colours, fonts, CSS, media and SEO, and Performance Monitor shows which tabs work the hardest."))
+
+    static let packs = [agentPack, developerPack]
 
     /// Bundled today; the same file can come from browsa.app later, so the list grows without an update.
     static let verified: [VerifiedExtension] = {
@@ -375,7 +388,8 @@ struct LibraryView: View {
     private var tools: [PluginInfo] {
         let extra = ["live-folders": "github gitlab pull requests merge requests rss feed follow", "boosts": "site styles css script zap font",
                      "space-routing": "routing rules work personal air traffic control little window links", "smart-folders": "apple intelligence ai model tidy sort name",
-                     "scratchpad": "notes write text jot document"]
+                     "scratchpad": "notes write text jot document",
+                     "developer": "inspect seo css design color picker media responsive devtools elements hover tweak localhost"]
         return LibraryCatalog.toolPlugins.filter { matches($0.title, $0.blurb, extra[$0.id] ?? "") }
     }
     private var privacy: [PluginInfo] { LibraryCatalog.privacyPlugins.filter { matches($0.title, $0.blurb, "privacy performance speed") } }
@@ -1420,6 +1434,12 @@ private struct PluginDetail: View {
             return [
                 row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "What agents are doing, asks waiting for you, and Stop."), isOn: nil),
                 row("network", String(localized: "MCP server"), String(localized: "On this Mac only, at 127.0.0.1:\(String(AgentBridge.port))."), isOn: nil),
+                commandsRow,
+            ]
+        case "developer":
+            return [
+                row("rectangle.righthalf.inset.filled", String(localized: "Panel"), String(localized: "SEO, Design, Inspect, Media and Responsive tools for this page."), isOn: nil),
+                row("cursorarrow.motionlines", String(localized: "Hover Inspector"), String(localized: "Hover any element to see its styles, click to pin and tweak live."), isOn: nil),
                 commandsRow,
             ]
         default:
