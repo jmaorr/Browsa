@@ -317,21 +317,17 @@ private struct AppIconTile: View {
 private struct AppIconColorRow: View {
     @Binding var design: AppIconDesign
 
-    /// Most catch the light in another colour: red in lilac, blue in pink, purple in peach.
-    private static let choices: [(name: String, color: AppIconDesign.Color, highlights: Double)] = [
-        (String(localized: "Flame"), .flame, 0), (String(localized: "Gold"), .gold, 0), (String(localized: "Pink"), .rgb(0xFF57A2), 0.4),
-        (String(localized: "Red"), .rgb(0xE5352B), -0.55), (String(localized: "Orange"), .rgb(0xF07A1A), -0.6),
-        (String(localized: "Green"), .rgb(0x1FA95B), -0.65), (String(localized: "Teal"), .rgb(0x12A5B5), 0.7),
-        (String(localized: "Blue"), .rgb(0x0A84FF), 0.55), (String(localized: "Purple"), .rgb(0x8E4DFF), 0.6),
-        (String(localized: "Graphite"), .rgb(0x7C818C), 0),
+    private static let choices: [(name: String, color: AppIconColor)] = [
+        (String(localized: "Flame"), .flame), (String(localized: "Gold"), .gold), (String(localized: "Pink"), .pink), (String(localized: "Red"), .red), (String(localized: "Orange"), .orange),
+        (String(localized: "Green"), .green), (String(localized: "Teal"), .teal), (String(localized: "Blue"), .blue), (String(localized: "Purple"), .purple), (String(localized: "Graphite"), .graphite),
     ]
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(Self.choices, id: \.color) { choice in
-                AppIconColorButton(name: choice.name, color: choice.color, highlights: choice.highlights, isPicked: design.color == choice.color) {
-                    design.color = choice.color
-                    design.highlights = choice.highlights
+                AppIconColorButton(name: choice.name, color: choice.color, isPicked: design.color == choice.color.color) {
+                    design.color = choice.color.color
+                    design.highlights = choice.color.highlights
                 }
             }
             ColorPicker("Any Colour", selection: any, supportsOpacity: false)
@@ -350,18 +346,14 @@ private struct AppIconColorRow: View {
 
 private struct AppIconColorButton: View {
     let name: String
-    let color: AppIconDesign.Color
-    let highlights: Double
+    let color: AppIconColor
     let isPicked: Bool
     let pick: () -> Void
 
     var body: some View {
-        let ramp = AppIconDesign(shape: "", color: color, highlights: highlights).ramp
         Button(action: pick) {
             Circle()
-                // The named runs show as one; the rest go from the colour to what its highlights turn to.
-                .fill(LinearGradient(colors: (color == .flame || color == .gold ? [ramp[3], ramp[4], ramp[6]] : [ramp[4], ramp[4], ramp[6], ramp[8]]).map(Color.init),
-                                     startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: color.swatch.map(Color.init), startPoint: .top, endPoint: .bottom))
                 .frame(width: 24, height: 24)
                 .padding(4)
                 .overlay { Circle().strokeBorder(Color.accentColor, lineWidth: 2).opacity(isPicked ? 1 : 0) }

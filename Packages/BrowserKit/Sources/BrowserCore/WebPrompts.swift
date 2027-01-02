@@ -11,6 +11,8 @@ public struct WebPrompt: Identifiable, Sendable {
         case textInput(defaultText: String)
         case permission(SitePermission)
         case credentials(realm: String?)
+        /// A link that opens another app. Without a site to remember it for, there's no Always Open.
+        case openApp(scheme: String, canRemember: Bool)
     }
 
     public let id = UUID()
@@ -24,21 +26,12 @@ public struct WebPrompt: Identifiable, Sendable {
 public enum WebPromptResponse: Equatable, Sendable {
     case ok
     case cancel
+    /// Yes, and don't ask this site again.
+    case always
+    /// Nobody answered: the page went away, or its tab isn't the one showing.
+    case unanswered
     case text(String)
     case credentials(user: String, password: String)
-}
-
-public enum SitePermission: String, Codable, Sendable {
-    case camera, microphone, cameraAndMicrophone, motion
-
-    public var title: String {
-        switch self {
-        case .camera: String(localized: "use your camera")
-        case .microphone: String(localized: "use your microphone")
-        case .cameraAndMicrophone: String(localized: "use your camera and microphone")
-        case .motion: String(localized: "access motion and orientation")
-        }
-    }
 }
 
 extension BrowserState {
@@ -46,7 +39,7 @@ extension BrowserState {
     func ask(_ kind: WebPrompt.Kind, host: String, message: String, from tab: BrowserTab) async -> WebPromptResponse {
         // Pages in background tabs don't get to interrupt: dialogs there get the default answer,
         // the way Safari suspends them until you switch back.
-        guard tab.id == currentTab?.id else { return .cancel }
+        guard tab.id == currentTab?.id else { return .unanswered }
         // A page that loops alert() would otherwise trap the user.
         let now = Date()
         promptLog[tab.id] = (promptLog[tab.id] ?? []).filter { now.timeIntervalSince($0) < 10 } + [now]
@@ -70,12 +63,12 @@ extension BrowserState {
         Task { try? await Task.sleep(for: .milliseconds(250)); showNextPrompt() }
     }
 
-    /// Answers every pending prompt from a tab with Cancel (tab closed or navigated away).
+    /// Drops every pending prompt from a tab (tab closed or navigated away).
     func cancelPrompts(for tabID: UUID) {
         let mine = promptQueue.filter { $0.0.tabID == tabID }
         promptQueue.removeAll { $0.0.tabID == tabID }
         if activePrompt?.tabID == tabID { activePrompt = nil }
-        mine.forEach { $0.1.resume(returning: .cancel) }
+        mine.forEach { $0.1.resume(returning: .unanswered) }
         if activePrompt == nil { showNextPrompt() }
     }
 
@@ -86,15 +79,35 @@ extension BrowserState {
 
     // MARK: Permissions
 
-    /// A remembered answer, or asks and remembers it.
+    /// A remembered answer, or asks and remembers it. An answer given in a private tab lasts until the private
+    /// tabs close and isn't saved, as that would record where you'd been.
     func decide(_ permission: SitePermission, host: String, tab: BrowserTab) async -> WKPermissionDecision {
-        if let saved = settings.sitePermissions[host]?[permission.rawValue] { return saved ? .grant : .deny }
+        if let saved = permission.answer(in: sitePermissions(for: host, in: tab)) { return saved ? .grant : .deny }
         let answer = await ask(.permission(permission), host: host,
                                message: String(localized: "Allow \(host) to \(permission.title)?"), from: tab)
-        guard tab.id == currentTab?.id || answer != .cancel else { return .deny }
+        // Don't remember a "no" that nobody gave.
+        guard answer != .unanswered else { return .deny }
         let granted = answer == .ok
-        settings.sitePermissions[host, default: [:]][permission.rawValue] = granted
+        if tab.isPrivate {
+            permission.remember(granted, in: &privateSitePermissions[host, default: [:]])
+        } else {
+            permission.remember(granted, in: &settings.sitePermissions[host, default: [:]])
+        }
         return granted ? .grant : .deny
+    }
+
+    /// A site's remembered answers, as this tab sees them: a private tab also has its own.
+    func sitePermissions(for host: String, in tab: BrowserTab) -> [String: Bool] {
+        let saved = settings.sitePermissions[host] ?? [:]
+        return tab.isPrivate ? saved.merging(privateSitePermissions[host] ?? [:]) { _, mine in mine } : saved
+    }
+
+    func rememberPermission(_ key: String, _ allowed: Bool, for host: String, in tab: BrowserTab) {
+        if tab.isPrivate {
+            privateSitePermissions[host, default: [:]][key] = allowed
+        } else {
+            settings.sitePermissions[host, default: [:]][key] = allowed
+        }
     }
 
     public func forgetPermissions(for host: String) {

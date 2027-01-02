@@ -1,5 +1,7 @@
 *.xcodeproj
 App/Info.plist
+# Drawn by tools/make-ios-icons.sh
+App/Icons.xcassets/
 .build/
 .swiftpm/
 DerivedData/

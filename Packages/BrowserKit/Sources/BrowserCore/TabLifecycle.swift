@@ -95,6 +95,18 @@ public enum CloseRules {
     }
 }
 
+// MARK: - Back
+
+@MainActor
+public enum BackRules {
+    /// The tab to go back to from the first page of `tab`: the one whose link or popup opened it. Not for a tab you
+    /// opened yourself, nor one you've since pinned, which Back would have to leave open.
+    public static func opener(of tab: BrowserTab, in tabs: [BrowserTab]) -> BrowserTab? {
+        guard tab.isOpenedByLink, !tab.isPinned, tab.favoriteID == nil, let id = tab.openerID, id != tab.id else { return nil }
+        return tabs.first { $0.id == id }
+    }
+}
+
 // MARK: - Recently closed
 
 /// Where a closed tab sat in its Space's Today list.
