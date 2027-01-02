@@ -74,6 +74,7 @@ struct PagePanel: View {
 
     @ViewBuilder private var pageTiles: some View {
         let boosts = url.map { library.workbench.isEnabled("boosts") && tab?.isPrivate != true && SiteBoost.key(for: $0) != nil } ?? false
+        let notify = library.workbench.isEnabled("notify") && tab?.isPrivate != true
         let own = BoostStore.shared.boost(for: url)
         VStack(spacing: Self.spacing) {
             if boosts {
@@ -84,6 +85,11 @@ struct PagePanel: View {
                     WideTile(title: String(localized: "Zap"), detail: String(localized: "Remove anything"), tint: .orange, symbol: "scope") {
                         after { ZapPicker.zapOnCurrentPage(in: browser) }
                     }
+                }
+            }
+            if notify {
+                WideTile(title: String(localized: "Notify Me"), detail: String(localized: "When it changes"), tint: .blue, symbol: "bell.badge.fill") {
+                    after { browser.showPanel("notify") }
                 }
             }
             if boosts, let url {

@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit/kit.css"><link rel="stylesheet" href="../../kit/sites.css"><link rel="stylesheet" href="../shared/library.css"><script src="../../kit/kit.js"></script><script src="../../kit/sites.js"></script><script src="../shared/library.js"></script>
+<style>
+  .wall { background-image:url(../shared/wallpaper.jpg); background-position:center 35%; }
+  /* Notify Me: pick a price, and hear when it drops. */
+  .win { --tint:#0a84ff; }
+  .shot { position:absolute; left:26px; top:28px; width:170px; height:206px; border-radius:16px; background:radial-gradient(120% 110% at 20% 0%,#f4f1ec,#dcd7cf 60%,#c9c3ba); display:grid; place-items:center; }
+  .frame { width:112px; height:142px; padding:9px; box-sizing:border-box; background:#fdfcfa; border:4px solid #2a2320; box-shadow:0 2px 3px rgb(0 0 0 / .3), 8px 14px 20px -6px rgb(40 30 20 / .5); } .frame i { display:block; height:100%; background:url(../shared/wallpaper.jpg) 50% 62%/cover; }
+  .buy { position:absolute; left:222px; top:34px; font-size:14px; } .buy small { color:#8a867e; } .buy h1 { margin:4px 0 12px; font-size:23px; line-height:1.15; letter-spacing:-.02em; }
+  .price { font-size:32px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; } .price s { margin-left:9px; font-size:16px; font-weight:500; color:#a19d96; }
+  .cart { margin-top:16px; width:150px; height:38px; border-radius:19px; background:#161513; color:#fff; display:grid; place-items:center; font-weight:600; }
+  .pick { position:absolute; border:2px solid #0a84ff; border-radius:9px; background:rgb(10 132 255 / .12); }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .tiles div { height:44px; box-sizing:border-box; padding:7px 9px; border-radius:9px; background:rgb(255 255 255 / .08); font-size:11.5px; font-weight:500; display:flex; align-items:flex-end; } .tiles div.on { background:#0a7aff; }
+  .rows2 { margin-top:9px; } .rows2 div { display:flex; justify-content:space-between; padding:0 10px; height:28px; align-items:center; } .rows2 div + div { border-top:1px solid rgb(255 255 255 / .07); } .rows2 em { font-style:normal; color:rgb(255 255 255 / .6); }
+  .me { display:flex; align-items:center; gap:9px; font-weight:600; font-size:13px; } .me small { display:block; font-weight:400; font-size:11px; color:rgb(255 255 255 / .55); }
+  .note2 { position:absolute; left:962px; top:256px; width:334px; box-sizing:border-box; padding:11px 13px; border-radius:20px; display:flex; align-items:center; gap:11px; z-index:5; background:rgb(48 46 50 / .94); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .14), 0 20px 40px -12px rgb(0 0 0 / .6); font:13.5px -apple-system, Inter, sans-serif; color:#f4f1ef; }
+  .note2 img { width:36px; height:36px; border-radius:9px; } .note2 b { display:block; } .note2 em { margin-left:auto; align-self:flex-start; font-style:normal; font-size:11.5px; opacity:.55; }
+</style></head>
+<body><div class="stage" id="stage">
+  <div class="wall"></div>
+  <div class="win"><div class="side" id="side"></div><div class="page split" id="page"></div></div>
+  <div class="note2" id="note"><img src="../../../../public/favicon.png"><div><b>Low Tide, 40 × 50</b>It’s now €89.</div><em>now</em></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const ICON = DEV("#5ea0ff", "#0a5fd0");
+$("side").innerHTML = sidebar({ addr: address("harbour-prints.com"), space: 0,
+  body: `<div class="sect">Pinned</div>${R(img("notion.so"), "Reading list · Notion")}<div class="sect">Today</div>${R(ICON, "Low Tide, 40 × 50", "sel")}${R(img("are.na"), "Slow cities")}` });
+$("page").innerHTML = `<div class="site-wrap"><div class="shot"><div class="frame"><i></i></div></div>
+    <div class="buy"><small>Harbour Prints</small><h1>Low Tide,<br>40 × 50</h1><div class="price"><span id="num">€129</span><s id="was">€129</s></div><div class="cart">Add to cart</div></div>
+    <div class="pick" id="pick"></div></div>
+  ${panel("notify", "Notify Me", `<div class="me">${ICON}<div>Low Tide, 40 × 50<small>harbour-prints.com</small></div></div>
+    <div class="lbl">Tell me when</div><div class="tiles" id="tiles"><div class="on">Anything changes</div><div>Words appear</div><div>Words go away</div><div id="drops">Number drops to</div><div>Number reaches</div><div>You describe it</div></div>
+    <div class="card rows2"><div>Watch<em id="what">Whole page</em></div><div>Check<em>Every hour</em></div></div>
+    <div class="gbtn def" id="go" style="margin-top:9px">Notify Me</div>`)}<div class="ring" id="ring" style="border-color:rgb(255 255 255 / .8);box-shadow:0 0 0 1px rgb(0 0 0 / .2)"></div><div class="ptr" id="ptr">${POINTER("#161513")}</div>`;
+// The pointer: goes to each stop [time it arrives, x, y, click?] and rings where it clicks.
+const page = $("page").getBoundingClientRect();
+const at = (el, dx = 0, dy = 0) => { const r = el.getBoundingClientRect(); return [r.left - page.left + r.width / 2 + dx, r.top - page.top + r.height / 2 + dy]; };
+const move = (t, stops) => {
+  let [, x, y] = stops[0];
+  for (let i = 1; i < stops.length; i++) { const [a, ax, ay] = stops[i], d = Math.min(0.8, a - stops[i - 1][0]); const m = eio(ph(t, a - d, d)); x = mix(x, ax, m); y = mix(y, ay, m); }
+  $("ptr").style.left = x + "px"; $("ptr").style.top = y + "px";
+  let o = 0;
+  for (const [a, cx, cy, c] of stops) if (c && t > a + 0.12 && t < a + 0.57) { const k = ph(t, a + 0.12, 0.45); o = 1 - k; $("ring").style.left = cx + "px"; $("ring").style.top = cy + "px"; $("ring").style.transform = `scale(${0.4 + 0.7 * k})`; }
+  $("ring").style.opacity = o;
+  $("ptr").style.opacity = Math.min(ph(t, 0.3, 0.3), 1 - ph(t, TOTAL - 1, 0.4));
+};
+
+const n0 = $("num").getBoundingClientRect();
+Object.assign($("pick").style, { left: n0.left - page.left - 7 + "px", top: n0.top - page.top - 3 + "px", width: n0.width + 14 + "px", height: n0.height + 6 + "px" });
+window.TOTAL = 9.5;
+const DROP = 6.0;
+window.render = (t) => {
+  move(t, [[0.3, 330, 390], [1.2, ...at($("drops")), 1], [2.6, n0.left - page.left + 30, n0.top - page.top + 24, 1], [4.0, ...at($("go")), 1], [5.4, 330, 390]]);
+  [...$("tiles").children].forEach((e, i) => e.classList.toggle("on", t > 1.35 ? e.id === "drops" : i === 0));
+  $("pick").style.opacity = ph(t, 2.0, 0.2) * (1 - ph(t, 4.4, 0.4));
+  $("what").textContent = t > 2.75 ? "€129" : t > 1.35 ? "Pick a number" : "Whole page";
+  $("go").textContent = t > 4.15 ? "Watching" : "Notify Me"; $("go").style.background = t > 4.15 ? "#2fa35f" : "";
+  // The number rolls over once the new price is there, and the notification comes in.
+  const d = ph(t, DROP, 0.45);
+  $("num").textContent = "€" + Math.round(mix(129, 89, eio(d))); $("num").style.color = d > 0 ? "#1a8f55" : ""; $("was").style.opacity = ph(t, DROP + 0.35, 0.3);
+  const n = ph(t, DROP + 0.7, 0.55), spring = 1 - Math.pow(1 - n, 3) * Math.cos(n * 5);
+  $("note").style.opacity = ph(t, DROP + 0.7, 0.2) * loopFade(t, TOTAL); $("note").style.transform = `translateX(${mix(180, 0, spring)}px)`;
+  const lf = 0.15 + 0.85 * loopFade(t, TOTAL); $("side").style.opacity = lf; $("page").style.opacity = lf;
+};
+camera("#0a84ff", [6.65, 470, 155, 490], [[0, 870, 190, 430], [1.6, 870, 190, 430], [2.6, 470, 155, 490], [3.9, 870, 330, 430], [5.6, 470, 155, 490], [6.5, 470, 155, 490], [7.3, 665, 170, 740]]);
+render(0);
+</script></body></html>

@@ -92,6 +92,7 @@ from the repository root.
 |---|---|---|---|
 | Ad, tracker and cookie-banner blocking built in | Yes | 1.0 | `Packages/BrowserKit/Sources/BrowserCore/ContentBlocker.swift`, `CookieBanners.swift` |
 | Puzzle piece with extensions, Capture, Boost and Zap as tiles | Yes | **1.5** | `Mac/Sources/Views/PagePanel.swift` |
+| Notify Me: a notification when a page changes, words appear or go, a number passes a limit, or a question in your own words comes true | No | #169 | [`docs/notify-me.md`](notify-me.md) |
 | Cross-site cookies blocked and trackers learned on the Mac | Yes, WebKit's own | 1.0 | WebKit's tracking prevention, on by default; `PrivacySwitches.preventCrossSiteTracking` now makes sure of it (#169) |
 | A lock beside the site's icon when a page's connection isn't secure; the site menu always says how it's connected and shows the certificate | Yes | **1.5** | `Mac/Sources/Views/ConnectionSecurity.swift`. |
 | Ask before opening a site that has no encryption | Yes | **1.5** | `Mac/Sources/State/UnencryptedSites.swift`, Settings › Privacy. The answer lasts until Browsa quits, or the private Space closes. Sites on your own network aren't asked about. |

@@ -468,6 +468,7 @@ final class Library {
         if agents.isEnabled, !workbench.isEnabled("agents") { workbench.setEnabled("agents", true) }
         startTabUnloader()
         NotesUI.installPageMenu(library: self)
+        PageWatcher.shared.start(library: self)
         startLiveFolders()
         SystemScreenshots.shared.start(library: self)
         sharePinnedTabs()

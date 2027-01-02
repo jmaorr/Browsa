@@ -56,6 +56,11 @@ enum BuiltInTools {
             ]))
 
         workbench.register(Tool(
+            id: "notify", title: String(localized: "Notify Me"), symbol: "bell.badge",
+            summary: String(localized: "Hear when a page changes the way you asked"),
+            panel: { AnyView(NotifyPanel()) }))
+
+        workbench.register(Tool(
             id: "agents", title: String(localized: "Agents"), symbol: AgentIdentity.symbol,
             summary: String(localized: "What connected agents are doing, and Stop"),
             panel: { AnyView(AgentsPanel()) },
